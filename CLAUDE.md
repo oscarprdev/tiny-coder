@@ -107,5 +107,3 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 - Stream tool calls, edits and permissions too (activity lines); reply text already streams.
 - Syntax highlighting in the diff view (the file viewer has it).
 - File watcher in Rust to push git changes instead of refreshing on focus.
-
-made with love
