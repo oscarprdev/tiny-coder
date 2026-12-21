@@ -104,6 +104,38 @@ pub async fn create_thread(
         .create_thread(&project_id, worktree_id.as_deref(), branch)
 }
 
+/// Renames a branch for the whole project and its threads. Returns the new name.
+#[tauri::command]
+pub async fn rename_branch(
+    project_id: String,
+    from: String,
+    to: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<String> {
+    let root = workspace.project_root(&project_id)?;
+    let old = from.clone();
+    let name = blocking(move || git::rename_branch(&root, &old, &to)).await?;
+    workspace
+        .lock()?
+        .rename_branch_threads(&project_id, &from, &name)?;
+    Ok(name)
+}
+
+/// Deletes a branch and its threads. Fails with `needsForce` when git says the
+/// branch has unmerged commits and `force` is off.
+#[tauri::command]
+pub async fn delete_branch(
+    project_id: String,
+    branch: String,
+    force: bool,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let name = branch.clone();
+    blocking(move || git::delete_branch(&root, &name, force)).await?;
+    workspace.lock()?.forget_branch_threads(&project_id, &branch)
+}
+
 /// Adds a worktree for `name` (a branch) under `~/.tiny-coder/worktrees`.
 #[tauri::command]
 pub async fn create_worktree(

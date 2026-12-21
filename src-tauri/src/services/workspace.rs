@@ -192,6 +192,27 @@ impl WorkspaceStore {
         self.save()
     }
 
+    /// Branches are shared by a project's folder and worktrees, so the rename follows in all of them.
+    pub fn rename_branch_threads(&mut self, project_id: &str, from: &str, to: &str) -> AppResult<()> {
+        for thread in self
+            .data
+            .threads
+            .iter_mut()
+            .filter(|t| t.project_id == project_id && t.branch.as_deref() == Some(from))
+        {
+            thread.branch = Some(to.to_string());
+        }
+        self.save()
+    }
+
+    /// Drops the threads of a branch that was deleted.
+    pub fn forget_branch_threads(&mut self, project_id: &str, branch: &str) -> AppResult<()> {
+        self.data
+            .threads
+            .retain(|t| !(t.project_id == project_id && t.branch.as_deref() == Some(branch)));
+        self.save()
+    }
+
     pub fn create_thread(
         &mut self,
         project_id: &str,

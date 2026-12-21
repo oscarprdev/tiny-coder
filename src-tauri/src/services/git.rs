@@ -34,7 +34,25 @@ fn command(root: &Path, args: &[&str]) -> Command {
 }
 
 fn git(root: &Path, args: &[&str]) -> AppResult<String> {
-    let output = command(root, args)
+    run(command(root, args), args)
+}
+
+/// Makes ssh fail fast instead of waiting on a prompt or a dead host, unless the repo sets its own ssh command.
+fn batch_ssh(root: &Path, cmd: &mut Command) {
+    if git(root, &["config", "--get", "core.sshCommand"]).is_err() {
+        cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=5");
+    }
+}
+
+/// `git` for commands that talk to the remote. They can take a while, so there is no timeout.
+fn git_remote(root: &Path, args: &[&str]) -> AppResult<String> {
+    let mut cmd = command(root, args);
+    batch_ssh(root, &mut cmd);
+    run(cmd, args)
+}
+
+fn run(mut cmd: Command, args: &[&str]) -> AppResult<String> {
+    let output = cmd
         .output()
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
@@ -105,6 +123,7 @@ pub fn overview(root: &Path) -> AppResult<GitOverview> {
         branch,
         branches,
         head_short,
+        default_branch: default_branch(root),
     })
 }
 
@@ -128,6 +147,117 @@ pub fn create_branch(root: &Path, name: &str) -> AppResult<()> {
     ensure_repo(root)?;
     let name = validate_branch_name(root, name)?;
     git(root, &["switch", "-c", &name]).map(|_| ())
+}
+
+// ---------- Branch actions ----------
+
+/// Commit, pull, push and rebase act on HEAD, so the branch the UI asked for must be checked out.
+fn require_head(root: &Path, branch: &str) -> AppResult<()> {
+    if head_branch(root).as_deref() == Some(branch) {
+        return Ok(());
+    }
+    Err(AppError::InvalidInput(format!(
+        "“{branch}” is not checked out. Switch to it first"
+    )))
+}
+
+/// Stages everything under `root` and commits it.
+pub fn commit(root: &Path, branch: &str, message: &str) -> AppResult<()> {
+    ensure_repo(root)?;
+    require_head(root, branch)?;
+    let message = message.trim();
+    if message.is_empty() {
+        return Err(AppError::InvalidInput("Write a commit message".into()));
+    }
+    if git(root, &["status", "--porcelain", "--", "."])?.trim().is_empty() {
+        return Err(AppError::InvalidInput("Nothing to commit".into()));
+    }
+    git(root, &["add", "-A", "--", "."])?;
+    git(root, &["commit", "-m", message]).map(|_| ())
+}
+
+/// Fast-forward only: it never creates a merge commit or rewrites history.
+pub fn pull(root: &Path, branch: &str) -> AppResult<()> {
+    ensure_repo(root)?;
+    require_head(root, branch)?;
+    git_remote(root, &["pull", "--ff-only"]).map(|_| ())
+}
+
+/// Pushes to the branch's upstream, or to `origin/<branch>` when it has none yet.
+pub fn push(root: &Path, branch: &str) -> AppResult<()> {
+    ensure_repo(root)?;
+    require_head(root, branch)?;
+    let upstream = format!("{branch}@{{upstream}}");
+    if git(root, &["rev-parse", "--verify", "--quiet", &upstream]).is_ok() {
+        return git_remote(root, &["push"]).map(|_| ());
+    }
+    if git(root, &["remote", "get-url", "origin"]).is_err() {
+        return Err(AppError::Git("This repo has no origin remote to push to".into()));
+    }
+    git_remote(root, &["push", "-u", "origin", branch]).map(|_| ())
+}
+
+/// Rebases the checked-out branch onto `onto` (refreshing it first when it is an
+/// `origin/` branch). A rebase that stops on conflicts is aborted, so the
+/// checkout is never left half-rebased.
+pub fn rebase(root: &Path, branch: &str, onto: &str) -> AppResult<()> {
+    ensure_repo(root)?;
+    require_head(root, branch)?;
+    let onto = onto.trim();
+    if onto.is_empty() || onto.starts_with('-') || onto.len() > 200 {
+        return Err(AppError::InvalidInput("Invalid rebase target".into()));
+    }
+    if let Some(remote_branch) = onto.strip_prefix("origin/") {
+        fetch_branch(root, remote_branch);
+    }
+    let commit_ref = format!("{onto}^{{commit}}");
+    if git(root, &["rev-parse", "--verify", "--quiet", &commit_ref]).is_err() {
+        return Err(AppError::InvalidInput(format!("“{onto}” was not found")));
+    }
+    match git(root, &["rebase", onto]) {
+        Ok(_) => Ok(()),
+        Err(AppError::Git(message)) => {
+            let aborted = git(root, &["rebase", "--abort"]).is_ok();
+            Err(AppError::Git(if aborted {
+                format!("{message}\nThe rebase was aborted. Nothing changed.")
+            } else {
+                message
+            }))
+        }
+        Err(other) => Err(other),
+    }
+}
+
+/// Renames a local branch and returns its new, trimmed name.
+pub fn rename_branch(root: &Path, from: &str, to: &str) -> AppResult<String> {
+    ensure_repo(root)?;
+    let from = validate_branch_name(root, from)?;
+    let to = validate_branch_name(root, to)?;
+    if from == to {
+        return Err(AppError::InvalidInput("That is already its name".into()));
+    }
+    if !ref_exists(root, &format!("refs/heads/{from}")) {
+        return Err(AppError::NotFound("Branch not found".into()));
+    }
+    git(root, &["branch", "-m", &from, &to])?;
+    Ok(to)
+}
+
+/// Deletes a local branch. Without `force`, git refuses a branch with unmerged
+/// commits, which comes back as `NeedsForce`. A branch that is already gone is fine.
+pub fn delete_branch(root: &Path, branch: &str, force: bool) -> AppResult<()> {
+    ensure_repo(root)?;
+    let branch = validate_branch_name(root, branch)?;
+    if !ref_exists(root, &format!("refs/heads/{branch}")) {
+        return Ok(());
+    }
+    let flag = if force { "-D" } else { "-d" };
+    git(root, &["branch", flag, &branch])
+        .map(|_| ())
+        .map_err(|e| match e {
+            AppError::Git(m) if !force && m.contains("not fully merged") => AppError::NeedsForce(m),
+            other => other,
+        })
 }
 
 // ---------- Thread branches and worktrees ----------
@@ -158,9 +288,7 @@ fn fetch_branch(root: &Path, branch: &str) -> bool {
         return false;
     }
     let mut cmd = command(root, &["fetch", "--quiet", "origin", branch]);
-    if git(root, &["config", "--get", "core.sshCommand"]).is_err() {
-        cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=5");
-    }
+    batch_ssh(root, &mut cmd);
     let Ok(mut child) = cmd.stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
         return false;
     };

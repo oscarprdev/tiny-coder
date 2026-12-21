@@ -118,6 +118,8 @@ pub struct GitOverview {
     pub branch: Option<String>,
     pub branches: Vec<String>,
     pub head_short: Option<String>,
+    /// Origin's default branch, else `main` or `master`. Prefills the rebase target.
+    pub default_branch: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
