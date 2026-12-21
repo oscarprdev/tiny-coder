@@ -1,16 +1,29 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
-import type { Message, Project, ThreadStatus, ThreadSummary } from "../lib/types";
-import { reportError } from "./toasts";
+import { toAppError } from "../lib/ipc";
+import type { Message, Project, Root, ThreadStatus, ThreadSummary, Worktree } from "../lib/types";
+import { useGit } from "./git";
+import { reportError, useToasts } from "./toasts";
+import { useUi } from "./ui";
+
+/** Where a new thread goes. `branch` joins an existing branch; without it the thread gets a fresh one. */
+export interface ThreadTarget {
+  projectId: string;
+  worktreeId?: string | null;
+  branch?: string;
+}
 
 interface WorkspaceState {
   loaded: boolean;
   projects: Project[];
+  worktrees: Worktree[];
   threads: ThreadSummary[];
   agentName: string;
   activeProjectId: string | null;
+  /** Null while the project folder itself is active. */
+  activeWorktreeId: string | null;
   activeThreadId: string | null;
-  /** Projects whose threads are listed in the sidebar. */
+  /** Open sidebar groups: projects (closed by default), worktrees and branches (open by default). */
   expanded: Record<string, boolean>;
   messages: Record<string, Message[]>;
   sending: Record<string, boolean>;
@@ -20,7 +33,13 @@ interface WorkspaceState {
   removeProject: (projectId: string) => Promise<void>;
   selectProject: (projectId: string) => void;
   toggleProject: (projectId: string) => void;
-  createThread: (projectId?: string) => Promise<ThreadSummary | null>;
+  toggleGroup: (key: string) => void;
+  selectWorktree: (worktreeId: string) => void;
+  createWorktree: (projectId: string, name: string) => Promise<Worktree | null>;
+  removeWorktree: (worktreeId: string, force: boolean) => Promise<"removed" | "needsForce" | "failed">;
+  renameBranch: (projectId: string, from: string, to: string) => Promise<boolean>;
+  deleteBranch: (projectId: string, branch: string, force: boolean) => Promise<"removed" | "needsForce" | "failed">;
+  createThread: (target?: ThreadTarget) => Promise<ThreadSummary | null>;
   selectThread: (threadId: string) => Promise<void>;
   renameThread: (threadId: string, title: string) => Promise<void>;
   setThreadStatus: (threadId: string, status: ThreadStatus) => Promise<void>;
@@ -30,8 +49,8 @@ interface WorkspaceState {
 
 const LAST_SELECTION_KEY = "tiny-coder:selection";
 
-function rememberSelection(projectId: string | null, threadId: string | null) {
-  localStorage.setItem(LAST_SELECTION_KEY, JSON.stringify({ projectId, threadId }));
+function rememberSelection(projectId: string | null, worktreeId: string | null, threadId: string | null) {
+  localStorage.setItem(LAST_SELECTION_KEY, JSON.stringify({ projectId, worktreeId, threadId }));
 }
 
 function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
@@ -39,12 +58,44 @@ function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
   return exists ? threads.map((t) => (t.id === thread.id ? thread : t)) : [...threads, thread];
 }
 
+/** Key of a branch group in `expanded`. */
+export const branchKey = (rootId: string, branch: string) => `${rootId}:${branch}`;
+
+/** State without the given threads and their messages; clears the selection if it was one of them. */
+function withoutThreads(s: WorkspaceState, gone: Set<string>) {
+  return {
+    threads: s.threads.filter((t) => !gone.has(t.id)),
+    messages: Object.fromEntries(Object.entries(s.messages).filter(([id]) => !gone.has(id))),
+    activeThreadId: s.activeThreadId && gone.has(s.activeThreadId) ? null : s.activeThreadId,
+  };
+}
+
+/** Re-reads git for a project's folder and its worktrees, which share their branches. */
+function refreshProjectGit(projectId: string) {
+  const { worktrees } = useWorkspace.getState();
+  const ids = [projectId, ...worktrees.filter((w) => w.projectId === projectId).map((w) => w.id)];
+  for (const id of ids) void useGit.getState().refresh(id);
+}
+
+/** Creating a thread can wait on a git fetch; a second click must not start another branch. */
+let creatingThread = false;
+
+/** Tells the user right after adding a folder that git features need a repository. */
+async function warnIfNotRepo(rootId: string) {
+  await useGit.getState().refresh(rootId);
+  if (useGit.getState().byProject[rootId]?.error?.kind === "notGitRepo") {
+    useToasts.getState().show("Not a git repository. Branches, worktrees and changes need one.");
+  }
+}
+
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
   loaded: false,
   projects: [],
+  worktrees: [],
   threads: [],
   agentName: "Claude Code",
   activeProjectId: null,
+  activeWorktreeId: null,
   activeThreadId: null,
   expanded: {},
   messages: {},
@@ -54,10 +105,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     try {
       const [workspace, agent] = await Promise.all([api.getWorkspace(), api.getAgentInfo()]);
       let projectId: string | null = null;
+      let worktreeId: string | null = null;
       let threadId: string | null = null;
       try {
         const saved = JSON.parse(localStorage.getItem(LAST_SELECTION_KEY) ?? "{}");
         if (workspace.projects.some((p) => p.id === saved.projectId)) projectId = saved.projectId;
+        if (workspace.worktrees.some((w) => w.id === saved.worktreeId && w.projectId === projectId)) {
+          worktreeId = saved.worktreeId;
+        }
         if (workspace.threads.some((t) => t.id === saved.threadId)) threadId = saved.threadId;
       } catch {
         // ignore a corrupt saved selection
@@ -66,9 +121,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       set({
         loaded: true,
         projects: workspace.projects,
+        worktrees: workspace.worktrees,
         threads: workspace.threads,
         agentName: agent.name,
         activeProjectId: projectId,
+        activeWorktreeId: worktreeId,
         expanded: projectId ? { [projectId]: true } : {},
       });
       if (threadId) await get().selectThread(threadId);
@@ -82,13 +139,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     try {
       const project = await api.openProject();
       if (!project) return;
+      const isNew = !get().projects.some((p) => p.id === project.id);
       set((s) => ({
-        projects: s.projects.some((p) => p.id === project.id) ? s.projects : [...s.projects, project],
+        projects: isNew ? [...s.projects, project] : s.projects,
         activeProjectId: project.id,
+        activeWorktreeId: null,
         activeThreadId: null,
         expanded: { ...s.expanded, [project.id]: true },
       }));
-      rememberSelection(project.id, null);
+      rememberSelection(project.id, null, null);
+      if (isNew) void warnIfNotRepo(project.id);
     } catch (e) {
       reportError(e);
     }
@@ -102,8 +162,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         const removedActive = s.activeProjectId === projectId;
         return {
           projects,
+          worktrees: s.worktrees.filter((w) => w.projectId !== projectId),
           threads: s.threads.filter((t) => t.projectId !== projectId),
           activeProjectId: removedActive ? (projects[0]?.id ?? null) : s.activeProjectId,
+          activeWorktreeId: removedActive ? null : s.activeWorktreeId,
           activeThreadId: removedActive ? null : s.activeThreadId,
         };
       });
@@ -113,42 +175,153 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   selectProject: (projectId) => {
-    set((s) => ({
-      activeProjectId: projectId,
-      activeThreadId: s.threads.find((t) => t.id === s.activeThreadId)?.projectId === projectId ? s.activeThreadId : null,
-    }));
-    rememberSelection(projectId, get().activeThreadId);
+    set((s) => {
+      const thread = s.threads.find((t) => t.id === s.activeThreadId);
+      const keep = thread?.projectId === projectId && thread.worktreeId === null;
+      return { activeProjectId: projectId, activeWorktreeId: null, activeThreadId: keep ? s.activeThreadId : null };
+    });
+    rememberSelection(projectId, null, get().activeThreadId);
   },
 
   toggleProject: (projectId) => {
     set((s) => ({ expanded: { ...s.expanded, [projectId]: !s.expanded[projectId] } }));
   },
 
-  createThread: async (projectId) => {
-    const target = projectId ?? get().activeProjectId;
-    if (!target) return null;
+  toggleGroup: (key) => {
+    set((s) => ({ expanded: { ...s.expanded, [key]: !(s.expanded[key] ?? true) } }));
+  },
+
+  selectWorktree: (worktreeId) => {
+    const worktree = get().worktrees.find((w) => w.id === worktreeId);
+    if (!worktree) return;
+    set((s) => {
+      const thread = s.threads.find((t) => t.id === s.activeThreadId);
+      const keep = thread?.worktreeId === worktreeId;
+      return {
+        activeProjectId: worktree.projectId,
+        activeWorktreeId: worktreeId,
+        activeThreadId: keep ? s.activeThreadId : null,
+      };
+    });
+    rememberSelection(worktree.projectId, worktreeId, get().activeThreadId);
+  },
+
+  createWorktree: async (projectId, name) => {
     try {
-      const thread = await api.createThread(target);
+      const worktree = await api.createWorktree(projectId, name);
       set((s) => ({
-        threads: [...s.threads, thread],
-        messages: { ...s.messages, [thread.id]: [] },
-        activeProjectId: target,
-        activeThreadId: thread.id,
-        expanded: { ...s.expanded, [target]: true },
+        worktrees: [...s.worktrees, worktree],
+        activeProjectId: projectId,
+        activeWorktreeId: worktree.id,
+        activeThreadId: null,
+        expanded: { ...s.expanded, [projectId]: true, [worktree.id]: true },
       }));
-      rememberSelection(target, thread.id);
-      return thread;
+      rememberSelection(projectId, worktree.id, null);
+      void useGit.getState().refresh(worktree.id);
+      return worktree;
     } catch (e) {
       reportError(e);
       return null;
     }
   },
 
+  removeWorktree: async (worktreeId, force) => {
+    try {
+      await api.removeWorktree(worktreeId, force);
+    } catch (e) {
+      if (toAppError(e).kind === "needsForce") return "needsForce";
+      reportError(e);
+      return "failed";
+    }
+    const ui = useUi.getState();
+    for (const tab of ui.terminals.filter((t) => t.projectId === worktreeId)) ui.closeTerminal(tab.key);
+    set((s) => {
+      const gone = new Set(s.threads.filter((t) => t.worktreeId === worktreeId).map((t) => t.id));
+      return {
+        ...withoutThreads(s, gone),
+        worktrees: s.worktrees.filter((w) => w.id !== worktreeId),
+        activeWorktreeId: s.activeWorktreeId === worktreeId ? null : s.activeWorktreeId,
+      };
+    });
+    const { activeProjectId, activeWorktreeId, activeThreadId } = get();
+    rememberSelection(activeProjectId, activeWorktreeId, activeThreadId);
+    return "removed";
+  },
+
+  renameBranch: async (projectId, from, to) => {
+    try {
+      const name = await api.renameBranch(projectId, from, to);
+      set((s) => ({
+        threads: s.threads.map((t) => (t.projectId === projectId && t.branch === from ? { ...t, branch: name } : t)),
+      }));
+      useToasts.getState().show(`Renamed to ${name}`);
+      refreshProjectGit(projectId);
+      return true;
+    } catch (e) {
+      reportError(e);
+      return false;
+    }
+  },
+
+  deleteBranch: async (projectId, branch, force) => {
+    try {
+      await api.deleteBranch(projectId, branch, force);
+    } catch (e) {
+      if (toAppError(e).kind === "needsForce") return "needsForce";
+      reportError(e);
+      return "failed";
+    }
+    set((s) => {
+      const gone = new Set(s.threads.filter((t) => t.projectId === projectId && t.branch === branch).map((t) => t.id));
+      return withoutThreads(s, gone);
+    });
+    const { activeProjectId, activeWorktreeId, activeThreadId } = get();
+    rememberSelection(activeProjectId, activeWorktreeId, activeThreadId);
+    useToasts.getState().show(`Deleted ${branch}`);
+    refreshProjectGit(projectId);
+    return "removed";
+  },
+
+  createThread: async (target) => {
+    const state = get();
+    const projectId = target?.projectId ?? state.activeProjectId;
+    if (!projectId) return null;
+    const worktreeId = target ? (target.worktreeId ?? null) : state.activeWorktreeId;
+    const rootId = worktreeId ?? projectId;
+    if (creatingThread) return null;
+    creatingThread = true;
+    try {
+      const thread = await api.createThread(projectId, worktreeId, target?.branch ?? null);
+      // A fresh branch moves HEAD; read it before the chat compares branches.
+      if (!target?.branch) await useGit.getState().refresh(rootId);
+      set((s) => ({
+        threads: [...s.threads, thread],
+        messages: { ...s.messages, [thread.id]: [] },
+        activeProjectId: projectId,
+        activeWorktreeId: worktreeId,
+        activeThreadId: thread.id,
+        expanded: {
+          ...s.expanded,
+          [projectId]: true,
+          [rootId]: true,
+          ...(thread.branch ? { [branchKey(rootId, thread.branch)]: true } : {}),
+        },
+      }));
+      rememberSelection(projectId, worktreeId, thread.id);
+      return thread;
+    } catch (e) {
+      reportError(e);
+      return null;
+    } finally {
+      creatingThread = false;
+    }
+  },
+
   selectThread: async (threadId) => {
     const thread = get().threads.find((t) => t.id === threadId);
     if (!thread) return;
-    set({ activeThreadId: threadId, activeProjectId: thread.projectId });
-    rememberSelection(thread.projectId, threadId);
+    set({ activeThreadId: threadId, activeProjectId: thread.projectId, activeWorktreeId: thread.worktreeId });
+    rememberSelection(thread.projectId, thread.worktreeId, threadId);
     if (get().messages[threadId]) return;
     try {
       const messages = await api.getThreadMessages(threadId);
@@ -219,6 +392,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
 export function useActiveProject() {
   return useWorkspace((s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null);
+}
+
+export function useActiveWorktree() {
+  return useWorkspace((s) => s.worktrees.find((w) => w.id === s.activeWorktreeId) ?? null);
+}
+
+/** The folder git, files and terminals act on: the active worktree, else the active project. */
+export function useActiveRoot(): Root | null {
+  const project = useActiveProject();
+  const worktree = useActiveWorktree();
+  return worktree ?? project;
 }
 
 export function useActiveThread() {

@@ -13,6 +13,9 @@ pub enum AppError {
     /// A git command failed; the message is git's own stderr, which is safe and useful to show.
     #[error("{0}")]
     Git(String),
+    /// Git refused because the work would be lost; the same call with `force` goes through.
+    #[error("{0}")]
+    NeedsForce(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -36,6 +39,7 @@ impl Serialize for AppError {
             AppError::InvalidInput(m) => ("invalidInput", m.clone()),
             AppError::NotGitRepo => ("notGitRepo", self.to_string()),
             AppError::Git(m) => ("git", m.clone()),
+            AppError::NeedsForce(m) => ("needsForce", m.clone()),
             internal => {
                 log::error!("internal command error: {internal:?}");
                 ("internal", "Something went wrong".to_string())

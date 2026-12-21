@@ -148,7 +148,7 @@ function Dialog() {
       if (r.kind === "thread") {
         void ws.selectThread(r.thread.id);
       } else {
-        if (ws.activeProjectId !== r.project.id) ws.selectProject(r.project.id);
+        if (ws.activeProjectId !== r.project.id || ws.activeWorktreeId !== null) ws.selectProject(r.project.id);
         ui.selectFile(r.project.id, r.match.path, r.kind === "text" ? r.match.line : undefined);
         ui.openPanel("files");
       }

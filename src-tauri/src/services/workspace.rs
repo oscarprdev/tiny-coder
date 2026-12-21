@@ -1,4 +1,4 @@
-//! Projects and threads, persisted as one JSON file in the app data dir.
+//! Projects, worktrees and threads, persisted as one JSON file in the app data dir.
 //! Plain Rust, no Tauri types.
 
 use std::fs;
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Message, MessageRole, Project, Thread, ThreadStatus, ThreadSummary, Workspace,
+    Message, MessageRole, Project, Thread, ThreadStatus, ThreadSummary, Workspace, Worktree,
 };
 
 pub const DEFAULT_THREAD_TITLE: &str = "New thread";
@@ -30,6 +30,8 @@ pub fn new_id() -> String {
 struct WorkspaceData {
     #[serde(default)]
     projects: Vec<Project>,
+    #[serde(default)]
+    worktrees: Vec<Worktree>,
     #[serde(default)]
     threads: Vec<Thread>,
 }
@@ -66,6 +68,7 @@ impl WorkspaceStore {
     pub fn snapshot(&self) -> Workspace {
         Workspace {
             projects: self.data.projects.clone(),
+            worktrees: self.data.worktrees.clone(),
             threads: self.data.threads.iter().map(ThreadSummary::from).collect(),
         }
     }
@@ -78,13 +81,24 @@ impl WorkspaceStore {
             .ok_or_else(|| AppError::NotFound("Project not found".into()))
     }
 
-    /// Absolute root of a project; commands resolve every relative path against it.
-    pub fn project_root(&self, project_id: &str) -> AppResult<PathBuf> {
-        let root = PathBuf::from(&self.project(project_id)?.path);
+    pub fn worktree(&self, worktree_id: &str) -> AppResult<&Worktree> {
+        self.data
+            .worktrees
+            .iter()
+            .find(|w| w.id == worktree_id)
+            .ok_or_else(|| AppError::NotFound("Worktree not found".into()))
+    }
+
+    /// Absolute root of a project or of one of its worktrees; commands resolve
+    /// every relative path against it, so they work on either id.
+    pub fn project_root(&self, id: &str) -> AppResult<PathBuf> {
+        let path = match self.data.projects.iter().find(|p| p.id == id) {
+            Some(project) => &project.path,
+            None => &self.worktree(id)?.path,
+        };
+        let root = PathBuf::from(path);
         if !root.is_dir() {
-            return Err(AppError::NotFound(
-                "The project folder no longer exists".into(),
-            ));
+            return Err(AppError::NotFound("The folder no longer exists".into()));
         }
         Ok(root)
     }
@@ -119,12 +133,100 @@ impl WorkspaceStore {
     pub fn remove_project(&mut self, project_id: &str) -> AppResult<()> {
         self.project(project_id)?;
         self.data.projects.retain(|p| p.id != project_id);
+        self.data.worktrees.retain(|w| w.project_id != project_id);
         self.data.threads.retain(|t| t.project_id != project_id);
         self.save()
     }
 
-    pub fn create_thread(&mut self, project_id: &str) -> AppResult<ThreadSummary> {
+    pub fn add_worktree(
+        &mut self,
+        project_id: &str,
+        name: &str,
+        path: &Path,
+    ) -> AppResult<Worktree> {
         self.project(project_id)?;
+        let worktree = Worktree {
+            id: new_id(),
+            project_id: project_id.to_string(),
+            name: name.to_string(),
+            path: path.to_string_lossy().to_string(),
+            created_at: now_millis(),
+        };
+        self.data.worktrees.push(worktree.clone());
+        self.save()?;
+        Ok(worktree)
+    }
+
+    /// Forgets a worktree and its threads. The folder is removed by git, not here.
+    pub fn forget_worktree(&mut self, worktree_id: &str) -> AppResult<()> {
+        self.worktree(worktree_id)?;
+        self.data.worktrees.retain(|w| w.id != worktree_id);
+        self.data
+            .threads
+            .retain(|t| t.worktree_id.as_deref() != Some(worktree_id));
+        self.save()
+    }
+
+    /// Project folders holding threads that predate branches, as (project id, folder).
+    pub fn folders_with_unbranched_threads(&self) -> Vec<(String, PathBuf)> {
+        self.data
+            .projects
+            .iter()
+            .filter(|p| {
+                self.data
+                    .threads
+                    .iter()
+                    .any(|t| t.project_id == p.id && t.worktree_id.is_none() && t.branch.is_none())
+            })
+            .map(|p| (p.id.clone(), PathBuf::from(&p.path)))
+            .collect()
+    }
+
+    /// Points a project folder's unbranched threads at `branch`.
+    pub fn assign_branch(&mut self, project_id: &str, branch: &str) -> AppResult<()> {
+        for thread in self.data.threads.iter_mut().filter(|t| {
+            t.project_id == project_id && t.worktree_id.is_none() && t.branch.is_none()
+        }) {
+            thread.branch = Some(branch.to_string());
+        }
+        self.save()
+    }
+
+    /// Branches are shared by a project's folder and worktrees, so the rename follows in all of them.
+    pub fn rename_branch_threads(&mut self, project_id: &str, from: &str, to: &str) -> AppResult<()> {
+        for thread in self
+            .data
+            .threads
+            .iter_mut()
+            .filter(|t| t.project_id == project_id && t.branch.as_deref() == Some(from))
+        {
+            thread.branch = Some(to.to_string());
+        }
+        self.save()
+    }
+
+    /// Drops the threads of a branch that was deleted.
+    pub fn forget_branch_threads(&mut self, project_id: &str, branch: &str) -> AppResult<()> {
+        self.data
+            .threads
+            .retain(|t| !(t.project_id == project_id && t.branch.as_deref() == Some(branch)));
+        self.save()
+    }
+
+    pub fn create_thread(
+        &mut self,
+        project_id: &str,
+        worktree_id: Option<&str>,
+        branch: Option<String>,
+    ) -> AppResult<ThreadSummary> {
+        self.project(project_id)?;
+        if let Some(id) = worktree_id {
+            if self.worktree(id)?.project_id != project_id {
+                return Err(AppError::InvalidInput(
+                    "That worktree belongs to another project".into(),
+                ));
+            }
+        }
         let now = now_millis();
         let thread = Thread {
             id: new_id(),
@@ -133,6 +235,8 @@ impl WorkspaceStore {
             status: ThreadStatus::Active,
             created_at: now,
             updated_at: now,
+            branch,
+            worktree_id: worktree_id.map(str::to_string),
             messages: Vec::new(),
         };
         let summary = ThreadSummary::from(&thread);

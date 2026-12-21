@@ -8,12 +8,12 @@ import * as api from "../../lib/commands";
 import { scheduleGitRefresh } from "../../store/git";
 import { reportError } from "../../store/toasts";
 import { useUi, type TerminalTab } from "../../store/ui";
-import { useActiveProject } from "../../store/workspace";
+import { useActiveRoot } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 
 export function TerminalView({ visible }: { visible: boolean }) {
-  const project = useActiveProject();
+  const project = useActiveRoot();
   const terminals = useUi((s) => s.terminals);
   const activeKey = useUi((s) => (project ? s.activeTerminal[project.id] : undefined));
   const addTerminal = useUi((s) => s.addTerminal);

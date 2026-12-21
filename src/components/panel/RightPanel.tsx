@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, type CSSProperties } from "react";
 import { CodeXml, FolderTree, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal } from "lucide-react";
-import { useGit } from "../../store/git";
+import { isNotRepo, useGit, useGitProject } from "../../store/git";
 import { useUi, type PanelTab } from "../../store/ui";
-import { useActiveProject } from "../../store/workspace";
+import { useActiveRoot } from "../../store/workspace";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { IconButton } from "../ui/IconButton";
 import { ChangesView } from "./ChangesView";
@@ -22,7 +22,8 @@ const TABS: { id: PanelTab; label: string; icon: React.ReactNode }[] = [
  * running terminals keep their shell and scrollback, and slides open and closed.
  */
 export function RightPanel() {
-  const project = useActiveProject();
+  const project = useActiveRoot();
+  const noGit = isNotRepo(useGitProject(project?.id));
   const panelOpen = useUi((s) => s.panelOpen);
   const expanded = useUi((s) => s.panelExpanded);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -39,6 +40,11 @@ export function RightPanel() {
   useEffect(() => {
     if (project && panelOpen && tab === "changes") void refresh(project.id);
   }, [project, panelOpen, tab, refresh]);
+
+  // Changes needs a repository; fall back to Files when the active folder has none.
+  useEffect(() => {
+    if (noGit && tab === "changes") useUi.setState({ panelTab: "files" });
+  }, [noGit, tab]);
 
   const visible = panelOpen && project !== null;
   const style = { "--panel-w": `${width}px` } as CSSProperties;
@@ -62,6 +68,8 @@ export function RightPanel() {
                 role="tab"
                 aria-selected={tab === t.id}
                 className={`panel-tab${tab === t.id ? " is-active" : ""}`}
+                disabled={t.id === "changes" && noGit}
+                title={t.id === "changes" && noGit ? "Requires a git repository" : undefined}
                 onClick={() => openPanel(t.id)}
               >
                 {t.icon}

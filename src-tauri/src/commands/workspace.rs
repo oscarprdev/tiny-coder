@@ -1,12 +1,18 @@
+use std::path::PathBuf;
+
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
+use super::blocking;
 use crate::error::{AppError, AppResult};
-use crate::models::{Message, MessageRole, Project, ThreadStatus, ThreadSummary, Workspace};
+use crate::models::{
+    Message, MessageRole, Project, ThreadStatus, ThreadSummary, Workspace, Worktree,
+};
 use crate::services::agent::{Agent, AgentRequest};
+use crate::services::git;
 use crate::services::workspace::{new_id, now_millis};
-use crate::state::WorkspaceState;
+use crate::state::{WorkspaceState, WorktreesDir};
 
 const MAX_PROMPT_LEN: usize = 100_000;
 
@@ -26,6 +32,14 @@ pub struct SendMessageResult {
 
 #[tauri::command]
 pub async fn get_workspace(workspace: State<'_, WorkspaceState>) -> AppResult<Workspace> {
+    // Threads from before branches existed adopt their folder's current branch.
+    let pending = workspace.lock()?.folders_with_unbranched_threads();
+    for (project_id, root) in pending {
+        let branch = blocking(move || git::current_branch(&root)).await;
+        if let Ok(Some(branch)) = branch {
+            workspace.lock()?.assign_branch(&project_id, &branch)?;
+        }
+    }
     Ok(workspace.lock()?.snapshot())
 }
 
@@ -69,12 +83,96 @@ pub async fn remove_project(
     workspace.lock()?.remove_project(&project_id)
 }
 
+/// Without `branch` the thread gets a fresh one, checked out in its folder or
+/// worktree. With it, the thread joins that existing branch.
 #[tauri::command]
 pub async fn create_thread(
     project_id: String,
+    worktree_id: Option<String>,
+    branch: Option<String>,
     workspace: State<'_, WorkspaceState>,
 ) -> AppResult<ThreadSummary> {
-    workspace.lock()?.create_thread(&project_id)
+    let branch = match branch {
+        Some(branch) => Some(branch),
+        None => {
+            let root = workspace.project_root(worktree_id.as_deref().unwrap_or(&project_id))?;
+            blocking(move || git::start_thread_branch(&root)).await?
+        }
+    };
+    workspace
+        .lock()?
+        .create_thread(&project_id, worktree_id.as_deref(), branch)
+}
+
+/// Renames a branch for the whole project and its threads. Returns the new name.
+#[tauri::command]
+pub async fn rename_branch(
+    project_id: String,
+    from: String,
+    to: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<String> {
+    let root = workspace.project_root(&project_id)?;
+    let old = from.clone();
+    let name = blocking(move || git::rename_branch(&root, &old, &to)).await?;
+    workspace
+        .lock()?
+        .rename_branch_threads(&project_id, &from, &name)?;
+    Ok(name)
+}
+
+/// Deletes a branch and its threads. Fails with `needsForce` when git says the
+/// branch has unmerged commits and `force` is off.
+#[tauri::command]
+pub async fn delete_branch(
+    project_id: String,
+    branch: String,
+    force: bool,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let name = branch.clone();
+    blocking(move || git::delete_branch(&root, &name, force)).await?;
+    workspace.lock()?.forget_branch_threads(&project_id, &branch)
+}
+
+/// Adds a worktree for `name` (a branch) under `~/.tiny-coder/worktrees`.
+#[tauri::command]
+pub async fn create_worktree(
+    project_id: String,
+    name: String,
+    workspace: State<'_, WorkspaceState>,
+    dirs: State<'_, WorktreesDir>,
+) -> AppResult<Worktree> {
+    let root = {
+        let store = workspace.lock()?;
+        store.project(&project_id)?;
+        store.project_root(&project_id)?
+    };
+    let dir = dirs.0.join(&project_id);
+    let name = name.trim().to_string();
+    let branch = name.clone();
+    let path = blocking(move || git::add_worktree(&root, &dir, &branch)).await?;
+    workspace.lock()?.add_worktree(&project_id, &name, &path)
+}
+
+/// Fails with `needsForce` when the worktree has uncommitted work and `force` is off.
+#[tauri::command]
+pub async fn remove_worktree(
+    worktree_id: String,
+    force: bool,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let (root, path) = {
+        let store = workspace.lock()?;
+        let worktree = store.worktree(&worktree_id)?;
+        (
+            store.project_root(&worktree.project_id)?,
+            PathBuf::from(&worktree.path),
+        )
+    };
+    blocking(move || git::remove_worktree(&root, &path, force)).await?;
+    workspace.lock()?.forget_worktree(&worktree_id)
 }
 
 #[tauri::command]

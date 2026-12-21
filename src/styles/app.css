@@ -294,7 +294,7 @@ kbd {
   height: 22px;
   border-radius: 5px;
 }
-.icon-btn:hover:not(:disabled) {
+.icon-btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -302,7 +302,8 @@ kbd {
   background: var(--bg-active);
   color: var(--text);
 }
-.icon-btn:disabled {
+.icon-btn:disabled,
+.icon-btn[aria-disabled="true"] {
   opacity: 0.4;
 }
 
@@ -331,6 +332,13 @@ kbd {
 }
 .btn-primary kbd {
   color: #555;
+}
+.btn-primary.btn-danger {
+  background: var(--del-bar);
+  color: #fff;
+}
+.btn-primary.btn-danger:hover {
+  background: #e5534b;
 }
 
 /* ---------- Sidebar ---------- */
@@ -421,7 +429,8 @@ kbd {
   align-items: center;
   gap: 9px;
   height: 34px;
-  padding: 0 8px 0 10px;
+  /* --depth is the nesting level: project 0, worktree and its branches 1, 2. */
+  padding: 0 8px 0 calc(10px + var(--depth, 0) * 16px);
   border-radius: var(--radius);
   color: var(--text);
   font-size: 13.5px;
@@ -444,8 +453,21 @@ kbd {
   color: var(--text-3);
   font-size: 13px;
 }
+/* A thread's label lines up with the label of the row it hangs under. */
 .thread-row {
-  padding-left: 35px;
+  padding-left: calc(35px + var(--depth, 0) * 16px);
+}
+.branch-row {
+  height: 30px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.head-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--add-bar);
 }
 .thread-row.is-done .row-label {
   color: var(--text-2);
@@ -476,7 +498,7 @@ kbd {
   transition: max-width var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
 }
 .sidebar-row:hover .row-actions {
-  max-width: 60px;
+  max-width: 90px;
   opacity: 1;
   pointer-events: auto;
 }
@@ -642,6 +664,26 @@ kbd {
 .composer-wrap {
   flex: none;
   padding: 0 40px 16px;
+}
+.branch-banner {
+  max-width: 780px;
+  margin: 0 auto 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 5px 5px 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.branch-banner b {
+  color: var(--text);
+  font-weight: 500;
+}
+.branch-banner .btn {
+  margin-left: auto;
 }
 .composer {
   max-width: 780px;
@@ -1353,7 +1395,18 @@ button.crumb:hover {
   font-weight: 600;
 }
 
-.dialog input {
+.dialog-body {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.dialog-body code {
+  color: var(--text);
+}
+
+.dialog input,
+.dialog textarea {
   height: 32px;
   padding: 0 8px;
   background: var(--bg-input);
@@ -1364,7 +1417,16 @@ button.crumb:hover {
   user-select: text;
 }
 
-.dialog input:focus {
+.dialog textarea {
+  height: auto;
+  min-height: 72px;
+  padding: 7px 8px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.dialog input:focus,
+.dialog textarea:focus {
   border-color: var(--border-strong);
 }
 

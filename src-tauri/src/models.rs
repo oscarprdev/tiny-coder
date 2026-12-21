@@ -12,6 +12,20 @@ pub struct Project {
     pub added_at: i64,
 }
 
+/// A git worktree of a project, checked out under `~/.tiny-coder/worktrees`.
+/// Its id resolves to its folder just like a project id does.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Worktree {
+    pub id: String,
+    pub project_id: String,
+    /// The branch it was created for, shown in the sidebar.
+    pub name: String,
+    /// Absolute, canonical path. Shown in the UI; never accepted back from the webview.
+    pub path: String,
+    pub created_at: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ThreadStatus {
@@ -46,6 +60,12 @@ pub struct Thread {
     pub status: ThreadStatus,
     pub created_at: i64,
     pub updated_at: i64,
+    /// The branch the thread works on. `None` outside a git repo or on a detached HEAD.
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// `None` when the thread lives in the project folder itself.
+    #[serde(default)]
+    pub worktree_id: Option<String>,
     #[serde(default)]
     pub messages: Vec<Message>,
 }
@@ -60,6 +80,8 @@ pub struct ThreadSummary {
     pub status: ThreadStatus,
     pub created_at: i64,
     pub updated_at: i64,
+    pub branch: Option<String>,
+    pub worktree_id: Option<String>,
     pub message_count: usize,
 }
 
@@ -72,6 +94,8 @@ impl From<&Thread> for ThreadSummary {
             status: t.status,
             created_at: t.created_at,
             updated_at: t.updated_at,
+            branch: t.branch.clone(),
+            worktree_id: t.worktree_id.clone(),
             message_count: t.messages.len(),
         }
     }
@@ -81,6 +105,7 @@ impl From<&Thread> for ThreadSummary {
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
     pub projects: Vec<Project>,
+    pub worktrees: Vec<Worktree>,
     pub threads: Vec<ThreadSummary>,
 }
 
@@ -93,6 +118,8 @@ pub struct GitOverview {
     pub branch: Option<String>,
     pub branches: Vec<String>,
     pub head_short: Option<String>,
+    /// Origin's default branch, else `main` or `master`. Prefills the rebase target.
+    pub default_branch: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

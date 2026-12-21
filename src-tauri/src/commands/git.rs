@@ -1,18 +1,10 @@
 use tauri::State;
 
-use crate::error::{AppError, AppResult};
+use super::blocking;
+use crate::error::AppResult;
 use crate::models::{FileDiff, GitOverview};
 use crate::services::git;
 use crate::state::WorkspaceState;
-
-/// Runs blocking git work off the async runtime threads.
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> AppResult<T> + Send + 'static,
-) -> AppResult<T> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(AppError::internal)?
-}
 
 #[tauri::command]
 pub async fn git_overview(
@@ -50,6 +42,51 @@ pub async fn git_create_branch(
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
     blocking(move || git::create_branch(&root, &name)).await
+}
+
+// Commit, pull, push and rebase act on the checked-out branch; `branch` is the one
+// the UI showed, and the call fails if the checkout moved to another since.
+
+#[tauri::command]
+pub async fn git_commit(
+    project_id: String,
+    branch: String,
+    message: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::commit(&root, &branch, &message)).await
+}
+
+#[tauri::command]
+pub async fn git_pull(
+    project_id: String,
+    branch: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::pull(&root, &branch)).await
+}
+
+#[tauri::command]
+pub async fn git_push(
+    project_id: String,
+    branch: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::push(&root, &branch)).await
+}
+
+#[tauri::command]
+pub async fn git_rebase(
+    project_id: String,
+    branch: String,
+    onto: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::rebase(&root, &branch, &onto)).await
 }
 
 #[tauri::command]

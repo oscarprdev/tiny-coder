@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { GitCompareArrows, RefreshCw } from "lucide-react";
-import type { Project } from "../../lib/types";
+import type { Root } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
 import { IconButton } from "../ui/IconButton";
 import { BranchMenu } from "./BranchMenu";
 import { DiffFile } from "./DiffFile";
 
-export function ChangesView({ project }: { project: Project }) {
+export function ChangesView({ project }: { project: Root }) {
   const git = useGitProject(project.id);
   const refresh = useGit((s) => s.refresh);
   const [viewed, setViewed] = useState<Record<string, boolean>>({});

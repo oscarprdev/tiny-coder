@@ -15,6 +15,7 @@ import type {
   ThreadStatus,
   ThreadSummary,
   Workspace,
+  Worktree,
 } from "./types";
 
 // Workspace
@@ -23,8 +24,25 @@ export const getAgentInfo = () => call<AgentInfo>("get_agent_info");
 export const openProject = () => call<Project | null>("open_project");
 export const removeProject = (projectId: string) => call<void>("remove_project", { projectId });
 
+// Worktrees
+export const createWorktree = (projectId: string, name: string) =>
+  call<Worktree>("create_worktree", { projectId, name });
+/** Rejects with kind `needsForce` when the worktree has uncommitted work and `force` is off. */
+export const removeWorktree = (worktreeId: string, force: boolean) =>
+  call<void>("remove_worktree", { worktreeId, force });
+
+// Branches (shared by a project's folder and worktrees, so these take the project id)
+/** Resolves to the new name. Threads on the branch follow it. */
+export const renameBranch = (projectId: string, from: string, to: string) =>
+  call<string>("rename_branch", { projectId, from, to });
+/** Also deletes the branch's threads. Rejects with kind `needsForce` for unmerged commits when `force` is off. */
+export const deleteBranch = (projectId: string, branch: string, force: boolean) =>
+  call<void>("delete_branch", { projectId, branch, force });
+
 // Threads
-export const createThread = (projectId: string) => call<ThreadSummary>("create_thread", { projectId });
+/** Without `branch`, the thread gets a fresh branch checked out in its folder or worktree. */
+export const createThread = (projectId: string, worktreeId: string | null, branch: string | null) =>
+  call<ThreadSummary>("create_thread", { projectId, worktreeId, branch });
 export const renameThread = (threadId: string, title: string) =>
   call<ThreadSummary>("rename_thread", { threadId, title });
 export const setThreadStatus = (threadId: string, status: ThreadStatus) =>
@@ -41,6 +59,13 @@ export const gitSwitchBranch = (projectId: string, branch: string) =>
   call<void>("git_switch_branch", { projectId, branch });
 export const gitCreateBranch = (projectId: string, name: string) =>
   call<void>("git_create_branch", { projectId, name });
+// Commit, pull, push and rebase act on the checked-out branch and fail if `branch` is not it.
+export const gitCommit = (projectId: string, branch: string, message: string) =>
+  call<void>("git_commit", { projectId, branch, message });
+export const gitPull = (projectId: string, branch: string) => call<void>("git_pull", { projectId, branch });
+export const gitPush = (projectId: string, branch: string) => call<void>("git_push", { projectId, branch });
+export const gitRebase = (projectId: string, branch: string, onto: string) =>
+  call<void>("git_rebase", { projectId, branch, onto });
 export const gitDiscardFile = (projectId: string, path: string) =>
   call<void>("git_discard_file", { projectId, path });
 

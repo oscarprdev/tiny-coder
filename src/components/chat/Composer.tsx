@@ -3,6 +3,7 @@ import { ArrowUp, Asterisk, Plus } from "lucide-react";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { useTooltip } from "../ui/Tooltip";
+import { BranchBanner, useBranchGate } from "./BranchBanner";
 
 const MAX_HEIGHT = 240;
 
@@ -11,6 +12,7 @@ export function Composer() {
   const agentName = useWorkspace((s) => s.agentName);
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const sendMessage = useWorkspace((s) => s.sendMessage);
+  const gate = useBranchGate();
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
   const sendTip = useTooltip("Send", "↩");
@@ -29,7 +31,7 @@ export function Composer() {
     ref.current?.focus();
   }, [thread?.id]);
 
-  const canSend = text.trim().length > 0 && !sending;
+  const canSend = text.trim().length > 0 && !sending && gate.state === "ok";
 
   const submit = async () => {
     if (!canSend) return;
@@ -41,6 +43,7 @@ export function Composer() {
 
   return (
     <div className="composer-wrap">
+      <BranchBanner gate={gate} />
       <form
         className="composer"
         onSubmit={(e) => {
