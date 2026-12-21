@@ -515,7 +515,8 @@ pub async fn summarize_thread(
         &divider.id,
         SUMMARIZED,
         reply.messages,
-        reply.session_id,
+        // A stopped or failed run has a session too, but no summary.
+        reply.session_id.filter(|_| reply.completed),
     )
 }
 

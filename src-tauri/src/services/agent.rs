@@ -9,8 +9,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::error::AppResult;
-use crate::models::{Message, MessageRole, Project, Provider, Thread, ToolStep, TurnEvent};
-use crate::services::claude::{ClaudeCli, Permission, TurnConfig, TurnError, TurnOutput};
+use crate::models::{
+    Message, MessageRole, Project, Provider, StepKind, SubTask, Thread, ToolStep, TurnEvent,
+};
+use crate::services::claude::{ClaudeCli, Permission, TurnConfig, TurnEnd, TurnError};
 use crate::services::grok::GrokCli;
 use crate::services::workspace::{new_id, now_millis};
 
@@ -38,8 +40,11 @@ pub struct AgentRequest<'a> {
 /// What a turn produced.
 pub struct AgentReply {
     pub messages: Vec<Message>,
-    /// The agent's conversation id, to resume the thread's context next turn.
+    /// The agent's conversation id, to resume the thread's context next turn. Set for a turn
+    /// that was stopped or failed too, when the agent got that far.
     pub session_id: Option<String>,
+    /// The agent ended the turn itself: it was not stopped and did not fail.
+    pub completed: bool,
 }
 
 pub trait AgentProvider: Send + Sync {
@@ -77,6 +82,15 @@ fn step_message(step: ToolStep) -> Message {
     }
 }
 
+/// The step that carries the turn's checklist, which no tool call stands for.
+fn tasks_step(tasks: Vec<SubTask>) -> ToolStep {
+    ToolStep {
+        output: Some(String::new()),
+        tasks: Some(tasks),
+        ..ToolStep::new("tasks".into(), StepKind::Other, "Tasks".into(), String::new())
+    }
+}
+
 /// What a turn did so far, in order: the text blocks and steps become the turn's messages,
 /// and the text still being written is kept in case the turn fails halfway.
 #[derive(Default)]
@@ -86,6 +100,15 @@ struct TurnLog {
 }
 
 impl TurnLog {
+    /// The step of a tool call. Looks from the end: results come soon after their call.
+    fn step(&mut self, id: &str) -> Option<&mut ToolStep> {
+        self.messages
+            .iter_mut()
+            .rev()
+            .filter_map(|m| m.step.as_mut())
+            .find(|s| s.id == id)
+    }
+
     fn record(&mut self, event: &TurnEvent) {
         match event {
             TurnEvent::Delta { text } => self.draft.push_str(text),
@@ -101,13 +124,7 @@ impl TurnLog {
                 is_error,
                 duration_ms,
             } => {
-                let step = self
-                    .messages
-                    .iter_mut()
-                    .rev()
-                    .filter_map(|m| m.step.as_mut())
-                    .find(|s| &s.id == id);
-                if let Some(step) = step {
+                if let Some(step) = self.step(id) {
                     step.output = Some(output.clone());
                     step.is_error = *is_error;
                     if duration_ms.is_some() {
@@ -115,6 +132,20 @@ impl TurnLog {
                     }
                 }
             }
+            TurnEvent::StepProgress { id, progress } => {
+                if let Some(step) = self.step(id) {
+                    step.progress = Some(*progress);
+                }
+            }
+            // One checklist per turn, where the agent first wrote it.
+            TurnEvent::Tasks { tasks } => {
+                let step = tasks_step(tasks.clone());
+                match self.step(&step.id) {
+                    Some(old) => *old = step,
+                    None => self.messages.push(step_message(step)),
+                }
+            }
+            TurnEvent::Notice { .. } => {}
         }
     }
 }
@@ -137,6 +168,7 @@ impl AgentProvider for OfflineAgent {
         Ok(AgentReply {
             messages: vec![assistant_message(text)],
             session_id: None,
+            completed: true,
         })
     }
 }
@@ -160,7 +192,7 @@ impl AgentProvider for ClaudeCodeAgent {
     ) -> AppResult<AgentReply> {
         let started = Instant::now();
         let mut log = TurnLog::default();
-        let result = self.cli.run_turn(
+        let end = self.cli.run_turn(
             request.cwd,
             TurnConfig {
                 model: request.model,
@@ -176,7 +208,7 @@ impl AgentProvider for ClaudeCodeAgent {
                 on_event(event);
             },
         );
-        Ok(reply_from(result, log, started, "Claude Code", describe_error))
+        Ok(reply_from(end, log, started, "Claude Code", describe_error))
     }
 }
 
@@ -199,7 +231,7 @@ impl AgentProvider for GrokAgent {
     ) -> AppResult<AgentReply> {
         let started = Instant::now();
         let mut log = TurnLog::default();
-        let result = self.cli.run_turn(
+        let end = self.cli.run_turn(
             request.cwd,
             TurnConfig {
                 model: request.model,
@@ -215,7 +247,7 @@ impl AgentProvider for GrokAgent {
                 on_event(event);
             },
         );
-        Ok(reply_from(result, log, started, "Grok", describe_grok_error))
+        Ok(reply_from(end, log, started, "Grok", describe_grok_error))
     }
 }
 
@@ -223,7 +255,7 @@ impl AgentProvider for GrokAgent {
 /// went through, then its answer. `name` is the agent's name, for the reply when it wrote
 /// nothing. The last message carries how long the turn ran.
 fn reply_from(
-    result: Result<TurnOutput, TurnError>,
+    end: TurnEnd,
     log: TurnLog,
     started: Instant,
     name: &str,
@@ -234,8 +266,8 @@ fn reply_from(
         draft,
     } = log;
     let draft = draft.trim();
-    let mut session_id = None;
-    match result {
+    let completed = end.answer.is_ok();
+    match end.answer {
         // Keep what was written, then say the turn was stopped.
         Err(TurnError::Cancelled) => {
             if !draft.is_empty() {
@@ -243,24 +275,25 @@ fn reply_from(
             }
             messages.push(message(MessageRole::Activity, "Stopped".into()));
         }
-        Ok(out) => {
-            let text = if out.text.is_empty() {
-                format!("{name} returned no text.")
-            } else {
-                out.text
-            };
+        Ok(text) => match messages.last_mut() {
             // The last text block is already the answer: keep one copy.
-            match messages.last_mut() {
-                Some(last) if last.role == MessageRole::Assistant => last.text = text,
-                _ => messages.push(assistant_message(text)),
+            Some(last) if last.role == MessageRole::Assistant => {
+                if !text.is_empty() {
+                    last.text = text;
+                }
             }
-            session_id = out.session_id;
-        }
-        Err(_) if !draft.is_empty() || !messages.is_empty() => {
+            _ if text.is_empty() => {
+                messages.push(assistant_message(format!("{name} returned no text.")))
+            }
+            _ => messages.push(assistant_message(text)),
+        },
+        // Keep what was written, then say why there is no more.
+        Err(e) if !draft.is_empty() || !messages.is_empty() => {
             if !draft.is_empty() {
                 messages.push(assistant_message(draft.to_string()));
             }
-            messages.push(message(MessageRole::Activity, "Interrupted".into()));
+            let note = format!("Interrupted. {}", describe(&e));
+            messages.push(message(MessageRole::Activity, note));
         }
         Err(e) => messages.push(assistant_message(describe(&e))),
     }
@@ -269,7 +302,8 @@ fn reply_from(
     }
     AgentReply {
         messages,
-        session_id,
+        session_id: end.session_id,
+        completed,
     }
 }
 

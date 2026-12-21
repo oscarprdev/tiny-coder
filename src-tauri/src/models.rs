@@ -90,6 +90,58 @@ pub struct ToolStep {
     /// A second piece of context: a command's description, a sub-agent's type, where a search looked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// How much a sub-agent has done, updated while it works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<StepProgress>,
+    /// The agent's checklist. Set only on the turn's one checklist step, which has no tool call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tasks: Option<Vec<SubTask>>,
+}
+
+impl ToolStep {
+    /// A step that just started and has nothing to show yet but its name and target.
+    pub fn new(id: String, kind: StepKind, name: String, target: String) -> Self {
+        ToolStep {
+            id,
+            kind,
+            name,
+            target,
+            old_text: None,
+            new_text: None,
+            output: None,
+            is_error: false,
+            duration_ms: None,
+            parent_id: None,
+            detail: None,
+            progress: None,
+            tasks: None,
+        }
+    }
+}
+
+/// How much a sub-agent has done so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepProgress {
+    pub tool_uses: u64,
+    pub tokens: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubTaskStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+/// One line of the agent's checklist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubTask {
+    pub id: String,
+    pub title: String,
+    pub status: SubTaskStatus,
 }
 
 /// Code the user selected and sent with a message: a file and a span of lines.
@@ -149,6 +201,12 @@ pub enum TurnEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         duration_ms: Option<u64>,
     },
+    /// How much a sub-agent has done so far.
+    StepProgress { id: String, progress: StepProgress },
+    /// The agent's checklist changed; this is all of it.
+    Tasks { tasks: Vec<SubTask> },
+    /// Why nothing is coming right now (a retry, a context summary). Never saved.
+    Notice { text: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
