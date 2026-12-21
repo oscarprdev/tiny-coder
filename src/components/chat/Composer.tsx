@@ -13,6 +13,8 @@ import { ReferenceChip } from "./ReferenceChip";
 import { useTooltip } from "../ui/Tooltip";
 
 const MAX_HEIGHT = 240;
+/** Height of the textarea with one line of text; taller content means the text outgrew its row. */
+const ONE_LINE_HEIGHT = 30;
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
 
@@ -26,6 +28,8 @@ export function Composer() {
   const setReferences = useReferences((s) => s.set);
   const removeReference = useReferences((s) => s.remove);
   const focusSeq = useReferences((s) => s.focusSeq);
+  /** Controls below the text instead of beside it. Set when the text outgrows one line, cleared when it is empty. */
+  const [stacked, setStacked] = useState(false);
   const menu = useMenuAnchor();
   const ref = useRef<HTMLTextAreaElement>(null);
   const sendTip = useTooltip("Send", "↩");
@@ -35,10 +39,12 @@ export function Composer() {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
+    if (!text) setStacked(false);
+    else if (!stacked && el.scrollHeight > ONE_LINE_HEIGHT) setStacked(true);
     const next = Math.min(el.scrollHeight, MAX_HEIGHT);
     el.style.height = `${next}px`;
     el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
-  }, [text]);
+  }, [text, stacked]);
 
   useLayoutEffect(() => {
     ref.current?.focus();
@@ -77,7 +83,7 @@ export function Composer() {
   return (
     <div className="composer-wrap">
       <form
-        className="composer"
+        className={`composer${stacked ? " is-stacked" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();

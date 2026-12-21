@@ -1030,18 +1030,33 @@ kbd {
   max-width: 780px;
   margin: 0 auto;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 8px 8px 16px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 7px 7px 7px 8px;
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 16px;
   transition: border-color var(--t-fast) var(--ease);
 }
+/* Once the text outgrows one line (and until it is empty again) the controls drop below it. */
+.composer.is-stacked {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+  padding: 12px 8px 8px 16px;
+}
 .composer-chips {
+  order: -1;
+  flex: 0 0 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  padding: 2px 4px 2px;
+}
+.composer.is-stacked .composer-chips {
+  flex: none;
   padding: 0 8px 2px 0;
 }
 /* A file and line span: the link blue on its tinted background. */
@@ -1063,15 +1078,32 @@ kbd {
 .ref-chip.is-removable {
   padding-right: 2px;
 }
+/* One row: the bar's children join the composer's row, around the text. */
 .composer-bar {
+  display: contents;
+}
+.composer-bar > .icon-btn {
+  order: 0;
+  flex: none;
+}
+.composer-bar > .flex-1 {
+  display: none;
+}
+.composer-bar > .composer-meta {
+  order: 2;
+}
+.composer-bar > .send-btn {
+  order: 3;
+}
+.composer.is-stacked .composer-bar {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   margin-left: -8px;
 }
-.composer-bar > .icon-btn {
-  flex: none;
+.composer.is-stacked .composer-bar > .flex-1 {
+  display: block;
 }
 .attach-chip {
   display: inline-flex;
@@ -1088,10 +1120,9 @@ kbd {
   border-color: var(--border-strong);
 }
 .composer textarea {
-  flex: none;
-  width: 100%;
+  order: 1;
+  flex: 1;
   min-width: 0;
-  padding-right: 8px;
   resize: none;
   border: 0;
   outline: none;
@@ -1104,6 +1135,11 @@ kbd {
   overflow-y: hidden;
   -webkit-user-select: text;
   user-select: text;
+}
+.composer.is-stacked textarea {
+  flex: none;
+  width: 100%;
+  padding-right: 8px;
 }
 .composer textarea::placeholder {
   color: var(--text-3);
