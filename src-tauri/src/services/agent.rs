@@ -21,6 +21,8 @@ pub struct AgentRequest<'a> {
     pub prompt: &'a str,
     /// Model alias, already validated against the catalog.
     pub model: &'a str,
+    /// Effort level, already validated.
+    pub effort: &'a str,
 }
 
 /// What a turn produced.
@@ -98,6 +100,7 @@ impl AgentProvider for ClaudeCodeAgent {
         let result = self.cli.run_turn(
             request.cwd,
             request.model,
+            request.effort,
             request.thread.session_id.as_deref(),
             request.prompt,
             &mut |event| {

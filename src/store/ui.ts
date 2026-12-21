@@ -5,6 +5,8 @@ export type PanelTab = "changes" | "files" | "terminal";
 
 export type SettingsSection = "account" | "ai";
 
+import { DEFAULT_EFFORT } from "../lib/effort";
+
 export const DEFAULT_MODEL = "sonnet";
 const RECENT_MODELS_MAX = 3;
 
@@ -42,6 +44,8 @@ interface UiState {
   recentModels: string[];
   /** The last model picked or used; new threads start with it. */
   lastModel: string;
+  /** The last effort level picked or used; new threads start with it. */
+  lastEffort: string;
 
   toggleSidebar: () => void;
   togglePanel: () => void;
@@ -63,6 +67,7 @@ interface UiState {
   closeSettings: () => void;
   setSettingsSection: (section: SettingsSection) => void;
   touchModel: (model: string) => void;
+  touchEffort: (effort: string) => void;
   forgetFile: (projectId: string, path: string) => void;
   renameFile: (projectId: string, from: string, to: string) => void;
   toggleFilesTree: () => void;
@@ -95,6 +100,7 @@ export const useUi = create<UiState>()(
       settings: null,
       recentModels: [DEFAULT_MODEL],
       lastModel: DEFAULT_MODEL,
+      lastEffort: DEFAULT_EFFORT,
 
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
@@ -161,6 +167,7 @@ export const useUi = create<UiState>()(
           lastModel: model,
           recentModels: [model, ...s.recentModels.filter((m) => m !== model)].slice(0, RECENT_MODELS_MAX),
         })),
+      touchEffort: (effort) => set({ lastEffort: effort }),
       forgetFile: (projectId, path) =>
         set((s) => ({
           recentFiles: {
@@ -193,6 +200,7 @@ export const useUi = create<UiState>()(
         filesTreeOpen: s.filesTreeOpen,
         recentModels: s.recentModels,
         lastModel: s.lastModel,
+        lastEffort: s.lastEffort,
       }),
       migrate: (persisted) => {
         const { panelOpen: _open, panelExpanded: _expanded, ...rest } = (persisted ?? {}) as Record<string, unknown>;

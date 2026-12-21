@@ -33,6 +33,8 @@ export interface ThreadSummary {
   messageCount: number;
   /** Model alias chosen for this thread, if any. */
   model: string | null;
+  /** Effort level chosen for this thread, if any. */
+  effort: string | null;
 }
 
 export interface Workspace {

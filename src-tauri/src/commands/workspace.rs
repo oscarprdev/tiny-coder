@@ -11,7 +11,7 @@ use crate::models::{
     Message, MessageRole, Project, ThreadStatus, ThreadSummary, TurnEvent, Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentRequest};
-use crate::services::claude::is_known_model;
+use crate::services::claude::{is_known_effort, is_known_model};
 use crate::services::git;
 use crate::services::workspace::{new_id, now_millis};
 use crate::state::{WorkspaceState, WorktreesDir};
@@ -184,6 +184,24 @@ pub async fn set_thread_model(
     workspace.lock()?.set_thread_model(&thread_id, &model)
 }
 
+#[tauri::command]
+pub async fn set_thread_effort(
+    thread_id: String,
+    effort: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<ThreadSummary> {
+    check_effort(&effort)?;
+    workspace.lock()?.set_thread_effort(&thread_id, &effort)
+}
+
+fn check_effort(effort: &str) -> AppResult<()> {
+    if is_known_effort(effort) {
+        Ok(())
+    } else {
+        Err(AppError::InvalidInput("Unknown effort level".into()))
+    }
+}
+
 fn check_model(model: &str) -> AppResult<()> {
     if is_known_model(model) {
         Ok(())
@@ -200,11 +218,13 @@ pub async fn send_message(
     thread_id: String,
     text: String,
     model: String,
+    effort: String,
     on_event: Channel<TurnEvent>,
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
 ) -> AppResult<SendMessageResult> {
     check_model(&model)?;
+    check_effort(&effort)?;
     let text = text.trim().to_string();
     if text.is_empty() {
         return Err(AppError::InvalidInput("Write a message first".into()));
@@ -232,11 +252,12 @@ pub async fn send_message(
     };
     workspace
         .lock()?
-        .append_messages(&thread_id, vec![user_message.clone()], &model, None)?;
+        .append_messages(&thread_id, vec![user_message.clone()], &model, &effort, None)?;
     // The agent can run for minutes; keep it off the async runtime.
     let provider = agent.0.clone();
     let prompt = user_message.text.clone();
     let turn_model = model.clone();
+    let turn_effort = effort.clone();
     let reply = tauri::async_runtime::spawn_blocking(move || {
         provider.respond(
             AgentRequest {
@@ -245,6 +266,7 @@ pub async fn send_message(
                 thread: &thread,
                 prompt: &prompt,
                 model: &turn_model,
+                effort: &turn_effort,
             },
             // A closed channel only means nobody is watching; the turn still finishes.
             &mut |event| {
@@ -259,6 +281,7 @@ pub async fn send_message(
         &thread_id,
         reply.messages.clone(),
         &model,
+        &effort,
         reply.session_id,
     )?;
     let mut messages = vec![user_message];

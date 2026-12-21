@@ -919,6 +919,12 @@ kbd {
 .model-trigger.is-open {
   background: var(--bg-hover);
 }
+.composer-effort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
 .model-scroll {
   height: 244px;
   overflow-y: auto;

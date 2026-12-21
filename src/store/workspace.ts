@@ -45,6 +45,7 @@ interface WorkspaceState {
   setThreadStatus: (threadId: string, status: ThreadStatus) => Promise<void>;
   deleteThread: (threadId: string) => Promise<void>;
   setThreadModel: (threadId: string, model: string) => Promise<void>;
+  setThreadEffort: (threadId: string, effort: string) => Promise<void>;
   sendMessage: (text: string) => Promise<boolean>;
 }
 
@@ -349,6 +350,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  setThreadEffort: async (threadId, effort) => {
+    try {
+      const thread = await api.setThreadEffort(threadId, effort);
+      set((s) => ({ threads: upsertThread(s.threads, thread) }));
+    } catch (e) {
+      reportError(e);
+    }
+  },
+
   sendMessage: async (text) => {
     let threadId = get().activeThreadId;
     if (!threadId) {
@@ -357,7 +367,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       threadId = created.id;
     }
     const id = threadId;
-    const model = get().threads.find((t) => t.id === id)?.model ?? useUi.getState().lastModel;
+    const thread = get().threads.find((t) => t.id === id);
+    const model = thread?.model ?? useUi.getState().lastModel;
+    const effort = thread?.effort ?? useUi.getState().lastEffort;
     // Show the message at once; the saved copy replaces it when the turn ends.
     const known = get().messages[id]?.length ?? 0;
     const pending: Message = { id: `pending-${Date.now()}`, role: "user", text: text.trim(), createdAt: Date.now() };
@@ -367,7 +379,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), pending] },
     }));
     try {
-      const result = await api.sendMessage(id, text, model, (event) => {
+      const result = await api.sendMessage(id, text, model, effort, (event) => {
         if (!get().sending[id]) return; // arrived after the turn ended
         set((s) => {
           const draft = s.drafts[id] ?? "";

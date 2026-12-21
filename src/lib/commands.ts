@@ -55,11 +55,19 @@ export const deleteThread = (threadId: string) => call<void>("delete_thread", { 
 export const getThreadMessages = (threadId: string) => call<Message[]>("get_thread_messages", { threadId });
 export const setThreadModel = (threadId: string, model: string) =>
   call<ThreadSummary>("set_thread_model", { threadId, model });
+export const setThreadEffort = (threadId: string, effort: string) =>
+  call<ThreadSummary>("set_thread_effort", { threadId, effort });
 /** Saves the message, then runs the turn; `onEvent` gets the reply text while it is written. */
-export const sendMessage = (threadId: string, text: string, model: string, onEvent: (event: TurnEvent) => void) => {
+export const sendMessage = (
+  threadId: string,
+  text: string,
+  model: string,
+  effort: string,
+  onEvent: (event: TurnEvent) => void,
+) => {
   const events = new Channel<TurnEvent>();
   events.onmessage = onEvent;
-  return call<SendMessageResult>("send_message", { threadId, text, model, onEvent: events });
+  return call<SendMessageResult>("send_message", { threadId, text, model, effort, onEvent: events });
 };
 
 // Profile

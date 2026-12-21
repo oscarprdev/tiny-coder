@@ -17,6 +17,9 @@ const MODELS: &[(&str, &str)] = &[
     ("haiku", "Claude Haiku 4.5"),
 ];
 
+/// Effort levels `claude --effort` accepts, lowest first.
+const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 const TURN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
@@ -32,6 +35,10 @@ pub fn models() -> Vec<ModelInfo> {
 
 pub fn is_known_model(id: &str) -> bool {
     MODELS.iter().any(|(known, _)| *known == id)
+}
+
+pub fn is_known_effort(level: &str) -> bool {
+    EFFORTS.contains(&level)
 }
 
 /// What one turn produced.
@@ -91,16 +98,17 @@ impl ClaudeCli {
         &self,
         cwd: &Path,
         model: &str,
+        effort: &str,
         session_id: Option<&str>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> Result<TurnOutput, TurnError> {
         let bin = self.locate().ok_or(TurnError::NotInstalled)?;
-        let first = self.run_once(&bin, cwd, model, session_id, prompt, &mut *on_event);
+        let first = self.run_once(&bin, cwd, model, effort, session_id, prompt, &mut *on_event);
         // A deleted or unknown session cannot be resumed; start a fresh one instead.
         if let (Some(_), Err(TurnError::Failed(msg))) = (session_id, &first) {
             if msg.to_lowercase().contains("no conversation found") {
-                return self.run_once(&bin, cwd, model, None, prompt, on_event);
+                return self.run_once(&bin, cwd, model, effort, None, prompt, on_event);
             }
         }
         first
@@ -111,6 +119,7 @@ impl ClaudeCli {
         bin: &Path,
         cwd: &Path,
         model: &str,
+        effort: &str,
         session_id: Option<&str>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
@@ -124,6 +133,8 @@ impl ClaudeCli {
             "--include-partial-messages",
             "--model",
             model,
+            "--effort",
+            effort,
             "--permission-mode",
             "acceptEdits",
         ]);

@@ -80,6 +80,9 @@ pub struct Thread {
     /// Model alias chosen for this thread; `None` until the user picks or sends.
     #[serde(default)]
     pub model: Option<String>,
+    /// Effort level chosen for this thread; `None` until the user picks or sends.
+    #[serde(default)]
+    pub effort: Option<String>,
     /// The agent's conversation id, used to resume the thread's context.
     #[serde(default)]
     pub session_id: Option<String>,
@@ -124,6 +127,7 @@ pub struct ThreadSummary {
     pub worktree_id: Option<String>,
     pub message_count: usize,
     pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl From<&Thread> for ThreadSummary {
@@ -138,6 +142,7 @@ impl From<&Thread> for ThreadSummary {
             worktree_id: t.worktree_id.clone(),
             message_count: t.messages.len(),
             model: t.model.clone(),
+            effort: t.effort.clone(),
         }
     }
 }

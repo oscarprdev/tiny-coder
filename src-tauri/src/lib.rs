@@ -56,6 +56,7 @@ pub fn run() {
             commands::workspace::delete_thread,
             commands::workspace::get_thread_messages,
             commands::workspace::set_thread_model,
+            commands::workspace::set_thread_effort,
             commands::workspace::send_message,
             commands::ai::list_models,
             commands::ai::get_claude_status,

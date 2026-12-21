@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Plus } from "lucide-react";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
+import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
 import { useTooltip } from "../ui/Tooltip";
 
@@ -66,7 +67,7 @@ export function Composer() {
         />
         <div className="composer-meta">
           <ModelPicker />
-          <span className="text-3">High</span>
+          <EffortPicker />
         </div>
         <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>
           <ArrowUp size={15} strokeWidth={2.5} />
