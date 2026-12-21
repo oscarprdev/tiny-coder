@@ -26,6 +26,8 @@ interface WorkspaceState {
   expanded: Record<string, boolean>;
   messages: Record<string, Message[]>;
   sending: Record<string, boolean>;
+  /** The reply being written, per thread with a turn running. Saved as a message when the turn ends. */
+  drafts: Record<string, string>;
 
   load: () => Promise<void>;
   openProject: () => Promise<void>;
@@ -56,6 +58,12 @@ function rememberSelection(projectId: string | null, worktreeId: string | null, 
 function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
   const exists = threads.some((t) => t.id === thread.id);
   return exists ? threads.map((t) => (t.id === thread.id ? thread : t)) : [...threads, thread];
+}
+
+/** The turn of a thread is over: it is no longer sending and its draft is gone. */
+function turnEnded(s: WorkspaceState, threadId: string) {
+  const { [threadId]: _draft, ...drafts } = s.drafts;
+  return { sending: { ...s.sending, [threadId]: false }, drafts };
 }
 
 /** Key of a branch group in `expanded`. */
@@ -99,6 +107,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   expanded: {},
   messages: {},
   sending: {},
+  drafts: {},
 
   load: async () => {
     try {
@@ -381,20 +390,43 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const id = threadId;
     const model = get().threads.find((t) => t.id === id)?.model ?? useUi.getState().lastModel;
-    set((s) => ({ sending: { ...s.sending, [id]: true } }));
+    // Show the message at once; the saved copy replaces it when the turn ends.
+    const known = get().messages[id]?.length ?? 0;
+    const pending: Message = { id: `pending-${Date.now()}`, role: "user", text: text.trim(), createdAt: Date.now() };
+    set((s) => ({
+      sending: { ...s.sending, [id]: true },
+      drafts: { ...s.drafts, [id]: "" },
+      messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), pending] },
+    }));
     try {
-      const result = await api.sendMessage(id, text, model);
+      const result = await api.sendMessage(id, text, model, (event) => {
+        if (!get().sending[id]) return; // arrived after the turn ended
+        set((s) => {
+          const draft = s.drafts[id] ?? "";
+          const next = event.kind === "reset" ? "" : draft ? draft + event.text : event.text.trimStart();
+          return { drafts: { ...s.drafts, [id]: next } };
+        });
+      });
       useUi.getState().touchModel(model);
       set((s) => ({
+        ...turnEnded(s, id),
         threads: upsertThread(s.threads, result.thread),
-        messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...result.messages] },
+        messages: {
+          ...s.messages,
+          [id]: [...(s.messages[id] ?? []).filter((m) => m.id !== pending.id), ...result.messages],
+        },
       }));
       return true;
     } catch (e) {
       reportError(e);
-      return false;
-    } finally {
-      set((s) => ({ sending: { ...s.sending, [id]: false } }));
+      // The message may have been saved before the failure: the saved thread is the truth.
+      const saved = await api.getThreadMessages(id).catch(() => null);
+      set((s) => ({
+        ...turnEnded(s, id),
+        messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => m.id !== pending.id) },
+      }));
+      // Saved: it stays in the chat, so the composer must not take the text back.
+      return (saved?.length ?? 0) > known;
     }
   },
 }));

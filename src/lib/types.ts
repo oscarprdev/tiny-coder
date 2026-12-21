@@ -57,6 +57,9 @@ export interface SendMessageResult {
   messages: Message[];
 }
 
+/** Live progress of a turn. `reset` drops the text so far (the agent started a new message). */
+export type TurnEvent = { kind: "delta"; text: string } | { kind: "reset" };
+
 // ---------- Profile ----------
 
 export interface Profile {
