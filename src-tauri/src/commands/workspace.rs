@@ -19,12 +19,6 @@ const MAX_PROMPT_LEN: usize = 100_000;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AgentInfo {
-    pub name: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SendMessageResult {
     pub thread: ThreadSummary,
     /// The messages added by this call: the user's, then the agent's.
@@ -42,13 +36,6 @@ pub async fn get_workspace(workspace: State<'_, WorkspaceState>) -> AppResult<Wo
         }
     }
     Ok(workspace.lock()?.snapshot())
-}
-
-#[tauri::command]
-pub async fn get_agent_info(agent: State<'_, Agent>) -> AppResult<AgentInfo> {
-    Ok(AgentInfo {
-        name: agent.0.display_name().to_string(),
-    })
 }
 
 /// Shows the native folder picker in Rust, so the webview never hands us a path.

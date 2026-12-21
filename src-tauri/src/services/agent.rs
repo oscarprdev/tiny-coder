@@ -30,8 +30,6 @@ pub struct AgentReply {
 }
 
 pub trait AgentProvider: Send + Sync {
-    /// Shown in the composer, e.g. "Claude Code".
-    fn display_name(&self) -> &str;
     /// Produces the agent's reply for one user prompt. Failures the user can act on
     /// (not signed in, not installed) come back as a reply message, not an `Err`.
     fn respond(&self, request: AgentRequest<'_>) -> AppResult<AgentReply>;
@@ -51,10 +49,6 @@ fn assistant_message(text: String) -> Message {
 pub struct OfflineAgent;
 
 impl AgentProvider for OfflineAgent {
-    fn display_name(&self) -> &str {
-        "Claude Code · offline"
-    }
-
     fn respond(&self, request: AgentRequest<'_>) -> AppResult<AgentReply> {
         Ok(AgentReply {
             messages: vec![assistant_message(format!(
@@ -78,10 +72,6 @@ impl ClaudeCodeAgent {
 }
 
 impl AgentProvider for ClaudeCodeAgent {
-    fn display_name(&self) -> &str {
-        "Claude Code"
-    }
-
     fn respond(&self, request: AgentRequest<'_>) -> AppResult<AgentReply> {
         let result = self.cli.run_turn(
             request.cwd,

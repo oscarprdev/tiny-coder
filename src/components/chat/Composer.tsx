@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Asterisk, Plus } from "lucide-react";
+import { ArrowUp, Plus } from "lucide-react";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
+import { ModelPicker } from "./ModelPicker";
 import { useTooltip } from "../ui/Tooltip";
 import { BranchBanner, useBranchGate } from "./BranchBanner";
 
@@ -9,7 +10,6 @@ const MAX_HEIGHT = 240;
 
 export function Composer() {
   const thread = useActiveThread();
-  const agentName = useWorkspace((s) => s.agentName);
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const sendMessage = useWorkspace((s) => s.sendMessage);
   const gate = useBranchGate();
@@ -68,10 +68,7 @@ export function Composer() {
           }}
         />
         <div className="composer-meta">
-          <span className="composer-model">
-            <Asterisk size={13} />
-            {agentName}
-          </span>
+          <ModelPicker />
           <span className="text-3">High</span>
         </div>
         <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>

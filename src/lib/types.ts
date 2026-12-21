@@ -57,10 +57,6 @@ export interface SendMessageResult {
   messages: Message[];
 }
 
-export interface AgentInfo {
-  name: string;
-}
-
 // ---------- Profile ----------
 
 export interface Profile {

@@ -2,7 +2,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import type {
-  AgentInfo,
   ClaudeStatus,
   DeviceFlowInfo,
   DirEntry,
@@ -25,7 +24,6 @@ import type {
 
 // Workspace
 export const getWorkspace = () => call<Workspace>("get_workspace");
-export const getAgentInfo = () => call<AgentInfo>("get_agent_info");
 export const openProject = () => call<Project | null>("open_project");
 export const removeProject = (projectId: string) => call<void>("remove_project", { projectId });
 

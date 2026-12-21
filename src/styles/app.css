@@ -787,6 +787,38 @@ kbd {
   gap: 4px;
   font-weight: 500;
 }
+.model-trigger {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: var(--text);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.model-trigger:hover,
+.model-trigger.is-open {
+  background: var(--bg-hover);
+}
+.model-scroll {
+  height: 244px;
+  overflow-y: auto;
+}
+.model-item.is-cursor {
+  background: var(--bg-active);
+}
+.model-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 2px;
+  border-top: 1px solid var(--border-strong);
+}
+.model-search input {
+  flex: 1;
+  height: 26px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
 .send-btn {
   width: 28px;
   height: 28px;

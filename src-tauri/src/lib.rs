@@ -44,7 +44,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::workspace::get_workspace,
-            commands::workspace::get_agent_info,
             commands::workspace::open_project,
             commands::workspace::remove_project,
             commands::workspace::create_thread,
