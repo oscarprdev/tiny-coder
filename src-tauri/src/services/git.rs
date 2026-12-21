@@ -178,22 +178,24 @@ fn fetch_branch(root: &Path, branch: &str) -> bool {
     }
 }
 
-/// What a new branch starts from: `origin/<default>` once refreshed, else the local default branch.
-fn base_ref(root: &Path) -> AppResult<String> {
-    let default = default_branch(root)
-        .ok_or_else(|| AppError::Git("There is no main or master branch to start from".into()))?;
+/// What a new branch starts from: `origin/<default>` once refreshed, else the
+/// local default branch, else the current commit when the repo has no main or master.
+fn base_ref(root: &Path) -> String {
+    let Some(default) = default_branch(root) else {
+        return "HEAD".to_string();
+    };
     let remote = format!("origin/{default}");
     let remote_ref = format!("refs/remotes/{remote}");
     if fetch_branch(root, &default) && ref_exists(root, &remote_ref) {
-        return Ok(remote);
+        return remote;
     }
     if ref_exists(root, &format!("refs/heads/{default}")) {
-        return Ok(default);
+        return default;
     }
     if ref_exists(root, &remote_ref) {
-        return Ok(remote);
+        return remote;
     }
-    Err(AppError::Git(format!("Could not find {default} to start from")))
+    "HEAD".to_string()
 }
 
 /// Branch for a new thread: a fresh `tiny-coder/<id>` off the up-to-date default
@@ -207,7 +209,7 @@ pub fn start_thread_branch(root: &Path) -> AppResult<Option<String>> {
     if !has_head(root) {
         return Ok(head_branch(root));
     }
-    let base = base_ref(root)?;
+    let base = base_ref(root);
     let name = validate_branch_name(root, &format!("tiny-coder/{}", &new_id()[..8]))?;
     git(root, &["switch", "--no-track", "-c", &name, &base])?;
     Ok(Some(name))
@@ -247,7 +249,7 @@ pub fn add_worktree(root: &Path, dir: &Path, branch: &str) -> AppResult<PathBuf>
                 "Make a first commit before adding a worktree".into(),
             ));
         }
-        let base = base_ref(root)?;
+        let base = base_ref(root);
         git(
             root,
             &["worktree", "add", "--no-track", "-b", &branch, &path, &base],
