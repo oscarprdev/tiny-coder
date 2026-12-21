@@ -3,6 +3,7 @@ import { Archive, ArchiveRestore, Ellipsis, Pencil, Trash2 } from "lucide-react"
 import type { ThreadSummary } from "../../lib/types";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
+import { Spinner } from "../ui/Spinner";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { depthStyle } from "./depth";
 
@@ -67,7 +68,7 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
             {branch ? <span className="row-branch">{branch}</span> : null}
           </>
         )}
-        {sending ? <span className="spinner-dot" aria-label="Working" /> : null}
+        {sending ? <Spinner size={13} className="spinner-dot" /> : null}
         {!editing && (
           <div className="row-actions">
             <IconButton

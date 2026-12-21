@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { RefreshCw } from "lucide-react";
 import { ClaudeIcon } from "../ui/ClaudeIcon";
+import { Spinner } from "../ui/Spinner";
 import type { ClaudeStatus } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
 import { IconButton } from "../ui/IconButton";
@@ -29,7 +30,7 @@ export function AiSection() {
         </div>
         <span className={`status-pill is-${view.tone}`}>{checking && !status ? "Checking…" : view.label}</span>
         <IconButton label="Refresh status" disabled={checking} onClick={() => void refresh()}>
-          <RefreshCw size={15} className={checking ? "spin" : undefined} />
+          {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
         </IconButton>
       </div>
     </section>

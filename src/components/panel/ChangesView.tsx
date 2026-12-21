@@ -4,6 +4,7 @@ import type { Root } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
 import { useUi, type ChangesScope } from "../../store/ui";
 import { IconButton } from "../ui/IconButton";
+import { Spinner } from "../ui/Spinner";
 import { BranchMenu } from "./BranchMenu";
 import { DiffFile } from "./DiffFile";
 
@@ -36,7 +37,7 @@ export function ChangesView({ project }: { project: Root }) {
         )}
         <ScopeToggle scope={scope} onChange={setScope} />
         <IconButton label="Refresh" size="sm" onClick={() => void refresh(project.id)}>
-          <RefreshCw size={14} className={git.loading ? "spin" : undefined} />
+          {git.loading ? <Spinner size={14} /> : <RefreshCw size={14} />}
         </IconButton>
       </div>
 

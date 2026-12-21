@@ -145,12 +145,31 @@ kbd {
 .del {
   color: var(--red);
 }
-.spin {
-  animation: spin 0.8s linear infinite;
+/* The Geist spinner: bars around a circle, each fading in turn (see `ui/Spinner.tsx`). */
+.spinner {
+  position: relative;
+  display: inline-block;
+  flex: none;
 }
-@keyframes spin {
+.spinner > i {
+  position: absolute;
+  top: 0;
+  left: 43%;
+  width: 14%;
+  height: 28%;
+  border-radius: 999px;
+  background: currentColor;
+  /* Turn around the spinner's centre: half its height, in bar heights. */
+  transform-origin: 50% 178.6%;
+  opacity: 0.15;
+  animation: spinner-fade 1.2s linear infinite;
+}
+@keyframes spinner-fade {
+  from {
+    opacity: 1;
+  }
   to {
-    transform: rotate(360deg);
+    opacity: 0.15;
   }
 }
 
@@ -521,12 +540,8 @@ kbd {
 
 .spinner-dot {
   margin-left: auto;
-  width: 13px;
-  height: 13px;
   flex: none;
-  border-radius: 50%;
-  border: 1.5px dashed var(--text-2);
-  animation: spin 2.4s linear infinite;
+  color: var(--text-2);
 }
 .sidebar-row:hover .spinner-dot {
   display: none;
@@ -2733,6 +2748,21 @@ button.crumb:hover {
   white-space: pre-wrap;
   word-break: break-word;
 }
+.toast {
+  animation: toast-in var(--t-move) var(--ease);
+  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.toast.is-closing {
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+  pointer-events: none;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
 .toast span {
   flex: 1;
 }
@@ -2746,9 +2776,9 @@ button.crumb:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spin,
-  .spinner-dot {
+  .spinner > i {
     animation: none;
+    opacity: 0.6;
   }
   .shimmer {
     animation: none;

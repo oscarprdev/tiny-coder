@@ -105,7 +105,7 @@ function Toasts() {
   return (
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className="toast">
+        <div key={t.id} className={`toast${t.closing ? " is-closing" : ""}`}>
           <span>{t.message}</span>
           <button type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
             <X size={13} />

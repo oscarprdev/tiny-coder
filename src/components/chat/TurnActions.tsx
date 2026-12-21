@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowUpFromLine, FileText, GitCommitHorizontal, Loader2 } from "lucide-react";
+import { ArrowUpFromLine, FileText, GitCommitHorizontal } from "lucide-react";
+import { Spinner } from "../ui/Spinner";
 import { splitPath } from "../../lib/path";
 import type { FileDiff, Message } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
@@ -88,7 +89,7 @@ interface ActionButtonProps {
 function ActionButton({ label, icon, busy, disabled, onClick }: ActionButtonProps) {
   return (
     <button type="button" className="chip-btn" disabled={disabled} onClick={onClick}>
-      {busy ? <Loader2 size={14} className="spin" /> : icon}
+      {busy ? <Spinner size={14} /> : icon}
       {label}
     </button>
   );

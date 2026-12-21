@@ -4,6 +4,8 @@ import { toAppError } from "../lib/ipc";
 export interface Toast {
   id: number;
   message: string;
+  /** Fading out; it leaves the list once the exit animation is done. */
+  closing?: boolean;
 }
 
 interface ToastState {
@@ -13,6 +15,8 @@ interface ToastState {
 }
 
 let nextId = 1;
+/** Matches the exit animation of `.toast.is-closing` in app.css. */
+const EXIT_MS = 180;
 
 export const useToasts = create<ToastState>((set, get) => ({
   toasts: [],
@@ -21,7 +25,11 @@ export const useToasts = create<ToastState>((set, get) => ({
     set((s) => ({ toasts: [...s.toasts.slice(-2), { id, message }] }));
     window.setTimeout(() => get().dismiss(id), 5000);
   },
-  dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  dismiss: (id) => {
+    if (!get().toasts.some((t) => t.id === id && !t.closing)) return;
+    set((s) => ({ toasts: s.toasts.map((t) => (t.id === id ? { ...t, closing: true } : t)) }));
+    window.setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), EXIT_MS);
+  },
 }));
 
 /** Shows any thrown value as a toast. */
