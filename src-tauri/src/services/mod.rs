@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod attachments;
 pub mod claude;
 pub mod files;
 pub mod git;

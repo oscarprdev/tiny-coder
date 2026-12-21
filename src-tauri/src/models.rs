@@ -147,6 +147,15 @@ impl From<&Thread> for ThreadSummary {
     }
 }
 
+/// A file attached to the message being written, held in Rust until it is sent.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentInfo {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+}
+
 /// A model the picker offers. `id` is the alias the agent CLI accepts.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -2,7 +2,7 @@
 //! the app injects one implementation at startup: `ClaudeCodeAgent`, which uses
 //! the user's local Claude Code. `OfflineAgent` stays as a no-op fallback.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::error::AppResult;
@@ -23,6 +23,8 @@ pub struct AgentRequest<'a> {
     pub model: &'a str,
     /// Effort level, already validated.
     pub effort: &'a str,
+    /// Folders outside `cwd` the agent may read (where attached files live).
+    pub extra_dirs: &'a [PathBuf],
 }
 
 /// What a turn produced.
@@ -101,6 +103,7 @@ impl AgentProvider for ClaudeCodeAgent {
             request.cwd,
             request.model,
             request.effort,
+            request.extra_dirs,
             request.thread.session_id.as_deref(),
             request.prompt,
             &mut |event| {

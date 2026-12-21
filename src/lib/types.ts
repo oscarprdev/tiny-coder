@@ -52,6 +52,13 @@ export interface Message {
   createdAt: number;
 }
 
+/** A file picked for the message being written; Rust keeps it until the message is sent. */
+export interface AttachmentInfo {
+  id: string;
+  name: string;
+  size: number;
+}
+
 export interface SendMessageResult {
   thread: ThreadSummary;
   messages: Message[];

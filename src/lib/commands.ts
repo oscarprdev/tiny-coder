@@ -2,6 +2,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import type {
+  AttachmentInfo,
   ClaudeStatus,
   DeviceFlowInfo,
   DirEntry,
@@ -55,6 +56,8 @@ export const deleteThread = (threadId: string) => call<void>("delete_thread", { 
 export const getThreadMessages = (threadId: string) => call<Message[]>("get_thread_messages", { threadId });
 export const setThreadModel = (threadId: string, model: string) =>
   call<ThreadSummary>("set_thread_model", { threadId, model });
+/** Opens the native file picker (at most `limit` files). Resolves to nothing when cancelled. */
+export const pickAttachments = (limit: number) => call<AttachmentInfo[]>("pick_attachments", { limit });
 export const setThreadEffort = (threadId: string, effort: string) =>
   call<ThreadSummary>("set_thread_effort", { threadId, effort });
 /** Saves the message, then runs the turn; `onEvent` gets the reply text while it is written. */
@@ -63,11 +66,12 @@ export const sendMessage = (
   text: string,
   model: string,
   effort: string,
+  attachmentIds: string[],
   onEvent: (event: TurnEvent) => void,
 ) => {
   const events = new Channel<TurnEvent>();
   events.onmessage = onEvent;
-  return call<SendMessageResult>("send_message", { threadId, text, model, effort, onEvent: events });
+  return call<SendMessageResult>("send_message", { threadId, text, model, effort, attachmentIds, onEvent: events });
 };
 
 // Profile

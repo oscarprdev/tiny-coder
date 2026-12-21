@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Manager, RunEvent};
 
 use services::agent::{Agent, ClaudeCodeAgent};
+use services::attachments::AttachmentStore;
 use services::claude::ClaudeCli;
 use services::github::GithubAuth;
 use services::profile::ProfileStore;
@@ -35,6 +36,7 @@ pub fn run() {
             app.manage(WorktreesDir(home.join(".tiny-coder").join("worktrees")));
             let profile = ProfileStore::load(data_dir.join("profile.json"))?;
             app.manage(ProfileState(Mutex::new(profile)));
+            app.manage(Arc::new(AttachmentStore::new(data_dir.join("attachments"))));
             app.manage(TerminalManager::default());
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
@@ -57,6 +59,7 @@ pub fn run() {
             commands::workspace::get_thread_messages,
             commands::workspace::set_thread_model,
             commands::workspace::set_thread_effort,
+            commands::workspace::pick_attachments,
             commands::workspace::send_message,
             commands::ai::list_models,
             commands::ai::get_claude_status,

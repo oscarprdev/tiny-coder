@@ -99,16 +99,17 @@ impl ClaudeCli {
         cwd: &Path,
         model: &str,
         effort: &str,
+        extra_dirs: &[PathBuf],
         session_id: Option<&str>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> Result<TurnOutput, TurnError> {
         let bin = self.locate().ok_or(TurnError::NotInstalled)?;
-        let first = self.run_once(&bin, cwd, model, effort, session_id, prompt, &mut *on_event);
+        let first = self.run_once(&bin, cwd, model, effort, extra_dirs, session_id, prompt, &mut *on_event);
         // A deleted or unknown session cannot be resumed; start a fresh one instead.
         if let (Some(_), Err(TurnError::Failed(msg))) = (session_id, &first) {
             if msg.to_lowercase().contains("no conversation found") {
-                return self.run_once(&bin, cwd, model, effort, None, prompt, on_event);
+                return self.run_once(&bin, cwd, model, effort, extra_dirs, None, prompt, on_event);
             }
         }
         first
@@ -120,6 +121,7 @@ impl ClaudeCli {
         cwd: &Path,
         model: &str,
         effort: &str,
+        extra_dirs: &[PathBuf],
         session_id: Option<&str>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
@@ -140,6 +142,10 @@ impl ClaudeCli {
         ]);
         if let Some(id) = session_id {
             cmd.args(["--resume", id]);
+        }
+        // Variadic: keep it last, the prompt travels on stdin.
+        if !extra_dirs.is_empty() {
+            cmd.arg("--add-dir").args(extra_dirs);
         }
         let out = match run_streaming(cmd, Some(prompt), TURN_TIMEOUT, |line| {
             if let Some(event) = parse_stream_event(line) {

@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -8,9 +9,10 @@ use tauri_plugin_dialog::DialogExt;
 use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Message, MessageRole, Project, ThreadStatus, ThreadSummary, TurnEvent, Workspace, Worktree,
+    AttachmentInfo, Message, MessageRole, Project, ThreadStatus, ThreadSummary, TurnEvent, Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentRequest};
+use crate::services::attachments::{message_suffix, prompt_suffix, AttachmentStore, MAX_FILES};
 use crate::services::claude::{is_known_effort, is_known_model};
 use crate::services::git;
 use crate::services::workspace::{new_id, now_millis};
@@ -210,6 +212,34 @@ fn check_model(model: &str) -> AppResult<()> {
     }
 }
 
+/// Shows the native file picker in Rust and copies the picks into the attachments
+/// folder, so the webview only ever sees ids. At most `limit` files; empty when cancelled.
+#[tauri::command]
+pub async fn pick_attachments(
+    limit: usize,
+    app: AppHandle,
+    attachments: State<'_, Arc<AttachmentStore>>,
+) -> AppResult<Vec<AttachmentInfo>> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Add context")
+            .blocking_pick_files()
+    })
+    .await
+    .map_err(AppError::internal)?;
+    let Some(picked) = picked else {
+        return Ok(Vec::new());
+    };
+    let paths: Vec<PathBuf> = picked
+        .into_iter()
+        .filter_map(|p| p.into_path().ok())
+        .take(limit.min(MAX_FILES))
+        .collect();
+    let store = attachments.inner().clone();
+    blocking(move || store.add(&paths)).await
+}
+
 /// Runs one turn. The user's message is saved before the agent starts; the reply
 /// text arrives on `on_event` while it is written, and the saved messages come back
 /// when the turn ends.
@@ -219,9 +249,11 @@ pub async fn send_message(
     text: String,
     model: String,
     effort: String,
+    attachment_ids: Vec<String>,
     on_event: Channel<TurnEvent>,
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
+    attachments: State<'_, Arc<AttachmentStore>>,
 ) -> AppResult<SendMessageResult> {
     check_model(&model)?;
     check_effort(&effort)?;
@@ -232,6 +264,13 @@ pub async fn send_message(
     if text.len() > MAX_PROMPT_LEN {
         return Err(AppError::InvalidInput("That message is too long".into()));
     }
+
+    let files = attachments.resolve(&attachment_ids)?;
+    let extra_dirs = if files.is_empty() {
+        Vec::new()
+    } else {
+        vec![attachments.dir().to_path_buf()]
+    };
 
     // Copy what the agent needs, then release the lock while it works. A thread in a
     // worktree runs there, not in the project folder.
@@ -247,7 +286,7 @@ pub async fn send_message(
     let user_message = Message {
         id: new_id(),
         role: MessageRole::User,
-        text,
+        text: format!("{text}{}", message_suffix(&files)),
         created_at: now_millis(),
     };
     workspace
@@ -255,7 +294,7 @@ pub async fn send_message(
         .append_messages(&thread_id, vec![user_message.clone()], &model, &effort, None)?;
     // The agent can run for minutes; keep it off the async runtime.
     let provider = agent.0.clone();
-    let prompt = user_message.text.clone();
+    let prompt = format!("{text}{}", prompt_suffix(&files));
     let turn_model = model.clone();
     let turn_effort = effort.clone();
     let reply = tauri::async_runtime::spawn_blocking(move || {
@@ -267,6 +306,7 @@ pub async fn send_message(
                 prompt: &prompt,
                 model: &turn_model,
                 effort: &turn_effort,
+                extra_dirs: &extra_dirs,
             },
             // A closed channel only means nobody is watching; the turn still finishes.
             &mut |event| {
