@@ -238,6 +238,8 @@ impl WorkspaceStore {
             branch,
             worktree_id: worktree_id.map(str::to_string),
             messages: Vec::new(),
+            model: None,
+            session_id: None,
         };
         let summary = ThreadSummary::from(&thread);
         self.data.threads.push(thread);
@@ -290,13 +292,28 @@ impl WorkspaceStore {
         self.save()
     }
 
+    pub fn set_thread_model(&mut self, thread_id: &str, model: &str) -> AppResult<ThreadSummary> {
+        let thread = self.thread_mut(thread_id)?;
+        thread.model = Some(model.to_string());
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
     /// Appends messages and, on the first user message, titles the thread after it.
+    /// Records the model used and, when the agent returned one, its session id.
     pub fn append_messages(
         &mut self,
         thread_id: &str,
         messages: Vec<Message>,
+        model: &str,
+        session_id: Option<String>,
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
+        thread.model = Some(model.to_string());
+        if session_id.is_some() {
+            thread.session_id = session_id;
+        }
         if thread.title == DEFAULT_THREAD_TITLE && thread.messages.is_empty() {
             if let Some(first) = messages.iter().find(|m| m.role == MessageRole::User) {
                 thread.title = title_from_prompt(&first.text);

@@ -68,6 +68,12 @@ pub struct Thread {
     pub worktree_id: Option<String>,
     #[serde(default)]
     pub messages: Vec<Message>,
+    /// Model alias chosen for this thread; `None` until the user picks or sends.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The agent's conversation id, used to resume the thread's context.
+    #[serde(default)]
+    pub session_id: Option<String>,
 }
 
 /// The local user. Persisted in `profile.json`; the GitHub token lives in the Keychain, never here.
@@ -109,6 +115,7 @@ pub struct ThreadSummary {
     pub branch: Option<String>,
     pub worktree_id: Option<String>,
     pub message_count: usize,
+    pub model: Option<String>,
 }
 
 impl From<&Thread> for ThreadSummary {
@@ -123,8 +130,35 @@ impl From<&Thread> for ThreadSummary {
             branch: t.branch.clone(),
             worktree_id: t.worktree_id.clone(),
             message_count: t.messages.len(),
+            model: t.model.clone(),
         }
     }
+}
+
+/// A model the picker offers. `id` is the alias the agent CLI accepts.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelInfo {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClaudeState {
+    Connected,
+    LoggedOut,
+    NotInstalled,
+}
+
+/// Whether the local Claude Code install can be used, and as whom.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeStatus {
+    pub state: ClaudeState,
+    pub email: Option<String>,
+    /// Subscription plan as Claude Code reports it, e.g. "pro".
+    pub plan: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
