@@ -19,6 +19,8 @@ interface GitState {
   refresh: (projectId: string) => Promise<void>;
   switchBranch: (projectId: string, branch: string) => Promise<boolean>;
   createBranch: (projectId: string, name: string) => Promise<boolean>;
+  /** `needsForce` means git refused an unmerged branch; ask, then call again with `force`. */
+  deleteBranch: (projectId: string, branch: string, force: boolean) => Promise<"deleted" | "needsForce" | "failed">;
   discardFile: (projectId: string, path: string) => Promise<void>;
   /** These four act on the checked-out `branch` of a checkout. They report their own errors and a success toast. */
   commit: (rootId: string, branch: string, message: string) => Promise<boolean>;
@@ -108,6 +110,19 @@ export const useGit = create<GitState>((set, get) => {
       } catch (e) {
         reportError(e);
         return false;
+      }
+    },
+
+    deleteBranch: async (projectId, branch, force) => {
+      try {
+        await api.deleteBranch(projectId, branch, force);
+        useToasts.getState().show(`Deleted ${branch}`);
+        await get().refresh(projectId);
+        return "deleted";
+      } catch (e) {
+        if (toAppError(e).kind === "needsForce") return "needsForce";
+        reportError(e);
+        return "failed";
       }
     },
 

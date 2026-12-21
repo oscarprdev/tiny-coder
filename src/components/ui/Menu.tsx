@@ -69,15 +69,17 @@ interface MenuItemProps {
   danger?: boolean;
   checked?: boolean;
   disabled?: boolean;
+  /** An icon button shown at the row's right edge on hover. Sits beside the item, not inside it. */
+  action?: ReactNode;
   onSelect: () => void;
 }
 
-export function MenuItem({ icon, label, hint, danger, checked, disabled, onSelect }: MenuItemProps) {
-  return (
+export function MenuItem({ icon, label, hint, danger, checked, disabled, action, onSelect }: MenuItemProps) {
+  const item = (
     <button
       type="button"
       role="menuitem"
-      className={`menu-item hover-item${danger ? " is-danger" : ""}${checked ? " is-checked" : ""}`}
+      className={`menu-item${action ? "" : " hover-item"}${danger ? " is-danger" : ""}${checked ? " is-checked" : ""}`}
       disabled={disabled}
       onClick={onSelect}
     >
@@ -85,6 +87,13 @@ export function MenuItem({ icon, label, hint, danger, checked, disabled, onSelec
       <span className="menu-item-label">{label}</span>
       {hint ? <span className="menu-item-hint">{hint}</span> : null}
     </button>
+  );
+  if (!action) return item;
+  return (
+    <div className="menu-row hover-item">
+      {item}
+      <span className="menu-row-action">{action}</span>
+    </div>
   );
 }
 

@@ -1757,6 +1757,36 @@ button.crumb:hover {
 .menu-item.is-checked {
   font-weight: 500;
 }
+/* A row with a hover action: the action sits beside the item button, never inside it. */
+.menu-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+}
+.menu-row .menu-item {
+  flex: 1;
+  min-width: 0;
+  padding-right: 30px;
+}
+.menu-row-action {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  display: inline-flex;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.menu-row:hover .menu-row-action,
+.menu-row:focus-within .menu-row-action {
+  opacity: 1;
+  pointer-events: auto;
+}
+.menu-row-action .icon-btn.is-danger:hover:not(:disabled) {
+  color: #ff8a82;
+}
 .menu-item-icon {
   width: 16px;
   display: inline-flex;

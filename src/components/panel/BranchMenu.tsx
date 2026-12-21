@@ -1,7 +1,9 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
-import { Check, ChevronDown, GitBranch, Plus } from "lucide-react";
+import { Check, ChevronDown, GitBranch, Plus, Trash2 } from "lucide-react";
 import { useGit, type GitProjectState } from "../../store/git";
 import { HoverList } from "../ui/HoverList";
+import { IconButton } from "../ui/IconButton";
+import { DeleteBranchDialog } from "./DeleteBranchDialog";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 
 export interface BranchTriggerProps {
@@ -23,6 +25,7 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
   const menu = useMenuAnchor();
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   const current = git.overview?.branch ?? null;
   const label = current ?? (git.overview?.headShort ? `Detached at ${git.overview.headShort}` : "Branch");
@@ -107,6 +110,23 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
                   label={b}
                   checked={b === current}
                   disabled={busy}
+                  action={
+                    // Git cannot delete the checked-out branch.
+                    b === current ? undefined : (
+                      <IconButton
+                        size="sm"
+                        label="Delete branch"
+                        className="is-danger"
+                        disabled={busy}
+                        onClick={() => {
+                          close();
+                          setDeleting(b);
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </IconButton>
+                    )
+                  }
                   onSelect={() => void run(() => switchBranch(projectId, b))}
                 />
               ))
@@ -114,6 +134,8 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
           </HoverList>
         </Menu>
       )}
+
+      {deleting && <DeleteBranchDialog projectId={projectId} branch={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
 }
