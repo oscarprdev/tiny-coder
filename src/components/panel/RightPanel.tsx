@@ -46,6 +46,18 @@ export function RightPanel() {
     if (noGit && tab === "changes") useUi.setState({ panelTab: "files" });
   }, [noGit, tab]);
 
+  // Keep the active tab in view when the tabs scroll. Scrolls the strip only, never an ancestor.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = tabsRef.current;
+    const active = strip?.querySelector<HTMLElement>(".panel-tab.is-active");
+    if (!strip || !active) return;
+    if (active.offsetLeft < strip.scrollLeft) strip.scrollTo({ left: active.offsetLeft, behavior: "smooth" });
+    else if (active.offsetLeft + active.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollTo({ left: active.offsetLeft + active.offsetWidth - strip.clientWidth, behavior: "smooth" });
+    }
+  }, [tab]);
+
   const visible = panelOpen && project !== null;
   const style = { "--panel-w": `${width}px` } as CSSProperties;
 
@@ -60,26 +72,29 @@ export function RightPanel() {
         {!expanded && <ResizeHandle />}
         <header className="panel-topbar" data-tauri-drag-region>
           {expanded && !sidebarOpen && <div className="traffic-light-space" data-tauri-drag-region />}
-          <div className="pill-group panel-tabs" role="tablist">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                className={`panel-tab${tab === t.id ? " is-active" : ""}`}
-                disabled={t.id === "changes" && noGit}
-                title={t.id === "changes" && noGit ? "Requires a git repository" : undefined}
-                onClick={() => openPanel(t.id)}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-              </button>
-            ))}
+          <div className="pill-group panel-tabs">
+            {/* Only the tabs scroll when the panel is narrow; the icon buttons stay put. */}
+            <div className="panel-tabs-scroll" role="tablist" ref={tabsRef}>
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  className={`panel-tab${tab === t.id ? " is-active" : ""}`}
+                  disabled={t.id === "changes" && noGit}
+                  title={t.id === "changes" && noGit ? "Requires a git repository" : undefined}
+                  onClick={() => openPanel(t.id)}
+                >
+                  {t.icon}
+                  <span>{t.label}</span>
+                </button>
+              ))}
+              <span className="tab-indicator" aria-hidden />
+            </div>
             <IconButton label="New terminal" disabled={!project} onClick={() => project && addTerminal(project.id)}>
               <Plus size={16} />
             </IconButton>
-            <span className="tab-indicator" aria-hidden />
           </div>
           <div className="flex-1" data-tauri-drag-region />
           <div className="pill-group">

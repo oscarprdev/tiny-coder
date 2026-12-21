@@ -1289,8 +1289,31 @@ body.is-resizing .panel-resize::after {
   position: relative;
   isolation: isolate;
   anchor-scope: --tab;
+  min-width: 0;
+}
+/* The tabs scroll sideways when the panel is narrow; the buttons beside them and the right-hand group do not. */
+.panel-tabs-scroll {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 999px;
+}
+.panel-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+.panel-tabs .icon-btn,
+.panel-topbar > .pill-group:last-child {
+  flex: none;
+}
+.panel-topbar > .flex-1 {
+  min-width: 0;
 }
 .panel-tab {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 8px;
