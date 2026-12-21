@@ -1968,26 +1968,26 @@ button.crumb:hover {
 }
 /* The effort picker: big rounded rows, the current level filled in. */
 .effort-menu {
-  padding: 8px;
+  padding: 6px;
   background: rgba(28, 28, 30, 0.96);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
-  border-radius: 20px;
-  --hover-radius: 12px;
+  border-radius: 16px;
+  --hover-radius: 10px;
 }
 .effort-menu .menu-item {
-  height: 40px;
-  gap: 12px;
-  padding: 0 12px;
-  border-radius: 12px;
-  font-size: 15px;
+  height: 32px;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 13px;
 }
 .effort-menu .menu-item.is-checked {
   background: var(--bg-active);
   font-weight: 400;
 }
 .effort-menu .menu-item-icon {
-  width: 18px;
+  width: 14px;
   color: var(--text);
 }
 .menu-item-icon {

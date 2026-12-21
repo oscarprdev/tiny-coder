@@ -12,7 +12,7 @@ function EffortIcon({ level }: { level: string }) {
   const dashes = DASHES[level];
   const segment = (2 * Math.PI * RADIUS) / (dashes ?? 1);
   return (
-    <svg width={18} height={18} viewBox="0 0 16 16" fill="none" aria-hidden>
+    <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden>
       <circle
         cx={8}
         cy={8}
@@ -54,7 +54,7 @@ export function EffortPicker() {
         {effortName(current)}
       </button>
       {menu.anchor && (
-        <Menu anchor={menu.anchor} align="end" width={232} className="effort-menu" onClose={menu.close}>
+        <Menu anchor={menu.anchor} align="end" width={188} className="effort-menu" onClose={menu.close}>
           {EFFORTS.map((e) => (
             <MenuItem
               key={e.id}
