@@ -4,29 +4,37 @@
 
 use std::fs;
 use std::io::Read;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
     DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOverview,
 };
 use crate::services::files::{is_binary, resolve_existing, validate_relative};
+use crate::services::workspace::new_id;
 
 /// Git's well-known empty tree, used as the base when a repo has no commits yet.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const MAX_LINES_PER_FILE: usize = 4000;
 const MAX_UNTRACKED_FILES: usize = 300;
 const MAX_UNTRACKED_BYTES: u64 = 512 * 1024;
+const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 
-fn git(root: &Path, args: &[&str]) -> AppResult<String> {
-    let output = Command::new("git")
-        .args(["-c", "core.quotePath=false", "-c", "color.ui=never"])
+fn command(root: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.args(["-c", "core.quotePath=false", "-c", "color.ui=never"])
         .args(args)
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("LC_ALL", "C")
+        .env("LC_ALL", "C");
+    cmd
+}
+
+fn git(root: &Path, args: &[&str]) -> AppResult<String> {
+    let output = command(root, args)
         .output()
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
@@ -57,12 +65,26 @@ fn has_head(root: &Path) -> bool {
     git(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok()
 }
 
-pub fn overview(root: &Path) -> AppResult<GitOverview> {
-    ensure_repo(root)?;
-    let branch = git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+fn ref_exists(root: &Path, full_name: &str) -> bool {
+    git(root, &["rev-parse", "--verify", "--quiet", full_name]).is_ok()
+}
+
+/// The checked-out branch, `None` when HEAD is detached.
+fn head_branch(root: &Path) -> Option<String> {
+    git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
         .ok()
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty())
+}
+
+pub fn current_branch(root: &Path) -> AppResult<Option<String>> {
+    ensure_repo(root)?;
+    Ok(head_branch(root))
+}
+
+pub fn overview(root: &Path) -> AppResult<GitOverview> {
+    ensure_repo(root)?;
+    let branch = head_branch(root);
     let head_short = git(root, &["rev-parse", "--short", "HEAD"])
         .ok()
         .map(|s| s.trim().to_string());
@@ -106,6 +128,151 @@ pub fn create_branch(root: &Path, name: &str) -> AppResult<()> {
     ensure_repo(root)?;
     let name = validate_branch_name(root, name)?;
     git(root, &["switch", "-c", &name]).map(|_| ())
+}
+
+// ---------- Thread branches and worktrees ----------
+
+/// Origin's default branch, else `main`, else `master`.
+fn default_branch(root: &Path) -> Option<String> {
+    let from_origin = git(
+        root,
+        &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"],
+    )
+    .ok()
+    .and_then(|s| s.trim().strip_prefix("origin/").map(str::to_string))
+    .filter(|s| !s.is_empty());
+    from_origin.or_else(|| {
+        ["main", "master"]
+            .into_iter()
+            .find(|b| {
+                ref_exists(root, &format!("refs/heads/{b}"))
+                    || ref_exists(root, &format!("refs/remotes/origin/{b}"))
+            })
+            .map(str::to_string)
+    })
+}
+
+/// Best-effort `git fetch origin <branch>`: never prompts, gives up after a few seconds.
+fn fetch_branch(root: &Path, branch: &str) -> bool {
+    if git(root, &["remote", "get-url", "origin"]).is_err() {
+        return false;
+    }
+    let mut cmd = command(root, &["fetch", "--quiet", "origin", branch]);
+    if git(root, &["config", "--get", "core.sshCommand"]).is_err() {
+        cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=5");
+    }
+    let Ok(mut child) = cmd.stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
+        return false;
+    };
+    let deadline = Instant::now() + FETCH_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
+/// What a new branch starts from: `origin/<default>` once refreshed, else the local default branch.
+fn base_ref(root: &Path) -> AppResult<String> {
+    let default = default_branch(root)
+        .ok_or_else(|| AppError::Git("There is no main or master branch to start from".into()))?;
+    let remote = format!("origin/{default}");
+    let remote_ref = format!("refs/remotes/{remote}");
+    if fetch_branch(root, &default) && ref_exists(root, &remote_ref) {
+        return Ok(remote);
+    }
+    if ref_exists(root, &format!("refs/heads/{default}")) {
+        return Ok(default);
+    }
+    if ref_exists(root, &remote_ref) {
+        return Ok(remote);
+    }
+    Err(AppError::Git(format!("Could not find {default} to start from")))
+}
+
+/// Branch for a new thread: a fresh `tiny-coder/<id>` off the up-to-date default
+/// branch, checked out in `root`. `None` outside a git repo; a repo without
+/// commits keeps its current branch.
+pub fn start_thread_branch(root: &Path) -> AppResult<Option<String>> {
+    match ensure_repo(root) {
+        Err(AppError::NotGitRepo) => return Ok(None),
+        other => other?,
+    }
+    if !has_head(root) {
+        return Ok(head_branch(root));
+    }
+    let base = base_ref(root)?;
+    let name = validate_branch_name(root, &format!("tiny-coder/{}", &new_id()[..8]))?;
+    git(root, &["switch", "--no-track", "-c", &name, &base])?;
+    Ok(Some(name))
+}
+
+/// Folder name for a branch: `feat/login` becomes `feat-login`.
+fn folder_name(branch: &str) -> AppResult<String> {
+    let name: String = branch
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
+        .collect();
+    let name = name.trim_matches(['-', '.']);
+    if name.is_empty() {
+        return Err(AppError::InvalidInput("Invalid branch name".into()));
+    }
+    Ok(name.to_string())
+}
+
+/// Adds a worktree for `branch` under `dir` and returns its canonical path. An
+/// existing branch is checked out; otherwise it is created off the default branch.
+pub fn add_worktree(root: &Path, dir: &Path, branch: &str) -> AppResult<PathBuf> {
+    ensure_repo(root)?;
+    let branch = validate_branch_name(root, branch)?;
+    let folder = dir.join(folder_name(&branch)?);
+    if folder.exists() {
+        return Err(AppError::InvalidInput(format!(
+            "A worktree folder for “{branch}” already exists"
+        )));
+    }
+    fs::create_dir_all(dir)?;
+    let path = folder.to_string_lossy().to_string();
+    if ref_exists(root, &format!("refs/heads/{branch}")) {
+        git(root, &["worktree", "add", &path, &branch])?;
+    } else {
+        if !has_head(root) {
+            return Err(AppError::InvalidInput(
+                "Make a first commit before adding a worktree".into(),
+            ));
+        }
+        let base = base_ref(root)?;
+        git(
+            root,
+            &["worktree", "add", "--no-track", "-b", &branch, &path, &base],
+        )?;
+    }
+    Ok(folder.canonicalize()?)
+}
+
+/// Removes a worktree. Without `force`, git refuses when it has uncommitted or
+/// untracked files, which comes back as `NeedsForce`.
+pub fn remove_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
+    ensure_repo(root)?;
+    if !path.exists() {
+        return git(root, &["worktree", "prune"]).map(|_| ());
+    }
+    let path = path.to_string_lossy();
+    let mut args = vec!["worktree", "remove"];
+    if force {
+        args.push("--force");
+    }
+    args.extend(["--", &*path]);
+    git(root, &args).map(|_| ()).map_err(|e| match e {
+        AppError::Git(m) if !force && m.contains("--force") => AppError::NeedsForce(m),
+        other => other,
+    })
 }
 
 /// Every change in the working tree against HEAD: staged, unstaged and untracked.
