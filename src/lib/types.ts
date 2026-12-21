@@ -146,10 +146,10 @@ export interface ModelInfo {
   name: string;
 }
 
-export type ClaudeState = "connected" | "loggedOut" | "notInstalled";
+export type ProviderState = "connected" | "loggedOut" | "notInstalled";
 
 export interface ClaudeStatus {
-  state: ClaudeState;
+  state: ProviderState;
   email: string | null;
   /** Subscription plan as Claude Code reports it, e.g. "pro". */
   plan: string | null;

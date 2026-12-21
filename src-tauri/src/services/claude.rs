@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::models::{ClaudeState, ClaudeStatus, ModelInfo, TurnEvent};
+use crate::models::{ClaudeStatus, ModelInfo, Provider, ProviderState, TurnEvent};
 
 /// Model aliases the `claude` CLI accepts, with the names the picker shows.
 const MODELS: &[(&str, &str)] = &[
@@ -30,6 +30,7 @@ pub fn models() -> Vec<ModelInfo> {
         .map(|(id, name)| ModelInfo {
             id: (*id).to_string(),
             name: (*name).to_string(),
+            provider: Provider::Claude,
         })
         .collect()
 }
@@ -71,6 +72,7 @@ pub enum TurnError {
 #[derive(Debug, Clone, Copy)]
 pub struct TurnConfig<'a> {
     pub model: &'a str,
+    /// Reasoning effort; only Claude takes one.
     pub effort: &'a str,
     /// Folders outside the working one the agent may read.
     pub extra_dirs: &'a [PathBuf],
@@ -99,19 +101,19 @@ impl ClaudeCli {
         candidates
             .into_iter()
             .find(|p| p.is_file())
-            .or_else(locate_with_login_shell)
+            .or_else(|| locate_with_login_shell("claude"))
     }
 
     pub fn status(&self) -> ClaudeStatus {
         let Some(bin) = self.locate() else {
-            return status_only(ClaudeState::NotInstalled);
+            return status_only(ProviderState::NotInstalled);
         };
         let mut cmd = command(&bin);
         cmd.args(["auth", "status"]);
         match run_with_timeout(cmd, None, STATUS_TIMEOUT) {
             Ok(out) => parse_status(&out.stdout),
-            Err(RunError::Spawn(_)) => status_only(ClaudeState::NotInstalled),
-            Err(RunError::TimedOut | RunError::Cancelled) => status_only(ClaudeState::LoggedOut),
+            Err(RunError::Spawn(_)) => status_only(ProviderState::NotInstalled),
+            Err(RunError::TimedOut | RunError::Cancelled) => status_only(ProviderState::LoggedOut),
         }
     }
 
@@ -193,7 +195,7 @@ impl ClaudeCli {
     }
 }
 
-fn command(bin: &Path) -> Command {
+pub(crate) fn command(bin: &Path) -> Command {
     let mut cmd = Command::new(bin);
     // The CLI may shell out to tools that live in the usual user paths.
     let mut path = String::from("/opt/homebrew/bin:/usr/local/bin:");
@@ -206,16 +208,16 @@ fn command(bin: &Path) -> Command {
     cmd
 }
 
-fn locate_with_login_shell() -> Option<PathBuf> {
+pub(crate) fn locate_with_login_shell(name: &str) -> Option<PathBuf> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let mut cmd = Command::new(shell);
-    cmd.args(["-l", "-c", "command -v claude"]);
+    cmd.args(["-l", "-c", &format!("command -v {name}")]);
     let out = run_with_timeout(cmd, None, Duration::from_secs(5)).ok()?;
     let path = PathBuf::from(out.stdout.lines().last()?.trim());
     path.is_file().then_some(path)
 }
 
-fn status_only(state: ClaudeState) -> ClaudeStatus {
+fn status_only(state: ProviderState) -> ClaudeStatus {
     ClaudeStatus {
         state,
         email: None,
@@ -226,14 +228,14 @@ fn status_only(state: ClaudeState) -> ClaudeStatus {
 /// Reads the JSON `claude auth status` prints. Unknown fields are ignored.
 fn parse_status(stdout: &str) -> ClaudeStatus {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(stdout.trim()) else {
-        return status_only(ClaudeState::LoggedOut);
+        return status_only(ProviderState::LoggedOut);
     };
     if v["loggedIn"].as_bool() != Some(true) {
-        return status_only(ClaudeState::LoggedOut);
+        return status_only(ProviderState::LoggedOut);
     }
     let text = |key: &str| v[key].as_str().filter(|s| !s.is_empty()).map(String::from);
     ClaudeStatus {
-        state: ClaudeState::Connected,
+        state: ProviderState::Connected,
         email: text("email"),
         plan: text("subscriptionType"),
     }
@@ -278,7 +280,7 @@ fn parse_stream_event(line: &str) -> Option<TurnEvent> {
     }
 }
 
-fn first_line(text: &str) -> String {
+pub(crate) fn first_line(text: &str) -> String {
     text.lines()
         .map(str::trim)
         .find(|l| !l.is_empty())
@@ -286,12 +288,14 @@ fn first_line(text: &str) -> String {
         .to_string()
 }
 
-struct Captured {
-    stdout: String,
-    stderr: String,
+pub(crate) struct Captured {
+    pub stdout: String,
+    pub stderr: String,
+    /// The process exited with status 0.
+    pub success: bool,
 }
 
-enum RunError {
+pub(crate) enum RunError {
     Spawn(std::io::Error),
     TimedOut,
     Cancelled,
@@ -301,7 +305,7 @@ enum RunError {
 static NEVER: AtomicBool = AtomicBool::new(false);
 
 /// Runs `cmd` with optional stdin and a deadline, capturing both streams.
-fn run_with_timeout(
+pub(crate) fn run_with_timeout(
     cmd: Command,
     input: Option<&str>,
     timeout: Duration,
@@ -311,7 +315,7 @@ fn run_with_timeout(
 
 /// Like `run_with_timeout`, and hands each stdout line (newline included) to
 /// `on_line` as soon as the process writes it. Setting `cancel` kills the process.
-fn run_streaming(
+pub(crate) fn run_streaming(
     mut cmd: Command,
     input: Option<&str>,
     timeout: Duration,
@@ -384,9 +388,9 @@ fn run_streaming(
         }
     }
     // Stdout is closed; the process is exiting.
-    loop {
+    let success = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status.success(),
             Ok(None) if started.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -395,11 +399,12 @@ fn run_streaming(
             Ok(None) => thread::sleep(Duration::from_millis(50)),
             Err(e) => return Err(RunError::Spawn(e)),
         }
-    }
+    };
     let _ = out.join();
     Ok(Captured {
         stdout,
         stderr: err.join().unwrap_or_default(),
+        success,
     })
 }
 
@@ -410,10 +415,13 @@ mod tests {
     #[test]
     fn status_reads_connected_account() {
         let s = parse_status(r#"{"loggedIn":true,"email":"a@b.c","subscriptionType":"pro"}"#);
-        assert_eq!(s.state, ClaudeState::Connected);
+        assert_eq!(s.state, ProviderState::Connected);
         assert_eq!(s.plan.as_deref(), Some("pro"));
-        assert_eq!(parse_status(r#"{"loggedIn":false}"#).state, ClaudeState::LoggedOut);
-        assert_eq!(parse_status("garbage").state, ClaudeState::LoggedOut);
+        assert_eq!(
+            parse_status(r#"{"loggedIn":false}"#).state,
+            ProviderState::LoggedOut
+        );
+        assert_eq!(parse_status("garbage").state, ProviderState::LoggedOut);
     }
 
     #[test]

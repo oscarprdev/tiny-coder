@@ -8,15 +8,16 @@ use std::sync::{Arc, Mutex};
 
 use tauri::{Manager, RunEvent};
 
-use services::agent::{Agent, ClaudeCodeAgent};
+use services::agent::{Agent, ClaudeCodeAgent, GrokAgent};
 use services::attachments::AttachmentStore;
-use services::turns::TurnRegistry;
 use services::claude::ClaudeCli;
 use services::github::GithubAuth;
+use services::grok::{GrokAuth, GrokCli};
 use services::link_info::{GithubLinkInfo, Links};
-use services::pulls::{GithubPullRequests, Pulls};
 use services::profile::ProfileStore;
+use services::pulls::{GithubPullRequests, Pulls};
 use services::terminal::TerminalManager;
+use services::turns::TurnRegistry;
 use services::workspace::WorkspaceStore;
 use state::{ProfileState, WorkspaceState, WorktreesDir};
 
@@ -47,7 +48,13 @@ pub fn run() {
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
             app.manage(claude.clone());
-            app.manage(Agent::new(Arc::new(ClaudeCodeAgent::new(claude))));
+            let grok = Arc::new(GrokCli);
+            app.manage(grok.clone());
+            app.manage(Arc::new(GrokAuth::default()));
+            app.manage(Agent::new(
+                Arc::new(ClaudeCodeAgent::new(claude)),
+                Arc::new(GrokAgent::new(grok)),
+            ));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -70,6 +77,10 @@ pub fn run() {
             commands::workspace::send_message,
             commands::ai::list_models,
             commands::ai::get_claude_status,
+            commands::ai::get_grok_status,
+            commands::ai::grok_login,
+            commands::ai::grok_cancel_login,
+            commands::ai::grok_logout,
             commands::ai::link_info,
             commands::ai::open_link,
             commands::profile::get_profile,

@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Message, MessageRole, Project, Thread, ThreadStatus, ThreadSummary, Workspace, Worktree,
+    Message, MessageRole, Project, Provider, Thread, ThreadStatus, ThreadSummary, Workspace,
+    Worktree,
 };
 
 pub const DEFAULT_THREAD_TITLE: &str = "New thread";
@@ -273,6 +274,14 @@ impl WorkspaceStore {
         session_id: Option<String>,
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
+        // A session belongs to the agent that made it.
+        let switched = thread
+            .turn_model
+            .as_deref()
+            .is_some_and(|last| Provider::of_model(last) != Provider::of_model(model));
+        if switched {
+            thread.session_id = None;
+        }
         thread.model = Some(model.to_string());
         thread.turn_model = Some(model.to_string());
         thread.effort = Some(effort.to_string());
@@ -301,7 +310,11 @@ fn clean_title(title: &str) -> AppResult<String> {
 }
 
 fn title_from_prompt(prompt: &str) -> String {
-    let line = prompt.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let line = prompt
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
     let mut title: String = line.chars().take(48).collect();
     if line.chars().count() > 48 {
         title = format!("{}…", title.trim_end());

@@ -9,13 +9,14 @@ use tauri_plugin_dialog::DialogExt;
 use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AttachmentInfo, Message, MessageRole, Project, ThreadStatus, ThreadSummary, TurnEvent,
-    Workspace, Worktree,
+    AttachmentInfo, Message, MessageRole, Project, Provider, ThreadStatus, ThreadSummary,
+    TurnEvent, Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{message_suffix, prompt_suffix, AttachmentStore, MAX_FILES};
-use crate::services::claude::{is_known_effort, is_known_model, model_name};
+use crate::services::claude::{self, is_known_effort};
 use crate::services::git;
+use crate::services::grok;
 use crate::services::references::{self, ReferenceInput};
 use crate::services::turns::TurnRegistry;
 use crate::services::workspace::{new_id, now_millis};
@@ -221,6 +222,17 @@ fn check_effort(effort: &str) -> AppResult<()> {
     }
 }
 
+fn is_known_model(model: &str) -> bool {
+    claude::is_known_model(model) || grok::is_known_model(model)
+}
+
+fn model_name(model: &str) -> String {
+    match Provider::of_model(model) {
+        Provider::Claude => claude::model_name(model),
+        Provider::Grok => grok::model_name(model),
+    }
+}
+
 fn check_model(model: &str) -> AppResult<()> {
     if is_known_model(model) {
         Ok(())
@@ -299,7 +311,15 @@ pub async fn send_message(
     // worktree runs there, not in the project folder.
     let (thread, project, cwd) = {
         let store = workspace.lock()?;
-        let thread = store.thread(&thread_id)?.clone();
+        let mut thread = store.thread(&thread_id)?.clone();
+        // A session belongs to the agent that made it; another agent starts fresh.
+        if thread
+            .turn_model
+            .as_deref()
+            .is_some_and(|last| Provider::of_model(last) != Provider::of_model(&model))
+        {
+            thread.session_id = None;
+        }
         let project = store.project(&thread.project_id)?.clone();
         let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
         let cwd = store.project_root(folder_id)?;
@@ -317,7 +337,11 @@ pub async fn send_message(
     let cancel = turns.begin(&thread_id);
     // A thread that last ran with another model shows a divider before this message.
     let mut saved = Vec::new();
-    if thread.turn_model.as_deref().is_some_and(|last| last != model) {
+    if thread
+        .turn_model
+        .as_deref()
+        .is_some_and(|last| last != model)
+    {
         saved.push(Message {
             id: new_id(),
             role: MessageRole::Model,
@@ -327,15 +351,11 @@ pub async fn send_message(
         });
     }
     saved.push(user_message.clone());
-    workspace.lock()?.append_messages(
-        &thread_id,
-        saved.clone(),
-        &model,
-        &effort,
-        None,
-    )?;
+    workspace
+        .lock()?
+        .append_messages(&thread_id, saved.clone(), &model, &effort, None)?;
     // The agent can run for minutes; keep it off the async runtime.
-    let provider = agent.0.clone();
+    let provider = agent.for_model(&model);
     let prompt = format!(
         "{text}{}{}",
         references::prompt_suffix(&code_refs, &reference_inputs),

@@ -225,17 +225,37 @@ pub struct PullRequest {
     pub state: String,
 }
 
+/// Which agent CLI runs a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Provider {
+    Claude,
+    Grok,
+}
+
+impl Provider {
+    /// Grok model ids are prefixed `grok:`; every other id is a Claude alias.
+    pub fn of_model(id: &str) -> Self {
+        if id.starts_with("grok:") {
+            Self::Grok
+        } else {
+            Self::Claude
+        }
+    }
+}
+
 /// A model the picker offers. `id` is the alias the agent CLI accepts.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
     pub id: String,
     pub name: String,
+    pub provider: Provider,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ClaudeState {
+pub enum ProviderState {
     Connected,
     LoggedOut,
     NotInstalled,
@@ -245,10 +265,17 @@ pub enum ClaudeState {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeStatus {
-    pub state: ClaudeState,
+    pub state: ProviderState,
     pub email: Option<String>,
     /// Subscription plan as Claude Code reports it, e.g. "pro".
     pub plan: Option<String>,
+}
+
+/// Whether the local Grok CLI can be used. It reports no account, only whether a sign-in exists.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrokStatus {
+    pub state: ProviderState,
 }
 
 #[derive(Debug, Clone, Serialize)]
