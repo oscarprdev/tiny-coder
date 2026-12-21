@@ -916,7 +916,18 @@ body.is-reordering .hover-pill {
 }
 .message-user {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+/* Copy shows under the bubble while the message is hovered or focused. */
+.message-user .user-copy {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.message-user:hover .user-copy,
+.message-user:focus-within .user-copy {
+  opacity: 1;
 }
 .message-user .bubble {
   max-width: 82%;
@@ -955,6 +966,203 @@ body.is-reordering .hover-pill {
 }
 .model-switch-line:last-child {
   background: linear-gradient(to left, transparent, var(--border-strong));
+}
+
+/* Slides open and shut; stays mounted and inert while closed. */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--t-move) var(--ease);
+}
+.collapse.is-open {
+  grid-template-rows: 1fr;
+}
+.collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* One turn of the agent: its work, the answer and a footer. */
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.work-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.work-log {
+  display: flex;
+  flex-direction: column;
+}
+.work-log > .collapse > .collapse-inner {
+  padding-top: 12px;
+}
+.fold-head {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+  color: var(--text-2);
+  font-size: 14px;
+  transition: color var(--t-fast) var(--ease);
+}
+.fold-head:hover {
+  color: var(--text);
+}
+.fold-chevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--t-move) var(--ease);
+}
+[aria-expanded="true"] > .fold-chevron {
+  transform: rotate(90deg);
+}
+.step-list {
+  display: flex;
+  flex-direction: column;
+  padding-top: 4px;
+}
+.step-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  color: var(--text-2);
+  font-size: 14px;
+  text-align: left;
+}
+.step-line.is-button {
+  transition: color var(--t-fast) var(--ease);
+}
+.step-line.is-button:hover {
+  color: var(--text);
+}
+.step-icon {
+  flex: none;
+  width: 16px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--text-3);
+}
+.step-row.is-error .step-icon {
+  color: var(--red-text);
+}
+.step-verb {
+  flex: none;
+}
+.step-target {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+.step-failed {
+  flex: none;
+  color: var(--red-text);
+  font-size: 12px;
+}
+.step-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 10px 26px;
+  min-width: 0;
+}
+.step-card {
+  padding: 10px 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.step-command {
+  display: flex;
+  gap: 8px;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.step-prompt {
+  flex: none;
+  color: var(--text-3);
+}
+.step-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text-3);
+  font-family: var(--font);
+  font-size: 12px;
+}
+.step-status.is-error {
+  color: var(--red-text);
+}
+.step-output {
+  margin: 0;
+  padding: 0 4px;
+  max-height: 240px;
+  overflow: auto;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.step-diff {
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.step-diff-line {
+  display: flex;
+  gap: 8px;
+  padding: 0 10px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.step-diff-line.is-add {
+  background: var(--add-bg);
+  color: var(--add-ln);
+}
+.step-diff-line.is-del {
+  background: var(--del-bg);
+  color: var(--del-ln);
+}
+.step-diff-sign {
+  flex: none;
+  width: 10px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.turn-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: -6px;
+  color: var(--text-3);
+  font-size: 13px;
 }
 
 /* Markdown replies: block elements carry the spacing, so no pre-wrap. */
@@ -2513,11 +2721,39 @@ pre code.hljs {
   animation: menu-in var(--t-fast) var(--ease);
 }
 .skill-list {
+  --hover-bg: var(--bg-active);
   max-height: 232px;
   overflow-y: auto;
 }
+/* The highlight is the list's sliding pill, anchored to the active row (pointer or keys). */
 .skill-popover .skill-item.is-active {
-  background: var(--bg-active);
+  anchor-name: --hover;
+}
+.skill-list.hover-list:has(.skill-item.is-active) > .hover-pill {
+  opacity: 1;
+}
+@supports not (anchor-name: --x) {
+  .skill-popover .skill-item.is-active {
+    background: var(--bg-active);
+  }
+}
+.skill-icon {
+  flex: none;
+  width: 16px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--text-2);
+}
+.skill-section {
+  padding: 8px 10px 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.skill-popover .skill-item.is-disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .skill-name {
   flex: none;

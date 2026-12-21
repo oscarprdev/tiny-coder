@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
-import { FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
+import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { groupTurns } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
@@ -7,10 +8,13 @@ import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { IconButton } from "../ui/IconButton";
+import { Spinner } from "../ui/Spinner";
 import { Composer } from "./Composer";
+import { CopyButton } from "./CopyButton";
 import { Markdown } from "./Markdown";
 import { Overview } from "./Overview";
 import { ReferenceChip } from "./ReferenceChip";
+import { Turn } from "./Steps";
 import { Thinking } from "./Thinking";
 import { TurnActions } from "./TurnActions";
 
@@ -25,6 +29,7 @@ export function ChatView() {
   const messages = useWorkspace((s) => (thread ? (s.messages[thread.id] ?? EMPTY) : EMPTY));
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const draft = useWorkspace((s) => (thread ? (s.drafts[thread.id] ?? "") : ""));
+  const live = useWorkspace((s) => (thread ? (s.live[thread.id] ?? EMPTY) : EMPTY));
   const openProject = useWorkspace((s) => s.openProject);
   const createThread = useWorkspace((s) => s.createThread);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -42,6 +47,24 @@ export function ChatView() {
   /** Follow new content only while the user is at the bottom, so reading back up is not interrupted. */
   const stickRef = useRef(true);
   const lastRole = messages[messages.length - 1]?.role;
+  const items = useMemo(() => groupTurns(live.length > 0 ? [...messages, ...live] : messages, sending), [messages, live, sending]);
+  const lastItem = items[items.length - 1];
+  const showActions = !sending && lastRole !== "user";
+  // A step still running says so itself; "Thinking…" is for the gaps between them.
+  const stepRunning = live.some((m) => m.step && m.step.output == null);
+  const liveTail = sending
+    ? draft
+      ? (
+        <div className="message message-assistant">
+          <Markdown text={draft} />
+        </div>
+      )
+      : !stepRunning && (
+        <div className="message message-activity" role="status">
+          <Thinking />
+        </div>
+      )
+    : null;
 
   useEffect(() => {
     stickRef.current = true;
@@ -52,7 +75,7 @@ export function ChatView() {
   useEffect(() => {
     const el = scrollRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [messages.length, draft, sending, thread?.id]);
+  }, [messages.length, live, draft, sending, thread?.id]);
 
   return (
     <main className="chat">
@@ -122,20 +145,18 @@ export function ChatView() {
               <EmptyState title={thread.title} body="Ask anything about this project." />
             ) : (
               <div className="messages">
-                {messages.map((m) => (
-                  <MessageItem key={m.id} message={m} />
-                ))}
-                {!sending && lastRole !== "user" && <TurnActions messages={messages} />}
-                {sending &&
-                  (draft ? (
-                    <div className="message message-assistant">
-                      <Markdown text={draft} />
-                    </div>
+                {items.map((item) =>
+                  item.kind === "turn" ? (
+                    <Turn
+                      key={item.id}
+                      item={item}
+                      after={item === lastItem ? (item.live ? liveTail : showActions ? <TurnActions messages={messages} /> : null) : null}
+                    />
                   ) : (
-                    <div className="message message-activity" role="status">
-                      <Thinking />
-                    </div>
-                  ))}
+                    <MessageItem key={item.message.id} message={item.message} />
+                  ),
+                )}
+                {lastItem?.kind !== "turn" && (showActions ? <TurnActions messages={messages} /> : liveTail)}
               </div>
             )}
           </div>
@@ -165,6 +186,20 @@ function MessageItem({ message }: { message: Message }) {
       </div>
     );
   }
+  if (message.role === "summary") {
+    // "Summarizing thread..." while /compact runs, "Summarized thread" once it is done.
+    const running = message.text.endsWith("...");
+    return (
+      <div className="model-switch" role="separator">
+        <span className="model-switch-line" />
+        <span className="model-switch-label">
+          {running ? <Spinner size={14} /> : <Check size={14} />}
+          {message.text}
+        </span>
+        <span className="model-switch-line" />
+      </div>
+    );
+  }
   if (message.role === "user") {
     return (
       <div className="message message-user">
@@ -178,6 +213,7 @@ function MessageItem({ message }: { message: Message }) {
           )}
           {message.text}
         </div>
+        <CopyButton text={message.text} label="Copy message" className="user-copy" />
       </div>
     );
   }

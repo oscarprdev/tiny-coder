@@ -3,6 +3,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import type {
   AttachmentInfo,
+  AttachmentPreview,
   CodeSelection,
   ClaudeStatus,
   Permission,
@@ -68,6 +69,22 @@ export const setThreadPermission = (threadId: string, permission: Permission) =>
   call<ThreadSummary>("set_thread_permission", { threadId, permission });
 /** Stops the thread's running turn; its reply so far is saved with a "Stopped" line. */
 export const stopTurn = (threadId: string) => call<void>("stop_turn", { threadId });
+/** The `clean` command: drops the thread's messages and agent session. */
+export const cleanThread = (threadId: string) => call<ThreadSummary>("clean_thread", { threadId });
+/** The `summarize` command: runs `/compact` in the thread's session; `onEvent` gets the text as it is written. */
+export const summarizeThread = (
+  threadId: string,
+  model: string,
+  effort: string,
+  permission: Permission,
+  onEvent: (event: TurnEvent) => void,
+) => {
+  const events = new Channel<TurnEvent>();
+  events.onmessage = onEvent;
+  return call<ThreadSummary>("summarize_thread", { request: { threadId, model, effort, permission }, onEvent: events });
+};
+/** What an attachment card shows for a file id; the file itself stays in Rust. */
+export const previewAttachment = (id: string) => call<AttachmentPreview>("preview_attachment", { id });
 /** Saves the message, then runs the turn; `onEvent` gets the reply text while it is written. */
 export const sendMessage = (
   threadId: string,

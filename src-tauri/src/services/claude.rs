@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{ClaudeStatus, ModelInfo, Provider, ProviderState, TurnEvent};
+use crate::services::claude_stream::StreamParser;
 
 /// Model aliases the `claude` CLI accepts, with the names the picker shows.
 const MODELS: &[(&str, &str)] = &[
@@ -221,8 +222,9 @@ impl ClaudeCli {
         if !config.extra_dirs.is_empty() {
             cmd.arg("--add-dir").args(config.extra_dirs);
         }
+        let mut parser = StreamParser::default();
         let out = match run_streaming(cmd, Some(prompt), TURN_TIMEOUT, config.cancel, |line| {
-            if let Some(event) = parse_stream_event(line) {
+            for event in parser.feed(line) {
                 on_event(event);
             }
         }) {
@@ -308,26 +310,6 @@ fn parse_result(stdout: &str) -> Option<ParsedResult> {
             is_error: v["is_error"].as_bool().unwrap_or(false),
             session_id: v["session_id"].as_str().map(String::from),
         })
-}
-
-/// Reads one stream-json line as reply progress: text deltas, and a reset when the
-/// agent starts a new message. Sub-agent events and everything else are ignored.
-fn parse_stream_event(line: &str) -> Option<TurnEvent> {
-    let v: serde_json::Value = serde_json::from_str(line).ok()?;
-    if v["type"] != "stream_event" || !v["parent_tool_use_id"].is_null() {
-        return None;
-    }
-    let event = &v["event"];
-    match event["type"].as_str()? {
-        "message_start" => Some(TurnEvent::Reset),
-        "content_block_delta" if event["delta"]["type"] == "text_delta" => {
-            let text = event["delta"]["text"].as_str().filter(|t| !t.is_empty())?;
-            Some(TurnEvent::Delta {
-                text: text.to_string(),
-            })
-        }
-        _ => None,
-    }
 }
 
 pub(crate) fn first_line(text: &str) -> String {
@@ -512,21 +494,6 @@ mod tests {
         assert_eq!(r.text, "Hi there");
         assert_eq!(r.session_id.as_deref(), Some("abc"));
         assert!(parse_result("not json").is_none());
-    }
-
-    #[test]
-    fn stream_events_become_text_deltas_and_resets() {
-        let delta = r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}}"#;
-        assert_eq!(
-            parse_stream_event(delta),
-            Some(TurnEvent::Delta { text: "Hi".into() })
-        );
-        let start = r#"{"type":"stream_event","event":{"type":"message_start"}}"#;
-        assert_eq!(parse_stream_event(start), Some(TurnEvent::Reset));
-        // A sub-agent's text is not part of the reply.
-        let sub_agent = delta.replace("null", "\"toolu_1\"");
-        assert_eq!(parse_stream_event(&sub_agent), None);
-        assert_eq!(parse_stream_event(r#"{"type":"assistant"}"#), None);
     }
 
     #[test]

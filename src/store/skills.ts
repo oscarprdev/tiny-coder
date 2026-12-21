@@ -45,7 +45,7 @@ export function useRootSkills(rootId: string | undefined, model: string): Skill[
 export function slashToken(text: string, caret: number): { start: number; query: string } | null {
   const match = /(^|\s)\/(\S*)$/.exec(text.slice(0, caret));
   if (!match) return null;
-  return { start: match.index + match[1].length, query: match[2] };
+  return { start: match.index + (match[1] ?? "").length, query: match[2] ?? "" };
 }
 
 /** Skills whose name contains the query, the ones that start with it first. Case-insensitive. */

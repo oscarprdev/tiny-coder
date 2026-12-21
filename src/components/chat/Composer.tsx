@@ -5,10 +5,10 @@ import type { AttachmentInfo } from "../../lib/types";
 import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
 import { reportError } from "../../store/toasts";
 import { useReferences, useThreadReferences } from "../../store/references";
-import { filterSkills, slashToken, useRootSkills, useSkills } from "../../store/skills";
+import { providerOf, slashToken, useRootSkills, useSkills } from "../../store/skills";
+import { flattenSections, slashSections, type CommandId, type SlashItem } from "../../lib/slash";
 import { useUi } from "../../store/ui";
 import { useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
-import type { Skill } from "../../lib/types";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { EffortPicker } from "./EffortPicker";
@@ -57,6 +57,8 @@ export function Composer() {
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const sendMessage = useWorkspace((s) => s.sendMessage);
   const stopTurn = useWorkspace((s) => s.stopTurn);
+  const cleanThread = useWorkspace((s) => s.cleanThread);
+  const summarizeThread = useWorkspace((s) => s.summarizeThread);
   // Each thread keeps its own unsent text, so the sidebar can show a draft in a thread that is not open.
   const draftKey = thread?.id ?? NO_THREAD;
   const text = useComposerDrafts((s) => s.text[draftKey] ?? "");
@@ -96,7 +98,10 @@ export function Composer() {
   const token = focused ? slashToken(text, Math.min(caret ?? text.length, text.length)) : null;
   const wantsList = token !== null && token.start !== dismissed;
   const listOpen = wantsList && skills !== undefined;
-  const matches = listOpen && token && skills ? filterSkills(skills, token.query) : [];
+  // Commands run on a thread with Claude Code; the list says why when they cannot.
+  const commandsOff = !thread ? "Open a thread first" : providerOf(model) === "grok" ? "Commands need Claude Code" : null;
+  const sections = listOpen && token ? slashSections(skills ?? [], token.query, true) : [];
+  const matches = flattenSections(sections);
   const activeIndex = Math.min(active, Math.max(matches.length - 1, 0));
   // Only keyboard keys the list uses are taken while it has rows; otherwise Enter still sends.
   const listKeys = listOpen && matches.length > 0;
@@ -118,12 +123,32 @@ export function Composer() {
 
   const syncCaret = (el: HTMLTextAreaElement) => setCaret(el.selectionStart);
 
-  const insertSkill = (skill: Skill) => {
+  /** A command runs at once and leaves no text behind: only its `/token` is removed. */
+  const runCommand = (id: CommandId) => {
+    if (!token || !thread) return;
+    const pos = Math.min(caret ?? text.length, text.length);
+    pendingCaret.current = token.start;
+    setText(text.slice(0, token.start) + text.slice(pos));
+    setCaret(token.start);
+    setActive(0);
+    ref.current?.focus();
+    void (id === "clean" ? cleanThread(thread.id) : summarizeThread(thread.id));
+  };
+
+  const selectItem = (item: SlashItem) => {
+    if (item.kind === "command") {
+      if (!commandsOff) runCommand(item.id);
+    } else {
+      insertSkill(item.name);
+    }
+  };
+
+  const insertSkill = (name: string) => {
     if (!token) return;
     const pos = Math.min(caret ?? text.length, text.length);
     const after = text.slice(pos);
     const gap = /^\s/.test(after) ? "" : " ";
-    const inserted = `/${skill.name}${gap}`;
+    const inserted = `/${name}${gap}`;
     const next = text.slice(0, token.start) + inserted + after;
     // Past the space that was already there, when there was one.
     pendingCaret.current = token.start + inserted.length + (gap ? 0 : 1);
@@ -220,7 +245,15 @@ export function Composer() {
           void submit();
         }}
       >
-        {listOpen && <SkillPopover skills={matches} active={activeIndex} onActive={setActive} onSelect={insertSkill} />}
+        {listOpen && (
+          <SkillPopover
+            sections={sections}
+            active={activeIndex}
+            onActive={setActive}
+            onSelect={selectItem}
+            commandsOff={commandsOff}
+          />
+        )}
         {(references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
             {references.map((r) => (
@@ -270,7 +303,8 @@ export function Composer() {
               }
               if (listKeys && !e.shiftKey && (e.key === "Enter" || e.key === "Tab")) {
                 e.preventDefault();
-                insertSkill(matches[activeIndex]);
+                const item = matches[activeIndex];
+                if (item) selectItem(item);
                 return;
               }
             }

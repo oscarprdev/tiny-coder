@@ -6,9 +6,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::error::AppResult;
-use crate::models::{Message, MessageRole, Project, Provider, Thread, TurnEvent};
+use crate::models::{Message, MessageRole, Project, Provider, Thread, ToolStep, TurnEvent};
 use crate::services::claude::{ClaudeCli, Permission, TurnConfig, TurnError, TurnOutput};
 use crate::services::grok::GrokCli;
 use crate::services::workspace::{new_id, now_millis};
@@ -59,11 +60,59 @@ fn message(role: MessageRole, text: String) -> Message {
         text,
         created_at: now_millis(),
         references: Vec::new(),
+        attachments: Vec::new(),
+        step: None,
+        duration_ms: None,
     }
 }
 
 fn assistant_message(text: String) -> Message {
     message(MessageRole::Assistant, text)
+}
+
+fn step_message(step: ToolStep) -> Message {
+    Message {
+        step: Some(step),
+        ..message(MessageRole::Step, String::new())
+    }
+}
+
+/// What a turn did so far, in order: the text blocks and steps become the turn's messages,
+/// and the text still being written is kept in case the turn fails halfway.
+#[derive(Default)]
+struct TurnLog {
+    messages: Vec<Message>,
+    draft: String,
+}
+
+impl TurnLog {
+    fn record(&mut self, event: &TurnEvent) {
+        match event {
+            TurnEvent::Delta { text } => self.draft.push_str(text),
+            TurnEvent::Reset => self.draft.clear(),
+            TurnEvent::Text { text } => {
+                self.draft.clear();
+                self.messages.push(assistant_message(text.clone()));
+            }
+            TurnEvent::Step { step } => self.messages.push(step_message(step.clone())),
+            TurnEvent::StepResult {
+                id,
+                output,
+                is_error,
+            } => {
+                let step = self
+                    .messages
+                    .iter_mut()
+                    .rev()
+                    .filter_map(|m| m.step.as_mut())
+                    .find(|s| &s.id == id);
+                if let Some(step) = step {
+                    step.output = Some(output.clone());
+                    step.is_error = *is_error;
+                }
+            }
+        }
+    }
 }
 
 /// Answers with a notice; nothing runs.
@@ -105,8 +154,8 @@ impl AgentProvider for ClaudeCodeAgent {
         request: AgentRequest<'_>,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> AppResult<AgentReply> {
-        // The text streamed so far, kept in case the turn fails halfway.
-        let mut draft = String::new();
+        let started = Instant::now();
+        let mut log = TurnLog::default();
         let result = self.cli.run_turn(
             request.cwd,
             TurnConfig {
@@ -119,14 +168,11 @@ impl AgentProvider for ClaudeCodeAgent {
             },
             request.prompt,
             &mut |event| {
-                match &event {
-                    TurnEvent::Delta { text } => draft.push_str(text),
-                    TurnEvent::Reset => draft.clear(),
-                }
+                log.record(&event);
                 on_event(event);
             },
         );
-        Ok(reply_from(result, &draft, "Claude Code", describe_error))
+        Ok(reply_from(result, log, started, "Claude Code", describe_error))
     }
 }
 
@@ -147,7 +193,8 @@ impl AgentProvider for GrokAgent {
         request: AgentRequest<'_>,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> AppResult<AgentReply> {
-        let mut draft = String::new();
+        let started = Instant::now();
+        let mut log = TurnLog::default();
         let result = self.cli.run_turn(
             request.cwd,
             TurnConfig {
@@ -160,57 +207,65 @@ impl AgentProvider for GrokAgent {
             },
             request.prompt,
             &mut |event| {
-                if let TurnEvent::Delta { text } = &event {
-                    draft.push_str(text);
-                }
+                log.record(&event);
                 on_event(event);
             },
         );
-        Ok(reply_from(result, &draft, "Grok", describe_grok_error))
+        Ok(reply_from(result, log, started, "Grok", describe_grok_error))
     }
 }
 
-/// Turns what a CLI turn returned into the messages to save. `name` is the agent's name,
-/// for the reply when it wrote nothing.
+/// Turns what a CLI turn returned into the messages to save: the steps and text blocks it
+/// went through, then its answer. `name` is the agent's name, for the reply when it wrote
+/// nothing. The last message carries how long the turn ran.
 fn reply_from(
     result: Result<TurnOutput, TurnError>,
-    draft: &str,
+    log: TurnLog,
+    started: Instant,
     name: &str,
     describe: fn(&TurnError) -> String,
 ) -> AgentReply {
+    let TurnLog {
+        mut messages,
+        draft,
+    } = log;
     let draft = draft.trim();
+    let mut session_id = None;
     match result {
         // Keep what was written, then say the turn was stopped.
         Err(TurnError::Cancelled) => {
-            let mut messages = Vec::new();
             if !draft.is_empty() {
                 messages.push(assistant_message(draft.to_string()));
             }
             messages.push(message(MessageRole::Activity, "Stopped".into()));
-            AgentReply {
-                messages,
-                session_id: None,
-            }
         }
-        Ok(out) => AgentReply {
-            messages: vec![assistant_message(if out.text.is_empty() {
+        Ok(out) => {
+            let text = if out.text.is_empty() {
                 format!("{name} returned no text.")
             } else {
                 out.text
-            })],
-            session_id: out.session_id,
-        },
-        Err(_) if !draft.is_empty() => AgentReply {
-            messages: vec![
-                assistant_message(draft.to_string()),
-                message(MessageRole::Activity, "Interrupted".into()),
-            ],
-            session_id: None,
-        },
-        Err(e) => AgentReply {
-            messages: vec![assistant_message(describe(&e))],
-            session_id: None,
-        },
+            };
+            // The last text block is already the answer: keep one copy.
+            match messages.last_mut() {
+                Some(last) if last.role == MessageRole::Assistant => last.text = text,
+                _ => messages.push(assistant_message(text)),
+            }
+            session_id = out.session_id;
+        }
+        Err(_) if !draft.is_empty() || !messages.is_empty() => {
+            if !draft.is_empty() {
+                messages.push(assistant_message(draft.to_string()));
+            }
+            messages.push(message(MessageRole::Activity, "Interrupted".into()));
+        }
+        Err(e) => messages.push(assistant_message(describe(&e))),
+    }
+    if let Some(last) = messages.last_mut() {
+        last.duration_ms = Some(started.elapsed().as_millis() as u64);
+    }
+    AgentReply {
+        messages,
+        session_id,
     }
 }
 

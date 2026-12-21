@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use crate::models::{Provider, Skill};
+use crate::models::{Provider, Skill, SkillScope};
 
 /// The folder of a provider's config that holds its skills, project and home alike. The one place to change it.
 pub fn config_dir(provider: Provider) -> &'static str {
@@ -20,22 +20,33 @@ const SKILL_FILE: &str = "SKILL.md";
 const READ_LIMIT: u64 = 16 * 1024;
 const DESCRIPTION_LIMIT: usize = 240;
 
-/// The skills of a provider: the project's, then the home folder's for names the project lacks.
-/// Sorted by name. Missing or unreadable folders and files are skipped.
+/// The skills of a provider: the home folder's (global), then the folder's (project), each
+/// sorted by name. A name in both scopes is listed in both. Missing or unreadable folders
+/// and files are skipped.
 pub fn list(provider: Provider, project_root: &Path, home: Option<&Path>) -> Vec<Skill> {
-    let mut found: BTreeMap<String, Skill> = BTreeMap::new();
-    let roots = std::iter::once(project_root).chain(home);
-    for root in roots {
-        for skill in read_dir(&root.join(config_dir(provider)).join("skills")) {
+    // A project that is the home folder would list its skills twice.
+    let home = home.filter(|h| match (h.canonicalize(), project_root.canonicalize()) {
+        (Ok(a), Ok(b)) => a != b,
+        _ => true,
+    });
+    let mut skills = Vec::new();
+    for (root, scope) in home
+        .map(|h| (h, SkillScope::Global))
+        .into_iter()
+        .chain(std::iter::once((project_root, SkillScope::Project)))
+    {
+        let mut found: BTreeMap<String, Skill> = BTreeMap::new();
+        for skill in read_dir(&root.join(config_dir(provider)).join("skills"), scope) {
             found.entry(skill.name.clone()).or_insert(skill);
         }
+        let mut scoped: Vec<Skill> = found.into_values().collect();
+        scoped.sort_by_key(|s| s.name.to_lowercase());
+        skills.extend(scoped);
     }
-    let mut skills: Vec<Skill> = found.into_values().collect();
-    skills.sort_by_key(|s| s.name.to_lowercase());
     skills
 }
 
-fn read_dir(dir: &Path) -> Vec<Skill> {
+fn read_dir(dir: &Path, scope: SkillScope) -> Vec<Skill> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -54,6 +65,7 @@ fn read_dir(dir: &Path) -> Vec<Skill> {
             }
             Some(Skill {
                 name,
+                scope,
                 description: truncate(&description.unwrap_or_default(), DESCRIPTION_LIMIT),
             })
         })
@@ -203,15 +215,45 @@ mod tests {
     }
 
     #[test]
-    fn project_wins_over_home_and_results_are_sorted() {
+    fn both_scopes_are_listed_global_first_and_sorted() {
         let project = TempDir::new();
         let home = TempDir::new();
         write_skill(&project.0, ".claude", "zeta", "---\nname: zeta\ndescription: project zeta\n---\n");
         write_skill(&home.0, ".claude", "zeta", "---\nname: zeta\ndescription: home zeta\n---\n");
         write_skill(&home.0, ".claude", "alpha", "---\nname: alpha\ndescription: home alpha\n---\n");
         let skills = list(Provider::Claude, &project.0, Some(&home.0));
-        let found: Vec<(&str, &str)> = skills.iter().map(|s| (s.name.as_str(), s.description.as_str())).collect();
-        assert_eq!(found, [("alpha", "home alpha"), ("zeta", "project zeta")]);
+        let found: Vec<(&str, SkillScope, &str)> = skills
+            .iter()
+            .map(|s| (s.name.as_str(), s.scope, s.description.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("alpha", SkillScope::Global, "home alpha"),
+                ("zeta", SkillScope::Global, "home zeta"),
+                ("zeta", SkillScope::Project, "project zeta"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_project_that_is_the_home_folder_lists_its_skills_once() {
+        let home = TempDir::new();
+        write_skill(&home.0, ".claude", "solo", "---\nname: solo\n---\n");
+        let skills = list(Provider::Claude, &home.0, Some(&home.0));
+        assert_eq!(skills.len(), 1);
+        assert_eq!(skills[0].scope, SkillScope::Project);
+    }
+
+    #[test]
+    fn scope_follows_where_the_skill_lives() {
+        let project = TempDir::new();
+        let home = TempDir::new();
+        write_skill(&project.0, ".claude", "local", "---\nname: local\n---\n");
+        write_skill(&home.0, ".claude", "shared", "---\nname: shared\n---\n");
+        let skills = list(Provider::Claude, &project.0, Some(&home.0));
+        let scopes: Vec<(&str, SkillScope)> = skills.iter().map(|s| (s.name.as_str(), s.scope)).collect();
+        assert_eq!(scopes, [("shared", SkillScope::Global), ("local", SkillScope::Project)]);
     }
 
     #[test]

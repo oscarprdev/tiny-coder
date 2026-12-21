@@ -1,44 +1,100 @@
 import { useLayoutEffect, useRef } from "react";
-import type { Skill } from "../../lib/types";
+import { BrushCleaning, FoldVertical, Sparkles } from "lucide-react";
+import type { CommandId, SlashItem, SlashSection } from "../../lib/slash";
+import { HoverList } from "../ui/HoverList";
+import { useTooltip } from "../ui/Tooltip";
+
+/** `summarize` folds the thread up; `clean` wipes it. */
+const COMMAND_ICONS: Record<CommandId, typeof Sparkles> = {
+  summarize: FoldVertical,
+  clean: BrushCleaning,
+};
 
 interface SkillPopoverProps {
-  skills: Skill[];
+  sections: SlashSection[];
+  /** Index into the sections' rows in the order shown. */
   active: number;
   onActive: (index: number) => void;
-  onSelect: (skill: Skill) => void;
+  onSelect: (item: SlashItem) => void;
+  /** Why the commands cannot run, when they cannot (shown as their tooltip). */
+  commandsOff: string | null;
 }
 
-/** The skills list above the composer, as wide as the composer. The textarea keeps focus and drives it. */
-export function SkillPopover({ skills, active, onActive, onSelect }: SkillPopoverProps) {
+/** The commands and skills list above the composer, as wide as the composer. The textarea keeps focus and drives it. */
+export function SkillPopover({ sections, active, onActive, onSelect, commandsOff }: SkillPopoverProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    listRef.current?.children[active]?.scrollIntoView({ block: "nearest" });
-  }, [active, skills]);
+    listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [active, sections]);
 
+  let index = 0;
   return (
     // Clicks must not move focus out of the textarea.
     <div className="skill-popover chat-menu" onMouseDown={(e) => e.preventDefault()}>
-      {skills.length === 0 ? (
-        <div className="skill-empty">No skills found</div>
+      {sections.length === 0 ? (
+        <div className="skill-empty">No commands or skills found</div>
       ) : (
-        <div ref={listRef} className="skill-list" role="listbox" aria-label="Skills">
-          {skills.map((skill, i) => (
-            <button
-              key={skill.name}
-              type="button"
-              role="option"
-              aria-selected={i === active}
-              className={`menu-item skill-item${i === active ? " is-active" : ""}`}
-              onMouseMove={() => i !== active && onActive(i)}
-              onClick={() => onSelect(skill)}
-            >
-              <span className="skill-name">/{skill.name}</span>
-              {skill.description && <span className="skill-desc">{skill.description}</span>}
-            </button>
+        <HoverList ref={listRef} className="skill-list" role="listbox" aria-label="Commands and skills">
+          {sections.map((section) => (
+            <div key={section.title} role="group" aria-label={section.title}>
+              <div className="skill-section" role="presentation">
+                {section.title}
+              </div>
+              {section.items.map((item) => {
+                const i = index++;
+                return (
+                  <SlashRow
+                    key={item.kind === "command" ? `command:${item.id}` : `${item.skill.scope}:${item.name}`}
+                    item={item}
+                    index={i}
+                    active={i === active}
+                    disabledReason={item.kind === "command" ? commandsOff : null}
+                    onActive={onActive}
+                    onSelect={onSelect}
+                  />
+                );
+              })}
+            </div>
           ))}
-        </div>
+        </HoverList>
       )}
     </div>
+  );
+}
+
+interface SlashRowProps {
+  item: SlashItem;
+  index: number;
+  active: boolean;
+  disabledReason: string | null;
+  onActive: (index: number) => void;
+  onSelect: (item: SlashItem) => void;
+}
+
+function SlashRow({ item, index, active, disabledReason, onActive, onSelect }: SlashRowProps) {
+  const tip = useTooltip(disabledReason ?? "");
+  const Icon = item.kind === "command" ? COMMAND_ICONS[item.id] : Sparkles;
+  return (
+    <>
+      <button
+        type="button"
+        role="option"
+        data-index={index}
+        aria-selected={active}
+        aria-disabled={disabledReason !== null}
+        className={`menu-item skill-item${active ? " is-active" : ""}${disabledReason ? " is-disabled" : ""}`}
+        onMouseMove={() => !active && onActive(index)}
+        onClick={() => !disabledReason && onSelect(item)}
+        {...(disabledReason ? tip.handlers : {})}
+      >
+        <span className="skill-icon">
+          <Icon size={15} />
+        </span>
+        <span className="skill-name">/{item.name}</span>
+        {item.description && <span className="skill-desc">{item.description}</span>}
+      </button>
+      {disabledReason && tip.tooltip}
+    </>
   );
 }

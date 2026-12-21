@@ -37,6 +37,53 @@ pub enum MessageRole {
     Activity,
     /// A divider saying the model changed; the text is the new model's name.
     Model,
+    /// A divider for a `/compact` run: "Summarizing thread..." then "Summarized thread".
+    Summary,
+    /// One thing the agent did while working (read, edit, command...); see `Message::step`.
+    Step,
+}
+
+/// What a step did; picks its icon and wording in the chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepKind {
+    Read,
+    Edit,
+    Write,
+    Run,
+    Search,
+    Web,
+    Agent,
+    /// The agent thinking; the text is not shared, only how long it took.
+    Thought,
+    Other,
+}
+
+/// One tool call of a turn, shown as a row in the chat: what the agent did and how it went.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolStep {
+    /// The tool call's id, to match its result.
+    pub id: String,
+    pub kind: StepKind,
+    /// The tool's own name ("Bash", "Edit", an MCP tool...).
+    pub name: String,
+    /// What it acted on: a path, command, pattern, query or URL.
+    pub target: String,
+    /// An edit's removed text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_text: Option<String>,
+    /// An edit's added text, or a written file's content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_text: Option<String>,
+    /// What the tool returned, clipped; `None` while it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    #[serde(default)]
+    pub is_error: bool,
+    /// How long a thought took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
 }
 
 /// Code the user selected and sent with a message: a file and a span of lines.
@@ -62,6 +109,16 @@ pub struct Message {
     /// Code sent with a user message; the agent got the code, the chat shows the spans.
     #[serde(default)]
     pub references: Vec<CodeRef>,
+    /// Files sent with a user message; the copies stay in the attachments folder, so the chat
+    /// can show their cards again after a restart.
+    #[serde(default)]
+    pub attachments: Vec<AttachmentInfo>,
+    /// The tool call a `Step` message shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<ToolStep>,
+    /// How long the turn ran. Set on the last message the turn saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
 }
 
 /// Live progress of one agent turn, streamed to the chat while the agent works.
@@ -72,6 +129,18 @@ pub enum TurnEvent {
     Delta { text: String },
     /// The agent started a new message (after a tool call): drop the text so far.
     Reset,
+    /// A text block of the reply is complete: it becomes a message of its own and the
+    /// text written so far starts over.
+    Text { text: String },
+    /// The agent started a step (a tool call, a thought).
+    Step { step: ToolStep },
+    /// What a step returned.
+    #[serde(rename_all = "camelCase")]
+    StepResult {
+        id: String,
+        output: String,
+        is_error: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,7 +238,7 @@ impl From<&Thread> for ThreadSummary {
 }
 
 /// A file attached to the message being written, held in Rust until it is sent.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentInfo {
     pub id: String,
@@ -241,11 +310,22 @@ impl Provider {
     }
 }
 
+/// Where a skill was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SkillScope {
+    /// The home folder's skills.
+    Global,
+    /// The thread's folder (project or worktree).
+    Project,
+}
+
 /// A skill the agent CLI can run, offered when the composer starts a `/` token.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Skill {
     pub name: String,
+    pub scope: SkillScope,
     /// One line, truncated; empty when the skill has none.
     pub description: String,
 }
@@ -403,4 +483,19 @@ pub struct FileContent {
     pub size: u64,
     pub binary: bool,
     pub truncated: bool,
+}
+
+/// What the composer and the chat show for an attached file, read from disk by id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AttachmentPreview {
+    /// A data URL of the image.
+    #[serde(rename_all = "camelCase")]
+    Image { data_url: String },
+    /// The first lines of a text file.
+    Text { excerpt: String },
+    /// Anything else: the card shows a file type icon.
+    Other,
+    /// The copy is gone from disk.
+    Missing,
 }

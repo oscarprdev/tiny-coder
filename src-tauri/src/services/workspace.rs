@@ -297,6 +297,49 @@ impl WorkspaceStore {
         self.save()?;
         Ok(summary)
     }
+
+    /// The `clean` command: drops every message and the agent's session, so the next turn
+    /// starts from nothing. Title, model, effort and permission stay.
+    pub fn clear_thread(&mut self, thread_id: &str) -> AppResult<ThreadSummary> {
+        let thread = self.thread_mut(thread_id)?;
+        thread.messages.clear();
+        thread.session_id = None;
+        thread.turn_model = None;
+        thread.updated_at = now_millis();
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
+    /// Ends a summary run: the divider says "Summarized thread" and the session id moves on
+    /// (`/compact` keeps the conversation under a new one), or, when the run failed, the
+    /// divider goes and the error messages take its place.
+    pub fn finish_summary(
+        &mut self,
+        thread_id: &str,
+        divider_id: &str,
+        done_text: &str,
+        reply: Vec<Message>,
+        session_id: Option<String>,
+    ) -> AppResult<ThreadSummary> {
+        let thread = self.thread_mut(thread_id)?;
+        match session_id {
+            Some(id) => {
+                thread.session_id = Some(id);
+                if let Some(divider) = thread.messages.iter_mut().find(|m| m.id == divider_id) {
+                    divider.text = done_text.to_string();
+                }
+            }
+            None => {
+                thread.messages.retain(|m| m.id != divider_id);
+                thread.messages.extend(reply);
+            }
+        }
+        thread.updated_at = now_millis();
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
 }
 
 fn clean_title(title: &str) -> AppResult<String> {
@@ -351,6 +394,82 @@ mod tests {
         // Another agent starts fresh.
         append(&mut store, "grok:default", None);
         assert_eq!(store.thread(&id).expect("thread").session_id, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clean_drops_messages_and_the_session() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let mut store = WorkspaceStore::load(dir.join("workspace.json")).expect("store");
+        let project = store.add_project(&dir).expect("project");
+        let id = store.create_thread(&project.id, None).expect("thread").id;
+        let hello = Message {
+            id: new_id(),
+            role: MessageRole::User,
+            text: "hello".into(),
+            created_at: now_millis(),
+            references: Vec::new(),
+            attachments: Vec::new(),
+            step: None,
+            duration_ms: None,
+        };
+        store
+            .append_messages(&id, vec![hello], "sonnet", "high", Permission::Edit, Some("s1".into()))
+            .expect("append");
+        assert_eq!(store.thread(&id).expect("thread").messages.len(), 1);
+
+        let summary = store.clear_thread(&id).expect("clear");
+        let thread = store.thread(&id).expect("thread");
+        assert!(thread.messages.is_empty());
+        assert_eq!(thread.session_id, None);
+        assert_eq!(thread.turn_model, None);
+        assert_eq!(summary.message_count, 0);
+        // The model the user picked stays.
+        assert_eq!(thread.model.as_deref(), Some("sonnet"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_summary_run_ends_with_a_done_divider_or_the_error() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let mut store = WorkspaceStore::load(dir.join("workspace.json")).expect("store");
+        let project = store.add_project(&dir).expect("project");
+        let id = store.create_thread(&project.id, None).expect("thread").id;
+        let message = |role, text: &str| Message {
+            id: new_id(),
+            role,
+            text: text.into(),
+            created_at: now_millis(),
+            references: Vec::new(),
+            attachments: Vec::new(),
+            step: None,
+            duration_ms: None,
+        };
+        let divider = message(MessageRole::Summary, "Summarizing thread...");
+        let divider_id = divider.id.clone();
+        store
+            .append_messages(&id, vec![divider], "sonnet", "high", Permission::Edit, Some("old".into()))
+            .expect("append");
+
+        store
+            .finish_summary(&id, &divider_id, "Summarized thread", vec![], Some("new".into()))
+            .expect("finish");
+        let thread = store.thread(&id).expect("thread");
+        assert_eq!(thread.messages[0].text, "Summarized thread");
+        assert_eq!(thread.session_id.as_deref(), Some("new"));
+
+        let failed = vec![message(MessageRole::Assistant, "Claude Code failed")];
+        store
+            .finish_summary(&id, &divider_id, "Summarized thread", failed, None)
+            .expect("finish");
+        let thread = store.thread(&id).expect("thread");
+        assert_eq!(thread.messages.len(), 1);
+        assert_eq!(thread.messages[0].role, MessageRole::Assistant);
+        assert_eq!(thread.session_id.as_deref(), Some("new"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

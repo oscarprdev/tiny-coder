@@ -9,11 +9,11 @@ use tauri_plugin_dialog::DialogExt;
 use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AttachmentInfo, Message, MessageRole, Project, Provider, ThreadSummary,
+    AttachmentInfo, AttachmentPreview, Message, MessageRole, Project, Provider, ThreadSummary,
     TurnEvent, Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentRequest};
-use crate::services::attachments::{message_suffix, prompt_suffix, AttachmentStore, MAX_FILES};
+use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
 use crate::services::claude::{self, is_known_effort, Permission};
 use crate::services::git;
 use crate::services::grok;
@@ -331,9 +331,12 @@ pub async fn send_message(
     let user_message = Message {
         id: new_id(),
         role: MessageRole::User,
-        text: format!("{text}{}", message_suffix(&files)),
+        text: text.clone(),
         created_at: now_millis(),
         references: code_refs.clone(),
+        attachments: infos(&files),
+        step: None,
+        duration_ms: None,
     };
     // Registered before the message is saved, so a stop from now on reaches this turn.
     let cancel = turns.begin(&thread_id);
@@ -350,6 +353,9 @@ pub async fn send_message(
             text: model_name(&model),
             created_at: now_millis(),
             references: Vec::new(),
+            attachments: Vec::new(),
+            step: None,
+            duration_ms: None,
         });
     }
     saved.push(user_message.clone());
@@ -400,6 +406,138 @@ pub async fn send_message(
     let mut messages = saved;
     messages.extend(reply.messages);
     Ok(SendMessageResult { thread, messages })
+}
+
+/// What `summarize_thread` needs: the thread and how the agent runs, like a normal turn.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummarizeRequest {
+    pub thread_id: String,
+    pub model: String,
+    pub effort: String,
+    pub permission: Permission,
+}
+
+/// The `/compact` run that makes the summary. Relies on the CLI handling it in print mode.
+const COMPACT_PROMPT: &str = "/compact";
+const SUMMARIZING: &str = "Summarizing thread...";
+const SUMMARIZED: &str = "Summarized thread";
+
+/// The `summarize` command: runs `/compact` in the thread's session, streaming like a turn.
+/// Saves a "Summarizing thread..." divider first, "Summarized thread" once the session moved
+/// on; a failed run drops the divider and saves the error instead.
+#[tauri::command]
+pub async fn summarize_thread(
+    request: SummarizeRequest,
+    on_event: Channel<TurnEvent>,
+    workspace: State<'_, WorkspaceState>,
+    agent: State<'_, Agent>,
+    turns: State<'_, TurnRegistry>,
+) -> AppResult<ThreadSummary> {
+    let SummarizeRequest {
+        thread_id,
+        model,
+        effort,
+        permission,
+    } = request;
+    check_model(&model)?;
+    check_effort(&effort)?;
+    if Provider::of_model(&model) == Provider::Grok {
+        return Err(AppError::InvalidInput("Commands need Claude Code".into()));
+    }
+
+    let (thread, project, cwd) = {
+        let store = workspace.lock()?;
+        let thread = store.thread(&thread_id)?.clone();
+        if thread.session_id.is_none() {
+            return Err(AppError::InvalidInput("Nothing to summarize yet".into()));
+        }
+        let project = store.project(&thread.project_id)?.clone();
+        let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
+        let cwd = store.project_root(folder_id)?;
+        (thread, project, cwd)
+    };
+
+    let cancel = turns.begin(&thread_id);
+    let divider = Message {
+        id: new_id(),
+        role: MessageRole::Summary,
+        text: SUMMARIZING.into(),
+        created_at: now_millis(),
+        references: Vec::new(),
+        attachments: Vec::new(),
+        step: None,
+        duration_ms: None,
+    };
+    workspace.lock()?.append_messages(
+        &thread_id,
+        vec![divider.clone()],
+        &model,
+        &effort,
+        permission,
+        None,
+    )?;
+    let provider = agent.for_model(&model);
+    let (turn_model, turn_effort, turn_cancel) = (model.clone(), effort.clone(), cancel.clone());
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        provider.respond(
+            AgentRequest {
+                project: &project,
+                cwd: &cwd,
+                thread: &thread,
+                prompt: COMPACT_PROMPT,
+                model: &turn_model,
+                effort: &turn_effort,
+                permission,
+                extra_dirs: &[],
+                cancel: &turn_cancel,
+            },
+            &mut |event| {
+                let _ = on_event.send(event);
+            },
+        )
+    })
+    .await;
+    turns.finish(&thread_id, &cancel);
+    let reply = match joined.map_err(AppError::internal) {
+        Ok(Ok(reply)) => reply,
+        Ok(Err(e)) | Err(e) => {
+            // Never leave "Summarizing thread..." behind.
+            workspace
+                .lock()?
+                .finish_summary(&thread_id, &divider.id, SUMMARIZED, Vec::new(), None)?;
+            return Err(e);
+        }
+    };
+
+    workspace.lock()?.finish_summary(
+        &thread_id,
+        &divider.id,
+        SUMMARIZED,
+        reply.messages,
+        reply.session_id,
+    )
+}
+
+/// The `clean` command: stops the thread's turn, then forgets its messages and session.
+#[tauri::command]
+pub async fn clean_thread(
+    thread_id: String,
+    workspace: State<'_, WorkspaceState>,
+    turns: State<'_, TurnRegistry>,
+) -> AppResult<ThreadSummary> {
+    turns.stop(&thread_id);
+    workspace.lock()?.clear_thread(&thread_id)
+}
+
+/// What a card shows for an attached file: read in Rust by id, never a path.
+#[tauri::command]
+pub async fn preview_attachment(
+    id: String,
+    attachments: State<'_, Arc<AttachmentStore>>,
+) -> AppResult<AttachmentPreview> {
+    let store = attachments.inner().clone();
+    blocking(move || Ok(store.preview(&id))).await
 }
 
 /// Stops the thread's running turn: the reply so far is saved, then "Stopped".

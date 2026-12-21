@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod attachments;
 pub mod claude;
+pub mod claude_stream;
 pub mod files;
 pub mod git;
 pub mod github;

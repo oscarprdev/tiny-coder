@@ -47,8 +47,33 @@ export interface Workspace {
   threads: ThreadSummary[];
 }
 
-/** `model` is a divider: the text is the name of the model the thread switched to. */
-export type MessageRole = "user" | "assistant" | "activity" | "model";
+/**
+ * `model` is a divider: the text is the name of the model the thread switched to.
+ * `summary` is a divider too: "Summarizing thread..." while `/compact` runs, then "Summarized thread".
+ * `step` is one thing the agent did while working (see `ToolStep`).
+ */
+export type MessageRole = "user" | "assistant" | "activity" | "model" | "summary" | "step";
+
+export type StepKind = "read" | "edit" | "write" | "run" | "search" | "web" | "agent" | "thought" | "other";
+
+/** One tool call of a turn: what the agent did and how it went. */
+export interface ToolStep {
+  id: string;
+  kind: StepKind;
+  /** The tool's own name ("Bash", an MCP tool...). */
+  name: string;
+  /** What it acted on: a path, command, pattern, query or URL. */
+  target: string;
+  /** An edit's removed text. */
+  oldText?: string | null;
+  /** An edit's added text, or a written file's content. */
+  newText?: string | null;
+  /** What it returned, clipped; unset while it runs. */
+  output?: string | null;
+  isError: boolean;
+  /** How long a thought took. */
+  durationMs?: number | null;
+}
 
 /** Code sent with a message: a file and a span of lines. */
 export interface CodeRef {
@@ -72,6 +97,12 @@ export interface Message {
   text: string;
   createdAt: number;
   references: CodeRef[];
+  /** Files sent with a user message; their cards read the preview from disk by id. */
+  attachments: AttachmentInfo[];
+  /** The tool call of a `step` message. */
+  step?: ToolStep | null;
+  /** How long the turn ran; set on the last message it saved. */
+  durationMs?: number | null;
 }
 
 /** A file picked for the message being written; Rust keeps it until the message is sent. */
@@ -81,13 +112,28 @@ export interface AttachmentInfo {
   size: number;
 }
 
+/** What an attachment card shows, read in Rust by id. */
+export type AttachmentPreview =
+  | { kind: "image"; dataUrl: string }
+  | { kind: "text"; excerpt: string }
+  | { kind: "other" }
+  | { kind: "missing" };
+
 export interface SendMessageResult {
   thread: ThreadSummary;
   messages: Message[];
 }
 
-/** Live progress of a turn. `reset` drops the text so far (the agent started a new message). */
-export type TurnEvent = { kind: "delta"; text: string } | { kind: "reset" };
+/**
+ * Live progress of a turn. `reset` drops the text so far (the agent started a new message);
+ * `text` is a finished text block, which becomes a message of its own.
+ */
+export type TurnEvent =
+  | { kind: "delta"; text: string }
+  | { kind: "reset" }
+  | { kind: "text"; text: string }
+  | { kind: "step"; step: ToolStep }
+  | { kind: "stepResult"; id: string; output: string; isError: boolean };
 
 // ---------- Links ----------
 
@@ -253,8 +299,12 @@ export interface TextMatch {
 
 // ---------- Skills ----------
 
+/** `global` skills live in the home folder, `project` ones in the thread's folder. */
+export type SkillScope = "global" | "project";
+
 export interface Skill {
   name: string;
+  scope: SkillScope;
   /** One line; empty when the skill has none. */
   description: string;
 }
