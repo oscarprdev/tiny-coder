@@ -3,6 +3,9 @@ import { persist } from "zustand/middleware";
 
 export type PanelTab = "changes" | "files" | "terminal";
 
+/** What the Changes tab lists: the whole branch against its base, or only what no commit holds yet. */
+export type ChangesScope = "branch" | "uncommitted";
+
 export type SettingsSection = "account" | "ai";
 
 import { DEFAULT_EFFORT } from "../lib/effort";
@@ -36,6 +39,7 @@ interface UiState {
   filesTreeOpen: boolean;
   /** A line to scroll to once the selected file loads, per project. */
   fileLine: Record<string, number | null>;
+  changesScope: ChangesScope;
   /** A file the chat asked the Changes tab to show; `seq` makes repeat requests distinct. */
   diffFocus: { projectId: string; path: string; seq: number } | null;
   /** The ⌘P search dialog. */
@@ -54,7 +58,8 @@ interface UiState {
   toggleExpanded: () => void;
   setPanelWidth: (width: number) => void;
   openPanel: (tab: PanelTab) => void;
-  /** Opens the side panel on Changes with this file's diff expanded. */
+  setChangesScope: (scope: ChangesScope) => void;
+  /** Opens the side panel on Changes, on the uncommitted files, with this file's diff expanded. */
   openDiff: (projectId: string, path: string) => void;
   toggleOverview: () => void;
   toggleShowDone: () => void;
@@ -101,6 +106,7 @@ export const useUi = create<UiState>()(
       recentFiles: {},
       filesTreeOpen: true,
       fileLine: {},
+      changesScope: "branch",
       diffFocus: null,
       searchOpen: false,
       settings: null,
@@ -112,10 +118,17 @@ export const useUi = create<UiState>()(
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
       toggleExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded, panelOpen: true })),
       setPanelWidth: (width) => set({ panelWidth: Math.min(PANEL_MAX, Math.max(PANEL_MIN, width)) }),
-      openPanel: (tab) => set({ panelOpen: true, panelTab: tab }),
+      // Arriving on Changes from somewhere else starts on the whole branch again.
+      openPanel: (tab) =>
+        set((s) => ({
+          panelOpen: true,
+          panelTab: tab,
+          changesScope: tab === "changes" && (!s.panelOpen || s.panelTab !== "changes") ? "branch" : s.changesScope,
+        })),
+      setChangesScope: (changesScope) => set({ changesScope }),
       openDiff: (projectId, path) => {
         diffSeq += 1;
-        set({ panelOpen: true, panelTab: "changes", diffFocus: { projectId, path, seq: diffSeq } });
+        set({ panelOpen: true, panelTab: "changes", changesScope: "uncommitted", diffFocus: { projectId, path, seq: diffSeq } });
       },
       toggleOverview: () => set((s) => ({ overviewOpen: !s.overviewOpen })),
       toggleShowDone: () => set((s) => ({ showDone: !s.showDone })),

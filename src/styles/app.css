@@ -1388,6 +1388,28 @@ body.is-resizing .panel-resize::after {
   gap: 8px;
   padding: 0 10px;
 }
+.scope-toggle {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  background: var(--bg-hover);
+  border-radius: 999px;
+}
+.scope-btn {
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12px;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.scope-btn:hover {
+  color: var(--text);
+}
+.scope-btn.is-on {
+  background: var(--bg-active);
+  color: var(--text);
+}
 .branch-btn {
   display: inline-flex;
   align-items: center;
