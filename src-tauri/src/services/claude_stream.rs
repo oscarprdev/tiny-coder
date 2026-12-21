@@ -2,7 +2,7 @@
 //! is written, and the steps the agent takes (reads, edits, commands, thoughts) with what
 //! they returned. Plain Rust, no Tauri types.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::time::Instant;
 
 use serde_json::Value;
@@ -12,12 +12,12 @@ use crate::models::{StepKind, ToolStep, TurnEvent};
 /// Longest tool output or edited text kept; the chat only needs a preview.
 const CLIP: usize = 4000;
 
-/// Turns stream lines into events. Keeps what spans lines: when a thought started and which
-/// tool calls were already shown.
+/// Turns stream lines into events. Keeps what spans lines: when a thought started and when
+/// each tool call was shown (which also tells the ones already shown).
 #[derive(Default)]
 pub struct StreamParser {
     thinking_since: Option<Instant>,
-    seen: HashSet<String>,
+    started: HashMap<String, Instant>,
 }
 
 impl StreamParser {
@@ -34,7 +34,7 @@ impl StreamParser {
                 self.stream_event(&v["event"]).into_iter().collect()
             }
             Some("assistant") => self.assistant(&v["message"], parent),
-            Some("user") => tool_results(&v["message"]["content"]),
+            Some("user") => self.tool_results(&v["message"]["content"]),
             _ => Vec::new(),
         }
     }
@@ -99,9 +99,10 @@ impl StreamParser {
                 }
                 Some("tool_use") => {
                     let id = block["id"].as_str().unwrap_or_default().to_string();
-                    if !self.seen.insert(id.clone()) {
+                    if self.started.contains_key(&id) {
                         continue;
                     }
+                    self.started.insert(id.clone(), Instant::now());
                     let name = block["name"].as_str().unwrap_or_default();
                     let mut step = tool_step(id, name, &block["input"]);
                     step.parent_id = parent.map(str::to_string);
@@ -112,25 +113,30 @@ impl StreamParser {
         }
         events
     }
-}
 
-/// The results the agent got back for its tool calls.
-fn tool_results(content: &Value) -> Vec<TurnEvent> {
-    let Some(blocks) = content.as_array() else {
-        return Vec::new();
-    };
-    blocks
-        .iter()
-        .filter(|b| b["type"] == "tool_result")
-        .filter_map(|b| {
-            Some(TurnEvent::StepResult {
-                id: b["tool_use_id"].as_str()?.to_string(),
-                output: clip(&result_text(&b["content"])),
-                is_error: b["is_error"].as_bool().unwrap_or(false),
-                duration_ms: None,
+    /// The results the agent got back for its tool calls, with how long each call took.
+    fn tool_results(&self, content: &Value) -> Vec<TurnEvent> {
+        let Some(blocks) = content.as_array() else {
+            return Vec::new();
+        };
+        blocks
+            .iter()
+            .filter(|b| b["type"] == "tool_result")
+            .filter_map(|b| {
+                let id = b["tool_use_id"].as_str()?.to_string();
+                let duration_ms = self
+                    .started
+                    .get(&id)
+                    .map(|t| t.elapsed().as_millis() as u64);
+                Some(TurnEvent::StepResult {
+                    id,
+                    output: clip(&result_text(&b["content"])),
+                    is_error: b["is_error"].as_bool().unwrap_or(false),
+                    duration_ms,
+                })
             })
-        })
-        .collect()
+            .collect()
+    }
 }
 
 /// A result's content is a string, or a list of blocks of which only the text is kept.

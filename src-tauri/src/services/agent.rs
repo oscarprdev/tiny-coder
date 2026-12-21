@@ -99,7 +99,7 @@ impl TurnLog {
                 id,
                 output,
                 is_error,
-                ..
+                duration_ms,
             } => {
                 let step = self
                     .messages
@@ -110,6 +110,9 @@ impl TurnLog {
                 if let Some(step) = step {
                     step.output = Some(output.clone());
                     step.is_error = *is_error;
+                    if duration_ms.is_some() {
+                        step.duration_ms = *duration_ms;
+                    }
                 }
             }
         }
