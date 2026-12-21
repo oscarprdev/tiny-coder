@@ -634,7 +634,7 @@ kbd {
   flex: 0 1 auto;
   max-width: 120px;
 }
-/* A folder's branch (project or worktree), next to its name. A thread's draft text uses it too. */
+/* A folder's branch (project or worktree), next to its name. */
 .row-branch {
   flex: 0 3 auto;
   min-width: 0;
@@ -662,33 +662,36 @@ kbd {
   user-select: text;
 }
 
+/* Every row has one slot at its right edge: a spinner or a tick, and the 3 dots on hover. */
+.row-status,
+.row-actions {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
 .row-status {
-  flex: none;
-  margin-left: auto;
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  margin-top: -11px;
   color: var(--text-2);
+  pointer-events: none;
 }
 .row-status.is-done {
   color: var(--done);
 }
-/* The actions take its place on hover. */
-.sidebar-row:hover .row-status {
-  display: none;
-}
-
 .row-actions {
   flex: none;
   margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  max-width: 0;
   opacity: 0;
-  overflow: hidden;
   pointer-events: none;
-  transition: max-width var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+  transition: opacity var(--t-fast) var(--ease);
+}
+.sidebar-row:hover .row-status {
+  display: none;
 }
 .sidebar-row:hover .row-actions {
-  max-width: 90px;
   opacity: 1;
   pointer-events: auto;
 }

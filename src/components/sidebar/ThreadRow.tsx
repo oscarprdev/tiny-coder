@@ -68,12 +68,19 @@ export function ThreadRow({ thread, depth }: ThreadRowProps) {
               {draft ? <span className="row-draft-tag">Draft: </span> : null}
               {thread.title}
             </span>
-            {draft ? <span className="row-branch">{draft}</span> : null}
           </>
         )}
         {/* Where the actions appear on hover: a spinner while the agent works, a tick once it is done. */}
-        {!editing && sending && <Spinner size={13} className="row-status" />}
-        {!editing && !sending && finished && <Check size={14} className="row-status is-done" aria-label="Finished" />}
+        {!editing && sending && (
+          <span className="row-status">
+            <Spinner size={13} />
+          </span>
+        )}
+        {!editing && !sending && finished && (
+          <span className="row-status is-done" role="img" aria-label="Finished">
+            <Check size={14} />
+          </span>
+        )}
         {!editing && (
           <div className="row-actions">
             <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
