@@ -4,7 +4,9 @@ import { ChatView } from "./components/chat/ChatView";
 import { RightPanel } from "./components/panel/RightPanel";
 import { SearchDialog } from "./components/search/SearchDialog";
 import { Sidebar } from "./components/sidebar/Sidebar";
+import { useAi } from "./store/ai";
 import { useGit } from "./store/git";
+import { useProfile } from "./store/profile";
 import { useToasts } from "./store/toasts";
 import { useUi } from "./store/ui";
 import { useWorkspace } from "./store/workspace";
@@ -16,6 +18,8 @@ export function App() {
 
   useEffect(() => {
     void load();
+    void useProfile.getState().load();
+    void useAi.getState().load();
   }, [load]);
 
   useShortcuts();
@@ -45,6 +49,10 @@ function useShortcuts() {
       if (key === "p" && !e.shiftKey) {
         e.preventDefault();
         ui.setSearchOpen(!ui.searchOpen);
+      } else if (key === "," && !e.shiftKey) {
+        e.preventDefault();
+        if (ui.settings) ui.closeSettings();
+        else ui.openSettings();
       } else if (key === "o" && !e.shiftKey) {
         e.preventDefault();
         void ws.openProject();

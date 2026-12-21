@@ -3,12 +3,17 @@ import { Channel } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import type {
   AgentInfo,
+  ClaudeStatus,
+  DeviceFlowInfo,
   DirEntry,
   FileContent,
   FileDiff,
   FileMatch,
   GitOverview,
+  GithubResult,
   Message,
+  ModelInfo,
+  Profile,
   Project,
   SendMessageResult,
   TextMatch,
@@ -49,8 +54,25 @@ export const setThreadStatus = (threadId: string, status: ThreadStatus) =>
   call<ThreadSummary>("set_thread_status", { threadId, status });
 export const deleteThread = (threadId: string) => call<void>("delete_thread", { threadId });
 export const getThreadMessages = (threadId: string) => call<Message[]>("get_thread_messages", { threadId });
-export const sendMessage = (threadId: string, text: string) =>
-  call<SendMessageResult>("send_message", { threadId, text });
+export const setThreadModel = (threadId: string, model: string) =>
+  call<ThreadSummary>("set_thread_model", { threadId, model });
+export const sendMessage = (threadId: string, text: string, model: string) =>
+  call<SendMessageResult>("send_message", { threadId, text, model });
+
+// Profile
+export const getProfile = () => call<Profile>("get_profile");
+export const updateProfile = (name: string, email: string) => call<Profile>("update_profile", { name, email });
+
+// GitHub sign-in
+export const githubStart = () => call<DeviceFlowInfo>("github_start");
+export const githubOpenVerification = () => call<void>("github_open_verification");
+export const githubWait = () => call<GithubResult>("github_wait");
+export const githubCancel = () => call<void>("github_cancel");
+export const githubDisconnect = () => call<Profile>("github_disconnect");
+
+// AI
+export const listModels = () => call<ModelInfo[]>("list_models");
+export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
 
 // Git
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });

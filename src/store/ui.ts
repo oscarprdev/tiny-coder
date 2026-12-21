@@ -3,6 +3,11 @@ import { persist } from "zustand/middleware";
 
 export type PanelTab = "changes" | "files" | "terminal";
 
+export type SettingsSection = "account" | "ai";
+
+export const DEFAULT_MODEL = "sonnet";
+const RECENT_MODELS_MAX = 3;
+
 export interface TerminalTab {
   key: string;
   projectId: string;
@@ -31,6 +36,12 @@ interface UiState {
   fileLine: Record<string, number | null>;
   /** The ⌘P search dialog. */
   searchOpen: boolean;
+  /** The ⌘, settings dialog; `null` when closed. */
+  settings: SettingsSection | null;
+  /** Model aliases, most recently used first. */
+  recentModels: string[];
+  /** The last model picked or used; new threads start with it. */
+  lastModel: string;
 
   toggleSidebar: () => void;
   togglePanel: () => void;
@@ -46,6 +57,10 @@ interface UiState {
   selectFile: (projectId: string, path: string | null, line?: number) => void;
   clearFileLine: (projectId: string) => void;
   setSearchOpen: (open: boolean) => void;
+  openSettings: (section?: SettingsSection) => void;
+  closeSettings: () => void;
+  setSettingsSection: (section: SettingsSection) => void;
+  touchModel: (model: string) => void;
   forgetFile: (projectId: string, path: string) => void;
   renameFile: (projectId: string, from: string, to: string) => void;
   toggleFilesTree: () => void;
@@ -75,6 +90,9 @@ export const useUi = create<UiState>()(
       filesTreeOpen: true,
       fileLine: {},
       searchOpen: false,
+      settings: null,
+      recentModels: [DEFAULT_MODEL],
+      lastModel: DEFAULT_MODEL,
 
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
@@ -130,6 +148,14 @@ export const useUi = create<UiState>()(
         }),
       clearFileLine: (projectId) => set((s) => ({ fileLine: { ...s.fileLine, [projectId]: null } })),
       setSearchOpen: (open) => set({ searchOpen: open }),
+      openSettings: (section = "account") => set({ settings: section }),
+      closeSettings: () => set({ settings: null }),
+      setSettingsSection: (section) => set({ settings: section }),
+      touchModel: (model) =>
+        set((s) => ({
+          lastModel: model,
+          recentModels: [model, ...s.recentModels.filter((m) => m !== model)].slice(0, RECENT_MODELS_MAX),
+        })),
       forgetFile: (projectId, path) =>
         set((s) => ({
           recentFiles: {
@@ -160,6 +186,8 @@ export const useUi = create<UiState>()(
         showDone: s.showDone,
         recentFiles: s.recentFiles,
         filesTreeOpen: s.filesTreeOpen,
+        recentModels: s.recentModels,
+        lastModel: s.lastModel,
       }),
       migrate: (persisted) => {
         const { panelOpen: _open, panelExpanded: _expanded, ...rest } = (persisted ?? {}) as Record<string, unknown>;

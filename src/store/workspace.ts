@@ -373,9 +373,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       threadId = created.id;
     }
     const id = threadId;
+    const model = get().threads.find((t) => t.id === id)?.model ?? useUi.getState().lastModel;
     set((s) => ({ sending: { ...s.sending, [id]: true } }));
     try {
-      const result = await api.sendMessage(id, text);
+      const result = await api.sendMessage(id, text, model);
+      useUi.getState().touchModel(model);
       set((s) => ({
         threads: upsertThread(s.threads, result.thread),
         messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...result.messages] },
