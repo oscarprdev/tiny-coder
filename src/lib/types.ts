@@ -65,6 +65,8 @@ export interface GitOverview {
   branch: string | null;
   branches: string[];
   headShort: string | null;
+  /** Origin's default branch, else main or master. */
+  defaultBranch: string | null;
 }
 
 export type FileChangeStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";

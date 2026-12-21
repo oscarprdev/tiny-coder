@@ -1405,7 +1405,8 @@ button.crumb:hover {
   color: var(--text);
 }
 
-.dialog input {
+.dialog input,
+.dialog textarea {
   height: 32px;
   padding: 0 8px;
   background: var(--bg-input);
@@ -1416,7 +1417,16 @@ button.crumb:hover {
   user-select: text;
 }
 
-.dialog input:focus {
+.dialog textarea {
+  height: auto;
+  min-height: 72px;
+  padding: 7px 8px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.dialog input:focus,
+.dialog textarea:focus {
   border-color: var(--border-strong);
 }
 

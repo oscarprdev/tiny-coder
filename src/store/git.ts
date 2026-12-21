@@ -2,7 +2,7 @@ import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError, type AppError } from "../lib/ipc";
 import type { FileDiff, GitOverview } from "../lib/types";
-import { reportError } from "./toasts";
+import { reportError, useToasts } from "./toasts";
 
 export interface GitProjectState {
   overview: GitOverview | null;
@@ -20,6 +20,11 @@ interface GitState {
   switchBranch: (projectId: string, branch: string) => Promise<boolean>;
   createBranch: (projectId: string, name: string) => Promise<boolean>;
   discardFile: (projectId: string, path: string) => Promise<void>;
+  /** These four act on the checked-out `branch` of a checkout. They report their own errors and a success toast. */
+  commit: (rootId: string, branch: string, message: string) => Promise<boolean>;
+  pull: (rootId: string, branch: string) => Promise<boolean>;
+  push: (rootId: string, branch: string) => Promise<boolean>;
+  rebase: (rootId: string, branch: string, onto: string) => Promise<boolean>;
 }
 
 const empty: GitProjectState = {
@@ -39,6 +44,20 @@ export const useGit = create<GitState>((set, get) => {
     set((s) => ({
       byProject: { ...s.byProject, [projectId]: { ...(s.byProject[projectId] ?? empty), ...next } },
     }));
+
+  /** Runs a git action, toasts the outcome and re-reads the checkout, which may have changed even on failure. */
+  const act = async (rootId: string, work: () => Promise<void>, done: string) => {
+    try {
+      await work();
+      useToasts.getState().show(done);
+      return true;
+    } catch (e) {
+      reportError(e);
+      return false;
+    } finally {
+      await get().refresh(rootId);
+    }
+  };
 
   return {
     byProject: {},
@@ -91,6 +110,11 @@ export const useGit = create<GitState>((set, get) => {
         return false;
       }
     },
+
+    commit: (rootId, branch, message) => act(rootId, () => api.gitCommit(rootId, branch, message), "Committed"),
+    pull: (rootId, branch) => act(rootId, () => api.gitPull(rootId, branch), "Pulled"),
+    push: (rootId, branch) => act(rootId, () => api.gitPush(rootId, branch), "Pushed"),
+    rebase: (rootId, branch, onto) => act(rootId, () => api.gitRebase(rootId, branch, onto), `Rebased onto ${onto}`),
 
     discardFile: async (projectId, path) => {
       try {

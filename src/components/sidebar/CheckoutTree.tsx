@@ -7,6 +7,7 @@ import { reportError } from "../../store/toasts";
 import { branchKey, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
+import { GitActionDialog, GitActionMenuItems, type GitActionKind } from "../git/GitActionDialog";
 import { depthStyle } from "./depth";
 import { RemoveWorktreeDialog } from "./RemoveWorktreeDialog";
 import { ThreadRow } from "./ThreadRow";
@@ -87,7 +88,11 @@ function BranchGroup({ projectId, worktreeId, branch, threads, isHead, depth, fo
   const expanded = useWorkspace((s) => s.expanded[key] ?? true);
   const toggleGroup = useWorkspace((s) => s.toggleGroup);
   const createThread = useWorkspace((s) => s.createThread);
+  const defaultBranch = useGitProject(worktreeId ?? projectId).overview?.defaultBranch ?? "main";
+  const menu = useMenuAnchor();
+  const [action, setAction] = useState<GitActionKind | null>(null);
   const open = expanded || forceOpen;
+  const newThread = () => void createThread({ projectId, worktreeId, branch });
 
   return (
     <>
@@ -95,6 +100,7 @@ function BranchGroup({ projectId, worktreeId, branch, threads, isHead, depth, fo
         className="sidebar-row hover-item branch-row"
         style={depthStyle(depth)}
         onClick={() => toggleGroup(key)}
+        onContextMenu={(e) => menu.openAt(e, "pointer")}
         title={isHead ? `${branch} · checked out` : branch}
       >
         <GitBranch size={15} className="row-icon" />
@@ -102,12 +108,15 @@ function BranchGroup({ projectId, worktreeId, branch, threads, isHead, depth, fo
         {isHead ? <span className="head-dot" role="img" aria-label="Checked out" /> : null}
         {!open && threads.length > 0 ? <span className="row-count">{threads.length}</span> : null}
         <div className="row-actions">
+          <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
+            <Ellipsis size={14} />
+          </IconButton>
           <IconButton
             label={`New thread on ${branch}`}
             size="sm"
             onClick={(e) => {
               e.stopPropagation();
-              void createThread({ projectId, worktreeId, branch });
+              newThread();
             }}
           >
             <Plus size={14} />
@@ -115,6 +124,41 @@ function BranchGroup({ projectId, worktreeId, branch, threads, isHead, depth, fo
         </div>
       </div>
       {open && threads.map((thread) => <ThreadRow key={thread.id} thread={thread} depth={depth} />)}
+
+      {menu.anchor && (
+        <Menu anchor={menu.anchor} onClose={menu.close} width={250}>
+          <MenuItem
+            icon={<SquarePen size={14} />}
+            label="New thread"
+            onSelect={() => {
+              menu.close();
+              newThread();
+            }}
+          />
+          <MenuSeparator />
+          <GitActionMenuItems
+            checkedOut={isHead}
+            rebaseTarget={`origin/${defaultBranch}`}
+            onPick={(kind) => {
+              menu.close();
+              setAction(kind);
+            }}
+          />
+          <MenuSeparator />
+          <MenuItem
+            icon={<Trash2 size={14} />}
+            label="Delete branch"
+            hint={isHead ? "Checked out" : undefined}
+            danger
+            disabled={isHead}
+            onSelect={() => {
+              menu.close();
+              setAction("delete");
+            }}
+          />
+        </Menu>
+      )}
+      {action && <GitActionDialog kind={action} target={{ projectId, worktreeId, branch }} onClose={() => setAction(null)} />}
     </>
   );
 }

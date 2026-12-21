@@ -37,6 +37,8 @@ interface WorkspaceState {
   selectWorktree: (worktreeId: string) => void;
   createWorktree: (projectId: string, name: string) => Promise<Worktree | null>;
   removeWorktree: (worktreeId: string, force: boolean) => Promise<"removed" | "needsForce" | "failed">;
+  renameBranch: (projectId: string, from: string, to: string) => Promise<boolean>;
+  deleteBranch: (projectId: string, branch: string, force: boolean) => Promise<"removed" | "needsForce" | "failed">;
   createThread: (target?: ThreadTarget) => Promise<ThreadSummary | null>;
   selectThread: (threadId: string) => Promise<void>;
   renameThread: (threadId: string, title: string) => Promise<void>;
@@ -58,6 +60,22 @@ function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
 
 /** Key of a branch group in `expanded`. */
 export const branchKey = (rootId: string, branch: string) => `${rootId}:${branch}`;
+
+/** State without the given threads and their messages; clears the selection if it was one of them. */
+function withoutThreads(s: WorkspaceState, gone: Set<string>) {
+  return {
+    threads: s.threads.filter((t) => !gone.has(t.id)),
+    messages: Object.fromEntries(Object.entries(s.messages).filter(([id]) => !gone.has(id))),
+    activeThreadId: s.activeThreadId && gone.has(s.activeThreadId) ? null : s.activeThreadId,
+  };
+}
+
+/** Re-reads git for a project's folder and its worktrees, which share their branches. */
+function refreshProjectGit(projectId: string) {
+  const { worktrees } = useWorkspace.getState();
+  const ids = [projectId, ...worktrees.filter((w) => w.projectId === projectId).map((w) => w.id)];
+  for (const id of ids) void useGit.getState().refresh(id);
+}
 
 /** Creating a thread can wait on a git fetch; a second click must not start another branch. */
 let creatingThread = false;
@@ -220,15 +238,47 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => {
       const gone = new Set(s.threads.filter((t) => t.worktreeId === worktreeId).map((t) => t.id));
       return {
+        ...withoutThreads(s, gone),
         worktrees: s.worktrees.filter((w) => w.id !== worktreeId),
-        threads: s.threads.filter((t) => !gone.has(t.id)),
-        messages: Object.fromEntries(Object.entries(s.messages).filter(([id]) => !gone.has(id))),
         activeWorktreeId: s.activeWorktreeId === worktreeId ? null : s.activeWorktreeId,
-        activeThreadId: s.activeThreadId && gone.has(s.activeThreadId) ? null : s.activeThreadId,
       };
     });
     const { activeProjectId, activeWorktreeId, activeThreadId } = get();
     rememberSelection(activeProjectId, activeWorktreeId, activeThreadId);
+    return "removed";
+  },
+
+  renameBranch: async (projectId, from, to) => {
+    try {
+      const name = await api.renameBranch(projectId, from, to);
+      set((s) => ({
+        threads: s.threads.map((t) => (t.projectId === projectId && t.branch === from ? { ...t, branch: name } : t)),
+      }));
+      useToasts.getState().show(`Renamed to ${name}`);
+      refreshProjectGit(projectId);
+      return true;
+    } catch (e) {
+      reportError(e);
+      return false;
+    }
+  },
+
+  deleteBranch: async (projectId, branch, force) => {
+    try {
+      await api.deleteBranch(projectId, branch, force);
+    } catch (e) {
+      if (toAppError(e).kind === "needsForce") return "needsForce";
+      reportError(e);
+      return "failed";
+    }
+    set((s) => {
+      const gone = new Set(s.threads.filter((t) => t.projectId === projectId && t.branch === branch).map((t) => t.id));
+      return withoutThreads(s, gone);
+    });
+    const { activeProjectId, activeWorktreeId, activeThreadId } = get();
+    rememberSelection(activeProjectId, activeWorktreeId, activeThreadId);
+    useToasts.getState().show(`Deleted ${branch}`);
+    refreshProjectGit(projectId);
     return "removed";
   },
 
