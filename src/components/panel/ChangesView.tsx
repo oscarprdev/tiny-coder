@@ -27,7 +27,6 @@ export function ChangesView({ project }: { project: Root }) {
     <div className="changes">
       <div className="changes-bar">
         <BranchMenu projectId={project.id} git={git} />
-        {vsBase && !uncommitted && <span className="text-3">vs {vsBase}</span>}
         <div className="flex-1" />
         {additions + deletions > 0 && (
           <span className="stat">

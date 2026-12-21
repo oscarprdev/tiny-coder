@@ -1380,6 +1380,7 @@ body.is-resizing .panel-resize::after {
   display: flex;
   flex-direction: column;
 }
+/* A narrow panel scrolls the bar sideways instead of squeezing its items. */
 .changes-bar {
   height: 36px;
   flex: none;
@@ -1387,6 +1388,14 @@ body.is-resizing .panel-resize::after {
   align-items: center;
   gap: 8px;
   padding: 0 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.changes-bar::-webkit-scrollbar {
+  display: none;
+}
+.changes-bar > :not(.flex-1) {
+  flex: none;
 }
 .scope-toggle {
   display: inline-flex;
@@ -1415,7 +1424,7 @@ body.is-resizing .panel-resize::after {
   align-items: center;
   gap: 6px;
   height: 26px;
-  max-width: 60%;
+  max-width: 240px;
   padding: 0 8px;
   border-radius: var(--radius-sm);
   font-weight: 500;
