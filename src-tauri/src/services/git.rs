@@ -405,10 +405,44 @@ pub fn remove_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
     })
 }
 
-/// Every change in the working tree against HEAD: staged, unstaged and untracked.
+/// The commit the Changes view compares against: where HEAD left the default branch
+/// (`origin/<default>` when it exists, else the local one). On the default branch that is
+/// HEAD itself, or an older commit when it has unpushed work. HEAD when there is no default
+/// branch to compare with.
+fn diff_base(root: &Path) -> String {
+    let Some(default) = default_branch(root) else {
+        return "HEAD".to_string();
+    };
+    let candidates = [
+        (
+            format!("refs/remotes/origin/{default}"),
+            format!("origin/{default}"),
+        ),
+        (format!("refs/heads/{default}"), default),
+    ];
+    for (full, short) in candidates {
+        if !ref_exists(root, &full) {
+            continue;
+        }
+        if let Ok(out) = git(root, &["merge-base", "HEAD", &short]) {
+            let sha = out.trim();
+            if !sha.is_empty() {
+                return sha.to_string();
+            }
+        }
+    }
+    "HEAD".to_string()
+}
+
+/// Everything this checkout changed against the default branch: the branch's commits plus
+/// staged, unstaged and untracked work.
 pub fn diff(root: &Path) -> AppResult<Vec<FileDiff>> {
     ensure_repo(root)?;
-    let base = if has_head(root) { "HEAD" } else { EMPTY_TREE };
+    let base = if has_head(root) {
+        diff_base(root)
+    } else {
+        EMPTY_TREE.to_string()
+    };
     let raw = git(
         root,
         &[
@@ -419,7 +453,7 @@ pub fn diff(root: &Path) -> AppResult<Vec<FileDiff>> {
             "-M",
             "--src-prefix=a/",
             "--dst-prefix=b/",
-            base,
+            &base,
         ],
     )?;
     let mut files = parse_unified_diff(&raw);
