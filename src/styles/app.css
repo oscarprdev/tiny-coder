@@ -805,14 +805,14 @@ kbd {
 .model-item.is-cursor {
   background: var(--bg-active);
 }
-.model-search {
+.menu-input.model-search {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 6px 2px;
   border-top: 1px solid var(--border-strong);
 }
-.model-search input {
+.menu-input.model-search input {
   flex: 1;
   height: 26px;
   padding: 0;

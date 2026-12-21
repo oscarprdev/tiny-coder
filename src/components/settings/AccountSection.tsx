@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, ExternalLink, Link2 } from "lucide-react";
 import * as api from "../../lib/commands";
 import { copyText } from "../../lib/clipboard";
@@ -113,6 +113,8 @@ function GithubBlock() {
   const setProfile = useProfile((s) => s.set);
   const [flow, setFlow] = useState<Flow>({ phase: "idle" });
   const [disconnecting, setDisconnecting] = useState(false);
+  /** Identifies the latest sign-in so a cancelled one can't overwrite a newer one. */
+  const attempt = useRef(0);
 
   // Leaving the dialog ends a sign-in that is still waiting.
   useEffect(() => () => void api.githubCancel().catch(() => {}), []);
@@ -120,11 +122,15 @@ function GithubBlock() {
   if (!profile) return null;
 
   const connect = async () => {
+    const mine = ++attempt.current;
+    const latest = () => attempt.current === mine;
     setFlow({ phase: "starting" });
     try {
       const info = await api.githubStart();
+      if (!latest()) return;
       setFlow({ phase: "waiting", info });
       const result = await api.githubWait();
+      if (!latest()) return;
       if (result.status === "connected" && result.profile) {
         setProfile(result.profile);
         setFlow({ phase: "idle" });
@@ -134,7 +140,7 @@ function GithubBlock() {
         setFlow({ phase: "error", message: OUTCOME_MESSAGE[result.status as keyof typeof OUTCOME_MESSAGE] });
       }
     } catch (e) {
-      setFlow({ phase: "error", message: toAppError(e).message });
+      if (latest()) setFlow({ phase: "error", message: toAppError(e).message });
     }
   };
 
