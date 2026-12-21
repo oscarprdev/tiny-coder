@@ -4,7 +4,7 @@ import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
 import { isNotRepo, useGit, useGitProject } from "../../store/git";
 import { reportError } from "../../store/toasts";
-import { branchKey, useWorkspace } from "../../store/workspace";
+import { branchKey, isBranchActive, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { GitActionDialog, GitActionMenuItems, type GitActionKind } from "../git/GitActionDialog";
@@ -87,7 +87,11 @@ function BranchGroup({ projectId, worktreeId, branch, threads, isHead, depth, fo
   const key = branchKey(worktreeId ?? projectId, branch);
   const expanded = useWorkspace((s) => s.expanded[key] ?? true);
   const toggleGroup = useWorkspace((s) => s.toggleGroup);
+  const selectBranch = useWorkspace((s) => s.selectBranch);
   const createThread = useWorkspace((s) => s.createThread);
+  const current = useWorkspace((s) => isBranchActive(s, worktreeId ?? projectId, branch));
+  // Highlighted itself only when no thread under it is open (an open thread highlights its own row).
+  const bare = useWorkspace((s) => s.activeThreadId === null && isBranchActive(s, worktreeId ?? projectId, branch));
   const defaultBranch = useGitProject(worktreeId ?? projectId).overview?.defaultBranch ?? "main";
   const menu = useMenuAnchor();
   const [action, setAction] = useState<GitActionKind | null>(null);
@@ -97,9 +101,10 @@ function BranchGroup({ projectId, worktreeId, branch, threads, isHead, depth, fo
   return (
     <>
       <div
-        className="sidebar-row hover-item branch-row"
+        className={`sidebar-row hover-item branch-row${bare ? " is-selected" : ""}`}
         style={depthStyle(depth)}
-        onClick={() => toggleGroup(key)}
+        // The first click opens the branch (its latest thread, on its checkout); clicking it again folds it.
+        onClick={() => (current ? toggleGroup(key) : void selectBranch(worktreeId ?? projectId, branch))}
         onContextMenu={(e) => menu.openAt(e, "pointer")}
         title={isHead ? `${branch} · checked out` : branch}
       >

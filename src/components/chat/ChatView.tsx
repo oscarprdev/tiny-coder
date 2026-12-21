@@ -18,6 +18,7 @@ export function ChatView() {
   const messages = useWorkspace((s) => (thread ? (s.messages[thread.id] ?? EMPTY) : EMPTY));
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const draft = useWorkspace((s) => (thread ? (s.drafts[thread.id] ?? "") : ""));
+  const activeBranch = useWorkspace((s) => s.activeBranch);
   const openProject = useWorkspace((s) => s.openProject);
   const createThread = useWorkspace((s) => s.createThread);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -101,7 +102,7 @@ export function ChatView() {
               />
             ) : !thread ? (
               <EmptyState
-                title={root ? `New thread in ${root.name}` : "Pick a project"}
+                title={root ? (activeBranch ? `New thread on ${activeBranch}` : `New thread in ${root.name}`) : "Pick a project"}
                 body="Describe what to build or fix."
                 action={project ? "New Thread" : undefined}
                 hint="⌘N"
