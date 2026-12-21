@@ -88,6 +88,8 @@ export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
 // Git
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });
 export const gitDiff = (projectId: string) => call<FileDiff[]>("git_diff", { projectId });
+/** Uncommitted work only; `gitDiff` also counts the branch's commits. */
+export const gitWorkingDiff = (projectId: string) => call<FileDiff[]>("git_working_diff", { projectId });
 export const gitSwitchBranch = (projectId: string, branch: string) =>
   call<void>("git_switch_branch", { projectId, branch });
 export const gitCreateBranch = (projectId: string, name: string) =>

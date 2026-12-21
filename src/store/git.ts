@@ -7,6 +7,8 @@ import { reportError, useToasts } from "./toasts";
 export interface GitProjectState {
   overview: GitOverview | null;
   files: FileDiff[];
+  /** Uncommitted files only: what the chat's changes card lists and Commit saves. */
+  working: FileDiff[];
   additions: number;
   deletions: number;
   loading: boolean;
@@ -32,6 +34,7 @@ interface GitState {
 const empty: GitProjectState = {
   overview: null,
   files: [],
+  working: [],
   additions: 0,
   deletions: 0,
   loading: false,
@@ -71,10 +74,15 @@ export const useGit = create<GitState>((set, get) => {
       const work = (async () => {
         patch(projectId, { loading: true });
         try {
-          const [overview, files] = await Promise.all([api.gitOverview(projectId), api.gitDiff(projectId)]);
+          const [overview, files, working] = await Promise.all([
+            api.gitOverview(projectId),
+            api.gitDiff(projectId),
+            api.gitWorkingDiff(projectId),
+          ]);
           patch(projectId, {
             overview,
             files,
+            working,
             additions: files.reduce((n, f) => n + f.additions, 0),
             deletions: files.reduce((n, f) => n + f.deletions, 0),
             error: null,

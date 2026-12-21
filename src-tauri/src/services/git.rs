@@ -113,12 +113,43 @@ pub fn overview(root: &Path) -> AppResult<GitOverview> {
     .map(str::to_string)
     .filter(|s| !s.is_empty())
     .collect();
+    let has_upstream = branch.is_some() && ref_exists(root, "@{upstream}");
     Ok(GitOverview {
         branch,
         branches,
         head_short,
         default_branch: default_branch(root),
+        ahead: ahead_count(root, has_upstream),
+        has_upstream,
     })
+}
+
+/// Commits on HEAD that are not pushed: past the upstream, or past the default branch
+/// when the branch has no upstream yet. 0 without an `origin` remote to push to.
+fn ahead_count(root: &Path, has_upstream: bool) -> u32 {
+    if !has_head(root) {
+        return 0;
+    }
+    let from = if has_upstream {
+        "@{upstream}".to_string()
+    } else {
+        if git(root, &["remote", "get-url", "origin"]).is_err() {
+            return 0;
+        }
+        let Some(default) = default_branch(root) else {
+            return 0;
+        };
+        let remote = format!("origin/{default}");
+        if ref_exists(root, &format!("refs/remotes/{remote}")) {
+            remote
+        } else {
+            default
+        }
+    };
+    git(root, &["rev-list", "--count", &format!("{from}..HEAD")])
+        .ok()
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or(0)
 }
 
 fn validate_branch_name(root: &Path, name: &str) -> AppResult<String> {
@@ -420,6 +451,18 @@ pub fn diff(root: &Path) -> AppResult<Vec<FileDiff>> {
     } else {
         EMPTY_TREE.to_string()
     };
+    diff_since(root, &base)
+}
+
+/// Only the work no commit holds yet: staged, unstaged and untracked changes.
+pub fn working_diff(root: &Path) -> AppResult<Vec<FileDiff>> {
+    ensure_repo(root)?;
+    let base = if has_head(root) { "HEAD" } else { EMPTY_TREE };
+    diff_since(root, base)
+}
+
+/// `base` against the working tree, plus the untracked files.
+fn diff_since(root: &Path, base: &str) -> AppResult<Vec<FileDiff>> {
     let raw = git(
         root,
         &[
@@ -430,7 +473,7 @@ pub fn diff(root: &Path) -> AppResult<Vec<FileDiff>> {
             "-M",
             "--src-prefix=a/",
             "--dst-prefix=b/",
-            &base,
+            base,
         ],
     )?;
     let mut files = parse_unified_diff(&raw);

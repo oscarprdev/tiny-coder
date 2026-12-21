@@ -24,6 +24,16 @@ pub async fn git_diff(
     blocking(move || git::diff(&root)).await
 }
 
+/// Uncommitted work only, unlike `git_diff`, which also counts the branch's commits.
+#[tauri::command]
+pub async fn git_working_diff(
+    project_id: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<Vec<FileDiff>> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::working_diff(&root)).await
+}
+
 #[tauri::command]
 pub async fn git_switch_branch(
     project_id: String,

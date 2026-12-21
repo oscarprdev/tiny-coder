@@ -192,6 +192,10 @@ pub struct GitOverview {
     pub head_short: Option<String>,
     /// Origin's default branch, else `main` or `master`. Prefills the rebase target.
     pub default_branch: Option<String>,
+    /// Commits on HEAD that are not pushed yet (see `git::ahead_count`).
+    pub ahead: u32,
+    /// Whether the checked-out branch tracks a remote branch.
+    pub has_upstream: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

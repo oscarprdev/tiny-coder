@@ -110,6 +110,10 @@ export interface GitOverview {
   headShort: string | null;
   /** Origin's default branch, else main or master. */
   defaultBranch: string | null;
+  /** Commits on HEAD that are not pushed yet. */
+  ahead: number;
+  /** Whether the checked-out branch tracks a remote branch. */
+  hasUpstream: boolean;
 }
 
 export type FileChangeStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
