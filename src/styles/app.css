@@ -33,6 +33,8 @@
   --mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
   --topbar-h: 46px;
   --sidebar-w: 280px;
+  /* Space between the sidebar and the chat; the window's minimum width counts it too. */
+  --sidebar-inset: 6px;
   --tree-w: 240px;
 
   /* Motion: one curve and two speeds for the whole app. */
@@ -153,7 +155,7 @@ kbd {
 
 /* ---------- Layout ---------- */
 .app {
-  --sidebar-slot: calc(var(--sidebar-w) + 6px);
+  --sidebar-slot: calc(var(--sidebar-w) + var(--sidebar-inset));
   display: flex;
   height: 100vh;
   width: 100vw;

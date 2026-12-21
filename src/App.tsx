@@ -5,6 +5,7 @@ import { RightPanel } from "./components/panel/RightPanel";
 import { SearchDialog } from "./components/search/SearchDialog";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { Sidebar } from "./components/sidebar/Sidebar";
+import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
 import { useGit } from "./store/git";
 import { useProfile } from "./store/profile";
@@ -25,6 +26,7 @@ export function App() {
 
   useShortcuts();
   useRefreshOnFocus();
+  useWindowMinWidth();
 
   return (
     <div className={`app${sidebarOpen ? "" : " sidebar-hidden"}${panelExpanded ? " panel-expanded" : ""}`}>

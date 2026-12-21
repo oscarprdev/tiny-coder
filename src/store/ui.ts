@@ -52,6 +52,8 @@ interface UiState {
   lastModel: string;
   /** The last effort level picked or used; new threads start with it. */
   lastEffort: string;
+  /** Width the composer needs to keep its controls and room to write in one row, window padding included. Null while there is no composer. */
+  composerMinWidth: number | null;
 
   toggleSidebar: () => void;
   togglePanel: () => void;
@@ -77,6 +79,7 @@ interface UiState {
   setSettingsSection: (section: SettingsSection) => void;
   touchModel: (model: string) => void;
   touchEffort: (effort: string) => void;
+  setComposerMinWidth: (width: number | null) => void;
   forgetFile: (projectId: string, path: string) => void;
   renameFile: (projectId: string, from: string, to: string) => void;
   toggleFilesTree: () => void;
@@ -113,6 +116,7 @@ export const useUi = create<UiState>()(
       recentModels: [DEFAULT_MODEL],
       lastModel: DEFAULT_MODEL,
       lastEffort: DEFAULT_EFFORT,
+      composerMinWidth: null,
 
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
@@ -191,6 +195,7 @@ export const useUi = create<UiState>()(
           recentModels: [model, ...s.recentModels.filter((m) => m !== model)].slice(0, RECENT_MODELS_MAX),
         })),
       touchEffort: (effort) => set({ lastEffort: effort }),
+      setComposerMinWidth: (composerMinWidth) => set({ composerMinWidth }),
       forgetFile: (projectId, path) =>
         set((s) => ({
           recentFiles: {

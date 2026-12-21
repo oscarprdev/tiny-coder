@@ -4,6 +4,7 @@ import { pickAttachments } from "../../lib/commands";
 import type { AttachmentInfo } from "../../lib/types";
 import { reportError } from "../../store/toasts";
 import { useReferences, useThreadReferences } from "../../store/references";
+import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
@@ -17,18 +18,26 @@ const MAX_HEIGHT = 240;
 const ONE_LINE_HEIGHT = 30;
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
-/** The least width the text keeps beside the controls; below it the composer stacks. */
-const MIN_TEXT_WIDTH = 220;
 /** Gap between the controls, and the composer's padding and border in one row (see `.composer` in app.css). */
 const ROW_GAP = 8;
 const ROW_PADDING = 8 + 7 + 2;
 
-/** Whether `+`, the pickers, send and `MIN_TEXT_WIDTH` of text fit side by side in this composer. */
-function fitsOneRow(form: HTMLElement) {
+/**
+ * Width the composer needs to hold `+`, the pickers and send in a row with the text beside
+ * them. The text keeps at least as much room as that row of controls takes.
+ */
+function oneRowWidth(form: HTMLElement) {
   const bar = form.querySelector(".composer-bar");
   const controls = [".icon-btn", ".composer-meta", ".send-btn"].map((s) => bar?.querySelector<HTMLElement>(s)?.offsetWidth ?? 0);
-  const needed = controls.reduce((sum, w) => sum + w, 0) + ROW_GAP * controls.length + ROW_PADDING + MIN_TEXT_WIDTH;
-  return form.offsetWidth >= needed;
+  const controlsRow = controls.reduce((sum, w) => sum + w, 0) + ROW_GAP * (controls.length - 1);
+  const minText = controlsRow;
+  return controlsRow + ROW_GAP + minText + ROW_PADDING;
+}
+
+/** The space the chat column puts around the composer, left and right. */
+function wrapPadding(form: HTMLElement) {
+  const style = getComputedStyle(form.parentElement ?? form);
+  return parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
 }
 
 export function Composer() {
@@ -41,9 +50,10 @@ export function Composer() {
   const setReferences = useReferences((s) => s.set);
   const removeReference = useReferences((s) => s.remove);
   const focusSeq = useReferences((s) => s.focusSeq);
+  const setComposerMinWidth = useUi((s) => s.setComposerMinWidth);
   /** The text outgrew one line: stays set until the composer is empty, so the layout does not flip while typing. */
   const [textStacked, setTextStacked] = useState(false);
-  /** Too narrow to leave `MIN_TEXT_WIDTH` for the text beside the controls. */
+  /** Too narrow to leave the text as much room as the controls row takes. */
   const [narrow, setNarrow] = useState(false);
   // The controls are beside the text or below it, never anything in between.
   const stacked = textStacked || narrow;
@@ -68,14 +78,22 @@ export function Composer() {
   useLayoutEffect(() => {
     const form = formRef.current;
     if (!form) return;
-    const check = () => setNarrow(!fitsOneRow(form));
+    const check = () => {
+      const needed = oneRowWidth(form);
+      setNarrow(form.offsetWidth < needed);
+      // The window never goes narrower than this composer (and the sidebar) needs.
+      setComposerMinWidth(Math.ceil(needed + wrapPadding(form)));
+    };
     check();
     const observer = new ResizeObserver(check);
     observer.observe(form);
     const meta = form.querySelector(".composer-meta");
     if (meta) observer.observe(meta);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      observer.disconnect();
+      setComposerMinWidth(null);
+    };
+  }, [setComposerMinWidth]);
 
   useLayoutEffect(() => {
     ref.current?.focus();
