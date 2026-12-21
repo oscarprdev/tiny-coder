@@ -1,13 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
-  Archive,
-  ArchiveRestore,
   Ellipsis,
   Folder,
   FolderOpen,
   FolderPlus,
+  GitBranchPlus,
   PanelLeft,
-  Pencil,
   Plus,
   Search,
   SquarePen,
@@ -16,12 +14,14 @@ import {
 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { Project, ThreadSummary } from "../../lib/types";
+import { isNotRepo, useGitProject } from "../../store/git";
 import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
-import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
+import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
+import { CheckoutThreads, WorktreeGroup } from "./CheckoutTree";
 
 export function Sidebar() {
   const projects = useWorkspace((s) => s.projects);
@@ -37,21 +37,23 @@ export function Sidebar() {
   const doneCount = threads.filter((t) => t.status === "done").length;
   const query = search?.trim().toLowerCase() ?? "";
 
-  const visible = useMemo(() => {
-    const byProject = new Map<string, ThreadSummary[]>();
+  // Visible threads per checkout (a worktree id, else the project id), newest first.
+  const { visible, projectsWithThreads } = useMemo(() => {
+    const visible = new Map<string, ThreadSummary[]>();
+    const projectsWithThreads = new Set<string>();
     for (const t of threads) {
       if ((t.status === "done") !== showDone) continue;
-      if (query && !t.title.toLowerCase().includes(query)) continue;
-      const list = byProject.get(t.projectId) ?? [];
-      list.push(t);
-      byProject.set(t.projectId, list);
+      if (query && !t.title.toLowerCase().includes(query) && !t.branch?.toLowerCase().includes(query)) continue;
+      const root = t.worktreeId ?? t.projectId;
+      visible.set(root, [...(visible.get(root) ?? []), t]);
+      projectsWithThreads.add(t.projectId);
     }
-    for (const list of byProject.values()) list.sort((a, b) => b.updatedAt - a.updatedAt);
-    return byProject;
+    for (const list of visible.values()) list.sort((a, b) => b.updatedAt - a.updatedAt);
+    return { visible, projectsWithThreads };
   }, [threads, showDone, query]);
 
   const shownProjects = query
-    ? projects.filter((p) => p.name.toLowerCase().includes(query) || (visible.get(p.id)?.length ?? 0) > 0)
+    ? projects.filter((p) => p.name.toLowerCase().includes(query) || projectsWithThreads.has(p.id))
     : projects;
 
   return (
@@ -104,7 +106,8 @@ export function Sidebar() {
             <ProjectGroup
               key={project.id}
               project={project}
-              threads={visible.get(project.id) ?? []}
+              visible={visible}
+              query={query}
               forceOpen={query.length > 0 || showDone}
             />
           ))
@@ -126,16 +129,54 @@ export function Sidebar() {
   );
 }
 
-function ProjectGroup({ project, threads, forceOpen }: { project: Project; threads: ThreadSummary[]; forceOpen: boolean }) {
+interface ProjectGroupProps {
+  project: Project;
+  visible: Map<string, ThreadSummary[]>;
+  query: string;
+  forceOpen: boolean;
+}
+
+function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[project.id] ?? false);
-  const isActive = useWorkspace((s) => s.activeProjectId === project.id && s.activeThreadId === null);
+  const isActive = useWorkspace((s) => s.activeProjectId === project.id && s.activeWorktreeId === null && s.activeThreadId === null);
   const toggleProject = useWorkspace((s) => s.toggleProject);
   const selectProject = useWorkspace((s) => s.selectProject);
   const createThread = useWorkspace((s) => s.createThread);
+  const createWorktree = useWorkspace((s) => s.createWorktree);
   const removeProject = useWorkspace((s) => s.removeProject);
+  const allWorktrees = useWorkspace((s) => s.worktrees);
   const activeCount = useWorkspace((s) => s.threads.filter((t) => t.projectId === project.id && t.status === "active").length);
+  const noGit = isNotRepo(useGitProject(project.id));
   const menu = useMenuAnchor();
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
   const open = expanded || forceOpen;
+
+  const worktrees = useMemo(
+    () =>
+      allWorktrees.filter(
+        (w) =>
+          w.projectId === project.id &&
+          (!forceOpen || visible.has(w.id) || (query.length > 0 && w.name.toLowerCase().includes(query))),
+      ),
+    [allWorktrees, project.id, forceOpen, visible, query],
+  );
+
+  const closeMenu = () => {
+    menu.close();
+    setNaming(false);
+    setName("");
+  };
+
+  const submitWorktree = async () => {
+    const branch = name.trim();
+    if (!branch || busy) return;
+    setBusy(true);
+    const worktree = await createWorktree(project.id, branch);
+    setBusy(false);
+    if (worktree) closeMenu();
+  };
 
   return (
     <div className="project-group">
@@ -156,11 +197,23 @@ function ProjectGroup({ project, threads, forceOpen }: { project: Project; threa
             <Ellipsis size={14} />
           </IconButton>
           <IconButton
+            label={noGit ? "New worktree (requires a git repository)" : "New worktree"}
+            size="sm"
+            aria-disabled={noGit}
+            onClick={(e) => {
+              if (noGit) return e.stopPropagation();
+              setNaming(true);
+              menu.openAt(e);
+            }}
+          >
+            <GitBranchPlus size={14} />
+          </IconButton>
+          <IconButton
             label="New thread"
             size="sm"
             onClick={(e) => {
               e.stopPropagation();
-              void createThread(project.id);
+              void createThread({ projectId: project.id });
             }}
           >
             <Plus size={14} />
@@ -168,142 +221,76 @@ function ProjectGroup({ project, threads, forceOpen }: { project: Project; threa
         </div>
       </div>
 
-      {open && threads.map((thread) => <ThreadRow key={thread.id} thread={thread} />)}
+      {open && (
+        <>
+          <CheckoutThreads
+            projectId={project.id}
+            worktreeId={null}
+            threads={visible.get(project.id) ?? []}
+            depth={0}
+            forceOpen={forceOpen}
+          />
+          {worktrees.map((worktree) => (
+            <WorktreeGroup key={worktree.id} worktree={worktree} threads={visible.get(worktree.id) ?? []} forceOpen={forceOpen} />
+          ))}
+        </>
+      )}
 
       {menu.anchor && (
-        <Menu anchor={menu.anchor} onClose={menu.close}>
-          <MenuItem
-            icon={<SquarePen size={14} />}
-            label="New thread"
-            onSelect={() => {
-              menu.close();
-              void createThread(project.id);
-            }}
-          />
-          <MenuItem
-            icon={<FolderOpen size={14} />}
-            label="Show in Finder"
-            onSelect={() => {
-              menu.close();
-              revealInFinder(project.id, "").catch(reportError);
-            }}
-          />
-          <MenuSeparator />
-          <MenuItem
-            icon={<Trash2 size={14} />}
-            label="Remove"
-            danger
-            onSelect={() => {
-              menu.close();
-              void removeProject(project.id);
-            }}
-          />
+        <Menu anchor={menu.anchor} onClose={closeMenu} width={naming ? 260 : 220}>
+          {naming ? (
+            <>
+              <MenuLabel>New worktree</MenuLabel>
+              <div className="menu-input">
+                <input
+                  autoFocus
+                  value={name}
+                  disabled={busy}
+                  placeholder="Branch name"
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && void submitWorktree()}
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <MenuItem
+                icon={<SquarePen size={14} />}
+                label="New thread"
+                onSelect={() => {
+                  closeMenu();
+                  void createThread({ projectId: project.id });
+                }}
+              />
+              <MenuItem
+                icon={<GitBranchPlus size={14} />}
+                label="New worktree"
+                hint={noGit ? "Needs git" : undefined}
+                disabled={noGit}
+                onSelect={() => setNaming(true)}
+              />
+              <MenuItem
+                icon={<FolderOpen size={14} />}
+                label="Show in Finder"
+                onSelect={() => {
+                  closeMenu();
+                  revealInFinder(project.id, "").catch(reportError);
+                }}
+              />
+              <MenuSeparator />
+              <MenuItem
+                icon={<Trash2 size={14} />}
+                label="Remove"
+                danger
+                onSelect={() => {
+                  closeMenu();
+                  void removeProject(project.id);
+                }}
+              />
+            </>
+          )}
         </Menu>
       )}
     </div>
-  );
-}
-
-function ThreadRow({ thread }: { thread: ThreadSummary }) {
-  const isActive = useWorkspace((s) => s.activeThreadId === thread.id);
-  const sending = useWorkspace((s) => s.sending[thread.id] ?? false);
-  const selectThread = useWorkspace((s) => s.selectThread);
-  const renameThread = useWorkspace((s) => s.renameThread);
-  const setThreadStatus = useWorkspace((s) => s.setThreadStatus);
-  const deleteThread = useWorkspace((s) => s.deleteThread);
-  const [editing, setEditing] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const menu = useMenuAnchor();
-  const done = thread.status === "done";
-
-  const commitRename = (value: string) => {
-    setEditing(false);
-    const title = value.trim();
-    if (title && title !== thread.title) void renameThread(thread.id, title);
-  };
-
-  const closeMenu = () => {
-    menu.close();
-    setConfirmDelete(false);
-  };
-
-  return (
-    <>
-      <div
-        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}${done ? " is-done" : ""}`}
-        onClick={() => void selectThread(thread.id)}
-        onDoubleClick={() => setEditing(true)}
-        onContextMenu={(e) => menu.openAt(e, "pointer")}
-      >
-        {editing ? (
-          <input
-            ref={inputRef}
-            className="row-input"
-            autoFocus
-            defaultValue={thread.title}
-            onClick={(e) => e.stopPropagation()}
-            onFocus={(e) => e.currentTarget.select()}
-            onBlur={(e) => commitRename(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") commitRename(e.currentTarget.value);
-              if (e.key === "Escape") setEditing(false);
-            }}
-          />
-        ) : (
-          <span className="row-label">{thread.title}</span>
-        )}
-        {sending ? <span className="spinner-dot" aria-label="Working" /> : null}
-        {!editing && (
-          <div className="row-actions">
-            <IconButton
-              label={done ? "Reopen" : "Mark done"}
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                void setThreadStatus(thread.id, done ? "active" : "done");
-              }}
-            >
-              {done ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-            </IconButton>
-            <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
-              <Ellipsis size={14} />
-            </IconButton>
-          </div>
-        )}
-      </div>
-
-      {menu.anchor && (
-        <Menu anchor={menu.anchor} onClose={closeMenu}>
-          <MenuItem
-            icon={<Pencil size={14} />}
-            label="Rename"
-            onSelect={() => {
-              closeMenu();
-              setEditing(true);
-            }}
-          />
-          <MenuItem
-            icon={done ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-            label={done ? "Reopen" : "Mark done"}
-            onSelect={() => {
-              closeMenu();
-              void setThreadStatus(thread.id, done ? "active" : "done");
-            }}
-          />
-          <MenuSeparator />
-          <MenuItem
-            icon={<Trash2 size={14} />}
-            label={confirmDelete ? "Confirm delete" : "Delete"}
-            danger
-            onSelect={() => {
-              if (!confirmDelete) return setConfirmDelete(true);
-              closeMenu();
-              void deleteThread(thread.id);
-            }}
-          />
-        </Menu>
-      )}
-    </>
   );
 }
