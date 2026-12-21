@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Message, MessageRole, Project, Thread, ThreadStatus, ThreadSummary, Workspace, Worktree,
+    Message, MessageRole, Project, Provider, Thread, ThreadSummary, Workspace,
+    Worktree,
 };
 
 pub const DEFAULT_THREAD_TITLE: &str = "New thread";
@@ -185,7 +186,6 @@ impl WorkspaceStore {
             id: new_id(),
             project_id: project_id.to_string(),
             title: DEFAULT_THREAD_TITLE.to_string(),
-            status: ThreadStatus::Active,
             created_at: now,
             updated_at: now,
             worktree_id: worktree_id.map(str::to_string),
@@ -227,19 +227,6 @@ impl WorkspaceStore {
         Ok(summary)
     }
 
-    pub fn set_thread_status(
-        &mut self,
-        thread_id: &str,
-        status: ThreadStatus,
-    ) -> AppResult<ThreadSummary> {
-        let thread = self.thread_mut(thread_id)?;
-        thread.status = status;
-        thread.updated_at = now_millis();
-        let summary = ThreadSummary::from(&*thread);
-        self.save()?;
-        Ok(summary)
-    }
-
     pub fn delete_thread(&mut self, thread_id: &str) -> AppResult<()> {
         self.thread(thread_id)?;
         self.data.threads.retain(|t| t.id != thread_id);
@@ -273,6 +260,14 @@ impl WorkspaceStore {
         session_id: Option<String>,
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
+        // A session belongs to the agent that made it.
+        let switched = thread
+            .turn_model
+            .as_deref()
+            .is_some_and(|last| Provider::of_model(last) != Provider::of_model(model));
+        if switched {
+            thread.session_id = None;
+        }
         thread.model = Some(model.to_string());
         thread.turn_model = Some(model.to_string());
         thread.effort = Some(effort.to_string());
@@ -301,7 +296,11 @@ fn clean_title(title: &str) -> AppResult<String> {
 }
 
 fn title_from_prompt(prompt: &str) -> String {
-    let line = prompt.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let line = prompt
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
     let mut title: String = line.chars().take(48).collect();
     if line.chars().count() > 48 {
         title = format!("{}…", title.trim_end());
@@ -310,5 +309,37 @@ fn title_from_prompt(prompt: &str) -> String {
         DEFAULT_THREAD_TITLE.to_string()
     } else {
         title
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_agent_does_not_inherit_the_session() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let mut store = WorkspaceStore::load(dir.join("workspace.json")).expect("store");
+        let project = store.add_project(&dir).expect("project");
+        let id = store.create_thread(&project.id, None).expect("thread").id;
+        let append = |store: &mut WorkspaceStore, model: &str, session: Option<&str>| {
+            store
+                .append_messages(&id, vec![], model, "high", session.map(String::from))
+                .expect("append");
+        };
+
+        append(&mut store, "sonnet", Some("claude-session"));
+        // The same agent keeps its session, even when a turn returns none (a stopped turn).
+        append(&mut store, "opus", None);
+        assert_eq!(
+            store.thread(&id).expect("thread").session_id.as_deref(),
+            Some("claude-session")
+        );
+        // Another agent starts fresh.
+        append(&mut store, "grok:default", None);
+        assert_eq!(store.thread(&id).expect("thread").session_id, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

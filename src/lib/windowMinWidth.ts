@@ -19,6 +19,7 @@ const sidebarSlotWidth = () => cssPx("--sidebar-w") + cssPx("--sidebar-inset");
  */
 export function useWindowMinWidth() {
   const sidebarOpen = useUi((s) => s.sidebarOpen);
+  const sidebarWidth = useUi((s) => s.sidebarWidth);
   const overviewOpen = useUi((s) => s.overviewOpen);
   const composerMinWidth = useUi((s) => s.composerMinWidth);
 
@@ -30,5 +31,5 @@ export function useWindowMinWidth() {
       .catch(() => {
         // Not running inside Tauri (a plain browser tab): nothing to size.
       });
-  }, [sidebarOpen, overviewOpen, composerMinWidth]);
+  }, [sidebarOpen, sidebarWidth, overviewOpen, composerMinWidth]);
 }

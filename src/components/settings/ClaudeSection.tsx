@@ -6,7 +6,7 @@ import type { ClaudeStatus } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
 import { IconButton } from "../ui/IconButton";
 
-export function AiSection() {
+export function ClaudeSection() {
   const status = useAi((s) => s.status);
   const checking = useAi((s) => s.checking);
   const refresh = useAi((s) => s.refresh);
@@ -19,19 +19,21 @@ export function AiSection() {
 
   return (
     <section className="settings-section">
-      <h2>AI</h2>
+      <h2>Claude Code</h2>
       <p className="settings-lead">Chats run through the Claude Code on this Mac, using your own subscription.</p>
 
-      <div className="settings-card">
-        <ClaudeIcon size={18} />
-        <div className="settings-card-text">
+      <div className="settings-card is-column provider-card">
+        <div className="settings-card-row">
+          <ClaudeIcon size={18} />
           <span className="settings-card-title">Claude Code</span>
+          <span className={`status-pill is-${view.tone}`}>{checking && !status ? "Checking…" : view.label}</span>
+          <IconButton label="Refresh status" disabled={checking} onClick={() => void refresh()}>
+            {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
+          </IconButton>
+        </div>
+        <div className="provider-body">
           <span className="text-3">{view.detail}</span>
         </div>
-        <span className={`status-pill is-${view.tone}`}>{checking && !status ? "Checking…" : view.label}</span>
-        <IconButton label="Refresh status" disabled={checking} onClick={() => void refresh()}>
-          {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
-        </IconButton>
       </div>
     </section>
   );

@@ -39,10 +39,10 @@ src/
   lib/ipc.ts          call(): invoke that always rejects with AppError { kind, message }
   lib/commands.ts     The only file that knows command names
   store/              workspace (projects, threads, messages), git, ui (layout, terminals), toasts
-  components/sidebar  Projects + threads, Done filter, search
+  components/sidebar  Projects + threads, search
   components/chat     ChatView, Composer, Overview ("On <project>" column)
   components/panel    RightPanel tabs: ChangesView/DiffFile/BranchMenu, FilesView, TerminalView
-  components/settings ⌘, dialog: Account (profile, GitHub) and AI (Claude Code status)
+  components/settings ⌘, dialog: Account, Appearance, Shortcuts, then Integrations: GitHub (Git connector), Claude Code and Grok (AI providers)
   components/ui       Menu (portal popover), IconButton
 src-tauri/src/
   lib.rs              Builder, plugins, managed state, the single generate_handler! list
@@ -50,14 +50,15 @@ src-tauri/src/
   models.rs           Serde types (camelCase) shared with the frontend
   state.rs            WorkspaceState (Mutex<WorkspaceStore>)
   commands/           Thin #[tauri::command]s: workspace, profile, github, ai, git, files, terminal
-  services/           Plain Rust, no Tauri types: workspace store, git, files, terminal, agent
+  services/           Plain Rust, no Tauri types: workspace store, git, files, terminal, agent, claude, grok
 ```
 
 ## Rules
 
 - Rust owns system access. The webview never sends absolute paths: projects are picked with the native dialog in Rust (`open_project`), and every later command takes a `projectId` plus a relative path checked by `services::files::resolve_existing` / `validate_relative`.
 - A worktree id works wherever a `projectId` does (`WorkspaceStore::project_root` resolves both), so git, files, search and terminals run on either. The frontend calls that folder the active root (`useActiveRoot`).
-- A folder (project or worktree) has one checked-out branch and every thread in it works on that branch; threads store no branch. The sidebar is project > threads and worktree > threads, each thread row shows the folder's branch as a small grey tag (`ThreadRow` `branch`). A new thread does not create a branch.
+- A folder (project or worktree) has one checked-out branch and every thread in it works on that branch; threads store no branch. The sidebar is project > threads and worktree > threads, the project and worktree rows show the folder's branch as a small grey tag (`useFolderBranch`), thread rows show none. A new thread does not create a branch.
+- Creating a worktree (the project menu's Create button, which shows a spinner meanwhile) also creates its first thread and opens it.
 - Sidebar, chat, branch menu and Changes follow the active folder (`useActiveRoot`). Picking a branch in `BranchMenu` is a plain `git switch` of the whole folder, so it changes the branch of all its threads; it never swaps the open thread. Opening a thread never moves a checkout.
 - Changes diffs the checkout against where HEAD left `origin/<default>` (else the local default): the branch's commits plus staged, unstaged and untracked work (`git::diff_base`).
 - The Changes tab has a Branch / Uncommitted toggle (`ui.changesScope`, `git.working`). Opening it from elsewhere starts on Branch; clicking a file in the chat's changes card (`openDiff`) opens it on Uncommitted with that file's diff expanded, so the card shows the file's own change, not the whole branch.
@@ -71,7 +72,7 @@ src-tauri/src/
 - New command: write the service function, the thin command, register it once in `lib.rs`, mirror types in `types.ts`, add the wrapper in `commands.ts`.
 - New plugin: crate, `.plugin(...)`, capability permission in `src-tauri/capabilities/default.json`, JS package only if the webview calls it.
 - No polling from the webview. Git state refreshes on project/tab change, window focus, after git actions, when a chat turn ends, and shortly after Enter in a terminal.
-- Swappable implementations use the Strategy pattern: a trait, one struct per provider, injected at startup. The chat agent is `services::agent::AgentProvider`; `ClaudeCodeAgent` (over the injected `ClaudeCli`) is injected in `lib.rs`, `OfflineAgent` is the no-op fallback.
+- Swappable implementations use the Strategy pattern: a trait, one struct per provider, injected at startup. The chat agent is `services::agent::AgentProvider`; `ClaudeCodeAgent` (over the injected `ClaudeCli`) and `GrokAgent` (over `GrokCli`) are injected in `lib.rs` into `Agent`, which picks one per turn from the thread's model (`Provider::of_model`: ids starting `grok:` are Grok), `OfflineAgent` is the no-op fallback. A session id belongs to the agent that made it: switching provider starts a fresh session.
 
 ## Look and feel
 
@@ -79,9 +80,13 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 
 - Toolbars sit on the traffic lights' centre line (y = 26): `trafficLightPosition` in `tauri.conf.json` (tao puts the button centre at `y − 2`, so y = 28), the 38px sidebar header inside its 7px inset, and `padding-top: 6px` on the 46px chat/panel topbars. Change one, change all. With the sidebar hidden, the chat topbar shows two round bordered buttons (`.icon-btn-round`) next to the lights.
 - Motion: every panel, sidebar and tree slides with `width` transitions using `--t-move`/`--ease`; they stay mounted and are clipped (`overflow: hidden`, `inert` when closed) instead of unmounted. Hover states on buttons use `--t-fast`.
+- The left sidebar's width is the user's: drag its right edge (`components/sidebar/SidebarResize.tsx`, `col-resize` cursor, double-click for the default; `ui.sidebarWidth`, 220 to 480, persisted) and `App` writes it to `--sidebar-w` on `<html>`, which the slot, the panel's width and the window's minimum width (`useWindowMinWidth`) all read. Row names take the whole row up to the 22px hover slot and only ellipsize on overflow, the branch tag first.
+- The panel's width is one expression (`min(--panel-w, max(380px, 100vw - sidebar - chat min))`), not a `max-width`, so Shrink after Expand animates the whole way. The Branch / Uncommitted toggle has a sliding pill (`.scope-indicator`, same anchor trick as the panel tabs).
+- Sidebar tree: a project's or worktree's children live in `TreeCollapse` (grid `0fr`→`1fr`, stay mounted and `inert` when closed) and each row fades in after the one above it (`--i`, `indexStyle`). Rows reorder by dragging (`lib/useReorder.ts`, pointer events, not HTML5 DnD, which Tauri's drop handling interferes with): threads among the threads of their folder, worktrees among the project's worktrees (never between threads), projects among projects, each moving as a block with its children: the block itself lifts and follows the pointer (`.is-dragging`, `translateY` set straight on the elements) while the others slide aside, and the new order is committed on release (Esc cancels). The order is stored in `tiny-coder:order` (`store/order.ts`, `sortBy`; new threads first, new projects and worktrees last) and is off while searching.
 - Lists with hover (`sidebar rows, tree, overview, menus, recents, terminal tabs`) wrap in `HoverList` and give rows the `hover-item` class: one `.hover-pill` per list is CSS-anchor-positioned to the hovered row and glides between rows. The panel tabs use the same trick for the active pill (`.tab-indicator`). Set `--hover-radius`/`--hover-bg` per list; `@supports not (anchor-name)` falls back to plain `:hover`.
 - Icon-only buttons go through `IconButton` (`label` is required and becomes the tooltip, optional `shortcut`). Non-`IconButton` icon controls use `useTooltip`. Copy is terse: short verbs, no sentences where a word works.
 - The right side has no borders: containers are inset cards (`--bg-sidebar`) separated by spacing. The only line is the grip on the panel's left edge, which grows to full height on hover.
+- A thread row's right side shows its state where the hover actions appear: a spinner while a turn runs, a green tick (`--done`) once it ended (`workspace.finished`, cleared when the thread is opened or sent to). A thread that is not open and has unsent text in its composer (`store/composerDrafts.ts`, one text per thread, in memory) shows `Draft: <title>` (only "Draft:" in `--draft`), never the text. Every row has one 22px slot at its right edge, always in the same place: the spinner or tick, replaced by the 3 dots on hover; New thread and New worktree live in that menu.
 - ⌘P opens `components/search/SearchDialog.tsx` (files, text, threads; this project or all). Backend: `services::search` (`ignore` crate walk, so `.gitignore` is respected) via `search_files` / `search_text`. Opening a text hit calls `selectFile(project, path, line)` and the editor jumps to the line.
 - The side panel starts closed on every launch (not persisted). Only Changes, Files and Terminal open it; the branch row in the overview opens the branch menu instead.
 
@@ -99,6 +104,13 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 - Selecting code in a diff (`DiffFile`, rows carry `data-hunk`/`data-line`) or in the file viewer (`CodeEditor`) shows the "Add to thread" / "New thread" tooltip on mouse-up (`components/chat/SelectionTooltip.tsx`, line math in `lib/selection.ts`). Either one adds a `CodeSelection` to `store/references.ts` for that thread (`lib/references.ts`: a new thread is created in the active folder when asked for or none is open); nothing is sent. The composer shows them as blue `ReferenceChip`s (`--link` on `--link-hover-bg`, removable, max 10). `send_message` takes `references` (path, lines, `removed`, code): Rust validates them (`services::references`), the agent prompt gets path, lines and a fenced code block, and the saved `Message.references` keeps only path and lines, which the history renders as the same chips. Diff lines use new-file numbers; a selection of only removed lines uses old-file numbers with `removed`.
 - The composer has two layouts only: one row (`+`, text, model, effort, send) or stacked (`.is-stacked`: chips and text on top, the controls below), never a wrapped in-between. It stacks when the text outgrows one line (and stays stacked until the text is empty, so it does not flip while typing) or when the composer is too narrow to leave the text as much room as the controls row takes (`+`, model, effort, send measured together; `composerWidths().oneRow`, re-checked by a `ResizeObserver` when the sidebars, the panel or the model name resize it). The controls are `.composer-bar`, which is `display: contents` in the single row. The same measurement sets the window's minimum width (`lib/windowMinWidth.ts`, `ui.composerMinWidth`, `setMinSize`): the open sidebar (`--sidebar-w` + `--sidebar-inset`), the open overview column (`--overview-w`, it shares the chat's width) and the stacked composer (`composerWidths().stacked`: the controls row below the text, the narrowest it gets) with the chat column's side padding, so shrinking the window moves the text to the top row first and only then hits the minimum; `minWidth` in `tauri.conf.json` only applies until a composer is measured. The chat is laid out at least `--chat-min-w` (the composer width, set on `.app` as `--composer-min-w`, plus the overview while open) and the side panel's `max-width` leaves it that, down to the panel's own 380px; the pickers never shrink or truncate (the measured width is their natural one, so the minimum can't ratchet down), the layout makes room for them.
 - GitHub sign-in is the OAuth Device Flow (`services::github`). The client ID comes from `TINY_CODER_GITHUB_CLIENT_ID` (runtime or build time); without it the button is disabled. The token lives in the macOS Keychain, never in `profile.json` or the webview.
+
+## Settings, theme and shortcuts
+
+- The settings nav is fixed and only the page scrolls; the dialog is at least 75% of the window high and 50% wide. Order: Account, Appearance, Shortcuts, then Integrations > Git connector (GitHub) and AI providers (Claude Code, Grok).
+- Theme: Dark or Light (`store/theme.ts`, `localStorage` `tiny-coder:theme`), applied as `<html data-theme>` by an inline script in `index.html` before first paint. All colors are tokens in `app.css` (`:root[data-theme="light"]` overrides them); never add a hex or `rgba` literal in a component rule. xterm and highlight.js colors follow the theme too (`TerminalView`, `--hl-*`).
+- Shortcuts: `lib/shortcuts.ts` lists the 7 commands and their defaults, `store/shortcuts.ts` keeps only the user's overrides (`tiny-coder:shortcuts`), `App.tsx` runs them. A combo needs ⌘, ⌃ or ⌥, cannot repeat and cannot be a reserved one (⌘Q, ⌘W, ⌘C, ⌘V, ⌘X, ⌘A, ⌘Z, ⌘S, ⌘M, ⌘H). Tooltips read `useShortcutLabel(id)`, never a hardcoded combo.
+- Grok (`services::grok`): turns run `grok -p <prompt> --output-format streaming-json --allow 'Edit(**)' --deny 'Bash(*)'` (edits yes, shell no), no effort, model `grok:default` runs without `--model`. `grok` has no status command: connected means its sign-in file (`~/.grok/auth.json`) or `XAI_API_KEY` exists, the file is never read. "Connect Grok" runs `grok login` from Rust, which opens the browser; Rust waits for the process (no polling), so a cancel or denial in the browser comes back as `denied`. The page also looks again when the window regains focus.
 
 ## Persistence
 

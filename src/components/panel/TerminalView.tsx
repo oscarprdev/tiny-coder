@@ -7,6 +7,7 @@ import { SquareTerminal, X } from "lucide-react";
 import * as api from "../../lib/commands";
 import { scheduleGitRefresh } from "../../store/git";
 import { reportError } from "../../store/toasts";
+import { useTheme, type Theme } from "../../store/theme";
 import { useUi, type TerminalTab } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
@@ -65,7 +66,7 @@ export function TerminalView({ visible }: { visible: boolean }) {
   );
 }
 
-const THEME = {
+const DARK = {
   background: "#181818",
   foreground: "#e4e4e4",
   cursor: "#e4e4e4",
@@ -89,11 +90,43 @@ const THEME = {
   brightWhite: "#ffffff",
 };
 
+const LIGHT = {
+  background: "#ffffff",
+  foreground: "#222222",
+  cursor: "#222222",
+  cursorAccent: "#ffffff",
+  selectionBackground: "#cfe3fb",
+  black: "#222222",
+  red: "#cf222e",
+  green: "#316951",
+  yellow: "#9a6700",
+  blue: "#0969da",
+  magenta: "#8250df",
+  cyan: "#1b7c83",
+  white: "#6e7781",
+  brightBlack: "#57606a",
+  brightRed: "#a40e26",
+  brightGreen: "#1a7f37",
+  brightYellow: "#7d4e00",
+  brightBlue: "#218bff",
+  brightMagenta: "#a475f9",
+  brightCyan: "#3192aa",
+  brightWhite: "#8c959f",
+};
+
+const TERMINAL_THEMES: Record<Theme, typeof DARK> = { dark: DARK, light: LIGHT };
+
 /** One xterm bound to one shell. Mounted for the tab's whole life, hidden when inactive. */
 function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
+  const theme = useTheme((s) => s.theme);
+
+  // An open shell follows the theme live.
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = TERMINAL_THEMES[theme];
+  }, [theme]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -111,7 +144,7 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
       allowProposedApi: false,
       scrollback: 5000,
       macOptionIsMeta: true,
-      theme: THEME,
+      theme: TERMINAL_THEMES[useTheme.getState().theme],
     });
     const fit = new FitAddon();
     term.loadAddon(fit);

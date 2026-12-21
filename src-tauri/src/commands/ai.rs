@@ -1,16 +1,21 @@
 use std::sync::Arc;
 
+use serde::Serialize;
+
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{ClaudeStatus, LinkInfo, ModelInfo};
+use crate::models::{ClaudeStatus, GrokStatus, LinkInfo, ModelInfo};
 use crate::services::claude::{self, ClaudeCli};
+use crate::services::grok::{self, GrokAuth, GrokCli, LoginOutcome};
 use crate::services::link_info::{is_openable_url, Links};
 
 #[tauri::command]
 pub async fn list_models() -> AppResult<Vec<ModelInfo>> {
-    Ok(claude::models())
+    let mut models = claude::models();
+    models.extend(grok::models());
+    Ok(models)
 }
 
 /// Checks the local Claude Code install and its sign-in. Spawns the CLI, so it runs off the runtime.
@@ -42,4 +47,71 @@ pub async fn open_link(url: String, app: AppHandle) -> AppResult<()> {
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(AppError::internal)
+}
+
+/// Checks the local Grok CLI. It may start a login shell to find the binary, so it runs off the runtime.
+#[tauri::command]
+pub async fn get_grok_status(cli: State<'_, Arc<GrokCli>>) -> AppResult<GrokStatus> {
+    let cli = cli.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || cli.status())
+        .await
+        .map_err(AppError::internal)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GrokLoginOutcome {
+    Connected,
+    Denied,
+    Expired,
+    Cancelled,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrokLoginResult {
+    pub outcome: GrokLoginOutcome,
+    pub status: GrokStatus,
+}
+
+/// Opens the browser sign-in and waits for it to end, then answers with how it ended and the
+/// new status. A cancel or denial in the browser comes back as `denied`; nothing polls.
+#[tauri::command]
+pub async fn grok_login(
+    cli: State<'_, Arc<GrokCli>>,
+    auth: State<'_, Arc<GrokAuth>>,
+) -> AppResult<GrokLoginResult> {
+    let (cli, auth) = (cli.inner().clone(), auth.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let outcome = match auth.login(&cli)? {
+            LoginOutcome::Connected => GrokLoginOutcome::Connected,
+            LoginOutcome::Denied => GrokLoginOutcome::Denied,
+            LoginOutcome::Expired => GrokLoginOutcome::Expired,
+            LoginOutcome::Cancelled => GrokLoginOutcome::Cancelled,
+        };
+        Ok(GrokLoginResult {
+            outcome,
+            status: cli.status(),
+        })
+    })
+    .await
+    .map_err(AppError::internal)?
+}
+
+#[tauri::command]
+pub async fn grok_cancel_login(auth: State<'_, Arc<GrokAuth>>) -> AppResult<()> {
+    auth.cancel();
+    Ok(())
+}
+
+/// Signs out of Grok and returns the new status.
+#[tauri::command]
+pub async fn grok_logout(cli: State<'_, Arc<GrokCli>>) -> AppResult<GrokStatus> {
+    let cli = cli.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        cli.logout();
+        cli.status()
+    })
+    .await
+    .map_err(AppError::internal)
 }

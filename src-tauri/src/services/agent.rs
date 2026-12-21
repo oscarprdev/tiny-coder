@@ -1,14 +1,16 @@
 //! The coding agent behind a thread. `AgentProvider` is the strategy interface;
-//! the app injects one implementation at startup: `ClaudeCodeAgent`, which uses
-//! the user's local Claude Code. `OfflineAgent` stays as a no-op fallback.
+//! the app injects the implementations at startup: `ClaudeCodeAgent` (the user's local
+//! Claude Code) and `GrokAgent` (their local Grok CLI). `Agent` picks one per turn from the
+//! thread's model. `OfflineAgent` stays as a no-op fallback.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::error::AppResult;
-use crate::models::{Message, MessageRole, Project, Thread, TurnEvent};
-use crate::services::claude::{ClaudeCli, TurnConfig, TurnError};
+use crate::models::{Message, MessageRole, Project, Provider, Thread, TurnEvent};
+use crate::services::claude::{ClaudeCli, TurnConfig, TurnError, TurnOutput};
+use crate::services::grok::GrokCli;
 use crate::services::workspace::{new_id, now_millis};
 
 /// Everything a provider gets for one turn. `thread` carries the resumable session;
@@ -121,40 +123,90 @@ impl AgentProvider for ClaudeCodeAgent {
                 on_event(event);
             },
         );
-        let draft = draft.trim();
-        Ok(match result {
-            // Keep what was written, then say the turn was stopped.
-            Err(TurnError::Cancelled) => {
-                let mut messages = Vec::new();
-                if !draft.is_empty() {
-                    messages.push(assistant_message(draft.to_string()));
+        Ok(reply_from(result, &draft, "Claude Code", describe_error))
+    }
+}
+
+/// Runs each turn through the user's local Grok CLI.
+pub struct GrokAgent {
+    cli: Arc<GrokCli>,
+}
+
+impl GrokAgent {
+    pub fn new(cli: Arc<GrokCli>) -> Self {
+        Self { cli }
+    }
+}
+
+impl AgentProvider for GrokAgent {
+    fn respond(
+        &self,
+        request: AgentRequest<'_>,
+        on_event: &mut dyn FnMut(TurnEvent),
+    ) -> AppResult<AgentReply> {
+        let mut draft = String::new();
+        let result = self.cli.run_turn(
+            request.cwd,
+            TurnConfig {
+                model: request.model,
+                effort: request.effort,
+                extra_dirs: request.extra_dirs,
+                session_id: request.thread.session_id.as_deref(),
+                cancel: request.cancel,
+            },
+            request.prompt,
+            &mut |event| {
+                if let TurnEvent::Delta { text } = &event {
+                    draft.push_str(text);
                 }
-                messages.push(message(MessageRole::Activity, "Stopped".into()));
-                AgentReply {
-                    messages,
-                    session_id: None,
-                }
+                on_event(event);
+            },
+        );
+        Ok(reply_from(result, &draft, "Grok", describe_grok_error))
+    }
+}
+
+/// Turns what a CLI turn returned into the messages to save. `name` is the agent's name,
+/// for the reply when it wrote nothing.
+fn reply_from(
+    result: Result<TurnOutput, TurnError>,
+    draft: &str,
+    name: &str,
+    describe: fn(&TurnError) -> String,
+) -> AgentReply {
+    let draft = draft.trim();
+    match result {
+        // Keep what was written, then say the turn was stopped.
+        Err(TurnError::Cancelled) => {
+            let mut messages = Vec::new();
+            if !draft.is_empty() {
+                messages.push(assistant_message(draft.to_string()));
             }
-            Ok(out) => AgentReply {
-                messages: vec![assistant_message(if out.text.is_empty() {
-                    "Claude Code returned no text.".to_string()
-                } else {
-                    out.text
-                })],
-                session_id: out.session_id,
-            },
-            Err(_) if !draft.is_empty() => AgentReply {
-                messages: vec![
-                    assistant_message(draft.to_string()),
-                    message(MessageRole::Activity, "Interrupted".into()),
-                ],
+            messages.push(message(MessageRole::Activity, "Stopped".into()));
+            AgentReply {
+                messages,
                 session_id: None,
-            },
-            Err(e) => AgentReply {
-                messages: vec![assistant_message(describe_error(&e))],
-                session_id: None,
-            },
-        })
+            }
+        }
+        Ok(out) => AgentReply {
+            messages: vec![assistant_message(if out.text.is_empty() {
+                format!("{name} returned no text.")
+            } else {
+                out.text
+            })],
+            session_id: out.session_id,
+        },
+        Err(_) if !draft.is_empty() => AgentReply {
+            messages: vec![
+                assistant_message(draft.to_string()),
+                message(MessageRole::Activity, "Interrupted".into()),
+            ],
+            session_id: None,
+        },
+        Err(e) => AgentReply {
+            messages: vec![assistant_message(describe(&e))],
+            session_id: None,
+        },
     }
 }
 
@@ -182,12 +234,51 @@ fn describe_error(error: &TurnError) -> String {
     }
 }
 
-/// Managed state holding the injected provider. Shared so a turn can run off the command thread.
-pub struct Agent(pub Arc<dyn AgentProvider>);
+fn describe_grok_error(error: &TurnError) -> String {
+    match error {
+        TurnError::NotInstalled => "Grok isn't installed. See Settings > Grok.".into(),
+        TurnError::TimedOut => "Grok took too long to answer. Try again.".into(),
+        TurnError::Cancelled => "Stopped.".into(),
+        TurnError::Failed(msg) => {
+            let lower = msg.to_lowercase();
+            if [
+                "login",
+                "sign in",
+                "signed in",
+                "authenticat",
+                "oauth",
+                "unauthorized",
+                "api key",
+            ]
+            .iter()
+            .any(|k| lower.contains(k))
+            {
+                "Grok isn't signed in. Connect it in Settings > Grok, then try again.".into()
+            } else {
+                let short: String = msg.chars().take(300).collect();
+                format!("Grok failed: {short}")
+            }
+        }
+    }
+}
+
+/// Managed state holding the injected providers. Shared so a turn can run off the command thread.
+pub struct Agent {
+    claude: Arc<dyn AgentProvider>,
+    grok: Arc<dyn AgentProvider>,
+}
 
 impl Agent {
-    pub fn new(provider: Arc<dyn AgentProvider>) -> Self {
-        Self(provider)
+    pub fn new(claude: Arc<dyn AgentProvider>, grok: Arc<dyn AgentProvider>) -> Self {
+        Self { claude, grok }
+    }
+
+    /// The provider that runs `model`.
+    pub fn for_model(&self, model: &str) -> Arc<dyn AgentProvider> {
+        match Provider::of_model(model) {
+            Provider::Claude => self.claude.clone(),
+            Provider::Grok => self.grok.clone(),
+        }
     }
 }
 
@@ -200,5 +291,12 @@ mod tests {
         let msg = describe_error(&TurnError::Failed("Please run /login".into()));
         assert!(msg.contains("claude login"));
         assert!(describe_error(&TurnError::Failed("boom".into())).starts_with("Claude Code failed"));
+    }
+
+    #[test]
+    fn grok_auth_failures_point_to_settings() {
+        let msg = describe_grok_error(&TurnError::Failed("Unauthorized".into()));
+        assert!(msg.contains("Settings > Grok"));
+        assert!(describe_grok_error(&TurnError::Failed("boom".into())).starts_with("Grok failed"));
     }
 }

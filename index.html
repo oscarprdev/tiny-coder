@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
+    <script>
+      // Set the theme before the first paint, so a light user never sees a dark flash.
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem("tiny-coder:theme") === "light" ? "light" : "dark";
+      } catch (e) {
+        document.documentElement.dataset.theme = "dark";
+      }
+      document.querySelector('meta[name="color-scheme"]').setAttribute("content", document.documentElement.dataset.theme);
+    </script>
     <title>Tiny Coder</title>
   </head>
   <body>

@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, Plug, Search } from "lucide-react";
-import type { ModelInfo } from "../../lib/types";
+import type { ModelInfo, Provider } from "../../lib/types";
 import { useAi } from "../../store/ai";
-import { useUi } from "../../store/ui";
+import { type SettingsSection, useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
-import { ClaudeIcon } from "../ui/ClaudeIcon";
+import { ProviderIcon } from "../ui/ProviderIcon";
 import { Menu, MenuLabel, useMenuAnchor } from "../ui/Menu";
 
 /** The composer's model button and its dropdown. */
@@ -18,7 +18,8 @@ export function ModelPicker() {
   const menu = useMenuAnchor();
 
   const current = thread?.model ?? lastModel;
-  const label = models.find((m) => m.id === current)?.name ?? current;
+  const currentModel = models.find((m) => m.id === current);
+  const label = currentModel?.name ?? current;
 
   const pick = (id: string) => {
     menu.close();
@@ -26,9 +27,9 @@ export function ModelPicker() {
     if (thread) void setThreadModel(thread.id, id);
   };
 
-  const connect = () => {
+  const connect = (section: SettingsSection) => {
     menu.close();
-    openSettings("ai");
+    openSettings(section);
   };
 
   return (
@@ -40,7 +41,7 @@ export function ModelPicker() {
         aria-expanded={menu.anchor !== null}
         onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
       >
-        <ClaudeIcon size={13} />
+        <ProviderIcon provider={currentModel?.provider ?? "claude"} size={13} />
         {label}
         <ChevronDown size={12} className="text-3" />
       </button>
@@ -53,6 +54,12 @@ export function ModelPicker() {
   );
 }
 
+/** The agents the picker offers, with where to sign in to each. */
+const PROVIDERS: { id: Provider; label: string; connect: string; section: SettingsSection }[] = [
+  { id: "claude", label: "Claude Subscription", connect: "Connect Claude Code", section: "claude" },
+  { id: "grok", label: "Grok", connect: "Connect Grok", section: "grok" },
+];
+
 interface Section {
   label: string | null;
   items: ModelInfo[];
@@ -61,12 +68,14 @@ interface Section {
 interface ModelListProps {
   current: string;
   onPick: (id: string) => void;
-  onConnect: () => void;
+  onConnect: (section: SettingsSection) => void;
 }
 
 function ModelList({ current, onPick, onConnect }: ModelListProps) {
   const models = useAi((s) => s.models);
-  const connected = useAi((s) => s.status?.state === "connected");
+  const claudeConnected = useAi((s) => s.status?.state === "connected");
+  const grokConnected = useAi((s) => s.grokStatus?.state === "connected");
+  const connected: Record<Provider, boolean> = { claude: claudeConnected, grok: grokConnected };
   const recentModels = useUi((s) => s.recentModels);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState<number | null>(null);
@@ -78,9 +87,12 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
     const rest = models.filter((m) => !recent.includes(m));
     return [
       { label: "Recently Used", items: recent },
-      { label: "Claude Subscription", items: connected ? rest : [] },
+      ...PROVIDERS.map((p) => ({
+        label: p.label,
+        items: connected[p.id] ? rest.filter((m) => m.provider === p.id) : [],
+      })),
     ].filter((s) => s.items.length > 0);
-  }, [q, models, recentModels, connected]);
+  }, [q, models, recentModels, claudeConnected, grokConnected]);
 
   const flat = sections.flatMap((s) => s.items);
 
@@ -114,7 +126,7 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
                   onClick={() => onPick(m.id)}
                 >
                   <span className="menu-item-icon">
-                    <ClaudeIcon size={14} />
+                    <ProviderIcon provider={m.provider} size={14} />
                   </span>
                   <span className="menu-item-label">{m.name}</span>
                 </button>
@@ -125,19 +137,21 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
 
         {flat.length === 0 && <div className="menu-empty">No models</div>}
 
-        {!q && !connected && (
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-item hover-item model-item"
-            onClick={onConnect}
-          >
-            <span className="menu-item-icon">
-              <Plug size={14} />
-            </span>
-            <span className="menu-item-label">Connect Claude Code</span>
-          </button>
-        )}
+        {!q &&
+          PROVIDERS.filter((p) => !connected[p.id]).map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="menuitem"
+              className="menu-item hover-item model-item"
+              onClick={() => onConnect(p.section)}
+            >
+              <span className="menu-item-icon">
+                <Plug size={14} />
+              </span>
+              <span className="menu-item-label">{p.connect}</span>
+            </button>
+          ))}
 
         {!q && (
           <>

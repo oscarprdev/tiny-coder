@@ -1,4 +1,5 @@
 import { EFFORTS, effortName } from "../../lib/effort";
+import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
@@ -30,17 +31,23 @@ function EffortIcon({ level }: { level: string }) {
 export function EffortPicker() {
   const thread = useActiveThread();
   const lastEffort = useUi((s) => s.lastEffort);
+  const lastModel = useUi((s) => s.lastModel);
   const touchEffort = useUi((s) => s.touchEffort);
   const setThreadEffort = useWorkspace((s) => s.setThreadEffort);
   const menu = useMenuAnchor();
 
   const current = thread?.effort ?? lastEffort;
+  const model = thread?.model ?? lastModel;
+  // Only Claude takes an effort level.
+  const hidden = useAi((s) => s.models.find((m) => m.id === model)?.provider === "grok");
 
   const pick = (id: string) => {
     menu.close();
     touchEffort(id);
     if (thread) void setThreadEffort(thread.id, id);
   };
+
+  if (hidden) return null;
 
   return (
     <>

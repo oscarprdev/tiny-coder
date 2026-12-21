@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import type { Message } from "../../lib/types";
+import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
+import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
-import { ClaudeIcon } from "../ui/ClaudeIcon";
+import { ProviderIcon } from "../ui/ProviderIcon";
 import { IconButton } from "../ui/IconButton";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
@@ -29,6 +31,10 @@ export function ChatView() {
   const toggleSidebar = useUi((s) => s.toggleSidebar);
   const panelOpen = useUi((s) => s.panelOpen);
   const togglePanel = useUi((s) => s.togglePanel);
+  const sidebarKey = useShortcutLabel("toggleSidebar");
+  const newThreadKey = useShortcutLabel("newThread");
+  const openProjectKey = useShortcutLabel("openProject");
+  const panelKey = useShortcutLabel("togglePanel");
   const overviewOpen = useUi((s) => s.overviewOpen);
   const toggleOverview = useUi((s) => s.toggleOverview);
   const anyWorking = useWorkspace((s) => Object.values(s.sending).some(Boolean));
@@ -55,11 +61,11 @@ export function ChatView() {
           <>
             <div className="traffic-light-space" data-tauri-drag-region />
             <div className="round-group">
-              <IconButton label="Show sidebar" shortcut="⌘B" className="icon-btn-round" onClick={toggleSidebar}>
+              <IconButton label="Show sidebar" shortcut={sidebarKey} className="icon-btn-round" onClick={toggleSidebar}>
                 <PanelLeft size={16} />
                 {anyWorking && <span className="activity-dot" aria-label="A thread is working" />}
               </IconButton>
-              <IconButton label="New thread" shortcut="⌘N" className="icon-btn-round" disabled={!project} onClick={() => void createThread()}>
+              <IconButton label="New thread" shortcut={newThreadKey} className="icon-btn-round" disabled={!project} onClick={() => void createThread()}>
                 <SquarePen size={16} />
               </IconButton>
             </div>
@@ -78,7 +84,7 @@ export function ChatView() {
               <List size={16} />
             </IconButton>
             {!panelOpen && (
-              <IconButton label="Show panel" shortcut="⌥⌘B" onClick={togglePanel}>
+              <IconButton label="Show panel" shortcut={panelKey} onClick={togglePanel}>
                 <PanelRight size={16} />
               </IconButton>
             )}
@@ -101,7 +107,7 @@ export function ChatView() {
                 title="Open a project"
                 body="Pick a folder with code."
                 action="Open Project"
-                hint="⌘O"
+                hint={openProjectKey}
                 onAction={() => void openProject()}
               />
             ) : !thread ? (
@@ -109,7 +115,7 @@ export function ChatView() {
                 title={root ? `New thread in ${root.name}` : "Pick a project"}
                 body="Describe what to build or fix."
                 action={project ? "New Thread" : undefined}
-                hint="⌘N"
+                hint={newThreadKey}
                 onAction={() => void createThread()}
               />
             ) : messages.length === 0 ? (
@@ -146,12 +152,13 @@ export function ChatView() {
 }
 
 function MessageItem({ message }: { message: Message }) {
+  const modelProvider = useAi((s) => s.models.find((m) => m.name === message.text)?.provider ?? "claude");
   if (message.role === "model") {
     return (
       <div className="model-switch" role="separator">
         <span className="model-switch-line" />
         <span className="model-switch-label">
-          <ClaudeIcon size={14} />
+          <ProviderIcon provider={modelProvider} size={14} />
           Switched to {message.text}
         </span>
         <span className="model-switch-line" />

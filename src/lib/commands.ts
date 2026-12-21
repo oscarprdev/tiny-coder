@@ -5,6 +5,8 @@ import type {
   AttachmentInfo,
   CodeSelection,
   ClaudeStatus,
+  GrokLoginResult,
+  GrokStatus,
   DeviceFlowInfo,
   DirEntry,
   FileContent,
@@ -20,7 +22,6 @@ import type {
   PullRequest,
   SendMessageResult,
   TextMatch,
-  ThreadStatus,
   ThreadSummary,
   TurnEvent,
   Workspace,
@@ -53,8 +54,6 @@ export const createThread = (projectId: string, worktreeId: string | null) =>
   call<ThreadSummary>("create_thread", { projectId, worktreeId });
 export const renameThread = (threadId: string, title: string) =>
   call<ThreadSummary>("rename_thread", { threadId, title });
-export const setThreadStatus = (threadId: string, status: ThreadStatus) =>
-  call<ThreadSummary>("set_thread_status", { threadId, status });
 export const deleteThread = (threadId: string) => call<void>("delete_thread", { threadId });
 export const getThreadMessages = (threadId: string) => call<Message[]>("get_thread_messages", { threadId });
 export const setThreadModel = (threadId: string, model: string) =>
@@ -104,6 +103,11 @@ export const githubDisconnect = () => call<Profile>("github_disconnect");
 // AI
 export const listModels = () => call<ModelInfo[]>("list_models");
 export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
+export const getGrokStatus = () => call<GrokStatus>("get_grok_status");
+/** Opens the browser sign-in and resolves when it ends. */
+export const grokLogin = () => call<GrokLoginResult>("grok_login");
+export const grokCancelLogin = () => call<void>("grok_cancel_login");
+export const grokLogout = () => call<GrokStatus>("grok_logout");
 /** Details of a GitHub link; null for any other URL. Rejects when GitHub can't be read. */
 /** Opens an http(s) link in the default browser. */
 export const openLink = (url: string) => call<void>("open_link", { url });

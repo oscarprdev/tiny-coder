@@ -293,14 +293,12 @@ function ResultRow({ result, index, active, showProject, query, onOpen }: RowPro
   );
 
   if (result.kind === "thread") {
-    const done = result.thread.status === "done";
     return (
       <div className={`search-row hover-item${active ? " is-active" : ""}`} data-index={index} onClick={() => onOpen(result)}>
         <MessageSquare size={15} className="text-2" />
         <div className="search-row-main">
           <div className="search-row-title">
             <span className="search-row-name">{result.thread.title}</span>
-            {done && <span className="search-row-dir">done</span>}
           </div>
         </div>
         {badge}

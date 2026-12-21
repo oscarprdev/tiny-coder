@@ -19,13 +19,10 @@ export interface Worktree {
 /** Where git, files and terminals run: a project folder or one of its worktrees. Its id works in every command. */
 export type Root = Pick<Project, "id" | "name" | "path">;
 
-export type ThreadStatus = "active" | "done";
-
 export interface ThreadSummary {
   id: string;
   projectId: string;
   title: string;
-  status: ThreadStatus;
   createdAt: number;
   updatedAt: number;
   /** Null when the thread lives in the project folder itself. */
@@ -140,19 +137,36 @@ export interface GithubResult {
 
 // ---------- AI ----------
 
+/** The agent CLI that runs a model. */
+export type Provider = "claude" | "grok";
+
 export interface ModelInfo {
-  /** The alias the agent accepts. */
+  /** The alias the agent accepts; Grok ids start with `grok:`. */
   id: string;
   name: string;
+  provider: Provider;
 }
 
-export type ClaudeState = "connected" | "loggedOut" | "notInstalled";
+export type ProviderState = "connected" | "loggedOut" | "notInstalled";
 
 export interface ClaudeStatus {
-  state: ClaudeState;
+  state: ProviderState;
   email: string | null;
   /** Subscription plan as Claude Code reports it, e.g. "pro". */
   plan: string | null;
+}
+
+/** Grok reports no account, only whether a sign-in exists. */
+export interface GrokStatus {
+  state: ProviderState;
+}
+
+/** How the browser sign-in ended; a cancel or denial in the browser is `denied`. */
+export type GrokLoginOutcome = "connected" | "denied" | "expired" | "cancelled";
+
+export interface GrokLoginResult {
+  outcome: GrokLoginOutcome;
+  status: GrokStatus;
 }
 
 // ---------- Git ----------

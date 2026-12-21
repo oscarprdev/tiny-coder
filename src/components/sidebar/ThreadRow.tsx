@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { Archive, ArchiveRestore, Ellipsis, Pencil, Trash2 } from "lucide-react";
+import { Check, Ellipsis, Pencil, Trash2 } from "lucide-react";
 import type { ThreadSummary } from "../../lib/types";
+import { useComposerDrafts } from "../../store/composerDrafts";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
@@ -11,22 +12,21 @@ interface ThreadRowProps {
   thread: ThreadSummary;
   /** The depth of the row the thread sits under; its label lines up with that row's label. */
   depth: number;
-  /** The branch the thread's folder has checked out, shown as a small grey tag. */
-  branch?: string | null;
 }
 
-export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
+export function ThreadRow({ thread, depth }: ThreadRowProps) {
   const isActive = useWorkspace((s) => s.activeThreadId === thread.id);
   const sending = useWorkspace((s) => s.sending[thread.id] ?? false);
+  const finished = useWorkspace((s) => s.finished[thread.id] ?? false);
+  // Text typed in this thread's composer and not sent, while another thread is open.
+  const draft = useComposerDrafts((s) => (isActive ? "" : (s.text[thread.id] ?? "").trim()));
   const selectThread = useWorkspace((s) => s.selectThread);
   const renameThread = useWorkspace((s) => s.renameThread);
-  const setThreadStatus = useWorkspace((s) => s.setThreadStatus);
   const deleteThread = useWorkspace((s) => s.deleteThread);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const menu = useMenuAnchor();
-  const done = thread.status === "done";
 
   const commitRename = (value: string) => {
     setEditing(false);
@@ -42,7 +42,7 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
   return (
     <>
       <div
-        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}${done ? " is-done" : ""}`}
+        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}${draft ? " has-draft" : ""}`}
         style={depthStyle(depth)}
         onClick={() => void selectThread(thread.id)}
         onDoubleClick={() => setEditing(true)}
@@ -64,23 +64,25 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
           />
         ) : (
           <>
-            <span className="row-label">{thread.title}</span>
-            {branch ? <span className="row-branch">{branch}</span> : null}
+            <span className="row-label">
+              {draft ? <span className="row-draft-tag">Draft: </span> : null}
+              {thread.title}
+            </span>
           </>
         )}
-        {sending ? <Spinner size={13} className="spinner-dot" /> : null}
+        {/* Where the actions appear on hover: a spinner while the agent works, a tick once it is done. */}
+        {!editing && sending && (
+          <span className="row-status">
+            <Spinner size={13} />
+          </span>
+        )}
+        {!editing && !sending && finished && (
+          <span className="row-status is-done" role="img" aria-label="Finished">
+            <Check size={14} />
+          </span>
+        )}
         {!editing && (
           <div className="row-actions">
-            <IconButton
-              label={done ? "Reopen" : "Mark done"}
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                void setThreadStatus(thread.id, done ? "active" : "done");
-              }}
-            >
-              {done ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-            </IconButton>
             <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
               <Ellipsis size={14} />
             </IconButton>
@@ -96,14 +98,6 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
             onSelect={() => {
               closeMenu();
               setEditing(true);
-            }}
-          />
-          <MenuItem
-            icon={done ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-            label={done ? "Reopen" : "Mark done"}
-            onSelect={() => {
-              closeMenu();
-              void setThreadStatus(thread.id, done ? "active" : "done");
             }}
           />
           <MenuSeparator />

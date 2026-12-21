@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
 import type { AttachmentInfo } from "../../lib/types";
+import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
 import { reportError } from "../../store/toasts";
 import { useReferences, useThreadReferences } from "../../store/references";
 import { useUi } from "../../store/ui";
@@ -52,7 +53,11 @@ export function Composer() {
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const sendMessage = useWorkspace((s) => s.sendMessage);
   const stopTurn = useWorkspace((s) => s.stopTurn);
-  const [text, setText] = useState("");
+  // Each thread keeps its own unsent text, so the sidebar can show a draft in a thread that is not open.
+  const draftKey = thread?.id ?? NO_THREAD;
+  const text = useComposerDrafts((s) => s.text[draftKey] ?? "");
+  const setDraft = useComposerDrafts((s) => s.set);
+  const setText = (value: string) => setDraft(draftKey, value);
   const [attachments, setAttachments] = useState<AttachmentInfo[]>([]);
   const references = useThreadReferences(thread?.id);
   const setReferences = useReferences((s) => s.set);

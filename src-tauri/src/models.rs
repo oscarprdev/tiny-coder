@@ -28,13 +28,6 @@ pub struct Worktree {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ThreadStatus {
-    Active,
-    Done,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub enum MessageRole {
     User,
     Assistant,
@@ -85,7 +78,6 @@ pub struct Thread {
     pub id: String,
     pub project_id: String,
     pub title: String,
-    pub status: ThreadStatus,
     pub created_at: i64,
     pub updated_at: i64,
     /// `None` when the thread lives in the project folder itself. Every thread of a folder
@@ -143,7 +135,6 @@ pub struct ThreadSummary {
     pub id: String,
     pub project_id: String,
     pub title: String,
-    pub status: ThreadStatus,
     pub created_at: i64,
     pub updated_at: i64,
     pub worktree_id: Option<String>,
@@ -159,7 +150,6 @@ impl From<&Thread> for ThreadSummary {
             id: t.id.clone(),
             project_id: t.project_id.clone(),
             title: t.title.clone(),
-            status: t.status,
             created_at: t.created_at,
             updated_at: t.updated_at,
             worktree_id: t.worktree_id.clone(),
@@ -225,17 +215,37 @@ pub struct PullRequest {
     pub state: String,
 }
 
+/// Which agent CLI runs a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Provider {
+    Claude,
+    Grok,
+}
+
+impl Provider {
+    /// Grok model ids are prefixed `grok:`; every other id is a Claude alias.
+    pub fn of_model(id: &str) -> Self {
+        if id.starts_with("grok:") {
+            Self::Grok
+        } else {
+            Self::Claude
+        }
+    }
+}
+
 /// A model the picker offers. `id` is the alias the agent CLI accepts.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
     pub id: String,
     pub name: String,
+    pub provider: Provider,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ClaudeState {
+pub enum ProviderState {
     Connected,
     LoggedOut,
     NotInstalled,
@@ -245,10 +255,17 @@ pub enum ClaudeState {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeStatus {
-    pub state: ClaudeState,
+    pub state: ProviderState,
     pub email: Option<String>,
     /// Subscription plan as Claude Code reports it, e.g. "pro".
     pub plan: Option<String>,
+}
+
+/// Whether the local Grok CLI can be used. It reports no account, only whether a sign-in exists.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrokStatus {
+    pub state: ProviderState,
 }
 
 #[derive(Debug, Clone, Serialize)]

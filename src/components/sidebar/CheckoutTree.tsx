@@ -1,63 +1,108 @@
-import { useEffect, useState } from "react";
-import { Ellipsis, FolderGit2, FolderOpen, Plus, SquarePen, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Ellipsis, FolderOpen, SquarePen, Trash2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
+import { type Reorder, useReorder } from "../../lib/useReorder";
 import { useGit, useGitProject } from "../../store/git";
+import { sortBy, useOrder } from "../../store/order";
 import { reportError } from "../../store/toasts";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
-import { depthStyle } from "./depth";
 import { RemoveWorktreeDialog } from "./RemoveWorktreeDialog";
 import { ThreadRow } from "./ThreadRow";
 
+/** Where a row sits in its list: its entrance is staggered by it when the folder opens. */
+export const indexStyle = (i: number) => ({ "--i": i }) as CSSProperties;
+
+/**
+ * Children that slide open and shut. They stay mounted, clipped and inert when closed, and
+ * each row fades in a little after the one above it (see `.tree-collapse` in the CSS).
+ */
+export function TreeCollapse({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div className={`tree-collapse${open ? " is-open" : ""}`} inert={!open}>
+      <div className="tree-collapse-inner">{children}</div>
+    </div>
+  );
+}
+
 interface CheckoutThreadsProps {
-  projectId: string;
-  /** Null for the project folder itself. */
-  worktreeId: string | null;
-  /** Visible threads, newest first. */
+  /** The folder the threads belong to: a project or a worktree id. */
+  rootId: string;
   threads: ThreadSummary[];
   /** Depth of the row this hangs under; thread labels line up with that row's label. */
   depth: number;
+  /** Whether the threads can be dragged into another order (not while searching). */
+  reorderable: boolean;
 }
 
 /**
- * The threads of one folder (a project folder or a worktree). A folder has a single checked-out
- * branch that all its threads work on, so each row shows it as a small grey tag.
+ * The threads of one folder (a project folder or a worktree), each in its own tree item, in the
+ * order the user gave them, else newest first. They only move among themselves.
  */
-export function CheckoutThreads({ projectId, worktreeId, threads, depth }: CheckoutThreadsProps) {
-  const rootId = worktreeId ?? projectId;
+export function CheckoutThreads({ rootId, threads, depth, reorderable }: CheckoutThreadsProps) {
+  const saved = useOrder((s) => s.threads[rootId]);
+  const setThreadOrder = useOrder((s) => s.setThreads);
+  const ordered = useMemo(() => sortBy(threads, saved, true), [threads, saved]);
+  const reorder = useReorder(
+    ordered.map((t) => t.id),
+    (ids) => setThreadOrder(rootId, ids),
+    reorderable,
+  );
+
+  return (
+    <>
+      {ordered.map((thread, i) => (
+        <div
+          key={thread.id}
+          ref={reorder.register(thread.id)}
+          className={`tree-item${reorder.classes(thread.id)}`}
+          style={indexStyle(i)}
+          {...reorder.grab(thread.id)}
+        >
+          <ThreadRow thread={thread} depth={depth} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The branch a folder (a project or a worktree) has checked out, loaded the first time it is
+ * needed. Every thread in the folder works on it, so only the folder's row shows it.
+ */
+export function useFolderBranch(rootId: string): string | null {
   const git = useGitProject(rootId);
   const refresh = useGit((s) => s.refresh);
-  const branch = git.overview?.branch ?? null;
 
   useEffect(() => {
     if (!git.loadedAt) void refresh(rootId);
   }, [rootId, git.loadedAt, refresh]);
 
-  return (
-    <>
-      {threads.map((thread) => (
-        <ThreadRow key={thread.id} thread={thread} depth={depth} branch={branch} />
-      ))}
-    </>
-  );
+  return git.overview?.branch ?? null;
 }
 
 interface WorktreeGroupProps {
   worktree: Worktree;
   threads: ThreadSummary[];
   forceOpen: boolean;
+  /** The project's worktrees, which this one moves among as a block with its threads. */
+  reorder: Reorder;
+  /** Position among the project's rows, for the staggered entrance. */
+  index: number;
+  reorderable: boolean;
 }
 
-/** A worktree under its project and its threads. */
-export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupProps) {
+/** A worktree under its project and its threads; the tree lines stand in for an icon. */
+export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, reorderable }: WorktreeGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[worktree.id] ?? true);
   const isActive = useWorkspace((s) => s.activeWorktreeId === worktree.id && s.activeThreadId === null);
-  const activeCount = useWorkspace((s) => s.threads.filter((t) => t.worktreeId === worktree.id && t.status === "active").length);
+  const threadCount = useWorkspace((s) => s.threads.filter((t) => t.worktreeId === worktree.id).length);
   const selectWorktree = useWorkspace((s) => s.selectWorktree);
   const toggleGroup = useWorkspace((s) => s.toggleGroup);
   const createThread = useWorkspace((s) => s.createThread);
+  const branch = useFolderBranch(worktree.id);
   const menu = useMenuAnchor();
   const [removing, setRemoving] = useState(false);
   const open = expanded || forceOpen;
@@ -66,43 +111,36 @@ export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupPro
   return (
     <>
       <div
-        className={`sidebar-row hover-item worktree-row${isActive ? " is-selected" : ""}`}
-        style={depthStyle(1)}
-        onClick={() => {
-          selectWorktree(worktree.id);
-          toggleGroup(worktree.id);
-        }}
-        onContextMenu={(e) => menu.openAt(e, "pointer")}
-        title={worktree.path}
+        ref={reorder.register(worktree.id)}
+        className={`tree-item is-worktree${reorder.classes(worktree.id)}`}
+        style={indexStyle(index)}
       >
-        <FolderGit2 size={16} className="row-icon" />
-        <span className="row-label">{worktree.name}</span>
-        {!open && activeCount > 0 ? <span className="row-count">{activeCount}</span> : null}
-        <div className="row-actions">
-          <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
-            <Ellipsis size={14} />
-          </IconButton>
-          <IconButton
-            label={`New thread in ${worktree.name}`}
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              newThread();
-            }}
-          >
-            <Plus size={14} />
-          </IconButton>
+        <div
+          className={`sidebar-row hover-item worktree-row${isActive ? " is-selected" : ""}`}
+          {...reorder.grab(worktree.id)}
+          onClick={() => {
+            selectWorktree(worktree.id);
+            toggleGroup(worktree.id);
+          }}
+          onContextMenu={(e) => menu.openAt(e, "pointer")}
+          title={worktree.path}
+        >
+          <span className="row-label">{worktree.name}</span>
+          {branch ? <span className="row-branch">{branch}</span> : null}
+          {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
+          <div className="row-actions">
+            <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
+              <Ellipsis size={14} />
+            </IconButton>
+          </div>
         </div>
-      </div>
 
-      {open && (
-        <CheckoutThreads
-          projectId={worktree.projectId}
-          worktreeId={worktree.id}
-          threads={threads}
-          depth={1}
-        />
-      )}
+        <TreeCollapse open={open}>
+          <div className="tree">
+            <CheckoutThreads rootId={worktree.id} threads={threads} depth={1} reorderable={reorderable} />
+          </div>
+        </TreeCollapse>
+      </div>
 
       {menu.anchor && (
         <Menu anchor={menu.anchor} onClose={menu.close}>
