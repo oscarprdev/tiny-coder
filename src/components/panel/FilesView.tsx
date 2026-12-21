@@ -19,7 +19,7 @@ import {
 import { copyText } from "../../lib/clipboard";
 import { createFile, createFolder, deletePath, listDir, readFile, renamePath, revealInFinder, writeFile } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
-import type { DirEntry, FileContent, Project } from "../../lib/types";
+import type { DirEntry, FileContent, Root } from "../../lib/types";
 import { scheduleGitRefresh } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
@@ -41,7 +41,7 @@ function parentOf(path: string): string {
 // A stable fallback: a selector that returns a fresh `[]` re-renders forever.
 const NO_RECENTS: string[] = [];
 
-export function FilesView({ project }: { project: Project }) {
+export function FilesView({ project }: { project: Root }) {
   const selected = useUi((s) => s.selectedFile[project.id] ?? null);
   const selectFile = useUi((s) => s.selectFile);
   const forgetFile = useUi((s) => s.forgetFile);
@@ -383,7 +383,7 @@ function formatSize(bytes: number) {
 const drafts = new Map<string, string>();
 
 interface FileViewerProps {
-  project: Project;
+  project: Root;
   path: string | null;
   treeOpen: boolean;
   onToggleTree: () => void;
@@ -557,7 +557,7 @@ function Breadcrumb({ path, onOpenDir }: { path: string; onOpenDir: (path: strin
   );
 }
 
-function RecentFiles({ project, trailing }: { project: Project; trailing: React.ReactNode }) {
+function RecentFiles({ project, trailing }: { project: Root; trailing: React.ReactNode }) {
   const recent = useUi((s) => s.recentFiles[project.id] ?? NO_RECENTS);
   const selectFile = useUi((s) => s.selectFile);
   const forgetFile = useUi((s) => s.forgetFile);
