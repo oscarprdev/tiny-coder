@@ -192,7 +192,7 @@ export function Composer() {
             <Plus size={16} />
           </IconButton>
           {menu.anchor && (
-            <Menu anchor={menu.anchor} width={190} onClose={menu.close}>
+            <Menu anchor={menu.anchor} width={190} className="chat-menu" onClose={menu.close}>
               <MenuItem
                 icon={<Upload size={14} />}
                 label="Upload files"

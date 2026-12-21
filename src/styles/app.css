@@ -2158,7 +2158,8 @@ button.crumb:hover {
   color: #ff8a82;
 }
 /* The effort picker: big rounded rows, the current level filled in. */
-.effort-menu {
+/* Every dropdown in the chat (add context, model, effort) shares this look. */
+.chat-menu {
   padding: 6px;
   background: rgba(28, 28, 30, 0.96);
   -webkit-backdrop-filter: blur(18px);
@@ -2166,20 +2167,23 @@ button.crumb:hover {
   border-radius: 16px;
   --hover-radius: 10px;
 }
-.effort-menu .menu-item {
+.chat-menu .menu-item {
   height: 32px;
   gap: 10px;
   padding: 0 10px;
   border-radius: 10px;
   font-size: 13px;
 }
-.effort-menu .menu-item.is-checked {
+.chat-menu .menu-item.is-checked {
   background: var(--bg-active);
   font-weight: 400;
 }
-.effort-menu .menu-item-icon {
+.chat-menu .menu-item-icon {
   width: 14px;
   color: var(--text);
+}
+.chat-menu .menu-label {
+  padding: 6px 10px 4px;
 }
 .menu-item-icon {
   width: 16px;

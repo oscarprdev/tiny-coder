@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Plug, Search } from "lucide-react";
+import { ChevronDown, Plug, Search } from "lucide-react";
 import type { ModelInfo } from "../../lib/types";
 import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
@@ -45,7 +45,7 @@ export function ModelPicker() {
         <ChevronDown size={12} className="text-3" />
       </button>
       {menu.anchor && (
-        <Menu anchor={menu.anchor} align="end" width={268} onClose={menu.close}>
+        <Menu anchor={menu.anchor} align="end" width={268} className="chat-menu" onClose={menu.close}>
           <ModelList current={current} onPick={pick} onConnect={connect} />
         </Menu>
       )}
@@ -110,14 +110,13 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
                   key={m.id}
                   type="button"
                   role="menuitem"
-                  className={`menu-item hover-item model-item${index === cursor ? " is-cursor" : ""}`}
+                  className={`menu-item hover-item model-item${m.id === current ? " is-checked" : ""}${index === cursor ? " is-cursor" : ""}`}
                   onClick={() => onPick(m.id)}
                 >
                   <span className="menu-item-icon">
                     <ClaudeIcon size={14} />
                   </span>
                   <span className="menu-item-label">{m.name}</span>
-                  {m.id === current && <Check size={14} className="text-2" />}
                 </button>
               );
             })}

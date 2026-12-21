@@ -54,7 +54,7 @@ export function EffortPicker() {
         {effortName(current)}
       </button>
       {menu.anchor && (
-        <Menu anchor={menu.anchor} align="end" width={188} className="effort-menu" onClose={menu.close}>
+        <Menu anchor={menu.anchor} align="end" width={188} className="chat-menu" onClose={menu.close}>
           {EFFORTS.map((e) => (
             <MenuItem
               key={e.id}
