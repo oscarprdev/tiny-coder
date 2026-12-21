@@ -31,5 +31,4 @@ release:
 	pnpm tauri build
 
 clean:
-	rm -rf dist target src-tauri/target
-	pnpm tauri build --debug
+	rm -rf dist src-tauri/target
