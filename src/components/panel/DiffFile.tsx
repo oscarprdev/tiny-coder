@@ -1,6 +1,7 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ChevronRight, Circle, CircleCheck, Copy, Ellipsis, File, FileText, FolderOpen, Undo2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
+import { splitPath } from "../../lib/path";
 import type { DiffHunk, FileDiff } from "../../lib/types";
 import { useGit } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
@@ -18,13 +19,6 @@ const STATUS_LABEL: Record<FileDiff["status"], string> = {
   untracked: "U",
 };
 
-function splitPath(path: string) {
-  const parts = path.split("/");
-  const name = parts.pop() ?? path;
-  const dir = parts.length > 2 ? `…/${parts.slice(-2).join("/")}/` : parts.length ? `${parts.join("/")}/` : "";
-  return { name, dir };
-}
-
 /** Lines between the previous hunk and this one that the diff does not show. */
 function gapBefore(hunks: DiffHunk[], index: number): number {
   const hunk = hunks[index]!;
@@ -39,9 +33,11 @@ interface DiffFileProps {
   file: FileDiff;
   viewed: boolean;
   onToggleViewed: () => void;
+  /** Called when the file is jumped to (from the chat), so it can leave the viewed state. */
+  onReveal: () => void;
 }
 
-export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFileProps) {
+export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: DiffFileProps) {
   const lineCount = file.hunks.reduce((n, h) => n + h.lines.length, 0);
   const [open, setOpen] = useState(lineCount <= LARGE_DIFF_LINES);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -49,6 +45,22 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFilePr
   const openPanel = useUi((s) => s.openPanel);
   const selectFile = useUi((s) => s.selectFile);
   const menu = useMenuAnchor();
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Non-zero while the chat asked for this file: open it, scroll to it, then drop the request.
+  const focus = useUi((s) => (s.diffFocus?.projectId === projectId && s.diffFocus.path === file.path ? s.diffFocus.seq : 0));
+  useEffect(() => {
+    if (!focus) return;
+    setOpen(true);
+    onReveal();
+    // Scroll only the list: scrollIntoView could also shift the panel while it slides open.
+    const el = rootRef.current;
+    const list = el?.closest<HTMLElement>(".changes-scroll");
+    if (el && list) {
+      const offset = el.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      list.scrollTo({ top: list.scrollTop + offset, behavior: "smooth" });
+    }
+    useUi.setState({ diffFocus: null });
+  }, [focus]);
   const { name, dir } = splitPath(file.path);
   const expanded = open && !viewed;
 
@@ -58,7 +70,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFilePr
   };
 
   return (
-    <div className={`diff-file${viewed ? " is-viewed" : ""}`}>
+    <div ref={rootRef} className={`diff-file${viewed ? " is-viewed" : ""}`}>
       <div className="diff-file-header" onClick={() => setOpen((o) => !o)}>
         <ChevronRight size={14} className={`chevron${expanded ? " is-open" : ""}`} />
         <FileText size={14} className="text-2" />

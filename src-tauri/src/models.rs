@@ -80,6 +80,9 @@ pub struct Thread {
     /// Model alias chosen for this thread; `None` until the user picks or sends.
     #[serde(default)]
     pub model: Option<String>,
+    /// Effort level chosen for this thread; `None` until the user picks or sends.
+    #[serde(default)]
+    pub effort: Option<String>,
     /// The agent's conversation id, used to resume the thread's context.
     #[serde(default)]
     pub session_id: Option<String>,
@@ -124,6 +127,7 @@ pub struct ThreadSummary {
     pub worktree_id: Option<String>,
     pub message_count: usize,
     pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl From<&Thread> for ThreadSummary {
@@ -138,8 +142,63 @@ impl From<&Thread> for ThreadSummary {
             worktree_id: t.worktree_id.clone(),
             message_count: t.messages.len(),
             model: t.model.clone(),
+            effort: t.effort.clone(),
         }
     }
+}
+
+/// A file attached to the message being written, held in Rust until it is sent.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentInfo {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkKind {
+    Pull,
+    Issue,
+    Commit,
+    Repo,
+}
+
+/// What the hover card shows for a link. Only the fields its kind has are set.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkInfo {
+    pub kind: LinkKind,
+    /// `owner/name`.
+    pub repo: String,
+    /// Pull request or issue number.
+    pub number: Option<u64>,
+    /// Short commit hash.
+    pub sha: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    /// `open`, `closed`, `merged` or `draft`.
+    pub state: Option<String>,
+    pub author: Option<String>,
+    /// ISO 8601.
+    pub updated_at: Option<String>,
+    pub head: Option<String>,
+    pub base: Option<String>,
+    pub additions: Option<u64>,
+    pub deletions: Option<u64>,
+    pub changed_files: Option<u64>,
+}
+
+/// A pull request opened from a branch, as the overview lists it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequest {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    /// `open`, `closed`, `merged` or `draft`.
+    pub state: String,
 }
 
 /// A model the picker offers. `id` is the alias the agent CLI accepts.
@@ -187,6 +246,10 @@ pub struct GitOverview {
     pub head_short: Option<String>,
     /// Origin's default branch, else `main` or `master`. Prefills the rebase target.
     pub default_branch: Option<String>,
+    /// Commits on HEAD that are not pushed yet (see `git::ahead_count`).
+    pub ahead: u32,
+    /// Whether the checked-out branch tracks a remote branch.
+    pub has_upstream: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -1,17 +1,26 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Plus } from "lucide-react";
+import { ArrowUp, Plus, Upload, X } from "lucide-react";
+import { pickAttachments } from "../../lib/commands";
+import type { AttachmentInfo } from "../../lib/types";
+import { reportError } from "../../store/toasts";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
+import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
+import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
 import { useTooltip } from "../ui/Tooltip";
 
 const MAX_HEIGHT = 240;
+/** Files per message; Rust enforces the same limit. */
+const MAX_ATTACHMENTS = 10;
 
 export function Composer() {
   const thread = useActiveThread();
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const sendMessage = useWorkspace((s) => s.sendMessage);
   const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<AttachmentInfo[]>([]);
+  const menu = useMenuAnchor();
   const ref = useRef<HTMLTextAreaElement>(null);
   const sendTip = useTooltip("Send", "↩");
 
@@ -34,9 +43,25 @@ export function Composer() {
   const submit = async () => {
     if (!canSend) return;
     const value = text;
+    const files = attachments;
     setText("");
-    const ok = await sendMessage(value);
-    if (!ok) setText(value);
+    setAttachments([]);
+    const ok = await sendMessage(value, files);
+    if (!ok) {
+      setText(value);
+      setAttachments(files);
+    }
+  };
+
+  const upload = async () => {
+    menu.close();
+    try {
+      const picked = await pickAttachments(MAX_ATTACHMENTS - attachments.length);
+      if (picked.length > 0) setAttachments((list) => [...list, ...picked].slice(0, MAX_ATTACHMENTS));
+    } catch (e) {
+      reportError(e);
+    }
+    ref.current?.focus();
   };
 
   return (
@@ -48,9 +73,41 @@ export function Composer() {
           void submit();
         }}
       >
-        <IconButton label="Attach" disabled>
+        {attachments.length > 0 && (
+          <div className="composer-chips">
+            {attachments.map((file) => (
+              <span key={file.id} className="attach-chip">
+                <span className="truncate">{file.name}</span>
+                <IconButton
+                  label={`Remove ${file.name}`}
+                  size="sm"
+                  onClick={() => setAttachments((list) => list.filter((a) => a.id !== file.id))}
+                >
+                  <X size={12} />
+                </IconButton>
+              </span>
+            ))}
+          </div>
+        )}
+        <IconButton
+          label="Add context"
+          tooltipOver=".composer"
+          aria-haspopup="menu"
+          aria-expanded={menu.anchor !== null}
+          onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
+        >
           <Plus size={16} />
         </IconButton>
+        {menu.anchor && (
+          <Menu anchor={menu.anchor} width={190} onClose={menu.close}>
+            <MenuItem
+              icon={<Upload size={14} />}
+              label="Upload files"
+              disabled={attachments.length >= MAX_ATTACHMENTS}
+              onSelect={() => void upload()}
+            />
+          </Menu>
+        )}
         <textarea
           ref={ref}
           rows={1}
@@ -66,7 +123,7 @@ export function Composer() {
         />
         <div className="composer-meta">
           <ModelPicker />
-          <span className="text-3">High</span>
+          <EffortPicker />
         </div>
         <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>
           <ArrowUp size={15} strokeWidth={2.5} />

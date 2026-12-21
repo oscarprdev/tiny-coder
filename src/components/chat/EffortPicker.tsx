@@ -1,0 +1,71 @@
+import { EFFORTS, effortName } from "../../lib/effort";
+import { useUi } from "../../store/ui";
+import { useActiveThread, useWorkspace } from "../../store/workspace";
+import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
+
+/** How many dashes the ring has per level; `max` is a full ring. */
+const DASHES: Record<string, number> = { low: 4, medium: 6, high: 8, xhigh: 12 };
+const RADIUS = 6.5;
+
+/** A ring that fills in as the effort goes up. */
+function EffortIcon({ level }: { level: string }) {
+  const dashes = DASHES[level];
+  const segment = (2 * Math.PI * RADIUS) / (dashes ?? 1);
+  return (
+    <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle
+        cx={8}
+        cy={8}
+        r={RADIUS}
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeDasharray={dashes ? `${segment * 0.55} ${segment * 0.45}` : undefined}
+        transform="rotate(-90 8 8)"
+      />
+    </svg>
+  );
+}
+
+/** The composer's effort button and its dropdown. Per thread, like the model. */
+export function EffortPicker() {
+  const thread = useActiveThread();
+  const lastEffort = useUi((s) => s.lastEffort);
+  const touchEffort = useUi((s) => s.touchEffort);
+  const setThreadEffort = useWorkspace((s) => s.setThreadEffort);
+  const menu = useMenuAnchor();
+
+  const current = thread?.effort ?? lastEffort;
+
+  const pick = (id: string) => {
+    menu.close();
+    touchEffort(id);
+    if (thread) void setThreadEffort(thread.id, id);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className={`composer-effort model-trigger${menu.anchor ? " is-open" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={menu.anchor !== null}
+        onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
+      >
+        {effortName(current)}
+      </button>
+      {menu.anchor && (
+        <Menu anchor={menu.anchor} align="end" width={188} className="effort-menu" onClose={menu.close}>
+          {EFFORTS.map((e) => (
+            <MenuItem
+              key={e.id}
+              icon={<EffortIcon level={e.id} />}
+              label={e.name}
+              checked={e.id === current}
+              onSelect={() => pick(e.id)}
+            />
+          ))}
+        </Menu>
+      )}
+    </>
+  );
+}

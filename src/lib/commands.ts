@@ -2,6 +2,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import type {
+  AttachmentInfo,
   ClaudeStatus,
   DeviceFlowInfo,
   DirEntry,
@@ -10,10 +11,12 @@ import type {
   FileMatch,
   GitOverview,
   GithubResult,
+  LinkInfo,
   Message,
   ModelInfo,
   Profile,
   Project,
+  PullRequest,
   SendMessageResult,
   TextMatch,
   ThreadStatus,
@@ -55,11 +58,25 @@ export const deleteThread = (threadId: string) => call<void>("delete_thread", { 
 export const getThreadMessages = (threadId: string) => call<Message[]>("get_thread_messages", { threadId });
 export const setThreadModel = (threadId: string, model: string) =>
   call<ThreadSummary>("set_thread_model", { threadId, model });
+/** Opens the native file picker (at most `limit` files). Resolves to nothing when cancelled. */
+export const pickAttachments = (limit: number) => call<AttachmentInfo[]>("pick_attachments", { limit });
+export const setThreadEffort = (threadId: string, effort: string) =>
+  call<ThreadSummary>("set_thread_effort", { threadId, effort });
 /** Saves the message, then runs the turn; `onEvent` gets the reply text while it is written. */
-export const sendMessage = (threadId: string, text: string, model: string, onEvent: (event: TurnEvent) => void) => {
+export const sendMessage = (
+  threadId: string,
+  text: string,
+  model: string,
+  effort: string,
+  attachmentIds: string[],
+  onEvent: (event: TurnEvent) => void,
+) => {
   const events = new Channel<TurnEvent>();
   events.onmessage = onEvent;
-  return call<SendMessageResult>("send_message", { threadId, text, model, onEvent: events });
+  return call<SendMessageResult>("send_message", {
+    request: { threadId, text, model, effort, attachmentIds },
+    onEvent: events,
+  });
 };
 
 // Profile
@@ -76,10 +93,19 @@ export const githubDisconnect = () => call<Profile>("github_disconnect");
 // AI
 export const listModels = () => call<ModelInfo[]>("list_models");
 export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
+/** Details of a GitHub link; null for any other URL. Rejects when GitHub can't be read. */
+/** Opens an http(s) link in the default browser. */
+export const openLink = (url: string) => call<void>("open_link", { url });
+export const linkInfo = (url: string) => call<LinkInfo | null>("link_info", { url });
 
 // Git
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });
 export const gitDiff = (projectId: string) => call<FileDiff[]>("git_diff", { projectId });
+/** The pull requests opened from `branch`; empty without a GitHub remote or when GitHub can't be read. */
+export const gitPullRequests = (projectId: string, branch: string) =>
+  call<PullRequest[]>("git_pull_requests", { projectId, branch });
+/** Uncommitted work only; `gitDiff` also counts the branch's commits. */
+export const gitWorkingDiff = (projectId: string) => call<FileDiff[]>("git_working_diff", { projectId });
 export const gitSwitchBranch = (projectId: string, branch: string) =>
   call<void>("git_switch_branch", { projectId, branch });
 export const gitCreateBranch = (projectId: string, name: string) =>

@@ -2,8 +2,9 @@ use tauri::State;
 
 use super::blocking;
 use crate::error::AppResult;
-use crate::models::{FileDiff, GitOverview};
+use crate::models::{FileDiff, GitOverview, PullRequest};
 use crate::services::git;
+use crate::services::pulls::Pulls;
 use crate::state::WorkspaceState;
 
 #[tauri::command]
@@ -22,6 +23,16 @@ pub async fn git_diff(
 ) -> AppResult<Vec<FileDiff>> {
     let root = workspace.project_root(&project_id)?;
     blocking(move || git::diff(&root)).await
+}
+
+/// Uncommitted work only, unlike `git_diff`, which also counts the branch's commits.
+#[tauri::command]
+pub async fn git_working_diff(
+    project_id: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<Vec<FileDiff>> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::working_diff(&root)).await
 }
 
 #[tauri::command]
@@ -97,4 +108,18 @@ pub async fn git_discard_file(
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
     blocking(move || git::discard_file(&root, &path)).await
+}
+
+/// The pull requests opened from `branch`. Empty without a GitHub remote, and when GitHub
+/// can't be reached or the repo is private.
+#[tauri::command]
+pub async fn git_pull_requests(
+    project_id: String,
+    branch: String,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<Vec<PullRequest>> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || Ok(provider.for_branch(&root, &branch).unwrap_or_default())).await
 }

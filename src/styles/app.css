@@ -22,6 +22,8 @@
   --del-bg: rgba(248, 81, 73, 0.14);
   --del-bar: #da3633;
   --accent: #e8e8e8;
+  --link: #55c2ff;
+  --link-hover-bg: #273440;
 
   --radius-sm: 6px;
   --radius: 8px;
@@ -457,10 +459,16 @@ kbd {
 .thread-row {
   padding-left: calc(35px + var(--depth, 0) * 16px);
 }
-/* The folder's branch, next to the title. It gives way first when the row is tight. */
+/* Title and branch are capped so the hover actions always have room; both ellipsize, the branch first. */
+.thread-row .row-label {
+  flex: 0 1 auto;
+  max-width: 120px;
+}
+/* The folder's branch, next to the title. */
 .row-branch {
-  flex: 0 10 auto;
+  flex: 0 3 auto;
   min-width: 0;
+  max-width: 64px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -485,6 +493,7 @@ kbd {
 }
 
 .row-actions {
+  flex: none;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -742,11 +751,156 @@ kbd {
 .md ::marker {
   color: var(--text-3);
 }
-.md-link {
+/* The files a turn left uncommitted, with Commit and Push under it. */
+.turn-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  white-space: normal;
+}
+.changes-card {
+  padding: 4px 6px 6px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.changes-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.changes-card-list {
+  --hover-radius: var(--radius-sm);
+  --hover-bg: var(--bg-hover);
+  display: flex;
+  flex-direction: column;
+}
+.changes-card-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  text-align: left;
+}
+.changes-card-row .truncate {
+  flex: 1;
+  min-width: 0;
+}
+.changes-card-more {
+  width: 100%;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 12.5px;
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.changes-card-more:hover {
   color: var(--text);
-  text-decoration: underline;
-  text-decoration-color: var(--text-3);
-  text-underline-offset: 2px;
+  background: var(--bg-hover);
+}
+.turn-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  background: var(--bg-raised);
+  border-radius: 999px;
+  font-size: 13px;
+  transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.chip-btn:hover:not(:disabled) {
+  background: var(--bg-active);
+}
+.chip-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.chip-btn:disabled {
+  opacity: 0.6;
+}
+.md-link {
+  padding: 0 3px;
+  border-radius: 5px;
+  color: var(--link);
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.md-link:hover,
+.md-link:focus-visible {
+  background: var(--link-hover-bg);
+}
+.link-chip {
+  padding: 1px 5px;
+}
+.link-chip .github-mark,
+.file-link svg {
+  margin: -2px 5px 0 0;
+  vertical-align: middle;
+}
+.hover-card {
+  position: fixed;
+  z-index: 300;
+  padding: 12px 14px;
+  background: rgba(34, 34, 34, 0.88);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: none;
+  animation: tip-in var(--t-fast) var(--ease);
+}
+.link-card-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.link-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--text-2);
+}
+.link-card-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 8px 0 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.link-card-sep {
+  height: 1px;
+  margin: 10px 0 6px;
+  background: var(--border-strong);
+}
+.link-card-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 26px;
+}
+.link-card-icon {
+  display: inline-flex;
+  width: 16px;
+  justify-content: center;
+  color: var(--text-2);
 }
 .md blockquote {
   padding-left: 12px;
@@ -795,6 +949,12 @@ kbd {
 }
 
 /* A highlight sweeping across muted text while the agent has nothing to show yet. */
+.thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
 .shimmer {
   color: transparent;
   background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%, var(--text-3) 100%);
@@ -864,6 +1024,7 @@ kbd {
   max-width: 780px;
   margin: 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
   padding: 7px 7px 7px 8px;
@@ -871,6 +1032,24 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 16px;
   transition: border-color var(--t-fast) var(--ease);
+}
+.composer-chips {
+  flex: 0 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 4px 2px;
+}
+.attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 200px;
+  height: 26px;
+  padding: 0 2px 0 10px;
+  background: var(--bg-raised);
+  border-radius: 999px;
+  font-size: 12.5px;
 }
 .composer:focus-within {
   border-color: var(--border-strong);
@@ -918,6 +1097,12 @@ kbd {
 .model-trigger:hover,
 .model-trigger.is-open {
   background: var(--bg-hover);
+}
+.composer-effort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
 }
 .model-scroll {
   height: 244px;
@@ -993,6 +1178,9 @@ kbd {
   color: var(--text-2);
   font-size: 12.5px;
   padding: 4px 8px 6px;
+}
+.overview-section {
+  margin-top: 12px;
 }
 .overview-row {
   display: flex;
@@ -1101,8 +1289,31 @@ body.is-resizing .panel-resize::after {
   position: relative;
   isolation: isolate;
   anchor-scope: --tab;
+  min-width: 0;
+}
+/* The tabs scroll sideways when the panel is narrow; the buttons beside them and the right-hand group do not. */
+.panel-tabs-scroll {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 999px;
+}
+.panel-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+.panel-tabs .icon-btn,
+.panel-topbar > .pill-group:last-child {
+  flex: none;
+}
+.panel-topbar > .flex-1 {
+  min-width: 0;
 }
 .panel-tab {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1192,6 +1403,7 @@ body.is-resizing .panel-resize::after {
   display: flex;
   flex-direction: column;
 }
+/* A narrow panel scrolls the bar sideways instead of squeezing its items. */
 .changes-bar {
   height: 36px;
   flex: none;
@@ -1199,13 +1411,43 @@ body.is-resizing .panel-resize::after {
   align-items: center;
   gap: 8px;
   padding: 0 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.changes-bar::-webkit-scrollbar {
+  display: none;
+}
+.changes-bar > :not(.flex-1) {
+  flex: none;
+}
+.scope-toggle {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  background: var(--bg-hover);
+  border-radius: 999px;
+}
+.scope-btn {
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12px;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.scope-btn:hover {
+  color: var(--text);
+}
+.scope-btn.is-on {
+  background: var(--bg-active);
+  color: var(--text);
 }
 .branch-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 26px;
-  max-width: 60%;
+  max-width: 240px;
   padding: 0 8px;
   border-radius: var(--radius-sm);
   font-weight: 500;
@@ -1787,6 +2029,30 @@ button.crumb:hover {
 .menu-row-action .icon-btn.is-danger:hover:not(:disabled) {
   color: #ff8a82;
 }
+/* The effort picker: big rounded rows, the current level filled in. */
+.effort-menu {
+  padding: 6px;
+  background: rgba(28, 28, 30, 0.96);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border-radius: 16px;
+  --hover-radius: 10px;
+}
+.effort-menu .menu-item {
+  height: 32px;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.effort-menu .menu-item.is-checked {
+  background: var(--bg-active);
+  font-weight: 400;
+}
+.effort-menu .menu-item-icon {
+  width: 14px;
+  color: var(--text);
+}
 .menu-item-icon {
   width: 16px;
   display: inline-flex;
@@ -1857,6 +2123,10 @@ button.crumb:hover {
   pointer-events: none;
   white-space: nowrap;
   animation: tip-in var(--t-fast) var(--ease);
+}
+.tooltip.is-wide {
+  justify-content: center;
+  padding: 6px 10px;
 }
 .tooltip kbd {
   margin: 0;

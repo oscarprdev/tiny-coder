@@ -7,12 +7,14 @@ interface MenuProps {
   anchor: MenuAnchor;
   align?: "start" | "end";
   width?: number;
+  /** Extra class for a menu that needs its own look. */
+  className?: string;
   onClose: () => void;
   children: ReactNode;
 }
 
 /** A floating menu in a portal, so scroll containers never clip it. */
-export function Menu({ anchor, align = "start", width = 220, onClose, children }: MenuProps) {
+export function Menu({ anchor, align = "start", width = 220, className, onClose, children }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: -9999, left: -9999 });
 
@@ -54,7 +56,7 @@ export function Menu({ anchor, align = "start", width = 220, onClose, children }
   }, [onClose]);
 
   return createPortal(
-    <div ref={ref} className="menu hover-list" role="menu" style={{ top: pos.top, left: pos.left, width }}>
+    <div ref={ref} className={`menu hover-list${className ? ` ${className}` : ""}`} role="menu" style={{ top: pos.top, left: pos.left, width }}>
       {children}
       <span className="hover-pill" aria-hidden />
     </div>,

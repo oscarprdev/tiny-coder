@@ -3,17 +3,25 @@ import { createPortal } from "react-dom";
 
 const SHOW_DELAY = 420;
 
+interface TooltipOptions {
+  /**
+   * CSS selector of an ancestor of the trigger. The tooltip then sits above that
+   * element, outside it and as wide as it, instead of centered below the trigger.
+   */
+  over?: string;
+}
+
 /**
  * Hover and keyboard-focus tooltip for icon-only controls. Spread `handlers`
  * on the trigger and render `tooltip` next to it.
  */
-export function useTooltip(label: string, shortcut?: string) {
+export function useTooltip(label: string, shortcut?: string, { over }: TooltipOptions = {}) {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const timer = useRef(0);
 
   const show = (el: HTMLElement) => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setAnchor(el.getBoundingClientRect()), SHOW_DELAY);
+    timer.current = window.setTimeout(() => setAnchor((over ? el.closest(over) ?? el : el).getBoundingClientRect()), SHOW_DELAY);
   };
   const hide = () => {
     window.clearTimeout(timer.current);
@@ -32,11 +40,19 @@ export function useTooltip(label: string, shortcut?: string) {
     onBlur: hide,
   };
 
-  const tooltip: ReactNode = anchor ? <Tooltip anchor={anchor} label={label} shortcut={shortcut} /> : null;
+  const tooltip: ReactNode = anchor ? <Tooltip anchor={anchor} label={label} shortcut={shortcut} wide={Boolean(over)} /> : null;
   return { handlers, tooltip };
 }
 
-function Tooltip({ anchor, label, shortcut }: { anchor: DOMRect; label: string; shortcut?: string }) {
+interface TooltipProps {
+  anchor: DOMRect;
+  label: string;
+  shortcut?: string;
+  /** Above the anchor and as wide as it. */
+  wide: boolean;
+}
+
+function Tooltip({ anchor, label, shortcut, wide }: TooltipProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: -9999, left: -9999 });
 
@@ -45,14 +61,23 @@ function Tooltip({ anchor, label, shortcut }: { anchor: DOMRect; label: string; 
     if (!el) return;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
+    if (wide) {
+      setPos({ top: Math.max(8, anchor.top - h - 8), left: anchor.left });
+      return;
+    }
     let top = anchor.bottom + 6;
     if (top + h > window.innerHeight - 8) top = anchor.top - h - 6;
     const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - w / 2, window.innerWidth - w - 8));
     setPos({ top, left });
-  }, [anchor]);
+  }, [anchor, wide]);
 
   return createPortal(
-    <div ref={ref} role="tooltip" className="tooltip" style={pos}>
+    <div
+      ref={ref}
+      role="tooltip"
+      className={`tooltip${wide ? " is-wide" : ""}`}
+      style={wide ? { ...pos, width: anchor.width } : pos}
+    >
       {label}
       {shortcut && <kbd>{shortcut}</kbd>}
     </div>,

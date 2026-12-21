@@ -191,6 +191,7 @@ impl WorkspaceStore {
             worktree_id: worktree_id.map(str::to_string),
             messages: Vec::new(),
             model: None,
+            effort: None,
             session_id: None,
         };
         let summary = ThreadSummary::from(&thread);
@@ -252,17 +253,27 @@ impl WorkspaceStore {
         Ok(summary)
     }
 
+    pub fn set_thread_effort(&mut self, thread_id: &str, effort: &str) -> AppResult<ThreadSummary> {
+        let thread = self.thread_mut(thread_id)?;
+        thread.effort = Some(effort.to_string());
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
     /// Appends messages and, on the first user message, titles the thread after it.
-    /// Records the model used and, when the agent returned one, its session id.
+    /// Records the model and effort used and, when the agent returned one, its session id.
     pub fn append_messages(
         &mut self,
         thread_id: &str,
         messages: Vec<Message>,
         model: &str,
+        effort: &str,
         session_id: Option<String>,
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
         thread.model = Some(model.to_string());
+        thread.effort = Some(effort.to_string());
         if session_id.is_some() {
             thread.session_id = session_id;
         }

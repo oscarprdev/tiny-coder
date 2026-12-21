@@ -9,8 +9,11 @@ use std::sync::{Arc, Mutex};
 use tauri::{Manager, RunEvent};
 
 use services::agent::{Agent, ClaudeCodeAgent};
+use services::attachments::AttachmentStore;
 use services::claude::ClaudeCli;
 use services::github::GithubAuth;
+use services::link_info::{GithubLinkInfo, Links};
+use services::pulls::{GithubPullRequests, Pulls};
 use services::profile::ProfileStore;
 use services::terminal::TerminalManager;
 use services::workspace::WorkspaceStore;
@@ -35,6 +38,9 @@ pub fn run() {
             app.manage(WorktreesDir(home.join(".tiny-coder").join("worktrees")));
             let profile = ProfileStore::load(data_dir.join("profile.json"))?;
             app.manage(ProfileState(Mutex::new(profile)));
+            app.manage(Arc::new(AttachmentStore::new(data_dir.join("attachments"))));
+            app.manage(Links(Arc::new(GithubLinkInfo::default())));
+            app.manage(Pulls(Arc::new(GithubPullRequests)));
             app.manage(TerminalManager::default());
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
@@ -56,9 +62,13 @@ pub fn run() {
             commands::workspace::delete_thread,
             commands::workspace::get_thread_messages,
             commands::workspace::set_thread_model,
+            commands::workspace::set_thread_effort,
+            commands::workspace::pick_attachments,
             commands::workspace::send_message,
             commands::ai::list_models,
             commands::ai::get_claude_status,
+            commands::ai::link_info,
+            commands::ai::open_link,
             commands::profile::get_profile,
             commands::profile::update_profile,
             commands::github::github_start,
@@ -68,6 +78,8 @@ pub fn run() {
             commands::github::github_disconnect,
             commands::git::git_overview,
             commands::git::git_diff,
+            commands::git::git_working_diff,
+            commands::git::git_pull_requests,
             commands::git::git_switch_branch,
             commands::git::git_create_branch,
             commands::git::git_commit,

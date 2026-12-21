@@ -7,6 +7,8 @@ import { IconButton } from "../ui/IconButton";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { Overview } from "./Overview";
+import { Thinking } from "./Thinking";
+import { TurnActions } from "./TurnActions";
 
 const EMPTY: Message[] = [];
 
@@ -115,6 +117,7 @@ export function ChatView() {
                 {messages.map((m) => (
                   <MessageItem key={m.id} message={m} />
                 ))}
+                {!sending && lastRole !== "user" && <TurnActions messages={messages} />}
                 {sending &&
                   (draft ? (
                     <div className="message message-assistant">
@@ -122,7 +125,7 @@ export function ChatView() {
                     </div>
                   ) : (
                     <div className="message message-activity" role="status">
-                      <span className="shimmer">Thinking…</span>
+                      <Thinking />
                     </div>
                   ))}
               </div>

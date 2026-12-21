@@ -2,12 +2,12 @@
 //! the app injects one implementation at startup: `ClaudeCodeAgent`, which uses
 //! the user's local Claude Code. `OfflineAgent` stays as a no-op fallback.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::error::AppResult;
 use crate::models::{Message, MessageRole, Project, Thread, TurnEvent};
-use crate::services::claude::{ClaudeCli, TurnError};
+use crate::services::claude::{ClaudeCli, TurnConfig, TurnError};
 use crate::services::workspace::{new_id, now_millis};
 
 /// Everything a provider gets for one turn. `thread` carries the resumable session;
@@ -21,6 +21,10 @@ pub struct AgentRequest<'a> {
     pub prompt: &'a str,
     /// Model alias, already validated against the catalog.
     pub model: &'a str,
+    /// Effort level, already validated.
+    pub effort: &'a str,
+    /// Folders outside `cwd` the agent may read (where attached files live).
+    pub extra_dirs: &'a [PathBuf],
 }
 
 /// What a turn produced.
@@ -97,8 +101,12 @@ impl AgentProvider for ClaudeCodeAgent {
         let mut draft = String::new();
         let result = self.cli.run_turn(
             request.cwd,
-            request.model,
-            request.thread.session_id.as_deref(),
+            TurnConfig {
+                model: request.model,
+                effort: request.effort,
+                extra_dirs: request.extra_dirs,
+                session_id: request.thread.session_id.as_deref(),
+            },
             request.prompt,
             &mut |event| {
                 match &event {

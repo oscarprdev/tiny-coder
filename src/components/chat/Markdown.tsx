@@ -2,8 +2,13 @@ import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { highlightTagToHtml } from "../../lib/highlight";
+import { Link } from "./Link";
 
 const REMARK_PLUGINS = [remarkGfm];
+
+// The default sanitizer blanks hrefs like `file.ts:42`. Links never become real anchors here:
+// `Link` only opens http(s) URLs and files of the open folder.
+const keepUrl = (url: string) => url;
 
 const components: Components = {
   code({ className, children }) {
@@ -13,12 +18,8 @@ const components: Components = {
     if (!tag && !text.includes("\n")) return <code className="md-code">{children}</code>;
     return <code className="hljs" dangerouslySetInnerHTML={{ __html: highlightTagToHtml(text.replace(/\n$/, ""), tag ?? "") }} />;
   },
-  // A click must never navigate the app's own webview away; the address stays in the tooltip.
-  a: ({ href, children }) => (
-    <span className="md-link" title={href}>
-      {children}
-    </span>
-  ),
+  // A click must never navigate the app's own webview away; hovering explains where it goes.
+  a: ({ href, children }) => <Link href={href}>{children}</Link>,
   img: ({ alt }) => <span className="text-3">{alt}</span>,
 };
 
@@ -26,7 +27,7 @@ const components: Components = {
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="md">
-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components} urlTransform={keepUrl}>
         {text}
       </ReactMarkdown>
     </div>

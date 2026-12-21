@@ -3,7 +3,12 @@ import { persist } from "zustand/middleware";
 
 export type PanelTab = "changes" | "files" | "terminal";
 
+/** What the Changes tab lists: the whole branch against its base, or only what no commit holds yet. */
+export type ChangesScope = "branch" | "uncommitted";
+
 export type SettingsSection = "account" | "ai";
+
+import { DEFAULT_EFFORT } from "../lib/effort";
 
 export const DEFAULT_MODEL = "sonnet";
 const RECENT_MODELS_MAX = 3;
@@ -34,6 +39,9 @@ interface UiState {
   filesTreeOpen: boolean;
   /** A line to scroll to once the selected file loads, per project. */
   fileLine: Record<string, number | null>;
+  changesScope: ChangesScope;
+  /** A file the chat asked the Changes tab to show; `seq` makes repeat requests distinct. */
+  diffFocus: { projectId: string; path: string; seq: number } | null;
   /** The ⌘P search dialog. */
   searchOpen: boolean;
   /** The ⌘, settings dialog; `null` when closed. */
@@ -42,12 +50,17 @@ interface UiState {
   recentModels: string[];
   /** The last model picked or used; new threads start with it. */
   lastModel: string;
+  /** The last effort level picked or used; new threads start with it. */
+  lastEffort: string;
 
   toggleSidebar: () => void;
   togglePanel: () => void;
   toggleExpanded: () => void;
   setPanelWidth: (width: number) => void;
   openPanel: (tab: PanelTab) => void;
+  setChangesScope: (scope: ChangesScope) => void;
+  /** Opens the side panel on Changes, on the uncommitted files, with this file's diff expanded. */
+  openDiff: (projectId: string, path: string) => void;
   toggleOverview: () => void;
   toggleShowDone: () => void;
   setSearch: (search: string | null) => void;
@@ -63,12 +76,14 @@ interface UiState {
   closeSettings: () => void;
   setSettingsSection: (section: SettingsSection) => void;
   touchModel: (model: string) => void;
+  touchEffort: (effort: string) => void;
   forgetFile: (projectId: string, path: string) => void;
   renameFile: (projectId: string, from: string, to: string) => void;
   toggleFilesTree: () => void;
 }
 
 let terminalSeq = 0;
+let diffSeq = 0;
 
 export const PANEL_MIN = 380;
 export const PANEL_MAX = 1100;
@@ -91,16 +106,30 @@ export const useUi = create<UiState>()(
       recentFiles: {},
       filesTreeOpen: true,
       fileLine: {},
+      changesScope: "branch",
+      diffFocus: null,
       searchOpen: false,
       settings: null,
       recentModels: [DEFAULT_MODEL],
       lastModel: DEFAULT_MODEL,
+      lastEffort: DEFAULT_EFFORT,
 
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
       toggleExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded, panelOpen: true })),
       setPanelWidth: (width) => set({ panelWidth: Math.min(PANEL_MAX, Math.max(PANEL_MIN, width)) }),
-      openPanel: (tab) => set({ panelOpen: true, panelTab: tab }),
+      // Arriving on Changes from somewhere else starts on the whole branch again.
+      openPanel: (tab) =>
+        set((s) => ({
+          panelOpen: true,
+          panelTab: tab,
+          changesScope: tab === "changes" && (!s.panelOpen || s.panelTab !== "changes") ? "branch" : s.changesScope,
+        })),
+      setChangesScope: (changesScope) => set({ changesScope }),
+      openDiff: (projectId, path) => {
+        diffSeq += 1;
+        set({ panelOpen: true, panelTab: "changes", changesScope: "uncommitted", diffFocus: { projectId, path, seq: diffSeq } });
+      },
       toggleOverview: () => set((s) => ({ overviewOpen: !s.overviewOpen })),
       toggleShowDone: () => set((s) => ({ showDone: !s.showDone })),
       setSearch: (search) => set({ search }),
@@ -161,6 +190,7 @@ export const useUi = create<UiState>()(
           lastModel: model,
           recentModels: [model, ...s.recentModels.filter((m) => m !== model)].slice(0, RECENT_MODELS_MAX),
         })),
+      touchEffort: (effort) => set({ lastEffort: effort }),
       forgetFile: (projectId, path) =>
         set((s) => ({
           recentFiles: {
@@ -193,6 +223,7 @@ export const useUi = create<UiState>()(
         filesTreeOpen: s.filesTreeOpen,
         recentModels: s.recentModels,
         lastModel: s.lastModel,
+        lastEffort: s.lastEffort,
       }),
       migrate: (persisted) => {
         const { panelOpen: _open, panelExpanded: _expanded, ...rest } = (persisted ?? {}) as Record<string, unknown>;

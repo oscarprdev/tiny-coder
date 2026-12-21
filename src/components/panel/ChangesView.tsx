@@ -2,6 +2,7 @@ import { useState } from "react";
 import { GitCompareArrows, RefreshCw } from "lucide-react";
 import type { Root } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
+import { useUi, type ChangesScope } from "../../store/ui";
 import { IconButton } from "../ui/IconButton";
 import { BranchMenu } from "./BranchMenu";
 import { DiffFile } from "./DiffFile";
@@ -10,6 +11,12 @@ export function ChangesView({ project }: { project: Root }) {
   const git = useGitProject(project.id);
   const refresh = useGit((s) => s.refresh);
   const [viewed, setViewed] = useState<Record<string, boolean>>({});
+  const scope = useUi((s) => s.changesScope);
+  const setScope = useUi((s) => s.setChangesScope);
+  const uncommitted = scope === "uncommitted";
+  const files = uncommitted ? git.working : git.files;
+  const additions = uncommitted ? git.working.reduce((n, f) => n + f.additions, 0) : git.additions;
+  const deletions = uncommitted ? git.working.reduce((n, f) => n + f.deletions, 0) : git.deletions;
 
   const firstLoad = git.loading && !git.loadedAt;
   // Changes are measured against the default branch, so a thread branch shows all its work.
@@ -20,14 +27,14 @@ export function ChangesView({ project }: { project: Root }) {
     <div className="changes">
       <div className="changes-bar">
         <BranchMenu projectId={project.id} git={git} />
-        {vsBase && <span className="text-3">vs {vsBase}</span>}
         <div className="flex-1" />
-        {git.additions + git.deletions > 0 && (
+        {additions + deletions > 0 && (
           <span className="stat">
-            <span className="add">+{git.additions}</span>
-            <span className="del">−{git.deletions}</span>
+            <span className="add">+{additions}</span>
+            <span className="del">−{deletions}</span>
           </span>
         )}
+        <ScopeToggle scope={scope} onChange={setScope} />
         <IconButton label="Refresh" size="sm" onClick={() => void refresh(project.id)}>
           <RefreshCw size={14} className={git.loading ? "spin" : undefined} />
         </IconButton>
@@ -47,13 +54,19 @@ export function ChangesView({ project }: { project: Root }) {
             <span>Couldn't read changes.</span>
             <span className="text-3">{git.error.message}</span>
           </div>
-        ) : git.files.length === 0 ? (
+        ) : files.length === 0 ? (
           <div className="panel-empty">
             <GitCompareArrows size={20} />
-            <span>{vsBase ? `Nothing changed vs ${vsBase}.` : `No changes on ${git.overview?.branch ?? "this branch"}.`}</span>
+            <span>
+              {uncommitted
+                ? "Nothing uncommitted."
+                : vsBase
+                  ? `Nothing changed vs ${vsBase}.`
+                  : `No changes on ${git.overview?.branch ?? "this branch"}.`}
+            </span>
           </div>
         ) : (
-          git.files.map((file) => {
+          files.map((file) => {
             const key = `${file.path}:${file.additions}:${file.deletions}`;
             return (
               <DiffFile
@@ -62,11 +75,37 @@ export function ChangesView({ project }: { project: Root }) {
                 file={file}
                 viewed={viewed[key] ?? false}
                 onToggleViewed={() => setViewed((v) => ({ ...v, [key]: !v[key] }))}
+                onReveal={() => setViewed((v) => (v[key] ? { ...v, [key]: false } : v))}
               />
             );
           })
         )}
       </div>
+    </div>
+  );
+}
+
+const SCOPES: { id: ChangesScope; label: string }[] = [
+  { id: "branch", label: "Branch" },
+  { id: "uncommitted", label: "Uncommitted" },
+];
+
+/** Switches the list between the branch's whole work and what is not committed yet. */
+function ScopeToggle({ scope, onChange }: { scope: ChangesScope; onChange: (scope: ChangesScope) => void }) {
+  return (
+    <div className="scope-toggle" role="radiogroup" aria-label="Changes to show">
+      {SCOPES.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          role="radio"
+          aria-checked={scope === s.id}
+          className={`scope-btn${scope === s.id ? " is-on" : ""}`}
+          onClick={() => onChange(s.id)}
+        >
+          {s.label}
+        </button>
+      ))}
     </div>
   );
 }

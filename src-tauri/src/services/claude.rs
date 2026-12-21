@@ -17,6 +17,9 @@ const MODELS: &[(&str, &str)] = &[
     ("haiku", "Claude Haiku 4.5"),
 ];
 
+/// Effort levels `claude --effort` accepts, lowest first.
+const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 const TURN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
@@ -34,6 +37,10 @@ pub fn is_known_model(id: &str) -> bool {
     MODELS.iter().any(|(known, _)| *known == id)
 }
 
+pub fn is_known_effort(level: &str) -> bool {
+    EFFORTS.contains(&level)
+}
+
 /// What one turn produced.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TurnOutput {
@@ -47,6 +54,17 @@ pub enum TurnError {
     TimedOut,
     /// The CLI ran but failed; the text is its own message.
     Failed(String),
+}
+
+/// How one turn runs, besides the prompt.
+#[derive(Debug, Clone, Copy)]
+pub struct TurnConfig<'a> {
+    pub model: &'a str,
+    pub effort: &'a str,
+    /// Folders outside the working one the agent may read.
+    pub extra_dirs: &'a [PathBuf],
+    /// The conversation to resume.
+    pub session_id: Option<&'a str>,
 }
 
 /// The `claude` command line tool.
@@ -85,22 +103,25 @@ impl ClaudeCli {
     }
 
     /// Runs one prompt in `cwd` and returns the final answer, reporting the reply
-    /// text to `on_event` as it is written. Read-only: Claude plans and answers
-    /// but does not edit files.
+    /// text to `on_event` as it is written. Claude may edit files in `cwd`; no
+    /// other tool (shell included) is pre-approved, so those calls are denied.
     pub fn run_turn(
         &self,
         cwd: &Path,
-        model: &str,
-        session_id: Option<&str>,
+        config: TurnConfig<'_>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> Result<TurnOutput, TurnError> {
         let bin = self.locate().ok_or(TurnError::NotInstalled)?;
-        let first = self.run_once(&bin, cwd, model, session_id, prompt, &mut *on_event);
+        let first = self.run_once(&bin, cwd, config, prompt, &mut *on_event);
         // A deleted or unknown session cannot be resumed; start a fresh one instead.
-        if let (Some(_), Err(TurnError::Failed(msg))) = (session_id, &first) {
+        if let (Some(_), Err(TurnError::Failed(msg))) = (config.session_id, &first) {
             if msg.to_lowercase().contains("no conversation found") {
-                return self.run_once(&bin, cwd, model, None, prompt, on_event);
+                let fresh = TurnConfig {
+                    session_id: None,
+                    ..config
+                };
+                return self.run_once(&bin, cwd, fresh, prompt, on_event);
             }
         }
         first
@@ -110,8 +131,7 @@ impl ClaudeCli {
         &self,
         bin: &Path,
         cwd: &Path,
-        model: &str,
-        session_id: Option<&str>,
+        config: TurnConfig<'_>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> Result<TurnOutput, TurnError> {
@@ -123,12 +143,18 @@ impl ClaudeCli {
             "--verbose",
             "--include-partial-messages",
             "--model",
-            model,
+            config.model,
+            "--effort",
+            config.effort,
             "--permission-mode",
-            "plan",
+            "acceptEdits",
         ]);
-        if let Some(id) = session_id {
+        if let Some(id) = config.session_id {
             cmd.args(["--resume", id]);
+        }
+        // Variadic: keep it last, the prompt travels on stdin.
+        if !config.extra_dirs.is_empty() {
+            cmd.arg("--add-dir").args(config.extra_dirs);
         }
         let out = match run_streaming(cmd, Some(prompt), TURN_TIMEOUT, |line| {
             if let Some(event) = parse_stream_event(line) {
