@@ -325,3 +325,35 @@ fn title_from_prompt(prompt: &str) -> String {
         title
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_agent_does_not_inherit_the_session() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let mut store = WorkspaceStore::load(dir.join("workspace.json")).expect("store");
+        let project = store.add_project(&dir).expect("project");
+        let id = store.create_thread(&project.id, None).expect("thread").id;
+        let append = |store: &mut WorkspaceStore, model: &str, session: Option<&str>| {
+            store
+                .append_messages(&id, vec![], model, "high", session.map(String::from))
+                .expect("append");
+        };
+
+        append(&mut store, "sonnet", Some("claude-session"));
+        // The same agent keeps its session, even when a turn returns none (a stopped turn).
+        append(&mut store, "opus", None);
+        assert_eq!(
+            store.thread(&id).expect("thread").session_id.as_deref(),
+            Some("claude-session")
+        );
+        // Another agent starts fresh.
+        append(&mut store, "grok:default", None);
+        assert_eq!(store.thread(&id).expect("thread").session_id, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

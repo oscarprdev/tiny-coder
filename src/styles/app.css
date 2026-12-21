@@ -2010,6 +2010,11 @@ button.crumb:hover {
   opacity: 1;
 }
 
+pre code.hljs {
+  display: block;
+  overflow-x: auto;
+}
+
 /* highlight.js: atom-one, recoloured per theme through the --hl-* tokens. */
 .hljs-comment,
 .hljs-quote {
