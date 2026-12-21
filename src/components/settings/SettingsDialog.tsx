@@ -2,12 +2,14 @@ import { Fragment, useEffect, type ReactNode } from "react";
 import { GitBranch, Keyboard, Palette, UserRound, X } from "lucide-react";
 import { type SettingsSection, useUi } from "../../store/ui";
 import { ClaudeIcon } from "../ui/ClaudeIcon";
+import { GrokIcon } from "../ui/GrokIcon";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { AccountSection } from "./AccountSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { ClaudeSection } from "./ClaudeSection";
 import { GithubSection } from "./GithubSection";
+import { GrokSection } from "./GrokSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 
 interface NavItem {
@@ -37,7 +39,10 @@ const NAV: NavGroup[] = [
   },
   {
     heading: { label: "AI providers", level: 2 },
-    items: [{ id: "claude", label: "Claude Code", icon: <ClaudeIcon size={15} /> }],
+    items: [
+      { id: "claude", label: "Claude Code", icon: <ClaudeIcon size={15} /> },
+      { id: "grok", label: "Grok", icon: <GrokIcon size={15} /> },
+    ],
   },
 ];
 
@@ -100,6 +105,7 @@ function Dialog({ section }: { section: SettingsSection }) {
             {section === "shortcuts" && <ShortcutsSection />}
             {section === "github" && <GithubSection />}
             {section === "claude" && <ClaudeSection />}
+            {section === "grok" && <GrokSection />}
           </div>
         </div>
       </div>

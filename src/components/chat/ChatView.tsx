@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
 import { FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import type { Message } from "../../lib/types";
+import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
-import { ClaudeIcon } from "../ui/ClaudeIcon";
+import { ProviderIcon } from "../ui/ProviderIcon";
 import { IconButton } from "../ui/IconButton";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
@@ -151,12 +152,13 @@ export function ChatView() {
 }
 
 function MessageItem({ message }: { message: Message }) {
+  const modelProvider = useAi((s) => s.models.find((m) => m.name === message.text)?.provider ?? "claude");
   if (message.role === "model") {
     return (
       <div className="model-switch" role="separator">
         <span className="model-switch-line" />
         <span className="model-switch-label">
-          <ClaudeIcon size={14} />
+          <ProviderIcon provider={modelProvider} size={14} />
           Switched to {message.text}
         </span>
         <span className="model-switch-line" />

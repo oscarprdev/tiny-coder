@@ -6,7 +6,7 @@ export type PanelTab = "changes" | "files" | "terminal";
 /** What the Changes tab lists: the whole branch against its base, or only what no commit holds yet. */
 export type ChangesScope = "branch" | "uncommitted";
 
-export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "claude";
+export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "claude" | "grok";
 
 import { DEFAULT_EFFORT } from "../lib/effort";
 

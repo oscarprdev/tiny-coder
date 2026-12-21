@@ -2879,6 +2879,19 @@ button.crumb:hover {
 .settings-card .btn:disabled {
   opacity: 0.5;
 }
+.install-command {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 10px;
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
 .device-code {
   padding: 4px 10px;
   border-radius: var(--radius-sm);

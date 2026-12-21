@@ -140,10 +140,14 @@ export interface GithubResult {
 
 // ---------- AI ----------
 
+/** The agent CLI that runs a model. */
+export type Provider = "claude" | "grok";
+
 export interface ModelInfo {
-  /** The alias the agent accepts. */
+  /** The alias the agent accepts; Grok ids start with `grok:`. */
   id: string;
   name: string;
+  provider: Provider;
 }
 
 export type ProviderState = "connected" | "loggedOut" | "notInstalled";
@@ -153,6 +157,19 @@ export interface ClaudeStatus {
   email: string | null;
   /** Subscription plan as Claude Code reports it, e.g. "pro". */
   plan: string | null;
+}
+
+/** Grok reports no account, only whether a sign-in exists. */
+export interface GrokStatus {
+  state: ProviderState;
+}
+
+/** How the browser sign-in ended; a cancel or denial in the browser is `denied`. */
+export type GrokLoginOutcome = "connected" | "denied" | "expired" | "cancelled";
+
+export interface GrokLoginResult {
+  outcome: GrokLoginOutcome;
+  status: GrokStatus;
 }
 
 // ---------- Git ----------
