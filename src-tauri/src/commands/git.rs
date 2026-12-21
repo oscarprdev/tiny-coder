@@ -2,11 +2,12 @@ use tauri::State;
 
 use super::blocking;
 use crate::error::AppResult;
-use crate::models::{FileDiff, GitOverview, PullRequest};
+use crate::models::{GitOverview, GitSnapshot, PullRequest};
 use crate::services::git;
 use crate::services::pulls::Pulls;
 use crate::state::WorkspaceState;
 
+/// Only the branch and its state, without the changes: what a sidebar row needs.
 #[tauri::command]
 pub async fn git_overview(
     project_id: String,
@@ -16,23 +17,14 @@ pub async fn git_overview(
     blocking(move || git::overview(&root)).await
 }
 
+/// The overview plus every change, committed on the branch or not.
 #[tauri::command]
-pub async fn git_diff(
+pub async fn git_snapshot(
     project_id: String,
     workspace: State<'_, WorkspaceState>,
-) -> AppResult<Vec<FileDiff>> {
+) -> AppResult<GitSnapshot> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::diff(&root)).await
-}
-
-/// Uncommitted work only, unlike `git_diff`, which also counts the branch's commits.
-#[tauri::command]
-pub async fn git_working_diff(
-    project_id: String,
-    workspace: State<'_, WorkspaceState>,
-) -> AppResult<Vec<FileDiff>> {
-    let root = workspace.project_root(&project_id)?;
-    blocking(move || git::working_diff(&root)).await
+    blocking(move || git::snapshot(&root)).await
 }
 
 #[tauri::command]

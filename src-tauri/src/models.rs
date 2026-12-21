@@ -455,6 +455,19 @@ pub struct GitOverview {
     pub has_upstream: bool,
 }
 
+/// Everything the app shows about a checkout, read in one go.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSnapshot {
+    pub overview: GitOverview,
+    /// Staged and unstaged changes to tracked files.
+    pub working: Vec<FileDiff>,
+    /// Those plus the branch's own commits; `None` when it has none, so it is the same list.
+    pub branch: Option<Vec<FileDiff>>,
+    /// Files git does not track yet. They belong to both lists.
+    pub untracked: Vec<FileDiff>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FileChangeStatus {

@@ -81,11 +81,12 @@ function withoutThreads(s: WorkspaceState, gone: Set<string>) {
   };
 }
 
-/** Re-reads git for a project's folder and its worktrees, which share their branches. */
+/** Re-reads git for a project's folder and its worktrees, which share their branches. Only the open one shows its changes. */
 function refreshProjectGit(projectId: string) {
-  const { worktrees } = useWorkspace.getState();
+  const { worktrees, activeProjectId, activeWorktreeId } = useWorkspace.getState();
   const ids = [projectId, ...worktrees.filter((w) => w.projectId === projectId).map((w) => w.id)];
-  for (const id of ids) void useGit.getState().refresh(id);
+  const { refresh, refreshOverview } = useGit.getState();
+  for (const id of ids) void (id === (activeWorktreeId ?? activeProjectId) ? refresh(id) : refreshOverview(id));
 }
 
 /** Tells the user right after adding a folder that git features need a repository. */

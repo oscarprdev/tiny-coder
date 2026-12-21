@@ -290,6 +290,17 @@ export interface FileDiff {
   hunks: DiffHunk[];
 }
 
+/** Everything the app shows about a checkout, read in one go. */
+export interface GitSnapshot {
+  overview: GitOverview;
+  /** Staged and unstaged changes to tracked files. */
+  working: FileDiff[];
+  /** Those plus the branch's own commits; null when it has none, so it is the same list. */
+  branch: FileDiff[] | null;
+  /** Files git does not track yet. They belong to both lists. */
+  untracked: FileDiff[];
+}
+
 /** A pull request opened from a branch. */
 export interface PullRequest {
   number: number;

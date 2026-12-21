@@ -3,7 +3,7 @@ import { Ellipsis, FolderOpen, SquarePen, Trash2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
 import { type Reorder, useReorder } from "../../lib/useReorder";
-import { useGit, useGitProject } from "../../store/git";
+import { useGit } from "../../store/git";
 import { sortBy, useOrder } from "../../store/order";
 import { reportError } from "../../store/toasts";
 import { useWorkspace } from "../../store/workspace";
@@ -75,14 +75,15 @@ export function CheckoutThreads({ rootId, threads, depth, firstIndex = 0, reorde
  * needed. Every thread in the folder works on it, so only the folder's row shows it.
  */
 export function useFolderBranch(rootId: string): string | null {
-  const git = useGitProject(rootId);
-  const refresh = useGit((s) => s.refresh);
+  const known = useGit((s) => s.byProject[rootId] !== undefined);
+  const branch = useGit((s) => s.byProject[rootId]?.overview?.branch ?? null);
+  const refreshOverview = useGit((s) => s.refreshOverview);
 
   useEffect(() => {
-    if (!git.loadedAt) void refresh(rootId);
-  }, [rootId, git.loadedAt, refresh]);
+    if (!known) void refreshOverview(rootId);
+  }, [rootId, known, refreshOverview]);
 
-  return git.overview?.branch ?? null;
+  return branch;
 }
 
 interface WorktreeGroupProps {
