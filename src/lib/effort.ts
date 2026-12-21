@@ -3,7 +3,7 @@ export const EFFORTS = [
   { id: "low", name: "Low" },
   { id: "medium", name: "Medium" },
   { id: "high", name: "High" },
-  { id: "xhigh", name: "XHigh" },
+  { id: "xhigh", name: "Extra High" },
   { id: "max", name: "Max" },
 ] as const;
 

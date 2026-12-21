@@ -29,6 +29,44 @@ export function parseGithubUrl(href: string): GithubTarget | null {
   return null;
 }
 
+export interface FileTarget {
+  /** Relative to the folder the chat works in. */
+  path: string;
+  line: number | null;
+}
+
+/**
+ * A link that names a file of the active folder: a relative path, an absolute path inside it
+ * or a `file://` URL, with an optional `:line` or `#L12`. Null for anything else.
+ */
+export function parseFileHref(href: string, rootPath: string): FileTarget | null {
+  let raw = href.trim();
+  if (!raw || raw.startsWith("#")) return null;
+  if (/^file:\/\//i.test(raw)) raw = raw.slice(7);
+  else if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(raw)) return null;
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // keep it as written
+  }
+  let line: number | null = null;
+  const suffix = /(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)$/.exec(raw);
+  if (suffix) {
+    line = Number(suffix[1] ?? suffix[2]);
+    raw = raw.slice(0, suffix.index);
+  }
+  let path = raw;
+  if (raw.startsWith("/")) {
+    const root = rootPath.replace(/\/+$/, "");
+    if (!raw.startsWith(`${root}/`)) return null;
+    path = raw.slice(root.length + 1);
+  } else {
+    path = raw.replace(/^(\.\/)+/, "");
+  }
+  if (!path || path.split("/").some((part) => part === ".." || part === "")) return null;
+  return { path, line };
+}
+
 /** "21m ago", "3d ago"; an absolute date after a month. Empty for a bad date. */
 export function timeAgo(iso: string, now = Date.now()): string {
   const then = Date.parse(iso);

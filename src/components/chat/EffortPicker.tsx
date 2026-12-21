@@ -1,8 +1,30 @@
-import { Check, ChevronDown } from "lucide-react";
 import { EFFORTS, effortName } from "../../lib/effort";
 import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
+
+/** How many dashes the ring has per level; `max` is a full ring. */
+const DASHES: Record<string, number> = { low: 4, medium: 6, high: 8, xhigh: 12 };
+const RADIUS = 6.5;
+
+/** A ring that fills in as the effort goes up. */
+function EffortIcon({ level }: { level: string }) {
+  const dashes = DASHES[level];
+  const segment = (2 * Math.PI * RADIUS) / (dashes ?? 1);
+  return (
+    <svg width={18} height={18} viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle
+        cx={8}
+        cy={8}
+        r={RADIUS}
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeDasharray={dashes ? `${segment * 0.55} ${segment * 0.45}` : undefined}
+        transform="rotate(-90 8 8)"
+      />
+    </svg>
+  );
+}
 
 /** The composer's effort button and its dropdown. Per thread, like the model. */
 export function EffortPicker() {
@@ -30,15 +52,14 @@ export function EffortPicker() {
         onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
       >
         {effortName(current)}
-        <ChevronDown size={12} className="text-3" />
       </button>
       {menu.anchor && (
-        <Menu anchor={menu.anchor} align="end" width={160} onClose={menu.close}>
+        <Menu anchor={menu.anchor} align="end" width={232} className="effort-menu" onClose={menu.close}>
           {EFFORTS.map((e) => (
             <MenuItem
               key={e.id}
+              icon={<EffortIcon level={e.id} />}
               label={e.name}
-              hint={e.id === current ? <Check size={14} className="text-2" /> : undefined}
               checked={e.id === current}
               onSelect={() => pick(e.id)}
             />

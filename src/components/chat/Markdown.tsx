@@ -6,6 +6,10 @@ import { Link } from "./Link";
 
 const REMARK_PLUGINS = [remarkGfm];
 
+// The default sanitizer blanks hrefs like `file.ts:42`. Links never become real anchors here:
+// `Link` only opens http(s) URLs and files of the open folder.
+const keepUrl = (url: string) => url;
+
 const components: Components = {
   code({ className, children }) {
     const text = String(children);
@@ -23,7 +27,7 @@ const components: Components = {
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="md">
-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components} urlTransform={keepUrl}>
         {text}
       </ReactMarkdown>
     </div>

@@ -1,20 +1,78 @@
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { CircleCheck, CircleDot, CodeXml, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, User } from "lucide-react";
-import { parseGithubUrl, timeAgo, type GithubTarget } from "../../lib/links";
+import { openLink } from "../../lib/commands";
+import { parseFileHref, parseGithubUrl, timeAgo, type FileTarget, type GithubTarget } from "../../lib/links";
 import type { LinkInfo } from "../../lib/types";
 import { useLinks } from "../../store/links";
+import { reportError } from "../../store/toasts";
+import { useUi } from "../../store/ui";
+import { useActiveRoot } from "../../store/workspace";
+import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { useHoverCard } from "../ui/HoverCard";
 
-/** A link in a reply. Clicking never navigates; hovering explains where it goes. */
+/** What a click or Enter does on a link-looking span. */
+function activate(action: () => void) {
+  return {
+    role: "link",
+    tabIndex: 0,
+    onClick: action,
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === "Enter") action();
+    },
+  };
+}
+
+const open = (url: string) => () => void openLink(url).catch(reportError);
+
+/**
+ * A link in a reply. Web links open in the browser, a link to a file of the folder opens it
+ * in the Files tab, and the webview itself never navigates. Hovering a web link explains it.
+ */
 export function Link({ href, children }: { href?: string; children?: ReactNode }) {
-  if (!href) return <span className="md-link">{children}</span>;
-  const github = parseGithubUrl(href);
-  return github ? (
-    <GithubLink href={href} target={github}>
+  const root = useActiveRoot();
+  if (!href) return <span>{children}</span>;
+  if (/^https?:\/\//i.test(href)) {
+    const github = parseGithubUrl(href);
+    return github ? (
+      <GithubLink href={href} target={github}>
+        {children}
+      </GithubLink>
+    ) : (
+      <PlainLink href={href}>{children}</PlainLink>
+    );
+  }
+  const file = root ? parseFileHref(href, root.path) : null;
+  return file && root ? (
+    <FileLink rootId={root.id} file={file}>
       {children}
-    </GithubLink>
+    </FileLink>
   ) : (
-    <PlainLink href={href}>{children}</PlainLink>
+    <span title={href}>{children}</span>
+  );
+}
+
+function textOf(children: ReactNode): string {
+  return (Array.isArray(children) ? children.join("") : typeof children === "string" ? children : "").trim();
+}
+
+function FileLink({ rootId, file, children }: { rootId: string; file: FileTarget; children?: ReactNode }) {
+  const selectFile = useUi((s) => s.selectFile);
+  const openPanel = useUi((s) => s.openPanel);
+  const written = textOf(children);
+  // A path as link text shows just the file name.
+  const label = !written || written.includes("/") ? file.path.split("/").pop() : children;
+  return (
+    <span
+      className="md-link file-link"
+      title={file.line ? `${file.path}:${file.line}` : file.path}
+      {...activate(() => {
+        selectFile(rootId, file.path, file.line ?? undefined);
+        openPanel("files");
+      })}
+    >
+      <FileTypeIcon name={file.path} size={13} />
+      {label}
+    </span>
   );
 }
 
@@ -36,7 +94,7 @@ function PlainLink({ href, children }: { href: string; children?: ReactNode }) {
   );
   return (
     <>
-      <span className="md-link" tabIndex={0} {...handlers}>
+      <span className="md-link" {...activate(open(href))} {...handlers}>
         {children}
       </span>
       {card}
@@ -70,7 +128,7 @@ function GithubLink({ href, target, children }: { href: string; target: GithubTa
   const { handlers, card } = useHoverCard(<GithubCard target={target} info={info} />, () => void load(href));
   return (
     <>
-      <span className="md-link link-chip" tabIndex={0} {...handlers}>
+      <span className="md-link link-chip" {...activate(open(href))} {...handlers}>
         <GithubMark size={13} />
         {isUrlText(children, href) ? chipLabel(target, info) : children}
       </span>

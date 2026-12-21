@@ -93,6 +93,8 @@ export const githubDisconnect = () => call<Profile>("github_disconnect");
 export const listModels = () => call<ModelInfo[]>("list_models");
 export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
 /** Details of a GitHub link; null for any other URL. Rejects when GitHub can't be read. */
+/** Opens an http(s) link in the default browser. */
+export const openLink = (url: string) => call<void>("open_link", { url });
 export const linkInfo = (url: string) => call<LinkInfo | null>("link_info", { url });
 
 // Git

@@ -16,6 +16,15 @@ const API: &str = "https://api.github.com";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const DESCRIPTION_MAX: usize = 400;
 
+/// Whether the app may open this URL in the browser: plain http(s), no whitespace or
+/// control characters, a sane length.
+pub fn is_openable_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://"))
+        && url.len() <= 2048
+        && url.chars().all(|c| !c.is_control() && !c.is_whitespace())
+}
+
 pub trait LinkInfoProvider: Send + Sync {
     /// Details for the URL. `Ok(None)` when this provider does not handle it; it then
     /// makes no request. Network and API failures are errors.
@@ -255,6 +264,15 @@ fn fetch(r: &GithubRef) -> AppResult<LinkInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opens_only_plain_web_urls() {
+        assert!(is_openable_url("https://example.com/a?b=1"));
+        assert!(is_openable_url("HTTP://example.com"));
+        assert!(!is_openable_url("file:///etc/passwd"));
+        assert!(!is_openable_url("javascript:alert(1)"));
+        assert!(!is_openable_url("https://example.com/a b"));
+    }
 
     #[test]
     fn parses_the_github_shapes_and_nothing_else() {

@@ -66,6 +66,7 @@ pub fn run() {
             commands::ai::list_models,
             commands::ai::get_claude_status,
             commands::ai::link_info,
+            commands::ai::open_link,
             commands::profile::get_profile,
             commands::profile::update_profile,
             commands::github::github_start,
