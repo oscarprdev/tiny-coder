@@ -85,8 +85,8 @@ impl ClaudeCli {
     }
 
     /// Runs one prompt in `cwd` and returns the final answer, reporting the reply
-    /// text to `on_event` as it is written. Read-only: Claude plans and answers
-    /// but does not edit files.
+    /// text to `on_event` as it is written. Claude may edit files in `cwd`; no
+    /// other tool (shell included) is pre-approved, so those calls are denied.
     pub fn run_turn(
         &self,
         cwd: &Path,
@@ -125,7 +125,7 @@ impl ClaudeCli {
             "--model",
             model,
             "--permission-mode",
-            "plan",
+            "acceptEdits",
         ]);
         if let Some(id) = session_id {
             cmd.args(["--resume", id]);
