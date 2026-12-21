@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { ChatView } from "./components/chat/ChatView";
 import { RightPanel } from "./components/panel/RightPanel";
 import { SearchDialog } from "./components/search/SearchDialog";
+import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { useAi } from "./store/ai";
 import { useGit } from "./store/git";
@@ -34,6 +35,7 @@ export function App() {
       <ChatView />
       <RightPanel />
       <SearchDialog />
+      <SettingsDialog />
       <Toasts />
     </div>
   );

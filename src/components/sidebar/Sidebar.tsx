@@ -14,13 +14,16 @@ import {
 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { Project, ThreadSummary } from "../../lib/types";
+import { planLabel, useAi } from "../../store/ai";
 import { isNotRepo, useGitProject } from "../../store/git";
+import { initials, useProfile } from "../../store/profile";
 import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
+import { useTooltip } from "../ui/Tooltip";
 import { CheckoutThreads, WorktreeGroup } from "./CheckoutTree";
 
 export function Sidebar() {
@@ -115,6 +118,7 @@ export function Sidebar() {
       </HoverList>
 
       <div className="sidebar-footer">
+        <ProfileRow />
         <button
           type="button"
           className={`sidebar-footer-btn${showDone ? " is-active" : ""}`}
@@ -126,6 +130,28 @@ export function Sidebar() {
         </button>
       </div>
     </aside>
+  );
+}
+
+/** The user's avatar, name and plan; opens Settings. */
+function ProfileRow() {
+  const profile = useProfile((s) => s.profile);
+  const plan = useAi((s) => (s.status?.state === "connected" ? planLabel(s.status.plan) : null));
+  const openSettings = useUi((s) => s.openSettings);
+  const tip = useTooltip("Settings", "⌘,");
+  const name = profile?.name ?? "Default user";
+
+  return (
+    <>
+      <button type="button" className="profile-row" aria-label="Settings" onClick={() => openSettings()} {...tip.handlers}>
+        <span className="avatar" aria-hidden>
+          {initials(name)}
+        </span>
+        <span className="profile-name">{name}</span>
+        {plan ? <span className="badge">{plan}</span> : null}
+      </button>
+      {tip.tooltip}
+    </>
   );
 }
 
