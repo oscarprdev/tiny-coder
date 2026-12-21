@@ -15,6 +15,7 @@ import type {
   ThreadStatus,
   ThreadSummary,
   Workspace,
+  Worktree,
 } from "./types";
 
 // Workspace
@@ -23,8 +24,17 @@ export const getAgentInfo = () => call<AgentInfo>("get_agent_info");
 export const openProject = () => call<Project | null>("open_project");
 export const removeProject = (projectId: string) => call<void>("remove_project", { projectId });
 
+// Worktrees
+export const createWorktree = (projectId: string, name: string) =>
+  call<Worktree>("create_worktree", { projectId, name });
+/** Rejects with kind `needsForce` when the worktree has uncommitted work and `force` is off. */
+export const removeWorktree = (worktreeId: string, force: boolean) =>
+  call<void>("remove_worktree", { worktreeId, force });
+
 // Threads
-export const createThread = (projectId: string) => call<ThreadSummary>("create_thread", { projectId });
+/** Without `branch`, the thread gets a fresh branch checked out in its folder or worktree. */
+export const createThread = (projectId: string, worktreeId: string | null, branch: string | null) =>
+  call<ThreadSummary>("create_thread", { projectId, worktreeId, branch });
 export const renameThread = (threadId: string, title: string) =>
   call<ThreadSummary>("rename_thread", { threadId, title });
 export const setThreadStatus = (threadId: string, status: ThreadStatus) =>

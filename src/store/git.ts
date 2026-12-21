@@ -103,6 +103,9 @@ export const useGit = create<GitState>((set, get) => {
   };
 });
 
+/** True once git said this folder is not a repository. */
+export const isNotRepo = (git: GitProjectState) => git.error?.kind === "notGitRepo";
+
 export function useGitProject(projectId: string | null | undefined): GitProjectState {
   return useGit((s) => (projectId ? s.byProject[projectId] : undefined) ?? empty);
 }

@@ -1,6 +1,6 @@
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 
-export type AppErrorKind = "notFound" | "invalidInput" | "notGitRepo" | "git" | "internal";
+export type AppErrorKind = "notFound" | "invalidInput" | "notGitRepo" | "git" | "needsForce" | "internal";
 
 export interface AppError {
   kind: AppErrorKind;

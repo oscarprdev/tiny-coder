@@ -7,6 +7,18 @@ export interface Project {
   addedAt: number;
 }
 
+export interface Worktree {
+  id: string;
+  projectId: string;
+  /** The branch it was created for. */
+  name: string;
+  path: string;
+  createdAt: number;
+}
+
+/** Where git, files and terminals run: a project folder or one of its worktrees. Its id works in every command. */
+export type Root = Pick<Project, "id" | "name" | "path">;
+
 export type ThreadStatus = "active" | "done";
 
 export interface ThreadSummary {
@@ -16,11 +28,16 @@ export interface ThreadSummary {
   status: ThreadStatus;
   createdAt: number;
   updatedAt: number;
+  /** Null outside a git repo or on a detached HEAD. */
+  branch: string | null;
+  /** Null when the thread lives in the project folder itself. */
+  worktreeId: string | null;
   messageCount: number;
 }
 
 export interface Workspace {
   projects: Project[];
+  worktrees: Worktree[];
   threads: ThreadSummary[];
 }
 

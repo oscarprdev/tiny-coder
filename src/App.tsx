@@ -72,8 +72,9 @@ function useShortcuts() {
 function useRefreshOnFocus() {
   useEffect(() => {
     const onFocus = () => {
-      const projectId = useWorkspace.getState().activeProjectId;
-      if (projectId) void useGit.getState().refresh(projectId);
+      const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
+      const rootId = activeWorktreeId ?? activeProjectId;
+      if (rootId) void useGit.getState().refresh(rootId);
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
