@@ -190,6 +190,17 @@ pub struct LinkInfo {
     pub changed_files: Option<u64>,
 }
 
+/// A pull request opened from a branch, as the overview lists it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequest {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    /// `open`, `closed`, `merged` or `draft`.
+    pub state: String,
+}
+
 /// A model the picker offers. `id` is the alias the agent CLI accepts.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

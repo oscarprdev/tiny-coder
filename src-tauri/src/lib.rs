@@ -13,6 +13,7 @@ use services::attachments::AttachmentStore;
 use services::claude::ClaudeCli;
 use services::github::GithubAuth;
 use services::link_info::{GithubLinkInfo, Links};
+use services::pulls::{GithubPullRequests, Pulls};
 use services::profile::ProfileStore;
 use services::terminal::TerminalManager;
 use services::workspace::WorkspaceStore;
@@ -39,6 +40,7 @@ pub fn run() {
             app.manage(ProfileState(Mutex::new(profile)));
             app.manage(Arc::new(AttachmentStore::new(data_dir.join("attachments"))));
             app.manage(Links(Arc::new(GithubLinkInfo::default())));
+            app.manage(Pulls(Arc::new(GithubPullRequests)));
             app.manage(TerminalManager::default());
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
@@ -77,6 +79,7 @@ pub fn run() {
             commands::git::git_overview,
             commands::git::git_diff,
             commands::git::git_working_diff,
+            commands::git::git_pull_requests,
             commands::git::git_switch_branch,
             commands::git::git_create_branch,
             commands::git::git_commit,

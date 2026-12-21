@@ -178,6 +178,15 @@ export interface FileDiff {
   hunks: DiffHunk[];
 }
 
+/** A pull request opened from a branch. */
+export interface PullRequest {
+  number: number;
+  title: string;
+  url: string;
+  /** `open`, `closed`, `merged` or `draft`. */
+  state: string;
+}
+
 // ---------- Files ----------
 
 export interface DirEntry {

@@ -85,7 +85,7 @@ impl GithubRef {
     }
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 100
         && name != "."
@@ -127,7 +127,8 @@ fn parse_github_url(url: &str) -> Option<GithubRef> {
     })
 }
 
-fn get(path: &str) -> AppResult<Value> {
+/// A GET on the GitHub API, signed in when the user connected GitHub.
+pub(crate) fn github_get(path: &str) -> AppResult<Value> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
         .build()
@@ -194,7 +195,7 @@ fn fetch(r: &GithubRef) -> AppResult<LinkInfo> {
     let base = format!("/repos/{repo}");
     match &r.target {
         Target::Pull(n) => {
-            let v = get(&format!("{base}/pulls/{n}"))?;
+            let v = github_get(&format!("{base}/pulls/{n}"))?;
             let state = if v["merged"].as_bool() == Some(true) {
                 "merged".to_string()
             } else if v["draft"].as_bool() == Some(true) {
@@ -218,7 +219,7 @@ fn fetch(r: &GithubRef) -> AppResult<LinkInfo> {
             })
         }
         Target::Issue(n) => {
-            let v = get(&format!("{base}/issues/{n}"))?;
+            let v = github_get(&format!("{base}/issues/{n}"))?;
             Ok(LinkInfo {
                 number: Some(*n),
                 title: text(&v, "/title").unwrap_or_default(),
@@ -230,7 +231,7 @@ fn fetch(r: &GithubRef) -> AppResult<LinkInfo> {
             })
         }
         Target::Commit(sha) => {
-            let v = get(&format!("{base}/commits/{sha}"))?;
+            let v = github_get(&format!("{base}/commits/{sha}"))?;
             let message = text(&v, "/commit/message").unwrap_or_default();
             let (title, body) = match message.split_once('\n') {
                 Some((first, rest)) => (first.trim().to_string(), Some(rest.trim().to_string())),
@@ -249,7 +250,7 @@ fn fetch(r: &GithubRef) -> AppResult<LinkInfo> {
             })
         }
         Target::Repo => {
-            let v = get(&base)?;
+            let v = github_get(&base)?;
             Ok(LinkInfo {
                 title: text(&v, "/full_name").unwrap_or(repo.clone()),
                 description: text(&v, "/description").map(clip),

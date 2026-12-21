@@ -16,6 +16,7 @@ import type {
   ModelInfo,
   Profile,
   Project,
+  PullRequest,
   SendMessageResult,
   TextMatch,
   ThreadStatus,
@@ -100,6 +101,9 @@ export const linkInfo = (url: string) => call<LinkInfo | null>("link_info", { ur
 // Git
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });
 export const gitDiff = (projectId: string) => call<FileDiff[]>("git_diff", { projectId });
+/** The pull requests opened from `branch`; empty without a GitHub remote or when GitHub can't be read. */
+export const gitPullRequests = (projectId: string, branch: string) =>
+  call<PullRequest[]>("git_pull_requests", { projectId, branch });
 /** Uncommitted work only; `gitDiff` also counts the branch's commits. */
 export const gitWorkingDiff = (projectId: string) => call<FileDiff[]>("git_working_diff", { projectId });
 export const gitSwitchBranch = (projectId: string, branch: string) =>

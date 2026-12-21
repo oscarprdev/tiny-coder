@@ -5,6 +5,7 @@ import { useUi, type PanelTab } from "../../store/ui";
 import { useActiveProject, useActiveRoot, useActiveWorktree } from "../../store/workspace";
 import { BranchMenu } from "../panel/BranchMenu";
 import { HoverList } from "../ui/HoverList";
+import { PullRequests } from "./PullRequests";
 import { QuickActions } from "./QuickActions";
 
 /** The "On <project>" column next to the chat: the branch picker and quick jumps into the side panel. */
@@ -81,6 +82,7 @@ export function Overview() {
         </button>
         <QuickActions projectId={project.id} worktreeId={worktree?.id ?? null} />
       </HoverList>
+      {!notRepo && <PullRequests rootId={root.id} />}
     </aside>
   );
 }

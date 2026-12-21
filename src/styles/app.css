@@ -1173,6 +1173,9 @@ kbd {
   font-size: 12.5px;
   padding: 4px 8px 6px;
 }
+.overview-section {
+  margin-top: 12px;
+}
 .overview-row {
   display: flex;
   align-items: center;

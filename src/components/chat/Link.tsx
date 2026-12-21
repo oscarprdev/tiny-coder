@@ -1,5 +1,5 @@
 import type { KeyboardEvent, ReactNode } from "react";
-import { CircleCheck, CircleDot, CodeXml, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, User } from "lucide-react";
+import { CircleCheck, CircleDot, CodeXml, GitBranch, User } from "lucide-react";
 import { openLink } from "../../lib/commands";
 import { parseFileHref, parseGithubUrl, timeAgo, type FileTarget, type GithubTarget } from "../../lib/links";
 import type { LinkInfo } from "../../lib/types";
@@ -9,6 +9,7 @@ import { useUi } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
 import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { useHoverCard } from "../ui/HoverCard";
+import { PullRequestIcon } from "../ui/PullRequestIcon";
 
 /** What a click or Enter does on a link-looking span. */
 function activate(action: () => void) {
@@ -140,11 +141,7 @@ function GithubLink({ href, target, children }: { href: string; target: GithubTa
 const STATE_LABEL: Record<string, string> = { open: "Open", closed: "Closed", merged: "Merged", draft: "Draft" };
 
 function StateIcon({ info }: { info: LinkInfo }) {
-  if (info.kind === "pull") {
-    if (info.state === "merged") return <GitMerge size={14} />;
-    if (info.state === "closed") return <GitPullRequestClosed size={14} />;
-    return info.state === "draft" ? <GitPullRequestDraft size={14} /> : <GitPullRequest size={14} />;
-  }
+  if (info.kind === "pull") return <PullRequestIcon state={info.state} />;
   return info.state === "closed" ? <CircleCheck size={14} /> : <CircleDot size={14} />;
 }
 

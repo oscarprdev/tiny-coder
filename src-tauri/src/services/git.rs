@@ -94,6 +94,14 @@ fn head_branch(root: &Path) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// The URL of the `origin` remote, `None` without one.
+pub fn origin_url(root: &Path) -> Option<String> {
+    git(root, &["remote", "get-url", "origin"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 pub fn overview(root: &Path) -> AppResult<GitOverview> {
     ensure_repo(root)?;
     let branch = head_branch(root);
