@@ -10,4 +10,5 @@ pub mod pulls;
 pub mod references;
 pub mod search;
 pub mod terminal;
+pub mod turns;
 pub mod workspace;

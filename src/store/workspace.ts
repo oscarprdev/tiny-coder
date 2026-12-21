@@ -47,8 +47,13 @@ interface WorkspaceState {
   deleteThread: (threadId: string) => Promise<void>;
   setThreadModel: (threadId: string, model: string) => Promise<void>;
   setThreadEffort: (threadId: string, effort: string) => Promise<void>;
+  /** Stops the thread's running turn. The reply so far stays in the chat. */
+  stopTurn: (threadId: string) => Promise<void>;
   sendMessage: (text: string, attachments?: AttachmentInfo[], references?: CodeSelection[]) => Promise<boolean>;
 }
+
+/** The turn running per thread, so a new message can wait for the one it stopped. */
+const inflight = new Map<string, Promise<unknown>>();
 
 const LAST_SELECTION_KEY = "tiny-coder:selection";
 
@@ -360,6 +365,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  stopTurn: async (threadId) => {
+    try {
+      await api.stopTurn(threadId);
+    } catch (e) {
+      reportError(e);
+    }
+  },
+
   sendMessage: async (text, attachments = [], references = []) => {
     let threadId = get().activeThreadId;
     if (!threadId) {
@@ -368,6 +381,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       threadId = created.id;
     }
     const id = threadId;
+    // A turn still running is stopped first; its saved messages must land before this one.
+    if (get().sending[id]) {
+      await get().stopTurn(id);
+      await inflight.get(id);
+    }
     const thread = get().threads.find((t) => t.id === id);
     const model = thread?.model ?? useUi.getState().lastModel;
     const effort = thread?.effort ?? useUi.getState().lastEffort;
@@ -400,6 +418,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       drafts: { ...s.drafts, [id]: "" },
       messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...(switched ? [switched] : []), pending] },
     }));
+    // Resolves once this turn's messages are in the store, for a message that stops it.
+    let turnDone = () => {};
+    const turn = new Promise<void>((resolve) => (turnDone = resolve));
+    inflight.set(id, turn);
     try {
       const result = await api.sendMessage(id, text, model, effort, attachments.map((a) => a.id), references, (event) => {
         if (!get().sending[id]) return; // arrived after the turn ended
@@ -429,6 +451,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       }));
       // Saved: it stays in the chat, so the composer must not take the text back.
       return (saved?.length ?? 0) > known;
+    } finally {
+      if (inflight.get(id) === turn) inflight.delete(id);
+      turnDone();
     }
   },
 }));

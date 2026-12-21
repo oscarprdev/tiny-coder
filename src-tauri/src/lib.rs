@@ -10,6 +10,7 @@ use tauri::{Manager, RunEvent};
 
 use services::agent::{Agent, ClaudeCodeAgent};
 use services::attachments::AttachmentStore;
+use services::turns::TurnRegistry;
 use services::claude::ClaudeCli;
 use services::github::GithubAuth;
 use services::link_info::{GithubLinkInfo, Links};
@@ -42,6 +43,7 @@ pub fn run() {
             app.manage(Links(Arc::new(GithubLinkInfo::default())));
             app.manage(Pulls(Arc::new(GithubPullRequests)));
             app.manage(TerminalManager::default());
+            app.manage(TurnRegistry::default());
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
             app.manage(claude.clone());
@@ -64,6 +66,7 @@ pub fn run() {
             commands::workspace::set_thread_model,
             commands::workspace::set_thread_effort,
             commands::workspace::pick_attachments,
+            commands::workspace::stop_turn,
             commands::workspace::send_message,
             commands::ai::list_models,
             commands::ai::get_claude_status,

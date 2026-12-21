@@ -63,6 +63,8 @@ export const setThreadModel = (threadId: string, model: string) =>
 export const pickAttachments = (limit: number) => call<AttachmentInfo[]>("pick_attachments", { limit });
 export const setThreadEffort = (threadId: string, effort: string) =>
   call<ThreadSummary>("set_thread_effort", { threadId, effort });
+/** Stops the thread's running turn; its reply so far is saved with a "Stopped" line. */
+export const stopTurn = (threadId: string) => call<void>("stop_turn", { threadId });
 /** Saves the message, then runs the turn; `onEvent` gets the reply text while it is written. */
 export const sendMessage = (
   threadId: string,

@@ -17,6 +17,7 @@ use crate::services::attachments::{message_suffix, prompt_suffix, AttachmentStor
 use crate::services::claude::{is_known_effort, is_known_model, model_name};
 use crate::services::git;
 use crate::services::references::{self, ReferenceInput};
+use crate::services::turns::TurnRegistry;
 use crate::services::workspace::{new_id, now_millis};
 use crate::state::{WorkspaceState, WorktreesDir};
 
@@ -266,6 +267,7 @@ pub async fn send_message(
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
     attachments: State<'_, Arc<AttachmentStore>>,
+    turns: State<'_, TurnRegistry>,
 ) -> AppResult<SendMessageResult> {
     let SendRequest {
         thread_id,
@@ -311,6 +313,8 @@ pub async fn send_message(
         created_at: now_millis(),
         references: code_refs.clone(),
     };
+    // Registered before the message is saved, so a stop from now on reaches this turn.
+    let cancel = turns.begin(&thread_id);
     // A thread that last ran with another model shows a divider before this message.
     let mut saved = Vec::new();
     if thread.turn_model.as_deref().is_some_and(|last| last != model) {
@@ -339,7 +343,8 @@ pub async fn send_message(
     );
     let turn_model = model.clone();
     let turn_effort = effort.clone();
-    let reply = tauri::async_runtime::spawn_blocking(move || {
+    let turn_cancel = cancel.clone();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
         provider.respond(
             AgentRequest {
                 project: &project,
@@ -349,6 +354,7 @@ pub async fn send_message(
                 model: &turn_model,
                 effort: &turn_effort,
                 extra_dirs: &extra_dirs,
+                cancel: &turn_cancel,
             },
             // A closed channel only means nobody is watching; the turn still finishes.
             &mut |event| {
@@ -356,8 +362,9 @@ pub async fn send_message(
             },
         )
     })
-    .await
-    .map_err(AppError::internal)??;
+    .await;
+    turns.finish(&thread_id, &cancel);
+    let reply = joined.map_err(AppError::internal)??;
 
     let thread = workspace.lock()?.append_messages(
         &thread_id,
@@ -369,4 +376,10 @@ pub async fn send_message(
     let mut messages = saved;
     messages.extend(reply.messages);
     Ok(SendMessageResult { thread, messages })
+}
+
+/// Stops the thread's running turn: the reply so far is saved, then "Stopped".
+#[tauri::command]
+pub fn stop_turn(thread_id: String, turns: State<'_, TurnRegistry>) {
+    turns.stop(&thread_id);
 }

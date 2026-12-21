@@ -4,6 +4,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -60,6 +61,8 @@ pub struct TurnOutput {
 pub enum TurnError {
     NotInstalled,
     TimedOut,
+    /// The user stopped the turn.
+    Cancelled,
     /// The CLI ran but failed; the text is its own message.
     Failed(String),
 }
@@ -73,6 +76,8 @@ pub struct TurnConfig<'a> {
     pub extra_dirs: &'a [PathBuf],
     /// The conversation to resume.
     pub session_id: Option<&'a str>,
+    /// Set by the user to stop the turn: the process is killed.
+    pub cancel: &'a AtomicBool,
 }
 
 /// The `claude` command line tool.
@@ -106,7 +111,7 @@ impl ClaudeCli {
         match run_with_timeout(cmd, None, STATUS_TIMEOUT) {
             Ok(out) => parse_status(&out.stdout),
             Err(RunError::Spawn(_)) => status_only(ClaudeState::NotInstalled),
-            Err(RunError::TimedOut) => status_only(ClaudeState::LoggedOut),
+            Err(RunError::TimedOut | RunError::Cancelled) => status_only(ClaudeState::LoggedOut),
         }
     }
 
@@ -164,7 +169,7 @@ impl ClaudeCli {
         if !config.extra_dirs.is_empty() {
             cmd.arg("--add-dir").args(config.extra_dirs);
         }
-        let out = match run_streaming(cmd, Some(prompt), TURN_TIMEOUT, |line| {
+        let out = match run_streaming(cmd, Some(prompt), TURN_TIMEOUT, config.cancel, |line| {
             if let Some(event) = parse_stream_event(line) {
                 on_event(event);
             }
@@ -175,6 +180,7 @@ impl ClaudeCli {
             }
             Err(RunError::Spawn(e)) => return Err(TurnError::Failed(e.to_string())),
             Err(RunError::TimedOut) => return Err(TurnError::TimedOut),
+            Err(RunError::Cancelled) => return Err(TurnError::Cancelled),
         };
         match parse_result(&out.stdout) {
             Some(r) if !r.is_error => Ok(TurnOutput {
@@ -288,7 +294,11 @@ struct Captured {
 enum RunError {
     Spawn(std::io::Error),
     TimedOut,
+    Cancelled,
 }
+
+/// For runs the user cannot stop.
+static NEVER: AtomicBool = AtomicBool::new(false);
 
 /// Runs `cmd` with optional stdin and a deadline, capturing both streams.
 fn run_with_timeout(
@@ -296,15 +306,16 @@ fn run_with_timeout(
     input: Option<&str>,
     timeout: Duration,
 ) -> Result<Captured, RunError> {
-    run_streaming(cmd, input, timeout, |_| {})
+    run_streaming(cmd, input, timeout, &NEVER, |_| {})
 }
 
 /// Like `run_with_timeout`, and hands each stdout line (newline included) to
-/// `on_line` as soon as the process writes it.
+/// `on_line` as soon as the process writes it. Setting `cancel` kills the process.
 fn run_streaming(
     mut cmd: Command,
     input: Option<&str>,
     timeout: Duration,
+    cancel: &AtomicBool,
     mut on_line: impl FnMut(&str),
 ) -> Result<Captured, RunError> {
     cmd.stdin(Stdio::piped())
@@ -353,6 +364,11 @@ fn run_streaming(
     let mut stdout = String::new();
     // The deadline is checked between lines, so a silent process still times out.
     loop {
+        if cancel.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(RunError::Cancelled);
+        }
         if started.elapsed() > timeout {
             let _ = child.kill();
             let _ = child.wait();
@@ -431,7 +447,7 @@ mod tests {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "printf 'one\\ntwo\\n'"]);
         let mut lines = Vec::new();
-        let out = run_streaming(cmd, None, Duration::from_secs(5), |l| {
+        let out = run_streaming(cmd, None, Duration::from_secs(5), &NEVER, |l| {
             lines.push(l.to_string())
         })
         .ok()

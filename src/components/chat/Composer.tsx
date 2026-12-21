@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Plus, Upload, X } from "lucide-react";
+import { ArrowUp, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
 import type { AttachmentInfo } from "../../lib/types";
 import { reportError } from "../../store/toasts";
@@ -51,6 +51,7 @@ export function Composer() {
   const thread = useActiveThread();
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const sendMessage = useWorkspace((s) => s.sendMessage);
+  const stopTurn = useWorkspace((s) => s.stopTurn);
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<AttachmentInfo[]>([]);
   const references = useThreadReferences(thread?.id);
@@ -67,7 +68,7 @@ export function Composer() {
   const menu = useMenuAnchor();
   const ref = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const sendTip = useTooltip("Send", "↩");
+  const sendTip = useTooltip(sending ? "Stop" : "Send", sending ? undefined : "↩");
 
   // One line by default; grow with the content up to a cap, then scroll.
   useLayoutEffect(() => {
@@ -107,7 +108,8 @@ export function Composer() {
     ref.current?.focus();
   }, [thread?.id, focusSeq]);
 
-  const canSend = text.trim().length > 0 && !sending;
+  // A message sent while the agent answers stops that answer first.
+  const canSend = text.trim().length > 0;
 
   const submit = async () => {
     if (!canSend) return;
@@ -203,9 +205,21 @@ export function Composer() {
             <ModelPicker />
             <EffortPicker />
           </div>
-          <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>
-            <ArrowUp size={15} strokeWidth={2.5} />
-          </button>
+          {sending ? (
+            <button
+              type="button"
+              className="send-btn is-stop"
+              aria-label="Stop"
+              onClick={() => thread && void stopTurn(thread.id)}
+              {...sendTip.handlers}
+            >
+              <Square size={11} fill="currentColor" strokeWidth={0} />
+            </button>
+          ) : (
+            <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>
+              <ArrowUp size={15} strokeWidth={2.5} />
+            </button>
+          )}
           {sendTip.tooltip}
         </div>
       </form>
