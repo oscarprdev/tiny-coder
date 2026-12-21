@@ -691,15 +691,6 @@ kbd {
   display: none;
 }
 
-.spinner-dot {
-  margin-left: auto;
-  flex: none;
-  color: var(--text-2);
-}
-.sidebar-row:hover .spinner-dot {
-  display: none;
-}
-
 .sidebar-footer {
   flex: none;
   display: flex;
