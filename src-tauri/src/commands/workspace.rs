@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
@@ -9,7 +9,8 @@ use tauri_plugin_dialog::DialogExt;
 use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AttachmentInfo, Message, MessageRole, Project, ThreadStatus, ThreadSummary, TurnEvent, Workspace, Worktree,
+    AttachmentInfo, Message, MessageRole, Project, ThreadStatus, ThreadSummary, TurnEvent,
+    Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{message_suffix, prompt_suffix, AttachmentStore, MAX_FILES};
@@ -19,6 +20,17 @@ use crate::services::workspace::{new_id, now_millis};
 use crate::state::{WorkspaceState, WorktreesDir};
 
 const MAX_PROMPT_LEN: usize = 100_000;
+
+/// What the user sends: the text, how the agent should run it, and the files attached.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendRequest {
+    pub thread_id: String,
+    pub text: String,
+    pub model: String,
+    pub effort: String,
+    pub attachment_ids: Vec<String>,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -245,16 +257,19 @@ pub async fn pick_attachments(
 /// when the turn ends.
 #[tauri::command]
 pub async fn send_message(
-    thread_id: String,
-    text: String,
-    model: String,
-    effort: String,
-    attachment_ids: Vec<String>,
+    request: SendRequest,
     on_event: Channel<TurnEvent>,
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
     attachments: State<'_, Arc<AttachmentStore>>,
 ) -> AppResult<SendMessageResult> {
+    let SendRequest {
+        thread_id,
+        text,
+        model,
+        effort,
+        attachment_ids,
+    } = request;
     check_model(&model)?;
     check_effort(&effort)?;
     let text = text.trim().to_string();
@@ -289,9 +304,13 @@ pub async fn send_message(
         text: format!("{text}{}", message_suffix(&files)),
         created_at: now_millis(),
     };
-    workspace
-        .lock()?
-        .append_messages(&thread_id, vec![user_message.clone()], &model, &effort, None)?;
+    workspace.lock()?.append_messages(
+        &thread_id,
+        vec![user_message.clone()],
+        &model,
+        &effort,
+        None,
+    )?;
     // The agent can run for minutes; keep it off the async runtime.
     let provider = agent.0.clone();
     let prompt = format!("{text}{}", prompt_suffix(&files));

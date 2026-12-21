@@ -258,9 +258,13 @@ mod tests {
 
     #[test]
     fn parses_the_github_shapes_and_nothing_else() {
-        let pull = parse_github_url("https://github.com/oscarprdev/tiny-coder/pull/5?x=1#top").unwrap();
+        let pull =
+            parse_github_url("https://github.com/oscarprdev/tiny-coder/pull/5?x=1#top").unwrap();
         assert_eq!(pull.target, Target::Pull(5));
-        assert_eq!(parse_github_url("https://github.com/a/b").unwrap().target, Target::Repo);
+        assert_eq!(
+            parse_github_url("https://github.com/a/b").unwrap().target,
+            Target::Repo
+        );
         assert!(parse_github_url("https://github.com.evil.com/a/b").is_none());
         assert!(parse_github_url("https://github.com@evil.com/a/b").is_none());
         assert!(parse_github_url("http://github.com/a/b").is_none());

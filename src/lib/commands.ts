@@ -72,7 +72,10 @@ export const sendMessage = (
 ) => {
   const events = new Channel<TurnEvent>();
   events.onmessage = onEvent;
-  return call<SendMessageResult>("send_message", { threadId, text, model, effort, attachmentIds, onEvent: events });
+  return call<SendMessageResult>("send_message", {
+    request: { threadId, text, model, effort, attachmentIds },
+    onEvent: events,
+  });
 };
 
 // Profile

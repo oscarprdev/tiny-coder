@@ -56,6 +56,17 @@ pub enum TurnError {
     Failed(String),
 }
 
+/// How one turn runs, besides the prompt.
+#[derive(Debug, Clone, Copy)]
+pub struct TurnConfig<'a> {
+    pub model: &'a str,
+    pub effort: &'a str,
+    /// Folders outside the working one the agent may read.
+    pub extra_dirs: &'a [PathBuf],
+    /// The conversation to resume.
+    pub session_id: Option<&'a str>,
+}
+
 /// The `claude` command line tool.
 pub struct ClaudeCli;
 
@@ -97,19 +108,20 @@ impl ClaudeCli {
     pub fn run_turn(
         &self,
         cwd: &Path,
-        model: &str,
-        effort: &str,
-        extra_dirs: &[PathBuf],
-        session_id: Option<&str>,
+        config: TurnConfig<'_>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> Result<TurnOutput, TurnError> {
         let bin = self.locate().ok_or(TurnError::NotInstalled)?;
-        let first = self.run_once(&bin, cwd, model, effort, extra_dirs, session_id, prompt, &mut *on_event);
+        let first = self.run_once(&bin, cwd, config, prompt, &mut *on_event);
         // A deleted or unknown session cannot be resumed; start a fresh one instead.
-        if let (Some(_), Err(TurnError::Failed(msg))) = (session_id, &first) {
+        if let (Some(_), Err(TurnError::Failed(msg))) = (config.session_id, &first) {
             if msg.to_lowercase().contains("no conversation found") {
-                return self.run_once(&bin, cwd, model, effort, extra_dirs, None, prompt, on_event);
+                let fresh = TurnConfig {
+                    session_id: None,
+                    ..config
+                };
+                return self.run_once(&bin, cwd, fresh, prompt, on_event);
             }
         }
         first
@@ -119,10 +131,7 @@ impl ClaudeCli {
         &self,
         bin: &Path,
         cwd: &Path,
-        model: &str,
-        effort: &str,
-        extra_dirs: &[PathBuf],
-        session_id: Option<&str>,
+        config: TurnConfig<'_>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> Result<TurnOutput, TurnError> {
@@ -134,18 +143,18 @@ impl ClaudeCli {
             "--verbose",
             "--include-partial-messages",
             "--model",
-            model,
+            config.model,
             "--effort",
-            effort,
+            config.effort,
             "--permission-mode",
             "acceptEdits",
         ]);
-        if let Some(id) = session_id {
+        if let Some(id) = config.session_id {
             cmd.args(["--resume", id]);
         }
         // Variadic: keep it last, the prompt travels on stdin.
-        if !extra_dirs.is_empty() {
-            cmd.arg("--add-dir").args(extra_dirs);
+        if !config.extra_dirs.is_empty() {
+            cmd.arg("--add-dir").args(config.extra_dirs);
         }
         let out = match run_streaming(cmd, Some(prompt), TURN_TIMEOUT, |line| {
             if let Some(event) = parse_stream_event(line) {

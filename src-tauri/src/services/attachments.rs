@@ -72,7 +72,13 @@ impl AttachmentStore {
             fs::create_dir_all(&folder)?;
             let path = folder.join(&name);
             fs::copy(source, &path)?;
-            files.insert(id.clone(), Attachment { name: name.clone(), path });
+            files.insert(
+                id.clone(),
+                Attachment {
+                    name: name.clone(),
+                    path,
+                },
+            );
             added.push(AttachmentInfo { id, name, size });
         }
         Ok(added)
@@ -88,10 +94,9 @@ impl AttachmentStore {
         let files = self.lock()?;
         ids.iter()
             .map(|id| {
-                files
-                    .get(id)
-                    .cloned()
-                    .ok_or_else(|| AppError::InvalidInput("An attached file is gone. Add it again".into()))
+                files.get(id).cloned().ok_or_else(|| {
+                    AppError::InvalidInput("An attached file is gone. Add it again".into())
+                })
             })
             .collect()
     }
@@ -112,7 +117,10 @@ pub fn prompt_suffix(files: &[Attachment]) -> String {
         .iter()
         .map(|f| format!("- {} ({})", f.path.display(), f.name))
         .collect();
-    format!("\n\nAttached files, read them as needed:\n{}", lines.join("\n"))
+    format!(
+        "\n\nAttached files, read them as needed:\n{}",
+        lines.join("\n")
+    )
 }
 
 /// What the saved message shows for the files.

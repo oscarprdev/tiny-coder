@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::error::AppResult;
 use crate::models::{Message, MessageRole, Project, Thread, TurnEvent};
-use crate::services::claude::{ClaudeCli, TurnError};
+use crate::services::claude::{ClaudeCli, TurnConfig, TurnError};
 use crate::services::workspace::{new_id, now_millis};
 
 /// Everything a provider gets for one turn. `thread` carries the resumable session;
@@ -101,10 +101,12 @@ impl AgentProvider for ClaudeCodeAgent {
         let mut draft = String::new();
         let result = self.cli.run_turn(
             request.cwd,
-            request.model,
-            request.effort,
-            request.extra_dirs,
-            request.thread.session_id.as_deref(),
+            TurnConfig {
+                model: request.model,
+                effort: request.effort,
+                extra_dirs: request.extra_dirs,
+                session_id: request.thread.session_id.as_deref(),
+            },
             request.prompt,
             &mut |event| {
                 match &event {
