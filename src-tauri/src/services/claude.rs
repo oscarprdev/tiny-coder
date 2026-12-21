@@ -296,7 +296,10 @@ fn run_streaming(
             match reader.read_until(b'\n', &mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    if lines.send(String::from_utf8_lossy(&buf).into_owned()).is_err() {
+                    if lines
+                        .send(String::from_utf8_lossy(&buf).into_owned())
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -372,5 +375,34 @@ mod tests {
         assert_eq!(r.text, "Hi there");
         assert_eq!(r.session_id.as_deref(), Some("abc"));
         assert!(parse_result("not json").is_none());
+    }
+
+    #[test]
+    fn stream_events_become_text_deltas_and_resets() {
+        let delta = r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}}"#;
+        assert_eq!(
+            parse_stream_event(delta),
+            Some(TurnEvent::Delta { text: "Hi".into() })
+        );
+        let start = r#"{"type":"stream_event","event":{"type":"message_start"}}"#;
+        assert_eq!(parse_stream_event(start), Some(TurnEvent::Reset));
+        // A sub-agent's text is not part of the reply.
+        let sub_agent = delta.replace("null", "\"toolu_1\"");
+        assert_eq!(parse_stream_event(&sub_agent), None);
+        assert_eq!(parse_stream_event(r#"{"type":"assistant"}"#), None);
+    }
+
+    #[test]
+    fn streaming_run_reports_each_line_as_it_is_written() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "printf 'one\\ntwo\\n'"]);
+        let mut lines = Vec::new();
+        let out = run_streaming(cmd, None, Duration::from_secs(5), |l| {
+            lines.push(l.to_string())
+        })
+        .ok()
+        .expect("sh runs");
+        assert_eq!(lines, ["one\n", "two\n"]);
+        assert_eq!(out.stdout, "one\ntwo\n");
     }
 }
