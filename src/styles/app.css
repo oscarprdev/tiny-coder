@@ -70,6 +70,9 @@
   --radius: 8px;
   --radius-lg: 12px;
 
+  /* Space between the items of a list: menus, pickers, sidebar rows, results. */
+  --list-gap: 2px;
+
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   --mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
   --topbar-h: 46px;
@@ -335,6 +338,27 @@ body.is-resizing .sidebar-slot {
   width: 72px;
   flex: none;
   align-self: stretch;
+}
+
+/* ---------- Lists of items ----------
+   Every list of rows is one column with the same gap. A grid, so rows never shrink inside a
+   scrolling list. The file explorer (`.files-tree-scroll`) is the exception: its rows touch. */
+.sidebar-scroll,
+.tree,
+.menu:not(.selection-tip),
+.menu-scroll,
+.model-scroll,
+.skill-list,
+.list-section,
+.settings-menu,
+.overview-list,
+.changes-card-list,
+.recent-list,
+.search-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--list-gap);
 }
 
 /* ---------- Sliding hover highlight ----------
@@ -614,6 +638,10 @@ body.is-resizing .sidebar-slot {
 .row-count {
   color: var(--text-3);
   font-size: 13px;
+}
+/* The gap under the row a tree hangs from is part of the tree, so it closes with it. */
+.tree:not(:empty) {
+  padding-top: var(--list-gap);
 }
 /* Tree lines: every thread and worktree has a vertical guide; only a worktree has an elbow. */
 .tree {
@@ -1242,8 +1270,6 @@ body.is-reordering .hover-pill {
 .changes-card-list {
   --hover-radius: var(--radius-sm);
   --hover-bg: var(--bg-hover);
-  display: flex;
-  flex-direction: column;
 }
 .changes-card-row {
   display: flex;
@@ -1706,14 +1732,9 @@ body.is-reordering .hover-pill {
   padding: 10px 16px 16px 8px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--list-gap);
   overflow-y: auto;
   --hover-radius: var(--radius-sm);
-}
-.overview-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 .overview-title {
   color: var(--text-2);
@@ -2322,10 +2343,6 @@ button.crumb:hover {
   padding: 6px 8px;
   color: var(--text-3);
 }
-.recent-list {
-  display: flex;
-  flex-direction: column;
-}
 .recent-row {
   display: flex;
   align-items: center;
@@ -2613,7 +2630,7 @@ pre code.hljs {
 /* The selection tooltip: two actions side by side, above the pointer. */
 .selection-tip {
   display: flex;
-  gap: 2px;
+  gap: var(--list-gap);
   white-space: nowrap;
 }
 .selection-tip .menu-item {
@@ -2799,7 +2816,7 @@ pre code.hljs {
 }
 .menu-separator {
   height: 1px;
-  margin: 5px 4px;
+  margin: 3px 4px;
   background: var(--border-strong);
 }
 .menu-label {
@@ -3143,9 +3160,6 @@ pre code.hljs {
   font-weight: 600;
 }
 .settings-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   --hover-radius: var(--radius);
 }
 .settings-nav-heading {

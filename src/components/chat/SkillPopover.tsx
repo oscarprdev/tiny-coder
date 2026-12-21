@@ -37,7 +37,7 @@ export function SkillPopover({ sections, active, onActive, onSelect, commandsOff
       ) : (
         <HoverList ref={listRef} className="skill-list" role="listbox" aria-label="Commands and skills">
           {sections.map((section) => (
-            <div key={section.title} role="group" aria-label={section.title}>
+            <div key={section.title} className="list-section" role="group" aria-label={section.title}>
               <div className="skill-section" role="presentation">
                 {section.title}
               </div>

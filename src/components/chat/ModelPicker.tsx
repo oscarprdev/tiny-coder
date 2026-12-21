@@ -113,7 +113,7 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
     <>
       <div className="model-scroll" onMouseMove={() => cursor !== null && setCursor(null)}>
         {sections.map((section) => (
-          <div key={section.label ?? "results"}>
+          <div key={section.label ?? "results"} className="list-section">
             {section.label && <MenuLabel>{section.label}</MenuLabel>}
             {section.items.map((m) => {
               index += 1;
