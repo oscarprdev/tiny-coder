@@ -12,12 +12,30 @@ use crate::models::{StepKind, ToolStep, TurnEvent};
 /// Longest tool output or edited text kept; the chat only needs a preview.
 const CLIP: usize = 4000;
 
+/// Longest target taken from an unknown tool's input; it is saved with the thread.
+const TARGET_CLIP: usize = 200;
+
+/// Input keys that usually say what an unknown tool acted on, best first.
+const TARGET_KEYS: [&str; 10] = [
+    "description",
+    "query",
+    "skill",
+    "path",
+    "file_path",
+    "url",
+    "command",
+    "name",
+    "title",
+    "prompt",
+];
+
 /// Turns stream lines into events. Keeps what spans lines: when a thought started and when
 /// each tool call was shown (which also tells the ones already shown).
 #[derive(Default)]
 pub struct StreamParser {
     thinking_since: Option<Instant>,
     started: HashMap<String, Instant>,
+    thoughts: usize,
 }
 
 impl StreamParser {
@@ -34,7 +52,7 @@ impl StreamParser {
                 self.stream_event(&v["event"]).into_iter().collect()
             }
             Some("assistant") => self.assistant(&v["message"], parent),
-            Some("user") => self.tool_results(&v["message"]["content"]),
+            Some("user") => self.tool_results(&v["message"]["content"], &v["tool_use_result"]),
             _ => Vec::new(),
         }
     }
@@ -63,9 +81,8 @@ impl StreamParser {
         let Some(blocks) = message["content"].as_array() else {
             return Vec::new();
         };
-        let message_id = message["id"].as_str().unwrap_or("message");
         let mut events = Vec::new();
-        for (i, block) in blocks.iter().enumerate() {
+        for block in blocks {
             match block["type"].as_str() {
                 Some("text") if parent.is_none() => {
                     let text = block["text"].as_str().unwrap_or_default().trim();
@@ -80,9 +97,10 @@ impl StreamParser {
                         .thinking_since
                         .take()
                         .map(|t| t.elapsed().as_millis() as u64);
+                    self.thoughts += 1;
                     events.push(TurnEvent::Step {
                         step: ToolStep {
-                            id: format!("{message_id}-{i}"),
+                            id: format!("thought-{}", self.thoughts),
                             kind: StepKind::Thought,
                             name: "Thinking".into(),
                             target: String::new(),
@@ -115,13 +133,23 @@ impl StreamParser {
     }
 
     /// The results the agent got back for its tool calls, with how long each call took.
-    fn tool_results(&self, content: &Value) -> Vec<TurnEvent> {
+    fn tool_results(&self, content: &Value, tool_use_result: &Value) -> Vec<TurnEvent> {
         let Some(blocks) = content.as_array() else {
             return Vec::new();
         };
-        blocks
+        let results: Vec<&Value> = blocks
             .iter()
             .filter(|b| b["type"] == "tool_result")
+            .collect();
+        // A sub-agent's block text is wrapped in harness notices; its report comes clean here.
+        let report = match results.as_slice() {
+            [_] if !tool_use_result["agentId"].is_null() => tool_use_result["content"]
+                .as_array()
+                .map(|_| result_text(&tool_use_result["content"])),
+            _ => None,
+        };
+        results
+            .into_iter()
             .filter_map(|b| {
                 let id = b["tool_use_id"].as_str()?.to_string();
                 let duration_ms = self
@@ -130,7 +158,7 @@ impl StreamParser {
                     .map(|t| t.elapsed().as_millis() as u64);
                 Some(TurnEvent::StepResult {
                     id,
-                    output: clip(&result_text(&b["content"])),
+                    output: clip(&report.clone().unwrap_or_else(|| result_text(&b["content"]))),
                     is_error: b["is_error"].as_bool().unwrap_or(false),
                     duration_ms,
                 })
@@ -195,7 +223,16 @@ fn tool_step(id: String, name: &str, input: &Value) -> ToolStep {
         "WebFetch" => (StepKind::Web, text("url"), None, None),
         "WebSearch" => (StepKind::Web, text("query"), None, None),
         "Task" | "Agent" => (StepKind::Agent, text("description"), None, None),
-        _ => (StepKind::Other, String::new(), None, None),
+        _ => (StepKind::Other, input_target(input), None, None),
+    };
+    let detail = match name {
+        "Task" | "Agent" => text("subagent_type"),
+        "Bash" => text("description"),
+        "Grep" => Some(text("path"))
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| text("glob")),
+        "Glob" => text("path"),
+        _ => String::new(),
     };
     ToolStep {
         id,
@@ -208,13 +245,30 @@ fn tool_step(id: String, name: &str, input: &Value) -> ToolStep {
         is_error: false,
         duration_ms: None,
         parent_id: None,
-        detail: None,
+        detail: Some(detail).filter(|d| !d.is_empty()),
     }
+}
+
+/// What an unknown tool (an MCP tool, a skill...) acted on: the first line of the first common
+/// input key that has text, or nothing.
+fn input_target(input: &Value) -> String {
+    TARGET_KEYS
+        .iter()
+        .filter_map(|key| input[key].as_str())
+        .filter_map(|text| text.trim().lines().next())
+        .find(|line| !line.is_empty())
+        .map(|line| clip_at(line, TARGET_CLIP))
+        .unwrap_or_default()
 }
 
 /// At most `CLIP` characters, with an ellipsis when something was cut.
 fn clip(text: &str) -> String {
-    match text.char_indices().nth(CLIP) {
+    clip_at(text, CLIP)
+}
+
+/// At most `max` characters, with an ellipsis when something was cut.
+fn clip_at(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_string(),
     }
