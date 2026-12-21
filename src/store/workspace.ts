@@ -45,7 +45,7 @@ interface WorkspaceState {
   createThread: (target?: ThreadTarget) => Promise<ThreadSummary | null>;
   /** Opens a thread. Unless `align` is false, the folder's checkout moves to the thread's branch. */
   selectThread: (threadId: string, align?: boolean) => Promise<void>;
-  /** Selects a branch of a folder (project or worktree): its latest thread opens, or the empty branch shows. */
+  /** Selects a branch of a folder (project or worktree): its latest thread opens, or a new thread starts on it. */
   selectBranch: (rootId: string, branch: string) => Promise<void>;
   renameThread: (threadId: string, title: string) => Promise<void>;
   setThreadStatus: (threadId: string, status: ThreadStatus) => Promise<void>;
@@ -414,7 +414,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       expanded: { ...s.expanded, [projectId]: true, [rootId]: true, [branchKey(rootId, branch)]: true },
     }));
     rememberSelection(projectId, worktreeId, null);
-    await alignCheckout(rootId, branch, () => get().activeThreadId === null && get().activeBranch === branch);
+    const stillHere = () => get().activeThreadId === null && get().activeBranch === branch;
+    await alignCheckout(rootId, branch, stillHere);
+    // No thread on this branch yet: start one, so picking a branch always lands in a chat.
+    if (stillHere()) await get().createThread({ projectId, worktreeId, branch });
   },
 
   renameThread: async (threadId, title) => {
