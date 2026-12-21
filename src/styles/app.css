@@ -962,7 +962,7 @@ kbd {
   gap: 6px;
   padding: 2px 4px 2px;
 }
-.chip {
+.attach-chip {
   display: inline-flex;
   align-items: center;
   gap: 2px;

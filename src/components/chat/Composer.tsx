@@ -76,7 +76,7 @@ export function Composer() {
         {attachments.length > 0 && (
           <div className="composer-chips">
             {attachments.map((file) => (
-              <span key={file.id} className="chip">
+              <span key={file.id} className="attach-chip">
                 <span className="truncate">{file.name}</span>
                 <IconButton
                   label={`Remove ${file.name}`}
