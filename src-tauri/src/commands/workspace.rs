@@ -254,12 +254,9 @@ pub async fn send_message(
         text,
         created_at: now_millis(),
     };
-    workspace.lock()?.append_messages(
-        &thread_id,
-        vec![user_message.clone()],
-        &model,
-        None,
-    )?;
+    workspace
+        .lock()?
+        .append_messages(&thread_id, vec![user_message.clone()], &model, None)?;
     // The agent can run for minutes; keep it off the async runtime.
     let provider = agent.0.clone();
     let prompt = user_message.text.clone();
