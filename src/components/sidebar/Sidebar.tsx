@@ -21,6 +21,7 @@ import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useWorkspace } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
+import { Spinner } from "../ui/Spinner";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { useTooltip } from "../ui/Tooltip";
@@ -220,6 +221,8 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
     if (!branch || busy) return;
     setBusy(true);
     const worktree = await createWorktree(project.id, branch);
+    // The new worktree starts with a thread, and that thread is the one that opens.
+    if (worktree) await createThread({ projectId: project.id, worktreeId: worktree.id });
     setBusy(false);
     if (worktree) closeMenu();
   };
@@ -286,6 +289,7 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
                   disabled={!name.trim() || busy}
                   onClick={() => void submitWorktree()}
                 >
+                  {busy && <Spinner size={12} />}
                   Create
                 </button>
               </div>
