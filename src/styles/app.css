@@ -2906,6 +2906,46 @@ button.crumb:hover {
   color: var(--red-text);
 }
 
+/* Shortcuts */
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px 6px 14px;
+}
+.shortcut-row + .shortcut-row {
+  border-top: 1px solid var(--border);
+}
+.shortcut-label {
+  flex: 1;
+}
+.shortcut-key {
+  min-width: 84px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  font-size: 12px;
+  text-align: center;
+  transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.shortcut-key:hover {
+  border-color: var(--border-strong);
+}
+.shortcut-key.is-capturing {
+  border-color: var(--link);
+  color: var(--link);
+}
+
 /* Appearance */
 .theme-options {
   display: grid;

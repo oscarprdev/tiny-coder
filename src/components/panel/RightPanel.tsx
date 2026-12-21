@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, type CSSProperties } from "react";
 import { CodeXml, FolderTree, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal } from "lucide-react";
 import { isNotRepo, useGit, useGitProject } from "../../store/git";
 import { useUi, type PanelTab } from "../../store/ui";
+import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveRoot } from "../../store/workspace";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { IconButton } from "../ui/IconButton";
@@ -31,6 +32,7 @@ export function RightPanel() {
   const tab = useUi((s) => s.panelTab);
   const openPanel = useUi((s) => s.openPanel);
   const togglePanel = useUi((s) => s.togglePanel);
+  const panelKey = useShortcutLabel("togglePanel");
   const toggleExpanded = useUi((s) => s.toggleExpanded);
   const addTerminal = useUi((s) => s.addTerminal);
   const refresh = useGit((s) => s.refresh);
@@ -101,7 +103,7 @@ export function RightPanel() {
             <IconButton label={expanded ? "Shrink" : "Expand"} onClick={toggleExpanded}>
               {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </IconButton>
-            <IconButton label="Hide panel" shortcut="⌥⌘B" onClick={togglePanel}>
+            <IconButton label="Hide panel" shortcut={panelKey} onClick={togglePanel}>
               <PanelRight size={16} />
             </IconButton>
           </div>

@@ -19,6 +19,7 @@ import { isNotRepo, useGitProject } from "../../store/git";
 import { initials, useProfile } from "../../store/profile";
 import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
+import { useShortcutLabel } from "../../store/shortcuts";
 import { useWorkspace } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
@@ -32,6 +33,9 @@ export function Sidebar() {
   const openProject = useWorkspace((s) => s.openProject);
   const createThread = useWorkspace((s) => s.createThread);
   const toggleSidebar = useUi((s) => s.toggleSidebar);
+  const sidebarKey = useShortcutLabel("toggleSidebar");
+  const newThreadKey = useShortcutLabel("newThread");
+  const openProjectKey = useShortcutLabel("openProject");
   const search = useUi((s) => s.search);
   const setSearch = useUi((s) => s.setSearch);
   const showDone = useUi((s) => s.showDone);
@@ -63,14 +67,14 @@ export function Sidebar() {
     <aside className="sidebar">
       <div className="sidebar-header" data-tauri-drag-region>
         <div className="traffic-light-space" data-tauri-drag-region />
-        <IconButton label="Hide sidebar" shortcut="⌘B" onClick={toggleSidebar}>
+        <IconButton label="Hide sidebar" shortcut={sidebarKey} onClick={toggleSidebar}>
           <PanelLeft size={16} />
         </IconButton>
         <div className="flex-1" data-tauri-drag-region />
         <IconButton label="Search threads" active={search !== null} onClick={() => setSearch(search === null ? "" : null)}>
           <Search size={16} />
         </IconButton>
-        <IconButton label="New thread" shortcut="⌘N" disabled={projects.length === 0} onClick={() => void createThread()}>
+        <IconButton label="New thread" shortcut={newThreadKey} disabled={projects.length === 0} onClick={() => void createThread()}>
           <SquarePen size={16} />
         </IconButton>
       </div>
@@ -94,7 +98,7 @@ export function Sidebar() {
       <HoverList className="sidebar-scroll">
         <div className="sidebar-section-title">
           <span>{showDone ? "Done" : "Projects"}</span>
-          <IconButton label="Open project" shortcut="⌘O" size="sm" onClick={() => void openProject()}>
+          <IconButton label="Open project" shortcut={openProjectKey} size="sm" onClick={() => void openProject()}>
             <FolderPlus size={14} />
           </IconButton>
         </div>
@@ -138,7 +142,7 @@ function ProfileRow() {
   const profile = useProfile((s) => s.profile);
   const plan = useAi((s) => (s.status?.state === "connected" ? planLabel(s.status.plan) : null));
   const openSettings = useUi((s) => s.openSettings);
-  const tip = useTooltip("Settings", "⌘,");
+  const tip = useTooltip("Settings", useShortcutLabel("settings"));
   const name = profile?.name ?? "Default user";
 
   return (

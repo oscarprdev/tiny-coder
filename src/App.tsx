@@ -5,10 +5,12 @@ import { RightPanel } from "./components/panel/RightPanel";
 import { SearchDialog } from "./components/search/SearchDialog";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { Sidebar } from "./components/sidebar/Sidebar";
+import { type CommandId, commandFor, comboFromEvent } from "./lib/shortcuts";
 import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
 import { useGit } from "./store/git";
 import { useProfile } from "./store/profile";
+import { useShortcuts as useShortcutStore } from "./store/shortcuts";
 import { useToasts } from "./store/toasts";
 import { useUi } from "./store/ui";
 import { useWorkspace } from "./store/workspace";
@@ -51,39 +53,40 @@ export function App() {
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey) return;
-      const key = e.key.toLowerCase();
-      const ui = useUi.getState();
-      const ws = useWorkspace.getState();
-      if (key === "p" && !e.shiftKey) {
-        e.preventDefault();
-        ui.setSearchOpen(!ui.searchOpen);
-      } else if (key === "," && !e.shiftKey) {
-        e.preventDefault();
-        if (ui.settings) ui.closeSettings();
-        else ui.openSettings();
-      } else if (key === "o" && !e.shiftKey) {
-        e.preventDefault();
-        void ws.openProject();
-      } else if (key === "n" && !e.shiftKey) {
-        e.preventDefault();
-        void ws.createThread();
-      } else if (key === "b" && e.altKey) {
-        e.preventDefault();
-        ui.togglePanel();
-      } else if (key === "b") {
-        e.preventDefault();
-        ui.toggleSidebar();
-      } else if (key === "j") {
-        e.preventDefault();
-        if (ui.panelOpen && ui.panelTab === "terminal") ui.togglePanel();
-        else ui.openPanel("terminal");
-      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) return;
+      const combo = comboFromEvent(e);
+      if (!combo) return;
+      const id = commandFor(combo, useShortcutStore.getState().overrides);
+      if (!id) return;
+      e.preventDefault();
+      ACTIONS[id]();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 }
+
+/** What each command does. Read from the stores when it runs, so the handler never goes stale. */
+const ACTIONS: Record<CommandId, () => void> = {
+  search: () => {
+    const ui = useUi.getState();
+    ui.setSearchOpen(!ui.searchOpen);
+  },
+  settings: () => {
+    const ui = useUi.getState();
+    if (ui.settings) ui.closeSettings();
+    else ui.openSettings();
+  },
+  openProject: () => void useWorkspace.getState().openProject(),
+  newThread: () => void useWorkspace.getState().createThread(),
+  toggleSidebar: () => useUi.getState().toggleSidebar(),
+  togglePanel: () => useUi.getState().togglePanel(),
+  toggleTerminal: () => {
+    const ui = useUi.getState();
+    if (ui.panelOpen && ui.panelTab === "terminal") ui.togglePanel();
+    else ui.openPanel("terminal");
+  },
+};
 
 /** Files change outside the app; re-read git state when the window comes back. */
 function useRefreshOnFocus() {

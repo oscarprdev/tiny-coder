@@ -1,5 +1,5 @@
 import { Fragment, useEffect, type ReactNode } from "react";
-import { GitBranch, Palette, UserRound, X } from "lucide-react";
+import { GitBranch, Keyboard, Palette, UserRound, X } from "lucide-react";
 import { type SettingsSection, useUi } from "../../store/ui";
 import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { HoverList } from "../ui/HoverList";
@@ -8,6 +8,7 @@ import { AccountSection } from "./AccountSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { ClaudeSection } from "./ClaudeSection";
 import { GithubSection } from "./GithubSection";
+import { ShortcutsSection } from "./ShortcutsSection";
 
 interface NavItem {
   id: SettingsSection;
@@ -26,6 +27,7 @@ const NAV: NavGroup[] = [
     items: [
       { id: "account", label: "Account", icon: <UserRound size={15} /> },
       { id: "appearance", label: "Appearance", icon: <Palette size={15} /> },
+      { id: "shortcuts", label: "Shortcuts", icon: <Keyboard size={15} /> },
     ],
   },
   { heading: { label: "Integrations", level: 1 }, items: [] },
@@ -95,6 +97,7 @@ function Dialog({ section }: { section: SettingsSection }) {
           <div className="settings-body">
             {section === "account" && <AccountSection />}
             {section === "appearance" && <AppearanceSection />}
+            {section === "shortcuts" && <ShortcutsSection />}
             {section === "github" && <GithubSection />}
             {section === "claude" && <ClaudeSection />}
           </div>
