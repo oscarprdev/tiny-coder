@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Ellipsis, FolderOpen, Plus, SquarePen, Trash2 } from "lucide-react";
+import { Ellipsis, FolderOpen, SquarePen, Trash2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
@@ -11,38 +11,38 @@ import { RemoveWorktreeDialog } from "./RemoveWorktreeDialog";
 import { ThreadRow } from "./ThreadRow";
 
 interface CheckoutThreadsProps {
-  projectId: string;
-  /** Null for the project folder itself. */
-  worktreeId: string | null;
   /** Visible threads, newest first. */
   threads: ThreadSummary[];
   /** Depth of the row this hangs under; thread labels line up with that row's label. */
   depth: number;
 }
 
+/** The threads of one folder (a project folder or a worktree), each in its own tree item. */
+export function CheckoutThreads({ threads, depth }: CheckoutThreadsProps) {
+  return (
+    <>
+      {threads.map((thread) => (
+        <div key={thread.id} className="tree-item">
+          <ThreadRow thread={thread} depth={depth} />
+        </div>
+      ))}
+    </>
+  );
+}
+
 /**
- * The threads of one folder (a project folder or a worktree). A folder has a single checked-out
- * branch that all its threads work on, so each row shows it as a small grey tag.
+ * The branch a folder (a project or a worktree) has checked out, loaded the first time it is
+ * needed. Every thread in the folder works on it, so only the folder's row shows it.
  */
-export function CheckoutThreads({ projectId, worktreeId, threads, depth }: CheckoutThreadsProps) {
-  const rootId = worktreeId ?? projectId;
+export function useFolderBranch(rootId: string): string | null {
   const git = useGitProject(rootId);
   const refresh = useGit((s) => s.refresh);
-  const branch = git.overview?.branch ?? null;
 
   useEffect(() => {
     if (!git.loadedAt) void refresh(rootId);
   }, [rootId, git.loadedAt, refresh]);
 
-  return (
-    <>
-      {threads.map((thread) => (
-        <div key={thread.id} className="tree-item">
-          <ThreadRow thread={thread} depth={depth} branch={branch} />
-        </div>
-      ))}
-    </>
-  );
+  return git.overview?.branch ?? null;
 }
 
 interface WorktreeGroupProps {
@@ -59,6 +59,7 @@ export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupPro
   const selectWorktree = useWorkspace((s) => s.selectWorktree);
   const toggleGroup = useWorkspace((s) => s.toggleGroup);
   const createThread = useWorkspace((s) => s.createThread);
+  const branch = useFolderBranch(worktree.id);
   const menu = useMenuAnchor();
   const [removing, setRemoving] = useState(false);
   const open = expanded || forceOpen;
@@ -77,32 +78,18 @@ export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupPro
           title={worktree.path}
         >
           <span className="row-label">{worktree.name}</span>
+          {branch ? <span className="row-branch">{branch}</span> : null}
           {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
           <div className="row-actions">
             <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
               <Ellipsis size={14} />
-            </IconButton>
-            <IconButton
-              label={`New thread in ${worktree.name}`}
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                newThread();
-              }}
-            >
-              <Plus size={14} />
             </IconButton>
           </div>
         </div>
 
         {open && (
           <div className="tree">
-            <CheckoutThreads
-              projectId={worktree.projectId}
-              worktreeId={worktree.id}
-              threads={threads}
-              depth={1}
-            />
+            <CheckoutThreads threads={threads} depth={1} />
           </div>
         )}
       </div>

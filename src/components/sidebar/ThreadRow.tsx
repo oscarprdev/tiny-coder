@@ -12,11 +12,9 @@ interface ThreadRowProps {
   thread: ThreadSummary;
   /** The depth of the row the thread sits under; its label lines up with that row's label. */
   depth: number;
-  /** The branch the thread's folder has checked out, shown as a small grey tag. */
-  branch?: string | null;
 }
 
-export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
+export function ThreadRow({ thread, depth }: ThreadRowProps) {
   const isActive = useWorkspace((s) => s.activeThreadId === thread.id);
   const sending = useWorkspace((s) => s.sending[thread.id] ?? false);
   const finished = useWorkspace((s) => s.finished[thread.id] ?? false);
@@ -66,12 +64,11 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
           />
         ) : (
           <>
-            <span className="row-label">{draft ? `Draft: ${thread.title}` : thread.title}</span>
-            {draft ? (
-              <span className="row-branch row-draft">{draft}</span>
-            ) : branch ? (
-              <span className="row-branch">{branch}</span>
-            ) : null}
+            <span className="row-label">
+              {draft ? <span className="row-draft-tag">Draft: </span> : null}
+              {thread.title}
+            </span>
+            {draft ? <span className="row-branch">{draft}</span> : null}
           </>
         )}
         {/* Where the actions appear on hover: a spinner while the agent works, a tick once it is done. */}

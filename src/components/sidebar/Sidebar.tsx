@@ -6,7 +6,6 @@ import {
   FolderPlus,
   GitBranchPlus,
   PanelLeft,
-  Plus,
   Search,
   SquarePen,
   Trash2,
@@ -25,7 +24,7 @@ import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { useTooltip } from "../ui/Tooltip";
-import { CheckoutThreads, WorktreeGroup } from "./CheckoutTree";
+import { CheckoutThreads, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
 
 export function Sidebar() {
   const projects = useWorkspace((s) => s.projects);
@@ -164,6 +163,7 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
   const allWorktrees = useWorkspace((s) => s.worktrees);
   const threadCount = useWorkspace((s) => s.threads.filter((t) => t.projectId === project.id).length);
   const noGit = isNotRepo(useGitProject(project.id));
+  const branch = useFolderBranch(project.id);
   const menu = useMenuAnchor();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
@@ -208,44 +208,18 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
       >
         <ChevronRight size={16} className={`row-icon chevron${open ? " is-open" : ""}`} />
         <span className="row-label">{project.name}</span>
+        {branch ? <span className="row-branch">{branch}</span> : null}
         {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
         <div className="row-actions">
           <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
             <Ellipsis size={14} />
-          </IconButton>
-          <IconButton
-            label={noGit ? "New worktree (requires a git repository)" : "New worktree"}
-            size="sm"
-            aria-disabled={noGit}
-            onClick={(e) => {
-              if (noGit) return e.stopPropagation();
-              setNaming(true);
-              menu.openAt(e);
-            }}
-          >
-            <GitBranchPlus size={14} />
-          </IconButton>
-          <IconButton
-            label="New thread"
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              void createThread({ projectId: project.id });
-            }}
-          >
-            <Plus size={14} />
           </IconButton>
         </div>
       </div>
 
       {open && (
         <div className="tree">
-          <CheckoutThreads
-            projectId={project.id}
-            worktreeId={null}
-            threads={visible.get(project.id) ?? []}
-            depth={0}
-          />
+          <CheckoutThreads threads={visible.get(project.id) ?? []} depth={0} />
           {worktrees.map((worktree) => (
             <WorktreeGroup key={worktree.id} worktree={worktree} threads={visible.get(worktree.id) ?? []} forceOpen={forceOpen} />
           ))}
