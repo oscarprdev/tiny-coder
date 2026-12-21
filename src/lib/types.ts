@@ -67,6 +67,32 @@ export interface SendMessageResult {
 /** Live progress of a turn. `reset` drops the text so far (the agent started a new message). */
 export type TurnEvent = { kind: "delta"; text: string } | { kind: "reset" };
 
+// ---------- Links ----------
+
+export type LinkKind = "pull" | "issue" | "commit" | "repo";
+
+/** What the hover card shows for a link. Only the fields its kind has are set. */
+export interface LinkInfo {
+  kind: LinkKind;
+  /** `owner/name`. */
+  repo: string;
+  number: number | null;
+  /** Short commit hash. */
+  sha: string | null;
+  title: string;
+  description: string | null;
+  /** `open`, `closed`, `merged` or `draft`. */
+  state: string | null;
+  author: string | null;
+  /** ISO 8601. */
+  updatedAt: string | null;
+  head: string | null;
+  base: string | null;
+  additions: number | null;
+  deletions: number | null;
+  changedFiles: number | null;
+}
+
 // ---------- Profile ----------
 
 export interface Profile {

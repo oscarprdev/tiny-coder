@@ -11,6 +11,7 @@ import type {
   FileMatch,
   GitOverview,
   GithubResult,
+  LinkInfo,
   Message,
   ModelInfo,
   Profile,
@@ -88,6 +89,8 @@ export const githubDisconnect = () => call<Profile>("github_disconnect");
 // AI
 export const listModels = () => call<ModelInfo[]>("list_models");
 export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
+/** Details of a GitHub link; null for any other URL. Rejects when GitHub can't be read. */
+export const linkInfo = (url: string) => call<LinkInfo | null>("link_info", { url });
 
 // Git
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });

@@ -156,6 +156,40 @@ pub struct AttachmentInfo {
     pub size: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkKind {
+    Pull,
+    Issue,
+    Commit,
+    Repo,
+}
+
+/// What the hover card shows for a link. Only the fields its kind has are set.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkInfo {
+    pub kind: LinkKind,
+    /// `owner/name`.
+    pub repo: String,
+    /// Pull request or issue number.
+    pub number: Option<u64>,
+    /// Short commit hash.
+    pub sha: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    /// `open`, `closed`, `merged` or `draft`.
+    pub state: Option<String>,
+    pub author: Option<String>,
+    /// ISO 8601.
+    pub updated_at: Option<String>,
+    pub head: Option<String>,
+    pub base: Option<String>,
+    pub additions: Option<u64>,
+    pub deletions: Option<u64>,
+    pub changed_files: Option<u64>,
+}
+
 /// A model the picker offers. `id` is the alias the agent CLI accepts.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

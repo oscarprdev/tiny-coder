@@ -12,6 +12,7 @@ use services::agent::{Agent, ClaudeCodeAgent};
 use services::attachments::AttachmentStore;
 use services::claude::ClaudeCli;
 use services::github::GithubAuth;
+use services::link_info::{GithubLinkInfo, Links};
 use services::profile::ProfileStore;
 use services::terminal::TerminalManager;
 use services::workspace::WorkspaceStore;
@@ -37,6 +38,7 @@ pub fn run() {
             let profile = ProfileStore::load(data_dir.join("profile.json"))?;
             app.manage(ProfileState(Mutex::new(profile)));
             app.manage(Arc::new(AttachmentStore::new(data_dir.join("attachments"))));
+            app.manage(Links(Arc::new(GithubLinkInfo::default())));
             app.manage(TerminalManager::default());
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
@@ -63,6 +65,7 @@ pub fn run() {
             commands::workspace::send_message,
             commands::ai::list_models,
             commands::ai::get_claude_status,
+            commands::ai::link_info,
             commands::profile::get_profile,
             commands::profile::update_profile,
             commands::github::github_start,

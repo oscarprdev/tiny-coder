@@ -234,6 +234,11 @@ pub fn store_token(token: &str) -> AppResult<()> {
     entry()?.set_password(token).map_err(AppError::internal)
 }
 
+/// The saved GitHub token, `None` when signed out or the Keychain can't be read.
+pub fn read_token() -> Option<String> {
+    entry().ok()?.get_password().ok()
+}
+
 pub fn clear_token() -> AppResult<()> {
     match entry()?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
