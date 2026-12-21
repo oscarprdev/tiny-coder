@@ -24,7 +24,9 @@ import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { useTooltip } from "../ui/Tooltip";
-import { CheckoutThreads, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
+import { type Reorder, useReorder } from "../../lib/useReorder";
+import { sortBy, useOrder } from "../../store/order";
+import { CheckoutThreads, TreeCollapse, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
 
 export function Sidebar() {
   const projects = useWorkspace((s) => s.projects);
@@ -54,9 +56,23 @@ export function Sidebar() {
     return { visible, projectsWithThreads };
   }, [threads, query]);
 
-  const shownProjects = query
-    ? projects.filter((p) => p.name.toLowerCase().includes(query) || projectsWithThreads.has(p.id))
-    : projects;
+  const savedProjects = useOrder((s) => s.projects);
+  const setProjectOrder = useOrder((s) => s.setProjects);
+  const shownProjects = useMemo(
+    () =>
+      sortBy(
+        query ? projects.filter((p) => p.name.toLowerCase().includes(query) || projectsWithThreads.has(p.id)) : projects,
+        savedProjects,
+        false,
+      ),
+    [projects, query, projectsWithThreads, savedProjects],
+  );
+  // Projects move as blocks, with their threads and worktrees; not while searching.
+  const projectReorder = useReorder(
+    shownProjects.map((p) => p.id),
+    setProjectOrder,
+    query.length === 0,
+  );
 
   return (
     <aside className="sidebar">
@@ -111,6 +127,7 @@ export function Sidebar() {
               visible={visible}
               query={query}
               forceOpen={query.length > 0}
+              reorder={projectReorder}
             />
           ))
         )}
@@ -150,9 +167,11 @@ interface ProjectGroupProps {
   visible: Map<string, ThreadSummary[]>;
   query: string;
   forceOpen: boolean;
+  /** The project list, which this project moves in as a block. */
+  reorder: Reorder;
 }
 
-function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps) {
+function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[project.id] ?? false);
   const isActive = useWorkspace((s) => s.activeProjectId === project.id && s.activeWorktreeId === null && s.activeThreadId === null);
   const toggleProject = useWorkspace((s) => s.toggleProject);
@@ -179,6 +198,16 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
       ),
     [allWorktrees, project.id, forceOpen, visible, query],
   );
+  // A project's worktrees move among themselves, after its own threads, never between them.
+  const savedWorktrees = useOrder((s) => s.worktrees[project.id]);
+  const setWorktreeOrder = useOrder((s) => s.setWorktrees);
+  const orderedWorktrees = useMemo(() => sortBy(worktrees, savedWorktrees, false), [worktrees, savedWorktrees]);
+  const worktreeReorder = useReorder(
+    orderedWorktrees.map((w) => w.id),
+    (ids) => setWorktreeOrder(project.id, ids),
+    query.length === 0,
+  );
+  const ownThreads = visible.get(project.id) ?? [];
 
   const closeMenu = () => {
     menu.close();
@@ -196,9 +225,10 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
   };
 
   return (
-    <div className="project-group">
+    <div ref={reorder.register(project.id)} className={`project-group${reorder.classes(project.id)}`}>
       <div
         className={`sidebar-row hover-item project-row${isActive ? " is-selected" : ""}`}
+        {...reorder.grab(project.id)}
         onClick={() => {
           selectProject(project.id);
           toggleProject(project.id);
@@ -217,14 +247,22 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
         </div>
       </div>
 
-      {open && (
+      <TreeCollapse open={open}>
         <div className="tree">
-          <CheckoutThreads threads={visible.get(project.id) ?? []} depth={0} />
-          {worktrees.map((worktree) => (
-            <WorktreeGroup key={worktree.id} worktree={worktree} threads={visible.get(worktree.id) ?? []} forceOpen={forceOpen} />
+          <CheckoutThreads rootId={project.id} threads={ownThreads} depth={0} reorderable={query.length === 0} />
+          {orderedWorktrees.map((worktree, i) => (
+            <WorktreeGroup
+              key={worktree.id}
+              worktree={worktree}
+              threads={visible.get(worktree.id) ?? []}
+              forceOpen={forceOpen}
+              reorder={worktreeReorder}
+              index={ownThreads.length + i}
+              reorderable={query.length === 0}
+            />
           ))}
         </div>
-      )}
+      </TreeCollapse>
 
       {menu.anchor && (
         <Menu anchor={menu.anchor} onClose={closeMenu} width={naming ? 260 : 220}>

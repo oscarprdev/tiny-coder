@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Ellipsis, FolderOpen, SquarePen, Trash2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
+import { type Reorder, useReorder } from "../../lib/useReorder";
 import { useGit, useGitProject } from "../../store/git";
+import { sortBy, useOrder } from "../../store/order";
 import { reportError } from "../../store/toasts";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
@@ -10,19 +12,55 @@ import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { RemoveWorktreeDialog } from "./RemoveWorktreeDialog";
 import { ThreadRow } from "./ThreadRow";
 
+/** Where a row sits in its list: its entrance is staggered by it when the folder opens. */
+export const indexStyle = (i: number) => ({ "--i": i }) as CSSProperties;
+
+/**
+ * Children that slide open and shut. They stay mounted, clipped and inert when closed, and
+ * each row fades in a little after the one above it (see `.tree-collapse` in the CSS).
+ */
+export function TreeCollapse({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div className={`tree-collapse${open ? " is-open" : ""}`} inert={!open}>
+      <div className="tree-collapse-inner">{children}</div>
+    </div>
+  );
+}
+
 interface CheckoutThreadsProps {
-  /** Visible threads, newest first. */
+  /** The folder the threads belong to: a project or a worktree id. */
+  rootId: string;
   threads: ThreadSummary[];
   /** Depth of the row this hangs under; thread labels line up with that row's label. */
   depth: number;
+  /** Whether the threads can be dragged into another order (not while searching). */
+  reorderable: boolean;
 }
 
-/** The threads of one folder (a project folder or a worktree), each in its own tree item. */
-export function CheckoutThreads({ threads, depth }: CheckoutThreadsProps) {
+/**
+ * The threads of one folder (a project folder or a worktree), each in its own tree item, in the
+ * order the user gave them, else newest first. They only move among themselves.
+ */
+export function CheckoutThreads({ rootId, threads, depth, reorderable }: CheckoutThreadsProps) {
+  const saved = useOrder((s) => s.threads[rootId]);
+  const setThreadOrder = useOrder((s) => s.setThreads);
+  const ordered = useMemo(() => sortBy(threads, saved, true), [threads, saved]);
+  const reorder = useReorder(
+    ordered.map((t) => t.id),
+    (ids) => setThreadOrder(rootId, ids),
+    reorderable,
+  );
+
   return (
     <>
-      {threads.map((thread) => (
-        <div key={thread.id} className="tree-item">
+      {ordered.map((thread, i) => (
+        <div
+          key={thread.id}
+          ref={reorder.register(thread.id)}
+          className={`tree-item${reorder.classes(thread.id)}`}
+          style={indexStyle(i)}
+          {...reorder.grab(thread.id)}
+        >
           <ThreadRow thread={thread} depth={depth} />
         </div>
       ))}
@@ -49,10 +87,15 @@ interface WorktreeGroupProps {
   worktree: Worktree;
   threads: ThreadSummary[];
   forceOpen: boolean;
+  /** The project's worktrees, which this one moves among as a block with its threads. */
+  reorder: Reorder;
+  /** Position among the project's rows, for the staggered entrance. */
+  index: number;
+  reorderable: boolean;
 }
 
 /** A worktree under its project and its threads; the tree lines stand in for an icon. */
-export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupProps) {
+export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, reorderable }: WorktreeGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[worktree.id] ?? true);
   const isActive = useWorkspace((s) => s.activeWorktreeId === worktree.id && s.activeThreadId === null);
   const threadCount = useWorkspace((s) => s.threads.filter((t) => t.worktreeId === worktree.id).length);
@@ -67,9 +110,14 @@ export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupPro
 
   return (
     <>
-      <div className="tree-item is-worktree">
+      <div
+        ref={reorder.register(worktree.id)}
+        className={`tree-item is-worktree${reorder.classes(worktree.id)}`}
+        style={indexStyle(index)}
+      >
         <div
           className={`sidebar-row hover-item worktree-row${isActive ? " is-selected" : ""}`}
+          {...reorder.grab(worktree.id)}
           onClick={() => {
             selectWorktree(worktree.id);
             toggleGroup(worktree.id);
@@ -87,11 +135,11 @@ export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupPro
           </div>
         </div>
 
-        {open && (
+        <TreeCollapse open={open}>
           <div className="tree">
-            <CheckoutThreads threads={threads} depth={1} />
+            <CheckoutThreads rootId={worktree.id} threads={threads} depth={1} reorderable={reorderable} />
           </div>
-        )}
+        </TreeCollapse>
       </div>
 
       {menu.anchor && (
