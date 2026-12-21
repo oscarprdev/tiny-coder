@@ -10,6 +10,7 @@ use tauri::{Manager, RunEvent};
 
 use services::agent::{Agent, ClaudeCodeAgent};
 use services::claude::ClaudeCli;
+use services::github::GithubAuth;
 use services::profile::ProfileStore;
 use services::terminal::TerminalManager;
 use services::workspace::WorkspaceStore;
@@ -35,6 +36,7 @@ pub fn run() {
             let profile = ProfileStore::load(data_dir.join("profile.json"))?;
             app.manage(ProfileState(Mutex::new(profile)));
             app.manage(TerminalManager::default());
+            app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
             app.manage(claude.clone());
             app.manage(Agent::new(Arc::new(ClaudeCodeAgent::new(claude))));
@@ -60,6 +62,11 @@ pub fn run() {
             commands::ai::get_claude_status,
             commands::profile::get_profile,
             commands::profile::update_profile,
+            commands::github::github_start,
+            commands::github::github_open_verification,
+            commands::github::github_wait,
+            commands::github::github_cancel,
+            commands::github::github_disconnect,
             commands::git::git_overview,
             commands::git::git_diff,
             commands::git::git_switch_branch,

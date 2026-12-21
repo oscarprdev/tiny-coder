@@ -17,7 +17,7 @@ pub struct ProfileView {
 pub fn view(profile: Profile) -> ProfileView {
     ProfileView {
         profile,
-        github_configured: false,
+        github_configured: crate::services::github::client_id().is_some(),
     }
 }
 

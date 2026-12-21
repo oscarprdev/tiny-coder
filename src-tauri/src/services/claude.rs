@@ -201,8 +201,7 @@ fn parse_result(stdout: &str) -> Option<ParsedResult> {
     stdout
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .filter(|v| v["type"] == "result")
-        .next_back()
+        .rfind(|v| v["type"] == "result")
         .map(|v| ParsedResult {
             text: v["result"].as_str().unwrap_or_default().trim().to_string(),
             is_error: v["is_error"].as_bool().unwrap_or(false),
