@@ -19,7 +19,6 @@ interface BranchMenuProps {
 }
 
 export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
-  const switchBranch = useGit((s) => s.switchBranch);
   const createBranch = useGit((s) => s.createBranch);
   const selectBranch = useWorkspace((s) => s.selectBranch);
   const menu = useMenuAnchor();
@@ -37,11 +36,11 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
     setFilter("");
   };
 
-  // The sidebar follows the checkout: the branch's thread opens, or the empty branch is selected.
-  const checkout = async (branch: string) => {
-    const ok = await switchBranch(projectId, branch);
-    if (ok) await selectBranch(projectId, branch);
-    return ok;
+  // Same as opening a thread in the sidebar: the screen swaps to the branch's thread (a new one when it
+  // has none) at once, and the checkout follows.
+  const open = (branch: string) => {
+    close();
+    void selectBranch(projectId, branch);
   };
   const create = async (name: string) => {
     const ok = await createBranch(projectId, name);
@@ -91,7 +90,7 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
                 if (canCreate) void run(() => create(query));
-                else if (branches[0] && branches[0] !== current) void run(() => checkout(branches[0]!));
+                else if (branches[0]) open(branches[0]);
               }}
             />
           </div>
@@ -118,7 +117,7 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
                   label={b}
                   checked={b === current}
                   disabled={busy}
-                  onSelect={() => void run(() => checkout(b))}
+                  onSelect={() => open(b)}
                 />
               ))
             )}
