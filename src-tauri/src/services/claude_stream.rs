@@ -2,6 +2,7 @@
 //! is written, and the steps the agent takes (reads, edits, commands, thoughts) with what
 //! they returned. Plain Rust, no Tauri types.
 
+use std::collections::HashSet;
 use std::time::Instant;
 
 use serde_json::Value;
@@ -11,24 +12,28 @@ use crate::models::{StepKind, ToolStep, TurnEvent};
 /// Longest tool output or edited text kept; the chat only needs a preview.
 const CLIP: usize = 4000;
 
-/// Turns stream lines into events. Keeps what spans lines: when a thought started.
+/// Turns stream lines into events. Keeps what spans lines: when a thought started and which
+/// tool calls were already shown.
 #[derive(Default)]
 pub struct StreamParser {
     thinking_since: Option<Instant>,
+    seen: HashSet<String>,
 }
 
 impl StreamParser {
-    /// The events one line carries, in order. Sub-agent lines and everything else are ignored.
+    /// The events one line carries, in order. A sub-agent's line (it names the call that
+    /// launched it) only yields its tool calls and their results: its text and thoughts are not
+    /// the reply. Everything else is ignored.
     pub fn feed(&mut self, line: &str) -> Vec<TurnEvent> {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             return Vec::new();
         };
-        if !v["parent_tool_use_id"].is_null() {
-            return Vec::new();
-        }
+        let parent = v["parent_tool_use_id"].as_str();
         match v["type"].as_str() {
-            Some("stream_event") => self.stream_event(&v["event"]).into_iter().collect(),
-            Some("assistant") => self.assistant(&v["message"]),
+            Some("stream_event") if parent.is_none() => {
+                self.stream_event(&v["event"]).into_iter().collect()
+            }
+            Some("assistant") => self.assistant(&v["message"], parent),
             Some("user") => tool_results(&v["message"]["content"]),
             _ => Vec::new(),
         }
@@ -53,7 +58,8 @@ impl StreamParser {
     }
 
     /// A finished block of the agent's message: text, a thought or a tool call.
-    fn assistant(&mut self, message: &Value) -> Vec<TurnEvent> {
+    /// Under `parent` (a sub-agent's line) only the tool calls count.
+    fn assistant(&mut self, message: &Value, parent: Option<&str>) -> Vec<TurnEvent> {
         let Some(blocks) = message["content"].as_array() else {
             return Vec::new();
         };
@@ -61,7 +67,7 @@ impl StreamParser {
         let mut events = Vec::new();
         for (i, block) in blocks.iter().enumerate() {
             match block["type"].as_str() {
-                Some("text") => {
+                Some("text") if parent.is_none() => {
                     let text = block["text"].as_str().unwrap_or_default().trim();
                     if !text.is_empty() {
                         events.push(TurnEvent::Text {
@@ -69,7 +75,7 @@ impl StreamParser {
                         });
                     }
                 }
-                Some("thinking") => {
+                Some("thinking") if parent.is_none() => {
                     let ms = self
                         .thinking_since
                         .take()
@@ -93,10 +99,13 @@ impl StreamParser {
                 }
                 Some("tool_use") => {
                     let id = block["id"].as_str().unwrap_or_default().to_string();
+                    if !self.seen.insert(id.clone()) {
+                        continue;
+                    }
                     let name = block["name"].as_str().unwrap_or_default();
-                    events.push(TurnEvent::Step {
-                        step: tool_step(id, name, &block["input"]),
-                    });
+                    let mut step = tool_step(id, name, &block["input"]);
+                    step.parent_id = parent.map(str::to_string);
+                    events.push(TurnEvent::Step { step });
                 }
                 _ => {}
             }
@@ -223,7 +232,7 @@ mod tests {
         );
         let start = r#"{"type":"stream_event","event":{"type":"message_start"}}"#;
         assert_eq!(feed(&mut p, start), vec![TurnEvent::Reset]);
-        // A sub-agent's text is not part of the reply.
+        // A sub-agent's stream events are not part of the reply.
         let sub_agent = delta.replace("null", "\"toolu_1\"");
         assert!(feed(&mut p, &sub_agent).is_empty());
         assert!(feed(&mut p, "not json").is_empty());
