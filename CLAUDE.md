@@ -83,7 +83,7 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 
 ## AI and accounts
 
-- Each turn runs `claude -p --output-format stream-json --verbose --model <alias> --permission-mode plan` in the project folder, prompt on stdin, `--resume <session_id>` per thread. Read-only: no edits yet. Failures come back as an assistant message, not an error.
+- Each turn runs `claude -p --output-format stream-json --verbose --model <alias> --permission-mode plan` in the thread's folder (project or worktree), prompt on stdin, `--resume <session_id>` per thread. Read-only: no edits yet. Failures come back as an assistant message, not an error.
 - `claude` is found in known install paths, then via a login shell (apps opened from Finder lack the shell PATH). Status comes from `claude auth status`. Models are a static alias list in `services::claude`.
 - The model is per thread (`Thread.model`); new threads start with `ui.lastModel`. Recents live in `tiny-coder:ui`.
 - GitHub sign-in is the OAuth Device Flow (`services::github`). The client ID comes from `TINY_CODER_GITHUB_CLIENT_ID` (runtime or build time); without it the button is disabled. The token lives in the macOS Keychain, never in `profile.json` or the webview.
