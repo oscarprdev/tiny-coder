@@ -459,10 +459,16 @@ kbd {
 .thread-row {
   padding-left: calc(35px + var(--depth, 0) * 16px);
 }
-/* The folder's branch, next to the title. It gives way first when the row is tight. */
+/* Title and branch are capped so the hover actions always have room; both ellipsize, the branch first. */
+.thread-row .row-label {
+  flex: 0 1 auto;
+  max-width: 120px;
+}
+/* The folder's branch, next to the title. */
 .row-branch {
-  flex: 0 10 auto;
+  flex: 0 3 auto;
   min-width: 0;
+  max-width: 64px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -487,6 +493,7 @@ kbd {
 }
 
 .row-actions {
+  flex: none;
   margin-left: auto;
   display: flex;
   align-items: center;
