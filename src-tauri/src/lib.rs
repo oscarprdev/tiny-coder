@@ -11,7 +11,7 @@ use tauri::{Manager, RunEvent};
 use services::agent::{Agent, OfflineAgent};
 use services::terminal::TerminalManager;
 use services::workspace::WorkspaceStore;
-use state::WorkspaceState;
+use state::{WorkspaceState, WorktreesDir};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -28,6 +28,8 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let store = WorkspaceStore::load(data_dir.join("workspace.json"))?;
             app.manage(WorkspaceState(Mutex::new(store)));
+            let home = app.path().home_dir()?;
+            app.manage(WorktreesDir(home.join(".tiny-coder").join("worktrees")));
             app.manage(TerminalManager::default());
             // Swap in the Claude Code provider here once it exists.
             app.manage(Agent::new(Box::new(OfflineAgent)));
@@ -39,6 +41,8 @@ pub fn run() {
             commands::workspace::open_project,
             commands::workspace::remove_project,
             commands::workspace::create_thread,
+            commands::workspace::create_worktree,
+            commands::workspace::remove_worktree,
             commands::workspace::rename_thread,
             commands::workspace::set_thread_status,
             commands::workspace::delete_thread,

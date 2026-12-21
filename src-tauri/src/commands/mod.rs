@@ -1,5 +1,16 @@
+use crate::error::{AppError, AppResult};
+
 pub mod files;
 pub mod git;
 pub mod search;
 pub mod terminal;
 pub mod workspace;
+
+/// Runs blocking git or filesystem work off the async runtime threads.
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(AppError::internal)?
+}

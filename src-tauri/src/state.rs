@@ -4,7 +4,10 @@ use std::sync::{Mutex, MutexGuard};
 use crate::error::{AppError, AppResult};
 use crate::services::workspace::WorkspaceStore;
 
-/// Projects and threads. Keep critical sections short: copy out, then do slow work.
+/// Where worktrees are checked out: `~/.tiny-coder/worktrees`. Created on first use.
+pub struct WorktreesDir(pub PathBuf);
+
+/// Projects, worktrees and threads. Keep critical sections short: copy out, then do slow work.
 pub struct WorkspaceState(pub Mutex<WorkspaceStore>);
 
 impl WorkspaceState {

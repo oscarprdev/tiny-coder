@@ -1,18 +1,10 @@
 use tauri::State;
 
-use crate::error::{AppError, AppResult};
+use super::blocking;
+use crate::error::AppResult;
 use crate::models::{FileDiff, GitOverview};
 use crate::services::git;
 use crate::state::WorkspaceState;
-
-/// Runs blocking git work off the async runtime threads.
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> AppResult<T> + Send + 'static,
-) -> AppResult<T> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(AppError::internal)?
-}
 
 #[tauri::command]
 pub async fn git_overview(
