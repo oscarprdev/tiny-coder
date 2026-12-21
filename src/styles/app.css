@@ -949,6 +949,12 @@ kbd {
 }
 
 /* A highlight sweeping across muted text while the agent has nothing to show yet. */
+.thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
 .shimmer {
   color: transparent;
   background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%, var(--text-3) 100%);
