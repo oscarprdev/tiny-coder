@@ -34,6 +34,8 @@
   --amber: #d29922;
   /* A thread whose agent finished. */
   --done: #59d499;
+  /* A thread with unsent text in its composer. */
+  --draft: #ff6363;
   --add-ln: #8ddb9d;
   --del-ln: #f3a19c;
   --mark: #79c0ff;
@@ -120,6 +122,7 @@
   --red-text: #b3261e;
   --amber: #9a6700;
   --done: #2fa070;
+  --draft: #e5484d;
   --add-ln: #316951;
   --del-ln: #9f3329;
   --mark: #0a69c7;
@@ -641,6 +644,14 @@ kbd {
   white-space: nowrap;
   color: var(--text-3);
   font-size: 11.5px;
+}
+.thread-row.has-draft .row-label,
+.row-draft {
+  color: var(--draft);
+}
+/* The draft text takes the room the branch tag has. */
+.row-branch.row-draft {
+  max-width: 96px;
 }
 .row-input {
   flex: 1;

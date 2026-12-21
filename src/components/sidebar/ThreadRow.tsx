@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Check, Ellipsis, Pencil, Trash2 } from "lucide-react";
 import type { ThreadSummary } from "../../lib/types";
+import { useComposerDrafts } from "../../store/composerDrafts";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
@@ -19,6 +20,8 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
   const isActive = useWorkspace((s) => s.activeThreadId === thread.id);
   const sending = useWorkspace((s) => s.sending[thread.id] ?? false);
   const finished = useWorkspace((s) => s.finished[thread.id] ?? false);
+  // Text typed in this thread's composer and not sent, while another thread is open.
+  const draft = useComposerDrafts((s) => (isActive ? "" : (s.text[thread.id] ?? "").trim()));
   const selectThread = useWorkspace((s) => s.selectThread);
   const renameThread = useWorkspace((s) => s.renameThread);
   const deleteThread = useWorkspace((s) => s.deleteThread);
@@ -41,7 +44,7 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
   return (
     <>
       <div
-        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}`}
+        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}${draft ? " has-draft" : ""}`}
         style={depthStyle(depth)}
         onClick={() => void selectThread(thread.id)}
         onDoubleClick={() => setEditing(true)}
@@ -63,8 +66,12 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
           />
         ) : (
           <>
-            <span className="row-label">{thread.title}</span>
-            {branch ? <span className="row-branch">{branch}</span> : null}
+            <span className="row-label">{draft ? `Draft: ${thread.title}` : thread.title}</span>
+            {draft ? (
+              <span className="row-branch row-draft">{draft}</span>
+            ) : branch ? (
+              <span className="row-branch">{branch}</span>
+            ) : null}
           </>
         )}
         {/* Where the actions appear on hover: a spinner while the agent works, a tick once it is done. */}
