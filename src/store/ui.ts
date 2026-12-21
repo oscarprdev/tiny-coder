@@ -52,6 +52,8 @@ interface UiState {
   toggleShowDone: () => void;
   setSearch: (search: string | null) => void;
   addTerminal: (projectId: string) => void;
+  /** Opens a shell for the folder only when it has none. */
+  ensureTerminal: (projectId: string) => void;
   closeTerminal: (key: string) => void;
   selectTerminal: (projectId: string, key: string) => void;
   selectFile: (projectId: string, path: string | null, line?: number) => void;
@@ -117,6 +119,9 @@ export const useUi = create<UiState>()(
           panelOpen: true,
           panelTab: "terminal",
         }));
+      },
+      ensureTerminal: (projectId) => {
+        if (!get().terminals.some((t) => t.projectId === projectId)) get().addTerminal(projectId);
       },
       closeTerminal: (key) =>
         set((s) => {

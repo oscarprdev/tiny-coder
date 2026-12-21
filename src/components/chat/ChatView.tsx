@@ -5,6 +5,7 @@ import { useUi } from "../../store/ui";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Composer } from "./Composer";
+import { Markdown } from "./Markdown";
 import { Overview } from "./Overview";
 
 const EMPTY: Message[] = [];
@@ -18,6 +19,7 @@ export function ChatView() {
   const messages = useWorkspace((s) => (thread ? (s.messages[thread.id] ?? EMPTY) : EMPTY));
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const draft = useWorkspace((s) => (thread ? (s.drafts[thread.id] ?? "") : ""));
+  const activeBranch = useWorkspace((s) => s.activeBranch);
   const openProject = useWorkspace((s) => s.openProject);
   const createThread = useWorkspace((s) => s.createThread);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -101,7 +103,7 @@ export function ChatView() {
               />
             ) : !thread ? (
               <EmptyState
-                title={root ? `New thread in ${root.name}` : "Pick a project"}
+                title={root ? (activeBranch ? `New thread on ${activeBranch}` : `New thread in ${root.name}`) : "Pick a project"}
                 body="Describe what to build or fix."
                 action={project ? "New Thread" : undefined}
                 hint="⌘N"
@@ -116,7 +118,9 @@ export function ChatView() {
                 ))}
                 {sending &&
                   (draft ? (
-                    <div className="message message-assistant">{draft}</div>
+                    <div className="message message-assistant">
+                      <Markdown text={draft} />
+                    </div>
                   ) : (
                     <div className="message message-activity" role="status">
                       <span className="shimmer">Thinking…</span>
@@ -145,7 +149,11 @@ function MessageItem({ message }: { message: Message }) {
       </div>
     );
   }
-  return <div className={`message message-${message.role}`}>{message.text}</div>;
+  return (
+    <div className={`message message-${message.role}`}>
+      {message.role === "assistant" ? <Markdown text={message.text} /> : message.text}
+    </div>
+  );
 }
 
 interface EmptyStateProps {

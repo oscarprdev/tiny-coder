@@ -16,17 +16,17 @@ export function TerminalView({ visible }: { visible: boolean }) {
   const project = useActiveRoot();
   const terminals = useUi((s) => s.terminals);
   const activeKey = useUi((s) => (project ? s.activeTerminal[project.id] : undefined));
-  const addTerminal = useUi((s) => s.addTerminal);
+  const ensureTerminal = useUi((s) => s.ensureTerminal);
   const closeTerminal = useUi((s) => s.closeTerminal);
   const selectTerminal = useUi((s) => s.selectTerminal);
 
   const mine = project ? terminals.filter((t) => t.projectId === project.id) : [];
   const active = mine.find((t) => t.key === activeKey) ?? mine[mine.length - 1];
 
-  // The first visit to the tab opens a shell for the project.
+  // Showing the tab reuses the project's shell and only opens one when it has none.
   useEffect(() => {
-    if (visible && project && mine.length === 0) addTerminal(project.id);
-  }, [visible, project, mine.length, addTerminal]);
+    if (visible && project) ensureTerminal(project.id);
+  }, [visible, project, mine.length, ensureTerminal]);
 
   return (
     <div className="terminals">
@@ -94,12 +94,14 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
-  const idRef = useRef<number | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     let disposed = false;
+    // This run's shell. Local, so a shell that was closed by an earlier run (StrictMode
+    // mounts twice) cannot clear the id of the live one when its exit arrives late.
+    let shellId: number | null = null;
 
     const term = new Terminal({
       fontFamily: '"SF Mono", ui-monospace, Menlo, monospace',
@@ -123,15 +125,15 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
       if (msg instanceof ArrayBuffer) term.write(new Uint8Array(msg));
       else if (Array.isArray(msg)) term.write(Uint8Array.from(msg));
       else if (msg && typeof msg === "object" && "exit" in msg) {
+        if (disposed) return;
         term.write("\r\n\x1b[2m[Process exited]\x1b[0m\r\n");
-        idRef.current = null;
+        shellId = null;
       }
     };
 
     const input = term.onData((data) => {
-      const id = idRef.current;
-      if (id === null) return;
-      api.terminalWrite(id, data).catch(() => {});
+      if (shellId === null) return;
+      api.terminalWrite(shellId, data).catch(() => {});
       // A command may have changed files; refresh the diff once things settle.
       if (data.includes("\r")) scheduleGitRefresh(tab.projectId, 1500);
     });
@@ -140,7 +142,7 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
       .terminalOpen(tab.projectId, term.cols, term.rows, output)
       .then((id) => {
         if (disposed) void api.terminalClose(id);
-        else idRef.current = id;
+        else shellId = id;
       })
       .catch((e) => {
         term.write(`\x1b[31mCouldn't start a shell.\x1b[0m\r\n`);
@@ -153,8 +155,7 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
       fit.fit();
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
-        const id = idRef.current;
-        if (id !== null) api.terminalResize(id, term.cols, term.rows).catch(() => {});
+        if (shellId !== null) api.terminalResize(shellId, term.cols, term.rows).catch(() => {});
       }, 60);
     });
     observer.observe(host);
@@ -164,9 +165,8 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
       observer.disconnect();
       window.clearTimeout(resizeTimer);
       input.dispose();
-      const id = idRef.current;
-      idRef.current = null;
-      if (id !== null) void api.terminalClose(id);
+      if (shellId !== null) void api.terminalClose(shellId);
+      shellId = null;
       term.dispose();
       termRef.current = null;
       fitRef.current = null;

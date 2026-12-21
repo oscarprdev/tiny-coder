@@ -104,7 +104,16 @@ export function languageFor(path: string): string | null {
  * highlighter errors all fall back to escaped plain text.
  */
 export function highlightToHtml(code: string, path: string): string {
-  const language = languageFor(path);
+  return highlightLanguage(code, languageFor(path));
+}
+
+/** Same as `highlightToHtml`, for a code fence tag such as `rust`, `ts` or `bash`. */
+export function highlightTagToHtml(code: string, tag: string): string {
+  const name = tag.toLowerCase();
+  return highlightLanguage(code, BY_EXTENSION[name] ?? name);
+}
+
+function highlightLanguage(code: string, language: string | null): string {
   if (!language || code.length > MAX_HIGHLIGHT_CHARS || !hljs.getLanguage(language)) {
     return escapeHtml(code);
   }

@@ -12,11 +12,15 @@ export function ChangesView({ project }: { project: Root }) {
   const [viewed, setViewed] = useState<Record<string, boolean>>({});
 
   const firstLoad = git.loading && !git.loadedAt;
+  // Changes are measured against the default branch, so a thread branch shows all its work.
+  const base = git.overview?.defaultBranch ?? null;
+  const vsBase = base !== null && git.overview?.branch !== base ? base : null;
 
   return (
     <div className="changes">
       <div className="changes-bar">
         <BranchMenu projectId={project.id} git={git} />
+        {vsBase && <span className="text-3">vs {vsBase}</span>}
         <div className="flex-1" />
         {git.additions + git.deletions > 0 && (
           <span className="stat">
@@ -46,7 +50,7 @@ export function ChangesView({ project }: { project: Root }) {
         ) : git.files.length === 0 ? (
           <div className="panel-empty">
             <GitCompareArrows size={20} />
-            <span>No changes on {git.overview?.branch ?? "this branch"}.</span>
+            <span>{vsBase ? `Nothing changed vs ${vsBase}.` : `No changes on ${git.overview?.branch ?? "this branch"}.`}</span>
           </div>
         ) : (
           git.files.map((file) => {
