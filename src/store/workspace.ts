@@ -59,6 +59,9 @@ function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
 /** Key of a branch group in `expanded`. */
 export const branchKey = (rootId: string, branch: string) => `${rootId}:${branch}`;
 
+/** Creating a thread can wait on a git fetch; a second click must not start another branch. */
+let creatingThread = false;
+
 /** Tells the user right after adding a folder that git features need a repository. */
 async function warnIfNotRepo(rootId: string) {
   await useGit.getState().refresh(rootId);
@@ -235,6 +238,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (!projectId) return null;
     const worktreeId = target ? (target.worktreeId ?? null) : state.activeWorktreeId;
     const rootId = worktreeId ?? projectId;
+    if (creatingThread) return null;
+    creatingThread = true;
     try {
       const thread = await api.createThread(projectId, worktreeId, target?.branch ?? null);
       // A fresh branch moves HEAD; read it before the chat compares branches.
@@ -257,6 +262,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     } catch (e) {
       reportError(e);
       return null;
+    } finally {
+      creatingThread = false;
     }
   },
 
