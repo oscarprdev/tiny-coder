@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
-import type { AttachmentInfo, CodeSelection, Message, Project, Root, ThreadStatus, ThreadSummary, Worktree } from "../lib/types";
+import type { AttachmentInfo, CodeSelection, Message, Project, Root, ThreadSummary, Worktree } from "../lib/types";
 import { useAi } from "./ai";
 import { useGit } from "./git";
 import { reportError, useToasts } from "./toasts";
@@ -43,7 +43,6 @@ interface WorkspaceState {
   /** Opens a thread. Its folder keeps the branch it has checked out. */
   selectThread: (threadId: string) => Promise<void>;
   renameThread: (threadId: string, title: string) => Promise<void>;
-  setThreadStatus: (threadId: string, status: ThreadStatus) => Promise<void>;
   deleteThread: (threadId: string) => Promise<void>;
   setThreadModel: (threadId: string, model: string) => Promise<void>;
   setThreadEffort: (threadId: string, effort: string) => Promise<void>;
@@ -316,15 +315,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   renameThread: async (threadId, title) => {
     try {
       const thread = await api.renameThread(threadId, title);
-      set((s) => ({ threads: upsertThread(s.threads, thread) }));
-    } catch (e) {
-      reportError(e);
-    }
-  },
-
-  setThreadStatus: async (threadId, status) => {
-    try {
-      const thread = await api.setThreadStatus(threadId, status);
       set((s) => ({ threads: upsertThread(s.threads, thread) }));
     } catch (e) {
       reportError(e);

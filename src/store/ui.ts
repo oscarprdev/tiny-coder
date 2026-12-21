@@ -26,7 +26,6 @@ interface UiState {
   panelWidth: number;
   panelTab: PanelTab;
   overviewOpen: boolean;
-  showDone: boolean;
   search: string | null;
   /** Open terminals across projects; only the active project's are shown. */
   terminals: TerminalTab[];
@@ -64,7 +63,6 @@ interface UiState {
   /** Opens the side panel on Changes, on the uncommitted files, with this file's diff expanded. */
   openDiff: (projectId: string, path: string) => void;
   toggleOverview: () => void;
-  toggleShowDone: () => void;
   setSearch: (search: string | null) => void;
   addTerminal: (projectId: string) => void;
   /** Opens a shell for the folder only when it has none. */
@@ -101,7 +99,6 @@ export const useUi = create<UiState>()(
       panelWidth: 560,
       panelTab: "changes",
       overviewOpen: true,
-      showDone: false,
       search: null,
       terminals: [],
       activeTerminal: {},
@@ -135,7 +132,6 @@ export const useUi = create<UiState>()(
         set({ panelOpen: true, panelTab: "changes", changesScope: "uncommitted", diffFocus: { projectId, path, seq: diffSeq } });
       },
       toggleOverview: () => set((s) => ({ overviewOpen: !s.overviewOpen })),
-      toggleShowDone: () => set((s) => ({ showDone: !s.showDone })),
       setSearch: (search) => set({ search }),
 
       addTerminal: (projectId) => {
@@ -216,14 +212,13 @@ export const useUi = create<UiState>()(
     }),
     {
       name: "tiny-coder:ui",
-      version: 2,
+      version: 3,
       // Terminals are live processes and the side panel starts closed; never restore them.
       partialize: (s) => ({
         sidebarOpen: s.sidebarOpen,
         panelWidth: s.panelWidth,
         panelTab: s.panelTab,
         overviewOpen: s.overviewOpen,
-        showDone: s.showDone,
         recentFiles: s.recentFiles,
         filesTreeOpen: s.filesTreeOpen,
         recentModels: s.recentModels,
@@ -231,7 +226,7 @@ export const useUi = create<UiState>()(
         lastEffort: s.lastEffort,
       }),
       migrate: (persisted) => {
-        const { panelOpen: _open, panelExpanded: _expanded, ...rest } = (persisted ?? {}) as Record<string, unknown>;
+        const { panelOpen: _open, panelExpanded: _expanded, showDone: _showDone, ...rest } = (persisted ?? {}) as Record<string, unknown>;
         return rest as unknown as UiState;
       },
     },

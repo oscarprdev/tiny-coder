@@ -67,7 +67,6 @@ pub fn run() {
             commands::workspace::rename_branch,
             commands::workspace::delete_branch,
             commands::workspace::rename_thread,
-            commands::workspace::set_thread_status,
             commands::workspace::delete_thread,
             commands::workspace::get_thread_messages,
             commands::workspace::set_thread_model,

@@ -639,9 +639,6 @@ kbd {
   color: var(--text-3);
   font-size: 11.5px;
 }
-.thread-row.is-done .row-label {
-  color: var(--text-2);
-}
 .row-input {
   flex: 1;
   min-width: 0;
@@ -747,27 +744,6 @@ kbd {
   color: var(--text-2);
   font-size: 11px;
   font-weight: 500;
-}
-.sidebar-footer-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--radius);
-  color: var(--text-2);
-  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
-}
-.sidebar-footer-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.sidebar-footer-btn.is-active {
-  background: var(--bg-active);
-  color: var(--text);
-}
-.sidebar-footer-btn .count {
-  color: var(--text-3);
 }
 
 /* ---------- Chat ---------- */

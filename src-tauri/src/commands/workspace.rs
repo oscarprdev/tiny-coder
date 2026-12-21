@@ -9,7 +9,7 @@ use tauri_plugin_dialog::DialogExt;
 use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AttachmentInfo, Message, MessageRole, Project, Provider, ThreadStatus, ThreadSummary,
+    AttachmentInfo, Message, MessageRole, Project, Provider, ThreadSummary,
     TurnEvent, Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentRequest};
@@ -167,15 +167,6 @@ pub async fn rename_thread(
     workspace: State<'_, WorkspaceState>,
 ) -> AppResult<ThreadSummary> {
     workspace.lock()?.rename_thread(&thread_id, &title)
-}
-
-#[tauri::command]
-pub async fn set_thread_status(
-    thread_id: String,
-    status: ThreadStatus,
-    workspace: State<'_, WorkspaceState>,
-) -> AppResult<ThreadSummary> {
-    workspace.lock()?.set_thread_status(&thread_id, status)
 }
 
 #[tauri::command]

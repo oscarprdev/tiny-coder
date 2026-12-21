@@ -38,10 +38,7 @@ export function Sidebar() {
   const openProjectKey = useShortcutLabel("openProject");
   const search = useUi((s) => s.search);
   const setSearch = useUi((s) => s.setSearch);
-  const showDone = useUi((s) => s.showDone);
-  const toggleShowDone = useUi((s) => s.toggleShowDone);
 
-  const doneCount = threads.filter((t) => t.status === "done").length;
   const query = search?.trim().toLowerCase() ?? "";
 
   // Visible threads per checkout (a worktree id, else the project id), newest first.
@@ -49,7 +46,6 @@ export function Sidebar() {
     const visible = new Map<string, ThreadSummary[]>();
     const projectsWithThreads = new Set<string>();
     for (const t of threads) {
-      if ((t.status === "done") !== showDone) continue;
       if (query && !t.title.toLowerCase().includes(query)) continue;
       const root = t.worktreeId ?? t.projectId;
       visible.set(root, [...(visible.get(root) ?? []), t]);
@@ -57,7 +53,7 @@ export function Sidebar() {
     }
     for (const list of visible.values()) list.sort((a, b) => b.updatedAt - a.updatedAt);
     return { visible, projectsWithThreads };
-  }, [threads, showDone, query]);
+  }, [threads, query]);
 
   const shownProjects = query
     ? projects.filter((p) => p.name.toLowerCase().includes(query) || projectsWithThreads.has(p.id))
@@ -97,7 +93,7 @@ export function Sidebar() {
 
       <HoverList className="sidebar-scroll">
         <div className="sidebar-section-title">
-          <span>{showDone ? "Done" : "Projects"}</span>
+          <span>Projects</span>
           <IconButton label="Open project" shortcut={openProjectKey} size="sm" onClick={() => void openProject()}>
             <FolderPlus size={14} />
           </IconButton>
@@ -115,7 +111,7 @@ export function Sidebar() {
               project={project}
               visible={visible}
               query={query}
-              forceOpen={query.length > 0 || showDone}
+              forceOpen={query.length > 0}
             />
           ))
         )}
@@ -123,15 +119,6 @@ export function Sidebar() {
 
       <div className="sidebar-footer">
         <ProfileRow />
-        <button
-          type="button"
-          className={`sidebar-footer-btn${showDone ? " is-active" : ""}`}
-          onClick={toggleShowDone}
-          aria-pressed={showDone}
-        >
-          <span>Done</span>
-          <span className="count">{doneCount}</span>
-        </button>
       </div>
     </aside>
   );
@@ -175,7 +162,7 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
   const createWorktree = useWorkspace((s) => s.createWorktree);
   const removeProject = useWorkspace((s) => s.removeProject);
   const allWorktrees = useWorkspace((s) => s.worktrees);
-  const activeCount = useWorkspace((s) => s.threads.filter((t) => t.projectId === project.id && t.status === "active").length);
+  const threadCount = useWorkspace((s) => s.threads.filter((t) => t.projectId === project.id).length);
   const noGit = isNotRepo(useGitProject(project.id));
   const menu = useMenuAnchor();
   const [naming, setNaming] = useState(false);
@@ -221,7 +208,7 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
       >
         <ChevronRight size={16} className={`row-icon chevron${open ? " is-open" : ""}`} />
         <span className="row-label">{project.name}</span>
-        {!open && activeCount > 0 ? <span className="row-count">{activeCount}</span> : null}
+        {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
         <div className="row-actions">
           <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
             <Ellipsis size={14} />

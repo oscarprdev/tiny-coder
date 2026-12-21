@@ -39,7 +39,7 @@ src/
   lib/ipc.ts          call(): invoke that always rejects with AppError { kind, message }
   lib/commands.ts     The only file that knows command names
   store/              workspace (projects, threads, messages), git, ui (layout, terminals), toasts
-  components/sidebar  Projects + threads, Done filter, search
+  components/sidebar  Projects + threads, search
   components/chat     ChatView, Composer, Overview ("On <project>" column)
   components/panel    RightPanel tabs: ChangesView/DiffFile/BranchMenu, FilesView, TerminalView
   components/settings ⌘, dialog: Account, Appearance, Shortcuts, then Integrations: GitHub (Git connector), Claude Code and Grok (AI providers)

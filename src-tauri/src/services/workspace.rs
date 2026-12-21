@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Message, MessageRole, Project, Provider, Thread, ThreadStatus, ThreadSummary, Workspace,
+    Message, MessageRole, Project, Provider, Thread, ThreadSummary, Workspace,
     Worktree,
 };
 
@@ -186,7 +186,6 @@ impl WorkspaceStore {
             id: new_id(),
             project_id: project_id.to_string(),
             title: DEFAULT_THREAD_TITLE.to_string(),
-            status: ThreadStatus::Active,
             created_at: now,
             updated_at: now,
             worktree_id: worktree_id.map(str::to_string),
@@ -222,19 +221,6 @@ impl WorkspaceStore {
         let title = clean_title(title)?;
         let thread = self.thread_mut(thread_id)?;
         thread.title = title;
-        thread.updated_at = now_millis();
-        let summary = ThreadSummary::from(&*thread);
-        self.save()?;
-        Ok(summary)
-    }
-
-    pub fn set_thread_status(
-        &mut self,
-        thread_id: &str,
-        status: ThreadStatus,
-    ) -> AppResult<ThreadSummary> {
-        let thread = self.thread_mut(thread_id)?;
-        thread.status = status;
         thread.updated_at = now_millis();
         let summary = ThreadSummary::from(&*thread);
         self.save()?;

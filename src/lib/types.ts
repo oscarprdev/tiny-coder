@@ -19,13 +19,10 @@ export interface Worktree {
 /** Where git, files and terminals run: a project folder or one of its worktrees. Its id works in every command. */
 export type Root = Pick<Project, "id" | "name" | "path">;
 
-export type ThreadStatus = "active" | "done";
-
 export interface ThreadSummary {
   id: string;
   projectId: string;
   title: string;
-  status: ThreadStatus;
   createdAt: number;
   updatedAt: number;
   /** Null when the thread lives in the project folder itself. */

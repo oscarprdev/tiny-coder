@@ -55,7 +55,7 @@ interface WorktreeGroupProps {
 export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[worktree.id] ?? true);
   const isActive = useWorkspace((s) => s.activeWorktreeId === worktree.id && s.activeThreadId === null);
-  const activeCount = useWorkspace((s) => s.threads.filter((t) => t.worktreeId === worktree.id && t.status === "active").length);
+  const threadCount = useWorkspace((s) => s.threads.filter((t) => t.worktreeId === worktree.id).length);
   const selectWorktree = useWorkspace((s) => s.selectWorktree);
   const toggleGroup = useWorkspace((s) => s.toggleGroup);
   const createThread = useWorkspace((s) => s.createThread);
@@ -77,7 +77,7 @@ export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupPro
           title={worktree.path}
         >
           <span className="row-label">{worktree.name}</span>
-          {!open && activeCount > 0 ? <span className="row-count">{activeCount}</span> : null}
+          {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
           <div className="row-actions">
             <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
               <Ellipsis size={14} />

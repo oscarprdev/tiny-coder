@@ -22,7 +22,6 @@ import type {
   PullRequest,
   SendMessageResult,
   TextMatch,
-  ThreadStatus,
   ThreadSummary,
   TurnEvent,
   Workspace,
@@ -55,8 +54,6 @@ export const createThread = (projectId: string, worktreeId: string | null) =>
   call<ThreadSummary>("create_thread", { projectId, worktreeId });
 export const renameThread = (threadId: string, title: string) =>
   call<ThreadSummary>("rename_thread", { threadId, title });
-export const setThreadStatus = (threadId: string, status: ThreadStatus) =>
-  call<ThreadSummary>("set_thread_status", { threadId, status });
 export const deleteThread = (threadId: string) => call<void>("delete_thread", { threadId });
 export const getThreadMessages = (threadId: string) => call<Message[]>("get_thread_messages", { threadId });
 export const setThreadModel = (threadId: string, model: string) =>
