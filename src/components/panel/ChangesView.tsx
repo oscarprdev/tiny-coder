@@ -95,6 +95,7 @@ const SCOPES: { id: ChangesScope; label: string }[] = [
 function ScopeToggle({ scope, onChange }: { scope: ChangesScope; onChange: (scope: ChangesScope) => void }) {
   return (
     <div className="scope-toggle" role="radiogroup" aria-label="Changes to show">
+      <span className="scope-indicator" aria-hidden />
       {SCOPES.map((s) => (
         <button
           key={s.id}

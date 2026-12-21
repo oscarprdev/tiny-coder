@@ -294,11 +294,41 @@ kbd {
 
 /* The sidebar stays mounted and slides behind this clipping slot. */
 .sidebar-slot {
+  position: relative;
   flex: none;
   display: flex;
   width: var(--sidebar-slot);
   overflow: hidden;
   transition: width var(--t-move) var(--ease);
+}
+
+/* The sidebar's right edge is a handle: col-resize tells it can be dragged. */
+.sidebar-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.sidebar-resize::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  right: 0;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.sidebar-resize:hover::after,
+body.is-resizing .sidebar-resize::after {
+  background: var(--border-hover);
+}
+body.is-resizing .sidebar-slot {
+  transition: none;
 }
 
 .traffic-light-space {
@@ -670,16 +700,14 @@ body.is-reordering .hover-pill {
 .thread-row {
   padding-left: calc(35px + var(--depth, 0) * 16px);
 }
-/* Title and branch are capped so the hover actions always have room; both ellipsize, the branch first. */
+/* Names take the whole row up to the hover slot; only on overflow do they ellipsize, the branch first. */
 .thread-row .row-label {
   flex: 0 1 auto;
-  max-width: 120px;
 }
 /* A folder's branch (project or worktree), next to its name. */
 .row-branch {
   flex: 0 3 auto;
   min-width: 0;
-  max-width: 64px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1531,9 +1559,10 @@ body.is-reordering .hover-pill {
   background: var(--bg-panel);
   transition: width var(--t-move) var(--ease);
 }
-/* Leaves the chat its minimum width, but never squeezes the panel below its own. */
+/* Leaves the chat its minimum width, but never squeezes the panel below its own. A width rather
+   than a max-width, so going back from expanded animates the whole way instead of jumping first. */
 .panel:not(.is-expanded) {
-  max-width: max(380px, calc(100vw - var(--sidebar-slot) - var(--chat-min-w)));
+  width: min(var(--panel-w, 560px), max(380px, calc(100vw - var(--sidebar-slot) - var(--chat-min-w))));
 }
 /* Everything but the left sidebar. */
 .panel.is-expanded {
@@ -1735,6 +1764,28 @@ body.is-resizing .panel-resize::after {
   background: var(--bg-hover);
   border-radius: 999px;
 }
+/* A pill slides to the chosen button, like the panel's tabs. */
+.scope-toggle {
+  position: relative;
+  isolation: isolate;
+  anchor-scope: --scope;
+}
+.scope-indicator {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  position-anchor: --scope;
+  top: anchor(top);
+  left: anchor(left);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  position-visibility: anchors-valid;
+  border-radius: 999px;
+  background: var(--bg-active);
+  transition:
+    left var(--t-move) var(--ease),
+    width var(--t-move) var(--ease);
+}
 .scope-btn {
   height: 22px;
   padding: 0 10px;
@@ -1747,8 +1798,16 @@ body.is-resizing .panel-resize::after {
   color: var(--text);
 }
 .scope-btn.is-on {
-  background: var(--bg-active);
   color: var(--text);
+  anchor-name: --scope;
+}
+@supports not (anchor-name: --x) {
+  .scope-indicator {
+    display: none;
+  }
+  .scope-btn.is-on {
+    background: var(--bg-active);
+  }
 }
 .branch-btn {
   display: inline-flex;

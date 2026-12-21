@@ -21,6 +21,8 @@ export interface TerminalTab {
 
 interface UiState {
   sidebarOpen: boolean;
+  /** Width of the left sidebar in px; dragged from its right edge. */
+  sidebarWidth: number;
   panelOpen: boolean;
   panelExpanded: boolean;
   panelWidth: number;
@@ -55,6 +57,7 @@ interface UiState {
   composerMinWidth: number | null;
 
   toggleSidebar: () => void;
+  setSidebarWidth: (width: number) => void;
   togglePanel: () => void;
   toggleExpanded: () => void;
   setPanelWidth: (width: number) => void;
@@ -86,6 +89,9 @@ interface UiState {
 let terminalSeq = 0;
 let diffSeq = 0;
 
+export const SIDEBAR_DEFAULT = 280;
+export const SIDEBAR_MIN = 220;
+export const SIDEBAR_MAX = 480;
 export const PANEL_MIN = 380;
 export const PANEL_MAX = 1100;
 const RECENT_MAX = 12;
@@ -94,6 +100,7 @@ export const useUi = create<UiState>()(
   persist(
     (set, get) => ({
       sidebarOpen: true,
+      sidebarWidth: SIDEBAR_DEFAULT,
       panelOpen: false,
       panelExpanded: false,
       panelWidth: 560,
@@ -116,6 +123,7 @@ export const useUi = create<UiState>()(
       composerMinWidth: null,
 
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
+      setSidebarWidth: (width) => set({ sidebarWidth: Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width))) }),
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
       toggleExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded, panelOpen: true })),
       setPanelWidth: (width) => set({ panelWidth: Math.min(PANEL_MAX, Math.max(PANEL_MIN, width)) }),
@@ -216,6 +224,7 @@ export const useUi = create<UiState>()(
       // Terminals are live processes and the side panel starts closed; never restore them.
       partialize: (s) => ({
         sidebarOpen: s.sidebarOpen,
+        sidebarWidth: s.sidebarWidth,
         panelWidth: s.panelWidth,
         panelTab: s.panelTab,
         overviewOpen: s.overviewOpen,
