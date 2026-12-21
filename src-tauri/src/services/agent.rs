@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::error::AppResult;
 use crate::models::{Message, MessageRole, Project, Provider, Thread, TurnEvent};
-use crate::services::claude::{ClaudeCli, TurnConfig, TurnError, TurnOutput};
+use crate::services::claude::{ClaudeCli, Permission, TurnConfig, TurnError, TurnOutput};
 use crate::services::grok::GrokCli;
 use crate::services::workspace::{new_id, now_millis};
 
@@ -26,6 +26,8 @@ pub struct AgentRequest<'a> {
     pub model: &'a str,
     /// Effort level, already validated.
     pub effort: &'a str,
+    /// What Claude may do; Grok ignores it.
+    pub permission: Permission,
     /// Folders outside `cwd` the agent may read (where attached files live).
     pub extra_dirs: &'a [PathBuf],
     /// Set when the user stops the turn.
@@ -110,6 +112,7 @@ impl AgentProvider for ClaudeCodeAgent {
             TurnConfig {
                 model: request.model,
                 effort: request.effort,
+                permission: request.permission,
                 extra_dirs: request.extra_dirs,
                 session_id: request.thread.session_id.as_deref(),
                 cancel: request.cancel,
@@ -150,6 +153,7 @@ impl AgentProvider for GrokAgent {
             TurnConfig {
                 model: request.model,
                 effort: request.effort,
+                permission: request.permission,
                 extra_dirs: request.extra_dirs,
                 session_id: request.thread.session_id.as_deref(),
                 cancel: request.cancel,

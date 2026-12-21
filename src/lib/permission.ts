@@ -1,0 +1,13 @@
+import type { Permission } from "./types";
+
+/** Permission levels, safest first. Mapped to `claude` flags in `services::claude`. */
+export const PERMISSIONS: { id: Permission; name: string }[] = [
+  { id: "readOnly", name: "Read only" },
+  { id: "edit", name: "Edit" },
+  { id: "editShell", name: "Edit + safe shell" },
+  { id: "full", name: "Full access" },
+];
+
+export const DEFAULT_PERMISSION: Permission = "edit";
+
+export const permissionName = (id: string) => PERMISSIONS.find((p) => p.id === id)?.name ?? id;

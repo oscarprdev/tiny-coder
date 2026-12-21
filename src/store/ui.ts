@@ -9,6 +9,8 @@ export type ChangesScope = "branch" | "uncommitted";
 export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "claude" | "grok";
 
 import { DEFAULT_EFFORT } from "../lib/effort";
+import { DEFAULT_PERMISSION } from "../lib/permission";
+import type { Permission } from "../lib/types";
 
 export const DEFAULT_MODEL = "sonnet";
 const RECENT_MODELS_MAX = 3;
@@ -53,6 +55,10 @@ interface UiState {
   lastModel: string;
   /** The last effort level picked or used; new threads start with it. */
   lastEffort: string;
+  /** The last permission level picked or used; new threads start with it. */
+  lastPermission: Permission;
+  /** The user confirmed Full access once; it is not asked again. */
+  fullAccessAck: boolean;
   /** Width of the composer stacked (text on top, controls below), the narrowest it gets, with the chat column's padding. Null while there is no composer. */
   composerMinWidth: number | null;
 
@@ -80,6 +86,8 @@ interface UiState {
   setSettingsSection: (section: SettingsSection) => void;
   touchModel: (model: string) => void;
   touchEffort: (effort: string) => void;
+  touchPermission: (permission: Permission) => void;
+  acknowledgeFullAccess: () => void;
   setComposerMinWidth: (width: number | null) => void;
   forgetFile: (projectId: string, path: string) => void;
   renameFile: (projectId: string, from: string, to: string) => void;
@@ -120,6 +128,8 @@ export const useUi = create<UiState>()(
       recentModels: [DEFAULT_MODEL],
       lastModel: DEFAULT_MODEL,
       lastEffort: DEFAULT_EFFORT,
+      lastPermission: DEFAULT_PERMISSION,
+      fullAccessAck: false,
       composerMinWidth: null,
 
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
@@ -199,6 +209,8 @@ export const useUi = create<UiState>()(
           recentModels: [model, ...s.recentModels.filter((m) => m !== model)].slice(0, RECENT_MODELS_MAX),
         })),
       touchEffort: (effort) => set({ lastEffort: effort }),
+      touchPermission: (permission) => set({ lastPermission: permission }),
+      acknowledgeFullAccess: () => set({ fullAccessAck: true }),
       setComposerMinWidth: (composerMinWidth) => set({ composerMinWidth }),
       forgetFile: (projectId, path) =>
         set((s) => ({
@@ -233,6 +245,8 @@ export const useUi = create<UiState>()(
         recentModels: s.recentModels,
         lastModel: s.lastModel,
         lastEffort: s.lastEffort,
+        lastPermission: s.lastPermission,
+        fullAccessAck: s.fullAccessAck,
       }),
       migrate: (persisted) => {
         const { panelOpen: _open, panelExpanded: _expanded, showDone: _showDone, ...rest } = (persisted ?? {}) as Record<string, unknown>;

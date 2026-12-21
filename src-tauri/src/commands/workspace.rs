@@ -14,7 +14,7 @@ use crate::models::{
 };
 use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{message_suffix, prompt_suffix, AttachmentStore, MAX_FILES};
-use crate::services::claude::{self, is_known_effort};
+use crate::services::claude::{self, is_known_effort, Permission};
 use crate::services::git;
 use crate::services::grok;
 use crate::services::references::{self, ReferenceInput};
@@ -33,6 +33,7 @@ pub struct SendRequest {
     pub text: String,
     pub model: String,
     pub effort: String,
+    pub permission: Permission,
     pub attachment_ids: Vec<String>,
     #[serde(default)]
     pub references: Vec<ReferenceInput>,
@@ -205,6 +206,15 @@ pub async fn set_thread_effort(
     workspace.lock()?.set_thread_effort(&thread_id, &effort)
 }
 
+#[tauri::command]
+pub async fn set_thread_permission(
+    thread_id: String,
+    permission: Permission,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<ThreadSummary> {
+    workspace.lock()?.set_thread_permission(&thread_id, permission)
+}
+
 fn check_effort(effort: &str) -> AppResult<()> {
     if is_known_effort(effort) {
         Ok(())
@@ -277,6 +287,7 @@ pub async fn send_message(
         text,
         model,
         effort,
+        permission,
         attachment_ids,
         references: reference_inputs,
     } = request;
@@ -344,7 +355,7 @@ pub async fn send_message(
     saved.push(user_message.clone());
     workspace
         .lock()?
-        .append_messages(&thread_id, saved.clone(), &model, &effort, None)?;
+        .append_messages(&thread_id, saved.clone(), &model, &effort, permission, None)?;
     // The agent can run for minutes; keep it off the async runtime.
     let provider = agent.for_model(&model);
     let prompt = format!(
@@ -364,6 +375,7 @@ pub async fn send_message(
                 prompt: &prompt,
                 model: &turn_model,
                 effort: &turn_effort,
+                permission,
                 extra_dirs: &extra_dirs,
                 cancel: &turn_cancel,
             },
@@ -382,6 +394,7 @@ pub async fn send_message(
         reply.messages.clone(),
         &model,
         &effort,
+        permission,
         reply.session_id,
     )?;
     let mut messages = saved;

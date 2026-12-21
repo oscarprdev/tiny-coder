@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::services::claude::Permission;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
@@ -93,6 +95,9 @@ pub struct Thread {
     /// Effort level chosen for this thread; `None` until the user picks or sends.
     #[serde(default)]
     pub effort: Option<String>,
+    /// Permission level chosen for this thread; `None` (older threads) runs as `Edit`.
+    #[serde(default)]
+    pub permission: Option<Permission>,
     /// The agent's conversation id, used to resume the thread's context.
     #[serde(default)]
     pub session_id: Option<String>,
@@ -142,6 +147,7 @@ pub struct ThreadSummary {
     pub model: Option<String>,
     pub turn_model: Option<String>,
     pub effort: Option<String>,
+    pub permission: Option<Permission>,
 }
 
 impl From<&Thread> for ThreadSummary {
@@ -157,6 +163,7 @@ impl From<&Thread> for ThreadSummary {
             model: t.model.clone(),
             turn_model: t.turn_model.clone(),
             effort: t.effort.clone(),
+            permission: t.permission,
         }
     }
 }

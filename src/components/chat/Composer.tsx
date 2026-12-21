@@ -13,6 +13,7 @@ import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
+import { PermissionPicker } from "./PermissionPicker";
 import { ReferenceChip } from "./ReferenceChip";
 import { SkillPopover } from "./SkillPopover";
 import { useTooltip } from "../ui/Tooltip";
@@ -302,6 +303,7 @@ export function Composer() {
           <div className="composer-meta">
             <ModelPicker />
             <EffortPicker />
+            <PermissionPicker />
           </div>
           {sending ? (
             <button

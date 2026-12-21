@@ -5,6 +5,7 @@ import type {
   AttachmentInfo,
   CodeSelection,
   ClaudeStatus,
+  Permission,
   GrokLoginResult,
   GrokStatus,
   DeviceFlowInfo,
@@ -63,6 +64,8 @@ export const setThreadModel = (threadId: string, model: string) =>
 export const pickAttachments = (limit: number) => call<AttachmentInfo[]>("pick_attachments", { limit });
 export const setThreadEffort = (threadId: string, effort: string) =>
   call<ThreadSummary>("set_thread_effort", { threadId, effort });
+export const setThreadPermission = (threadId: string, permission: Permission) =>
+  call<ThreadSummary>("set_thread_permission", { threadId, permission });
 /** Stops the thread's running turn; its reply so far is saved with a "Stopped" line. */
 export const stopTurn = (threadId: string) => call<void>("stop_turn", { threadId });
 /** Saves the message, then runs the turn; `onEvent` gets the reply text while it is written. */
@@ -71,6 +74,7 @@ export const sendMessage = (
   text: string,
   model: string,
   effort: string,
+  permission: Permission,
   attachmentIds: string[],
   references: CodeSelection[],
   onEvent: (event: TurnEvent) => void,
@@ -83,6 +87,7 @@ export const sendMessage = (
       text,
       model,
       effort,
+      permission,
       attachmentIds,
       references: references.map(({ path, startLine, endLine, removed, text }) => ({ path, startLine, endLine, removed, text })),
     },

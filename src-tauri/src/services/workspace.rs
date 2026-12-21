@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
+use crate::services::claude::Permission;
 use crate::models::{
     Message, MessageRole, Project, Provider, Thread, ThreadSummary, Workspace,
     Worktree,
@@ -192,6 +193,7 @@ impl WorkspaceStore {
             messages: Vec::new(),
             model: None,
             effort: None,
+            permission: None,
             session_id: None,
             turn_model: None,
         };
@@ -249,6 +251,14 @@ impl WorkspaceStore {
         Ok(summary)
     }
 
+    pub fn set_thread_permission(&mut self, thread_id: &str, permission: Permission) -> AppResult<ThreadSummary> {
+        let thread = self.thread_mut(thread_id)?;
+        thread.permission = Some(permission);
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
     /// Appends messages and, on the first user message, titles the thread after it.
     /// Records the model and effort used and, when the agent returned one, its session id.
     pub fn append_messages(
@@ -257,6 +267,7 @@ impl WorkspaceStore {
         messages: Vec<Message>,
         model: &str,
         effort: &str,
+        permission: Permission,
         session_id: Option<String>,
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
@@ -271,6 +282,7 @@ impl WorkspaceStore {
         thread.model = Some(model.to_string());
         thread.turn_model = Some(model.to_string());
         thread.effort = Some(effort.to_string());
+        thread.permission = Some(permission);
         if session_id.is_some() {
             thread.session_id = session_id;
         }
@@ -325,7 +337,7 @@ mod tests {
         let id = store.create_thread(&project.id, None).expect("thread").id;
         let append = |store: &mut WorkspaceStore, model: &str, session: Option<&str>| {
             store
-                .append_messages(&id, vec![], model, "high", session.map(String::from))
+                .append_messages(&id, vec![], model, "high", Permission::Edit, session.map(String::from))
                 .expect("append");
         };
 

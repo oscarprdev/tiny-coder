@@ -9,6 +9,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+
 use crate::models::{ClaudeStatus, ModelInfo, Provider, ProviderState, TurnEvent};
 
 /// Model aliases the `claude` CLI accepts, with the names the picker shows.
@@ -47,6 +49,53 @@ pub fn is_known_model(id: &str) -> bool {
     MODELS.iter().any(|(known, _)| *known == id)
 }
 
+/// What the agent may do on a turn. Only Claude takes one; Grok has its own flags.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    /// Plans and reads, edits nothing.
+    ReadOnly,
+    /// Edits files, no shell.
+    #[default]
+    Edit,
+    /// Edits files and runs a short list of read-only shell commands.
+    EditShell,
+    /// Everything, no prompts.
+    Full,
+}
+
+/// Shell commands `Permission::EditShell` pre-approves.
+const SAFE_SHELL: &[&str] = &[
+    "Bash(rg:*)",
+    "Bash(fd:*)",
+    "Bash(bat:*)",
+    "Bash(eza:*)",
+    "Bash(git status:*)",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+];
+
+impl Permission {
+    /// The `--permission-mode` value.
+    fn mode(self) -> &'static str {
+        match self {
+            Permission::ReadOnly => "plan",
+            Permission::Edit | Permission::EditShell => "acceptEdits",
+            Permission::Full => "bypassPermissions",
+        }
+    }
+
+    /// The `claude` arguments for this level.
+    fn args(self) -> Vec<&'static str> {
+        let mut args = vec!["--permission-mode", self.mode()];
+        if self == Permission::EditShell {
+            args.push("--allowedTools");
+            args.extend(SAFE_SHELL);
+        }
+        args
+    }
+}
+
 pub fn is_known_effort(level: &str) -> bool {
     EFFORTS.contains(&level)
 }
@@ -74,6 +123,8 @@ pub struct TurnConfig<'a> {
     pub model: &'a str,
     /// Reasoning effort; only Claude takes one.
     pub effort: &'a str,
+    /// What the agent may do; only Claude takes one.
+    pub permission: Permission,
     /// Folders outside the working one the agent may read.
     pub extra_dirs: &'a [PathBuf],
     /// The conversation to resume.
@@ -118,8 +169,8 @@ impl ClaudeCli {
     }
 
     /// Runs one prompt in `cwd` and returns the final answer, reporting the reply
-    /// text to `on_event` as it is written. Claude may edit files in `cwd`; no
-    /// other tool (shell included) is pre-approved, so those calls are denied.
+    /// text to `on_event` as it is written. What Claude may do follows the
+    /// thread's `Permission`; by default it edits files and the shell is denied.
     pub fn run_turn(
         &self,
         cwd: &Path,
@@ -161,9 +212,8 @@ impl ClaudeCli {
             config.model,
             "--effort",
             config.effort,
-            "--permission-mode",
-            "acceptEdits",
         ]);
+        cmd.args(config.permission.args());
         if let Some(id) = config.session_id {
             cmd.args(["--resume", id]);
         }
@@ -411,6 +461,35 @@ pub(crate) fn run_streaming(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn permission_args_per_level() {
+        assert_eq!(Permission::default(), Permission::Edit);
+        assert_eq!(Permission::ReadOnly.args(), ["--permission-mode", "plan"]);
+        assert_eq!(Permission::Edit.args(), ["--permission-mode", "acceptEdits"]);
+        assert_eq!(
+            Permission::EditShell.args(),
+            [
+                "--permission-mode",
+                "acceptEdits",
+                "--allowedTools",
+                "Bash(rg:*)",
+                "Bash(fd:*)",
+                "Bash(bat:*)",
+                "Bash(eza:*)",
+                "Bash(git status:*)",
+                "Bash(git diff:*)",
+                "Bash(git log:*)",
+            ]
+        );
+        assert_eq!(Permission::Full.args(), ["--permission-mode", "bypassPermissions"]);
+    }
+
+    #[test]
+    fn permission_serializes_camel_case() {
+        assert_eq!(serde_json::to_string(&Permission::EditShell).unwrap(), "\"editShell\"");
+        assert_eq!(serde_json::from_str::<Permission>("\"readOnly\"").unwrap(), Permission::ReadOnly);
+    }
 
     #[test]
     fn status_reads_connected_account() {

@@ -71,6 +71,7 @@ pub fn run() {
             commands::workspace::get_thread_messages,
             commands::workspace::set_thread_model,
             commands::workspace::set_thread_effort,
+            commands::workspace::set_thread_permission,
             commands::workspace::pick_attachments,
             commands::workspace::stop_turn,
             commands::workspace::send_message,

@@ -1,5 +1,8 @@
 // Mirrors src-tauri/src/models.rs. Keep both sides in lockstep.
 
+/** What the agent may do on a turn. Claude only. */
+export type Permission = "readOnly" | "edit" | "editShell" | "full";
+
 export interface Project {
   id: string;
   name: string;
@@ -32,6 +35,8 @@ export interface ThreadSummary {
   model: string | null;
   /** Effort level chosen for this thread, if any. */
   effort: string | null;
+  /** Permission level chosen for this thread; missing or null counts as `edit`. */
+  permission?: Permission | null;
   /** The model the last turn ran with; differs from `model` after the picker changed. */
   turnModel: string | null;
 }
