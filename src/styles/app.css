@@ -1043,9 +1043,11 @@ body.is-reordering .hover-pill {
 [aria-expanded="true"] > .fold-chevron {
   transform: rotate(90deg);
 }
-.step-list {
+.step-list,
+.task-rows {
   display: flex;
   flex-direction: column;
+  gap: var(--list-gap);
   padding-top: 4px;
 }
 .step-line {
@@ -1089,6 +1091,65 @@ body.is-reordering .hover-pill {
   flex: none;
   color: var(--red-text);
   font-size: 12px;
+}
+/* How much and how long, at the end of a row. */
+.step-meta {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.step-meta > span + span::before {
+  content: "·";
+  margin: 0 5px;
+}
+/* What a running sub-agent is on, under its row. */
+.step-now {
+  padding: 0 0 6px 26px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.step-report {
+  padding: 2px 0;
+  max-height: 420px;
+  overflow: auto;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.step-about {
+  margin-bottom: 6px;
+  color: var(--text-3);
+  font-family: var(--font);
+}
+/* The agent's checklist. */
+.task-rows {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.task-row.is-inProgress {
+  color: var(--text);
+}
+.task-row.is-completed {
+  color: var(--text-3);
+}
+.task-row.is-completed .step-icon {
+  color: var(--done);
 }
 .step-details {
   display: flex;
@@ -1195,6 +1256,10 @@ body.is-reordering .hover-pill {
 }
 .md > :last-child {
   margin-bottom: 0;
+}
+/* A reply being written is two parts: the finished blocks and the one that grows. */
+.md-stream > .md + .md {
+  margin-top: 0.75em;
 }
 .md p,
 .md ul,
@@ -1441,13 +1506,19 @@ body.is-reordering .hover-pill {
   gap: 8px;
   color: var(--text-2);
 }
+.thinking .elapsed {
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
 .shimmer {
   color: transparent;
   background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%, var(--text-3) 100%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: shimmer 1.8s linear infinite;
+  /* Clipped text repaints on every frame, for as long as a turn runs: 20 a second is plenty. */
+  animation: shimmer 1.8s steps(36) infinite;
 }
 @keyframes shimmer {
   from {

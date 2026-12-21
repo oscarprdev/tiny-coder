@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
-import type { AttachmentInfo, CodeSelection, Message, Permission, Project, Root, ThreadSummary, TurnEvent, Worktree } from "../lib/types";
+import type { AttachmentInfo, CodeSelection, Message, Permission, Project, Root, ThreadSummary, Worktree } from "../lib/types";
 import { useAi } from "./ai";
 import { useGit } from "./git";
+import { beginTurn, endTurn, pushTurnEvent } from "./live";
 import { reportError, useToasts } from "./toasts";
 import { providerOf } from "./skills";
 import { useUi } from "./ui";
@@ -29,10 +30,6 @@ interface WorkspaceState {
   sending: Record<string, boolean>;
   /** A turn ended and the thread has not been opened or sent to since: the sidebar shows a tick. */
   finished: Record<string, boolean>;
-  /** The reply being written, per thread with a turn running. Saved as a message when the turn ends. */
-  drafts: Record<string, string>;
-  /** What the running turn has done so far (text blocks and steps), per thread. Replaced by the saved messages when it ends. */
-  live: Record<string, Message[]>;
 
   load: () => Promise<void>;
   openProject: () => Promise<void>;
@@ -75,42 +72,6 @@ function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
   return exists ? threads.map((t) => (t.id === thread.id ? thread : t)) : [...threads, thread];
 }
 
-/** The turn of a thread is over: it is no longer sending and its draft is gone. */
-function turnEnded(s: WorkspaceState, threadId: string) {
-  const { [threadId]: _draft, ...drafts } = s.drafts;
-  const { [threadId]: _live, ...live } = s.live;
-  return { sending: { ...s.sending, [threadId]: false }, drafts, live };
-}
-
-let liveSeq = 0;
-
-/** A turn event applied to the thread's live messages and draft. */
-function applyEvent(s: WorkspaceState, threadId: string, event: TurnEvent): Partial<WorkspaceState> {
-  const draft = s.drafts[threadId] ?? "";
-  const live = s.live[threadId] ?? [];
-  switch (event.kind) {
-    case "reset":
-      return { drafts: { ...s.drafts, [threadId]: "" } };
-    case "delta":
-      return { drafts: { ...s.drafts, [threadId]: draft ? draft + event.text : event.text.trimStart() } };
-    case "text": {
-      const message: Message = { id: `live-${++liveSeq}`, role: "assistant", text: event.text, createdAt: Date.now(), references: [], attachments: [] };
-      return { drafts: { ...s.drafts, [threadId]: "" }, live: { ...s.live, [threadId]: [...live, message] } };
-    }
-    case "step": {
-      const message: Message = { id: `live-${++liveSeq}`, role: "step", text: "", createdAt: Date.now(), references: [], attachments: [], step: event.step };
-      return { live: { ...s.live, [threadId]: [...live, message] } };
-    }
-    case "stepResult":
-      return {
-        live: {
-          ...s.live,
-          [threadId]: live.map((m) => (m.step?.id === event.id ? { ...m, step: { ...m.step, output: event.output, isError: event.isError, ...(event.durationMs != null && { durationMs: event.durationMs }) } } : m)),
-        },
-      };
-  }
-}
-
 /** State without the given threads and their messages; clears the selection if it was one of them. */
 function withoutThreads(s: WorkspaceState, gone: Set<string>) {
   return {
@@ -147,8 +108,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   messages: {},
   sending: {},
   finished: {},
-  drafts: {},
-  live: {},
 
   load: async () => {
     try {
@@ -461,7 +420,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       sending: { ...s.sending, [threadId]: true },
       finished: { ...s.finished, [threadId]: false },
-      drafts: { ...s.drafts, [threadId]: "" },
       messages: { ...s.messages, [threadId]: [...(s.messages[threadId] ?? []), pending] },
     }));
     let turnDone = () => {};
@@ -472,7 +430,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const summary = await api.summarizeThread(threadId, model, effort, permission, () => {});
       const saved = await api.getThreadMessages(threadId);
       set((s) => ({
-        ...turnEnded(s, threadId),
+        sending: { ...s.sending, [threadId]: false },
         finished: { ...s.finished, [threadId]: true },
         threads: upsertThread(s.threads, summary),
         messages: { ...s.messages, [threadId]: saved },
@@ -481,7 +439,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       reportError(e);
       const saved = await api.getThreadMessages(threadId).catch(() => null);
       set((s) => ({
-        ...turnEnded(s, threadId),
+        sending: { ...s.sending, [threadId]: false },
         messages: { ...s.messages, [threadId]: saved ?? (s.messages[threadId] ?? []).filter((m) => m.id !== pending.id) },
       }));
     } finally {
@@ -534,21 +492,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       sending: { ...s.sending, [id]: true },
       finished: { ...s.finished, [id]: false },
-      drafts: { ...s.drafts, [id]: "" },
       messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...(switched ? [switched] : []), pending] },
     }));
+    beginTurn(id);
     // Resolves once this turn's messages are in the store, for a message that stops it.
     let turnDone = () => {};
     const turn = new Promise<void>((resolve) => (turnDone = resolve));
     inflight.set(id, turn);
     try {
-      const result = await api.sendMessage(id, text, model, effort, permission, attachments.map((a) => a.id), references, (event) => {
-        if (!get().sending[id]) return; // arrived after the turn ended
-        set((s) => applyEvent(s, id, event));
-      });
+      const result = await api.sendMessage(id, text, model, effort, permission, attachments.map((a) => a.id), references, (event) =>
+        pushTurnEvent(id, event),
+      );
       useUi.getState().touchModel(model);
       set((s) => ({
-        ...turnEnded(s, id),
+        sending: { ...s.sending, [id]: false },
         finished: { ...s.finished, [id]: true },
         threads: upsertThread(s.threads, result.thread),
         messages: {
@@ -562,12 +519,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       // The message may have been saved before the failure: the saved thread is the truth.
       const saved = await api.getThreadMessages(id).catch(() => null);
       set((s) => ({
-        ...turnEnded(s, id),
+        sending: { ...s.sending, [id]: false },
         messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => !isPending(m)) },
       }));
       // Saved: it stays in the chat, so the composer must not take the text back.
       return (saved?.length ?? 0) > known;
     } finally {
+      endTurn(id);
       if (inflight.get(id) === turn) inflight.delete(id);
       turnDone();
     }

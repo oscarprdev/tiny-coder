@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import {
   Bot,
   Check,
@@ -13,38 +13,41 @@ import {
   X,
 } from "lucide-react";
 import { splitPath } from "../../lib/path";
-import { formatClock, formatDuration, summarizeSteps, type ChatItem, type WorkBlock } from "../../lib/turns";
+import { formatClock, formatCount, formatDuration, sameNode, summarizeSteps, type StepNode, type TurnItem, type WorkBlock } from "../../lib/turns";
 import type { StepKind, ToolStep } from "../../lib/types";
 import { Collapse } from "../ui/Collapse";
 import { Spinner } from "../ui/Spinner";
 import { CopyButton } from "./CopyButton";
+import { Elapsed } from "./Elapsed";
 import { Markdown } from "./Markdown";
+import { TaskList } from "./TaskList";
 
-type TurnItem = Extract<ChatItem, { kind: "turn" }>;
+/** Shorter steps show no time: it would only be noise. */
+const SLOW_MS = 2000;
 
 /**
- * One turn of the agent: what it did (steps and the texts between them), its answer,
- * and when it finished. Once over, the work folds under "Worked for 57s".
+ * One finished turn of the agent: its work folded under "Worked for 57s", its answer and when it
+ * finished. The turn that is still running is `LiveTurn`.
  */
-export function Turn({ item, after }: { item: TurnItem; after?: ReactNode }) {
+export const Turn = memo(function Turn({ item, after }: { item: TurnItem; after?: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const hasWork = item.work.length > 0;
+  const { blocks, tasks } = item.work;
   return (
     <div className="turn">
-      {hasWork &&
-        (item.live ? (
-          <WorkBlocks blocks={item.work} live />
-        ) : (
-          <div className="work-log">
-            <button type="button" className="fold-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-              <span>{item.durationMs != null ? `Worked for ${formatDuration(item.durationMs)}` : "Worked"}</span>
-              <ChevronRight size={14} className="fold-chevron" />
-            </button>
-            <Collapse open={open}>
-              <WorkBlocks blocks={item.work} live={false} />
-            </Collapse>
-          </div>
-        ))}
+      {(blocks.length > 0 || tasks.length > 0) && (
+        <div className="work-log">
+          <button type="button" className="fold-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            <span>{item.durationMs != null ? `Worked for ${formatDuration(item.durationMs)}` : "Worked"}</span>
+            <ChevronRight size={14} className="fold-chevron" />
+          </button>
+          <Collapse open={open}>
+            <div className="work-blocks">
+              <WorkBlocks blocks={blocks} live={false} />
+              {tasks.length > 0 && <TaskList tasks={tasks} live={false} />}
+            </div>
+          </Collapse>
+        </div>
+      )}
       {item.final && (
         <div className="message message-assistant">
           <Markdown text={item.final.text} />
@@ -59,40 +62,51 @@ export function Turn({ item, after }: { item: TurnItem; after?: ReactNode }) {
       {item.final && <TurnFooter text={item.final.text} time={item.endedAt} />}
     </div>
   );
-}
+});
 
-function WorkBlocks({ blocks, live }: { blocks: WorkBlock[]; live: boolean }) {
+/** The steps and texts of a turn, in order. `live`: the turn is running, so its steps may be too. */
+export const WorkBlocks = memo(function WorkBlocks({ blocks, live }: { blocks: WorkBlock[]; live: boolean }) {
   return (
     <div className="work-blocks">
-      {blocks.map((block) =>
+      {blocks.map((block, i) =>
         block.kind === "text" ? (
           <div key={block.message.id} className="message message-assistant">
             <Markdown text={block.message.text} />
           </div>
         ) : (
-          <StepGroup key={block.id} steps={block.steps.flatMap((m) => (m.step ? [m.step] : []))} live={live} />
+          <StepGroup key={block.id} steps={block.steps} live={live} last={i === blocks.length - 1} />
         ),
       )}
     </div>
   );
-}
+});
 
-/** A run of steps with its title ("Read 4 files and ran a command"); folds shut. */
-function StepGroup({ steps, live }: { steps: ToolStep[]; live: boolean }) {
-  const [open, setOpen] = useState(true);
+/**
+ * A run of steps with its title ("Read 4 files and ran a command"). While the turn runs, a group
+ * folds once the agent has moved on and nothing in it is running; the user's own click wins.
+ */
+function StepGroup({ steps, live, last }: { steps: StepNode[]; live: boolean; last: boolean }) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? (!live || last || steps.some((n) => n.step.output == null));
   return (
     <div className="step-group">
-      <button type="button" className="fold-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button type="button" className="fold-head" aria-expanded={open} onClick={() => setChosen(!open)}>
         <span>{summarizeSteps(steps)}</span>
         <ChevronRight size={14} className="fold-chevron" />
       </button>
       <Collapse open={open}>
-        <div className="step-list">
-          {steps.map((step) => (
-            <StepRow key={step.id} step={step} running={live && step.output == null} />
-          ))}
-        </div>
+        <StepList steps={steps} live={live} />
       </Collapse>
+    </div>
+  );
+}
+
+function StepList({ steps, live }: { steps: StepNode[]; live: boolean }) {
+  return (
+    <div className="step-list">
+      {steps.map((node) => (
+        <StepRow key={node.step.id} node={node} live={live} />
+      ))}
     </div>
   );
 }
@@ -128,7 +142,7 @@ function rowText(step: ToolStep): { verb: string; target: string } {
     case "run":
       return { verb: "Run Command", target: step.target };
     case "search":
-      return { verb: "Search", target: step.target };
+      return { verb: "Search", target: step.detail ? `${step.target} in ${pathLabel(step.detail)}` : step.target };
     case "web":
       return { verb: step.name === "WebSearch" ? "Search Web" : "Fetch", target: step.target };
     case "agent":
@@ -146,7 +160,7 @@ function pathLabel(path: string): string {
 }
 
 /** What opens under a row, if anything. */
-function hasDetails(step: ToolStep): boolean {
+function hasDetails({ step, children }: StepNode): boolean {
   switch (step.kind) {
     case "thought":
       return false;
@@ -155,50 +169,104 @@ function hasDetails(step: ToolStep): boolean {
     case "edit":
     case "write":
       return Boolean(step.oldText || step.newText);
+    case "agent":
+      return children.length > 0 || Boolean(step.output?.trim());
     default:
       return Boolean(step.output?.trim()) && (step.isError || step.kind !== "read");
   }
 }
 
-function StepRow({ step, running }: { step: ToolStep; running: boolean }) {
-  const [open, setOpen] = useState(false);
-  const Icon = ICONS[step.kind];
-  const { verb, target } = rowText(step);
-  const expandable = hasDetails(step);
-  const content = (
-    <>
-      <span className="step-icon">{running ? <Spinner size={14} /> : <Icon size={16} />}</span>
-      <span className="step-verb">{verb}</span>
-      {target && <span className="step-target">{target}</span>}
-      {step.isError && <span className="step-failed">Failed</span>}
-      {expandable && <ChevronRight size={14} className="fold-chevron" />}
-    </>
-  );
+interface StepRowProps {
+  node: StepNode;
+  /** The turn (or the sub-agent) this step belongs to is still running. */
+  live: boolean;
+}
+
+const StepRow = memo(
+  function StepRow({ node, live }: StepRowProps) {
+    const [open, setOpen] = useState(false);
+    const { step, children } = node;
+    const Icon = ICONS[step.kind];
+    const { verb, target } = rowText(step);
+    const expandable = hasDetails(node);
+    const unfinished = step.output == null;
+    const running = live && unfinished;
+    // What a running sub-agent is on, without having to open it.
+    const current = running ? children[children.length - 1] : undefined;
+    const content = (
+      <>
+        <span className="step-icon">{running ? <Spinner size={14} /> : <Icon size={16} />}</span>
+        <span className="step-verb">{verb}</span>
+        {target && <span className="step-target">{target}</span>}
+        {step.isError && <span className="step-failed">Failed</span>}
+        {unfinished && !running && <span className="step-meta">Not finished</span>}
+        <StepMeta node={node} running={running} />
+        {expandable && <ChevronRight size={14} className="fold-chevron" />}
+      </>
+    );
+    return (
+      <div className={`step-row${step.isError ? " is-error" : ""}`}>
+        {expandable ? (
+          <button type="button" className="step-line is-button" aria-expanded={open} title={step.target || undefined} onClick={() => setOpen((v) => !v)}>
+            {content}
+          </button>
+        ) : (
+          <div className="step-line" title={step.target || undefined}>
+            {content}
+          </div>
+        )}
+        {current && !open && <StepNow step={current.step} />}
+        {expandable && (
+          <Collapse open={open}>
+            <StepDetails node={node} live={running} />
+          </Collapse>
+        )}
+      </div>
+    );
+  },
+  (a, b) => a.live === b.live && sameNode(a.node, b.node),
+);
+
+/** The muted end of a row: how much a sub-agent did and how long the step took, or is taking. */
+function StepMeta({ node: { step, startedAt }, running }: { node: StepNode; running: boolean }) {
+  // A thought already says it in its verb.
+  if (step.kind === "thought") return null;
+  const parts: string[] = [];
+  if (step.kind === "agent") {
+    if (step.detail) parts.push(step.detail);
+    if (step.progress) {
+      const { toolUses, tokens } = step.progress;
+      parts.push(`${toolUses} ${toolUses === 1 ? "tool" : "tools"}`, `${formatCount(tokens)} tokens`);
+    }
+  }
+  if (!running && step.durationMs != null && step.durationMs >= SLOW_MS) parts.push(formatDuration(step.durationMs));
+  if (parts.length === 0 && !running) return null;
   return (
-    <div className={`step-row${step.isError ? " is-error" : ""}`}>
-      {expandable ? (
-        <button type="button" className="step-line is-button" aria-expanded={open} title={step.target || undefined} onClick={() => setOpen((v) => !v)}>
-          {content}
-        </button>
-      ) : (
-        <div className="step-line" title={step.target || undefined}>
-          {content}
-        </div>
-      )}
-      {expandable && (
-        <Collapse open={open}>
-          <StepDetails step={step} />
-        </Collapse>
-      )}
+    <span className="step-meta">
+      {parts.map((part) => (
+        <span key={part}>{part}</span>
+      ))}
+      {running && <Elapsed since={startedAt} after={SLOW_MS} />}
+    </span>
+  );
+}
+
+/** The step a sub-agent is on, under its row. */
+function StepNow({ step }: { step: ToolStep }) {
+  const { verb, target } = rowText(step);
+  return (
+    <div className="step-now">
+      {verb} {target}
     </div>
   );
 }
 
-function StepDetails({ step }: { step: ToolStep }) {
+function StepDetails({ node: { step, children }, live }: StepRowProps) {
   if (step.kind === "run") {
     return (
       <div className="step-details">
         <div className="step-card">
+          {step.detail && <div className="step-about">{step.detail}</div>}
           <div className="step-command">
             <span className="step-prompt">$</span>
             <span>{step.target}</span>
@@ -219,6 +287,18 @@ function StepDetails({ step }: { step: ToolStep }) {
       <div className="step-details">
         <StepDiff oldText={step.oldText ?? ""} newText={step.newText ?? ""} />
         {step.isError && step.output?.trim() && <pre className="step-output">{step.output}</pre>}
+      </div>
+    );
+  }
+  if (step.kind === "agent") {
+    return (
+      <div className="step-details">
+        {children.length > 0 && <StepList steps={children} live={live} />}
+        {step.output?.trim() && (
+          <div className="step-report message-assistant">
+            <Markdown text={step.output} />
+          </div>
+        )}
       </div>
     );
   }

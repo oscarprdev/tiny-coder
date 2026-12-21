@@ -77,6 +77,25 @@ export interface ToolStep {
   parentId?: string | null;
   /** A second piece of context: a command's description, a sub-agent's type, where a search looked. */
   detail?: string | null;
+  /** How much a sub-agent has done, updated while it works. */
+  progress?: StepProgress | null;
+  /** The agent's checklist. Set only on the turn's one checklist step, which has no tool call. */
+  tasks?: SubTask[] | null;
+}
+
+/** How much a sub-agent has done so far. */
+export interface StepProgress {
+  toolUses: number;
+  tokens: number;
+}
+
+export type SubTaskStatus = "pending" | "inProgress" | "completed";
+
+/** One line of the agent's checklist. */
+export interface SubTask {
+  id: string;
+  title: string;
+  status: SubTaskStatus;
 }
 
 /** Code sent with a message: a file and a span of lines. */
@@ -130,14 +149,18 @@ export interface SendMessageResult {
 
 /**
  * Live progress of a turn. `reset` drops the text so far (the agent started a new message);
- * `text` is a finished text block, which becomes a message of its own.
+ * `text` is a finished text block, which becomes a message of its own; `tasks` is the whole
+ * checklist each time; `notice` says why nothing is coming right now.
  */
 export type TurnEvent =
   | { kind: "delta"; text: string }
   | { kind: "reset" }
   | { kind: "text"; text: string }
   | { kind: "step"; step: ToolStep }
-  | { kind: "stepResult"; id: string; output: string; isError: boolean; durationMs?: number | null };
+  | { kind: "stepResult"; id: string; output: string; isError: boolean; durationMs?: number | null }
+  | { kind: "stepProgress"; id: string; progress: StepProgress }
+  | { kind: "tasks"; tasks: SubTask[] }
+  | { kind: "notice"; text: string };
 
 // ---------- Links ----------
 
