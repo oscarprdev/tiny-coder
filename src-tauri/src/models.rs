@@ -234,6 +234,15 @@ impl Provider {
     }
 }
 
+/// A skill the agent CLI can run, offered when the composer starts a `/` token.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skill {
+    pub name: String,
+    /// One line, truncated; empty when the skill has none.
+    pub description: String,
+}
+
 /// A model the picker offers. `id` is the alias the agent CLI accepts.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -1280,6 +1280,7 @@ body.is-reordering .hover-pill {
   margin-left: auto;
 }
 .composer {
+  position: relative;
   max-width: 780px;
   min-width: 0;
   margin: 0 auto;
@@ -2497,6 +2498,47 @@ pre code.hljs {
 }
 .chat-menu .menu-label {
   padding: 6px 10px 4px;
+}
+/* The skills list: as wide as the composer (its border box), floating above it. */
+.skill-popover {
+  position: absolute;
+  z-index: 20;
+  left: -1px;
+  right: -1px;
+  bottom: calc(100% + 6px);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 12px 32px var(--shadow),
+    0 2px 6px var(--shadow);
+  animation: menu-in var(--t-fast) var(--ease);
+}
+.skill-list {
+  max-height: 232px;
+  overflow-y: auto;
+}
+.skill-popover .skill-item.is-active {
+  background: var(--bg-active);
+}
+.skill-name {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.skill-empty {
+  padding: 8px 10px;
+  color: var(--text-3);
+  font-size: 13px;
 }
 .menu-item-icon {
   width: 16px;

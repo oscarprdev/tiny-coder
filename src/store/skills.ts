@@ -1,0 +1,63 @@
+import { create } from "zustand";
+import { listSkills } from "../lib/commands";
+import type { Provider, Skill } from "../lib/types";
+import { reportError } from "./toasts";
+
+/** Mirrors `Provider::of_model` in Rust: Grok ids start with `grok:`. */
+export function providerOf(model: string): Provider {
+  return model.startsWith("grok:") ? "grok" : "claude";
+}
+
+const key = (rootId: string, provider: Provider) => `${rootId}:${provider}`;
+
+interface SkillsState {
+  /** The last list read per folder and provider; shown at once while a fresh one loads. */
+  byKey: Record<string, Skill[]>;
+  /** Reads the skills from disk, called when the popover opens (no polling). */
+  load: (rootId: string, model: string) => Promise<void>;
+}
+
+const loading = new Set<string>();
+
+export const useSkills = create<SkillsState>((set) => ({
+  byKey: {},
+  load: async (rootId, model) => {
+    const k = key(rootId, providerOf(model));
+    if (loading.has(k)) return;
+    loading.add(k);
+    try {
+      const skills = await listSkills(rootId, model);
+      set((s) => ({ byKey: { ...s.byKey, [k]: skills } }));
+    } catch (e) {
+      reportError(e);
+    } finally {
+      loading.delete(k);
+    }
+  },
+}));
+
+/** The skills the model's provider offers in a folder; undefined until the first read ends. */
+export function useRootSkills(rootId: string | undefined, model: string): Skill[] | undefined {
+  return useSkills((s) => (rootId ? s.byKey[key(rootId, providerOf(model))] : undefined));
+}
+
+/** The token being typed at the caret: a `/` at the start or after whitespace, up to the caret. */
+export function slashToken(text: string, caret: number): { start: number; query: string } | null {
+  const match = /(^|\s)\/(\S*)$/.exec(text.slice(0, caret));
+  if (!match) return null;
+  return { start: match.index + match[1].length, query: match[2] };
+}
+
+/** Skills whose name contains the query, the ones that start with it first. Case-insensitive. */
+export function filterSkills(skills: Skill[], query: string): Skill[] {
+  const q = query.toLowerCase();
+  if (!q) return skills;
+  const starts: Skill[] = [];
+  const contains: Skill[] = [];
+  for (const skill of skills) {
+    const name = skill.name.toLowerCase();
+    if (name.startsWith(q)) starts.push(skill);
+    else if (name.includes(q)) contains.push(skill);
+  }
+  return [...starts, ...contains];
+}

@@ -110,6 +110,7 @@ pub fn run() {
             commands::files::delete_path,
             commands::search::search_files,
             commands::search::search_text,
+            commands::skills::list_skills,
             commands::terminal::terminal_open,
             commands::terminal::terminal_write,
             commands::terminal::terminal_resize,

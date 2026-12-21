@@ -246,6 +246,14 @@ export interface TextMatch {
   text: string;
 }
 
+// ---------- Skills ----------
+
+export interface Skill {
+  name: string;
+  /** One line; empty when the skill has none. */
+  description: string;
+}
+
 export interface FileContent {
   path: string;
   content: string;

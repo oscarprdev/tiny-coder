@@ -10,6 +10,7 @@ pub mod profile;
 pub mod pulls;
 pub mod references;
 pub mod search;
+pub mod skills;
 pub mod terminal;
 pub mod turns;
 pub mod workspace;

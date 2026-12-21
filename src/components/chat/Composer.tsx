@@ -1,17 +1,20 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
 import type { AttachmentInfo } from "../../lib/types";
 import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
 import { reportError } from "../../store/toasts";
 import { useReferences, useThreadReferences } from "../../store/references";
+import { filterSkills, slashToken, useRootSkills, useSkills } from "../../store/skills";
 import { useUi } from "../../store/ui";
-import { useActiveThread, useWorkspace } from "../../store/workspace";
+import { useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
+import type { Skill } from "../../lib/types";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
 import { ReferenceChip } from "./ReferenceChip";
+import { SkillPopover } from "./SkillPopover";
 import { useTooltip } from "../ui/Tooltip";
 
 const MAX_HEIGHT = 240;
@@ -75,6 +78,60 @@ export function Composer() {
   const formRef = useRef<HTMLFormElement>(null);
   const sendTip = useTooltip(sending ? "Stop" : "Send", sending ? undefined : "↩");
 
+  // Skills: a `/` token at the caret opens the list above the composer.
+  const root = useActiveRoot();
+  const lastModel = useUi((s) => s.lastModel);
+  const model = thread?.model ?? lastModel;
+  const loadSkills = useSkills((s) => s.load);
+  const skills = useRootSkills(root?.id, model);
+  /** The caret in the text; null (the end) until the textarea reports it. */
+  const [caret, setCaret] = useState<number | null>(null);
+  const [focused, setFocused] = useState(false);
+  /** Start of the token Esc closed; the list stays closed until that token is gone. */
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  const [active, setActive] = useState(0);
+  /** Where the caret goes once the text a skill was inserted into is rendered. */
+  const pendingCaret = useRef<number | null>(null);
+  const token = focused ? slashToken(text, Math.min(caret ?? text.length, text.length)) : null;
+  const wantsList = token !== null && token.start !== dismissed;
+  const listOpen = wantsList && skills !== undefined;
+  const matches = listOpen && token && skills ? filterSkills(skills, token.query) : [];
+  const activeIndex = Math.min(active, Math.max(matches.length - 1, 0));
+  // Only keyboard keys the list uses are taken while it has rows; otherwise Enter still sends.
+  const listKeys = listOpen && matches.length > 0;
+
+  // Read the folder when the list opens (the cached one shows meanwhile) and when the folder or provider changes.
+  useEffect(() => {
+    if (wantsList && root) void loadSkills(root.id, model);
+  }, [wantsList, root?.id, model, loadSkills]);
+
+  // Esc only closes the token it was pressed in.
+  useEffect(() => {
+    if (!token) setDismissed(null);
+  }, [token === null]);
+
+  // Another thread has another text: its caret is not known yet.
+  useEffect(() => {
+    setCaret(null);
+  }, [draftKey]);
+
+  const syncCaret = (el: HTMLTextAreaElement) => setCaret(el.selectionStart);
+
+  const insertSkill = (skill: Skill) => {
+    if (!token) return;
+    const pos = Math.min(caret ?? text.length, text.length);
+    const after = text.slice(pos);
+    const gap = /^\s/.test(after) ? "" : " ";
+    const inserted = `/${skill.name}${gap}`;
+    const next = text.slice(0, token.start) + inserted + after;
+    // Past the space that was already there, when there was one.
+    pendingCaret.current = token.start + inserted.length + (gap ? 0 : 1);
+    setText(next);
+    setCaret(pendingCaret.current);
+    setActive(0);
+    ref.current?.focus();
+  };
+
   // One line by default; grow with the content up to a cap, then scroll.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -112,6 +169,14 @@ export function Composer() {
   useLayoutEffect(() => {
     ref.current?.focus();
   }, [thread?.id, focusSeq]);
+
+  // The caret follows an inserted skill once the new text is in the textarea.
+  useLayoutEffect(() => {
+    const pos = pendingCaret.current;
+    if (pos === null) return;
+    pendingCaret.current = null;
+    ref.current?.setSelectionRange(pos, pos);
+  }, [text]);
 
   // A message sent while the agent answers stops that answer first.
   const canSend = text.trim().length > 0;
@@ -154,6 +219,7 @@ export function Composer() {
           void submit();
         }}
       >
+        {listOpen && <SkillPopover skills={matches} active={activeIndex} onActive={setActive} onSelect={insertSkill} />}
         {(references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
             {references.map((r) => (
@@ -178,8 +244,35 @@ export function Composer() {
           rows={1}
           value={text}
           placeholder="Ask anything, @ tools, / commands"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            syncCaret(e.target);
+            setActive(0);
+          }}
+          onSelect={(e) => syncCaret(e.currentTarget)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          aria-expanded={listOpen}
+          aria-haspopup="listbox"
           onKeyDown={(e) => {
+            if (listOpen && token && !e.nativeEvent.isComposing) {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setDismissed(token.start);
+                return;
+              }
+              if (listKeys && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setActive((activeIndex + step + matches.length) % matches.length);
+                return;
+              }
+              if (listKeys && !e.shiftKey && (e.key === "Enter" || e.key === "Tab")) {
+                e.preventDefault();
+                insertSkill(matches[activeIndex]);
+                return;
+              }
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void submit();

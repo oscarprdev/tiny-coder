@@ -21,6 +21,7 @@ import type {
   Project,
   PullRequest,
   SendMessageResult,
+  Skill,
   TextMatch,
   ThreadSummary,
   TurnEvent,
@@ -153,6 +154,10 @@ export const searchFiles = (projectId: string, query: string) =>
   call<FileMatch[]>("search_files", { projectId, query });
 export const searchText = (projectId: string, query: string) =>
   call<TextMatch[]>("search_text", { projectId, query });
+
+// Skills
+/** The skills the provider of `model` offers in a folder (project or worktree id). */
+export const listSkills = (projectId: string, model: string) => call<Skill[]>("list_skills", { projectId, model });
 
 // Terminal
 export type TerminalMessage = ArrayBuffer | number[] | { exit: true };

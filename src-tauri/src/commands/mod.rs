@@ -6,6 +6,7 @@ pub mod git;
 pub mod github;
 pub mod profile;
 pub mod search;
+pub mod skills;
 pub mod terminal;
 pub mod workspace;
 
