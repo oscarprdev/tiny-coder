@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import type { Message } from "../../lib/types";
 import { useUi } from "../../store/ui";
-import { useActiveProject, useActiveThread, useWorkspace } from "../../store/workspace";
+import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Composer } from "./Composer";
 import { Overview } from "./Overview";
@@ -11,6 +11,7 @@ const EMPTY: Message[] = [];
 
 export function ChatView() {
   const project = useActiveProject();
+  const root = useActiveRoot();
   const thread = useActiveThread();
   const projectCount = useWorkspace((s) => s.projects.length);
   const loaded = useWorkspace((s) => s.loaded);
@@ -83,7 +84,7 @@ export function ChatView() {
               />
             ) : !thread ? (
               <EmptyState
-                title={project ? `New thread in ${project.name}` : "Pick a project"}
+                title={root ? `New thread in ${root.name}` : "Pick a project"}
                 body="Describe what to build or fix."
                 action={project ? "New Thread" : undefined}
                 hint="⌘N"
