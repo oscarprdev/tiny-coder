@@ -1,10 +1,11 @@
 import { Fragment, useEffect, type ReactNode } from "react";
-import { GitBranch, UserRound, X } from "lucide-react";
+import { GitBranch, Palette, UserRound, X } from "lucide-react";
 import { type SettingsSection, useUi } from "../../store/ui";
 import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { AccountSection } from "./AccountSection";
+import { AppearanceSection } from "./AppearanceSection";
 import { ClaudeSection } from "./ClaudeSection";
 import { GithubSection } from "./GithubSection";
 
@@ -21,7 +22,12 @@ interface NavGroup {
 }
 
 const NAV: NavGroup[] = [
-  { items: [{ id: "account", label: "Account", icon: <UserRound size={15} /> }] },
+  {
+    items: [
+      { id: "account", label: "Account", icon: <UserRound size={15} /> },
+      { id: "appearance", label: "Appearance", icon: <Palette size={15} /> },
+    ],
+  },
   { heading: { label: "Integrations", level: 1 }, items: [] },
   {
     heading: { label: "Git connector", level: 2 },
@@ -88,6 +94,7 @@ function Dialog({ section }: { section: SettingsSection }) {
           {/* The nav stays put; only the page scrolls. */}
           <div className="settings-body">
             {section === "account" && <AccountSection />}
+            {section === "appearance" && <AppearanceSection />}
             {section === "github" && <GithubSection />}
             {section === "claude" && <ClaudeSection />}
           </div>
