@@ -1159,12 +1159,12 @@ kbd {
 .composer textarea::placeholder {
   color: var(--text-3);
 }
+/* The pickers never shrink or truncate: the layout makes room for their full width. */
 .composer-meta {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
   height: 28px;
   font-size: 13px;
   white-space: nowrap;
@@ -1173,7 +1173,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-width: 0;
+  flex: none;
   font-weight: 500;
 }
 .composer-model svg,
