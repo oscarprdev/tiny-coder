@@ -643,36 +643,34 @@ body.is-resizing .sidebar-slot {
 .tree:not(:empty) {
   padding-top: var(--list-gap);
 }
-/* Tree lines: every thread and worktree has a vertical guide; only a worktree has an elbow. */
-.tree {
-  --guide-x: 18px;
-  --elbow: 11px;
-}
-/* The threads of a worktree hang from their own guide, under its label. */
-.tree .tree {
-  --guide-x: 39px;
-}
+/* Tree lines only tie a project to its worktrees: a guide down from the folder with an elbow into
+   each worktree, and none on the threads. Worktrees come first so the guide has no thread of the
+   project to run past. */
 .tree-item {
   position: relative;
 }
-.project-group .tree > .tree-item::before,
-.project-group > .tree-collapse > .tree-collapse-inner > .tree > .tree-item.is-worktree::after {
+.tree-item.is-worktree::before,
+.tree-item.is-worktree::after {
   content: "";
   position: absolute;
+  left: 18px;
   background: var(--border-strong);
   pointer-events: none;
 }
-.project-group .tree > .tree-item::before {
-  left: var(--guide-x);
-  top: 0;
+.tree-item.is-worktree::before {
+  top: calc(-1 * var(--list-gap));
   bottom: 0;
   width: 1px;
 }
-.project-group > .tree-collapse > .tree-collapse-inner > .tree > .tree-item.is-worktree::after {
-  left: var(--guide-x);
+.tree-item.is-worktree::after {
   top: 17px;
-  width: var(--elbow);
+  width: 11px;
   height: 1px;
+}
+/* The last worktree's guide stops at its own elbow. */
+.tree-item.is-worktree:not(:has(~ .is-worktree))::before {
+  bottom: auto;
+  height: calc(17px + var(--list-gap));
 }
 /* Children slide open and shut; each row fades in a little after the one above it. */
 .tree-collapse {
@@ -714,11 +712,6 @@ body.is-reordering .hover-pill {
   border-radius: var(--radius);
   background: var(--bg-pop);
   box-shadow: 0 6px 18px var(--shadow);
-}
-/* The last child's guide stops at its own elbow. */
-.project-group .tree > .tree-item:not(:has(~ .tree-item))::before {
-  bottom: auto;
-  height: 17px;
 }
 /* A worktree has no icon: its label starts where a thread's does. */
 .worktree-row {
