@@ -1,52 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import hljs from "highlight.js/lib/core";
-import bash from "highlight.js/lib/languages/bash";
-import json from "highlight.js/lib/languages/json";
-import typescript from "highlight.js/lib/languages/typescript";
-import python from "highlight.js/lib/languages/python";
-import rust from "highlight.js/lib/languages/rust";
-import { ChevronRight, Copy, Edit2, FileText, Folder, FolderOpen, RefreshCw, Save, X } from "lucide-react";
+import { ChevronRight, Edit2, FilePlus, FileText, Folder, FolderOpen, FolderPlus, RefreshCw, RotateCcw, Save, X } from "lucide-react";
 import { createFile, createFolder, deletePath, listDir, readFile, renamePath, revealInFinder, writeFile } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
 import type { DirEntry, FileContent, Project } from "../../lib/types";
+import { scheduleGitRefresh } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
-import "highlight.js/styles/atom-one-dark.css";
-
-hljs.registerLanguage("bash", bash);
-hljs.registerLanguage("json", json);
-hljs.registerLanguage("typescript", typescript);
-hljs.registerLanguage("python", python);
-hljs.registerLanguage("rust", rust);
+import { CodeEditor } from "./CodeEditor";
 
 function ancestors(path: string): string[] {
   const parts = path.split("/");
   return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"));
-}
-
-function guessLanguage(path: string): string {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  const map: Record<string, string> = {
-    js: "javascript",
-    ts: "typescript",
-    tsx: "typescript",
-    jsx: "javascript",
-    json: "json",
-    yml: "yaml",
-    yaml: "yaml",
-    py: "python",
-    rs: "rust",
-    sh: "bash",
-    bash: "bash",
-    zsh: "bash",
-    md: "markdown",
-    css: "css",
-    html: "html",
-    xml: "xml",
-  };
-  return map[ext] ?? "plaintext";
 }
 
 export function FilesView({ project }: { project: Project }) {
@@ -100,7 +67,9 @@ export function FilesView({ project }: { project: Project }) {
     try {
       if (type === "file") await createFile(project.id, path);
       else await createFolder(project.id, path);
+      if (parent) setOpen((o) => ({ ...o, [parent]: true }));
       void loadDir(parent);
+      if (type === "file") selectFile(project.id, path);
       useToasts.getState().show(`Created ${type}`);
     } catch (e) {
       reportError(e);
@@ -113,7 +82,9 @@ export function FilesView({ project }: { project: Project }) {
     const newPath = parent ? `${parent}/${newName}` : newName;
     try {
       await renamePath(project.id, oldPath, newPath);
-      selectFile(project.id, newPath);
+      // Keep the open file selected when it, or a folder above it, was renamed.
+      if (selected === oldPath) selectFile(project.id, newPath);
+      else if (selected?.startsWith(`${oldPath}/`)) selectFile(project.id, newPath + selected.slice(oldPath.length));
       void loadDir(parent);
       useToasts.getState().show("Renamed");
     } catch (e) {
@@ -125,7 +96,7 @@ export function FilesView({ project }: { project: Project }) {
     const parent = path.split("/").slice(0, -1).join("/");
     try {
       await deletePath(project.id, path);
-      if (selected === path) selectFile(project.id, null);
+      if (selected === path || selected?.startsWith(`${path}/`)) selectFile(project.id, null);
       void loadDir(parent);
       useToasts.getState().show("Deleted");
     } catch (e) {
@@ -138,9 +109,17 @@ export function FilesView({ project }: { project: Project }) {
       <div className="files-tree">
         <div className="files-tree-head">
           <span className="truncate">{project.name}</span>
-          <IconButton label="Reload files" size="sm" onClick={reload}>
-            <RefreshCw size={13} />
-          </IconButton>
+          <div className="files-tree-actions">
+            <IconButton label="New file" size="sm" onClick={() => setCreateDialog({ parent: "", type: "file", name: "" })}>
+              <FilePlus size={14} />
+            </IconButton>
+            <IconButton label="New folder" size="sm" onClick={() => setCreateDialog({ parent: "", type: "folder", name: "" })}>
+              <FolderPlus size={14} />
+            </IconButton>
+            <IconButton label="Reload files" size="sm" onClick={reload}>
+              <RefreshCw size={13} />
+            </IconButton>
+          </div>
         </div>
         <div className="files-tree-scroll">
           <TreeLevel
@@ -158,7 +137,7 @@ export function FilesView({ project }: { project: Project }) {
           />
         </div>
       </div>
-      <FileViewer projectId={project.id} path={selected} onFileChanged={() => void reload()} />
+      <FileViewer projectId={project.id} path={selected} />
       {createDialog && (
         <CreateDialog
           type={createDialog.type}
@@ -276,6 +255,9 @@ function TreeRow({
   const menu = useMenuAnchor();
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  // New items go inside a folder, or next to a file.
+  const createParent = entry.isDir ? entry.path : entry.path.split("/").slice(0, -1).join("/");
+
   const closeMenu = () => {
     menu.close();
     setConfirmDelete(false);
@@ -306,27 +288,23 @@ function TreeRow({
 
       {menu.anchor && (
         <Menu anchor={menu.anchor} onClose={closeMenu}>
-          {entry.isDir && (
-            <>
-              <MenuItem
-                icon={<FileText size={14} />}
-                label="New file"
-                onSelect={() => {
-                  closeMenu();
-                  onCreateDialog({ parent: entry.path, type: "file", name: "" });
-                }}
-              />
-              <MenuItem
-                icon={<Folder size={14} />}
-                label="New folder"
-                onSelect={() => {
-                  closeMenu();
-                  onCreateDialog({ parent: entry.path, type: "folder", name: "" });
-                }}
-              />
-              <MenuSeparator />
-            </>
-          )}
+          <MenuItem
+            icon={<FilePlus size={14} />}
+            label="New file"
+            onSelect={() => {
+              closeMenu();
+              onCreateDialog({ parent: createParent, type: "file", name: "" });
+            }}
+          />
+          <MenuItem
+            icon={<FolderPlus size={14} />}
+            label="New folder"
+            onSelect={() => {
+              closeMenu();
+              onCreateDialog({ parent: createParent, type: "folder", name: "" });
+            }}
+          />
+          <MenuSeparator />
           <MenuItem
             icon={<Edit2 size={14} />}
             label="Rename"
@@ -357,47 +335,69 @@ function formatSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** Unsaved edits survive switching files; keyed by project and path. */
+const drafts = new Map<string, string>();
+
 interface FileViewerProps {
   projectId: string;
   path: string | null;
-  onFileChanged: () => void;
 }
 
-function FileViewer({ projectId, path, onFileChanged }: FileViewerProps) {
+function FileViewer({ projectId, path }: FileViewerProps) {
   const [file, setFile] = useState<FileContent | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
   const [content, setContent] = useState("");
   const [saving, setSaving] = useState(false);
+  const draftKey = path ? `${projectId}:${path}` : null;
 
   useEffect(() => {
     setFile(null);
     setError(null);
-    setEditing(false);
-    if (!path) return;
+    setContent("");
+    if (!path || !draftKey) return;
     let cancelled = false;
     readFile(projectId, path)
       .then((f) => {
-        if (!cancelled) {
-          setFile(f);
-          setContent(f.content);
-        }
+        if (cancelled) return;
+        setFile(f);
+        setContent(drafts.get(draftKey) ?? f.content);
       })
       .catch((e) => !cancelled && setError(toAppError(e).message));
     return () => {
       cancelled = true;
     };
-  }, [projectId, path]);
+  }, [projectId, path, draftKey]);
+
+  // Saving a truncated or non-UTF-8 file would overwrite it with a damaged copy.
+  const readOnlyReason = !file
+    ? null
+    : file.truncated
+      ? "Only the first 1 MB is loaded, so this file is read-only."
+      : file.content.includes("�")
+        ? "This file isn't valid UTF-8, so it is read-only."
+        : null;
+  const dirty = file !== null && content !== file.content;
+
+  const change = (next: string) => {
+    setContent(next);
+    if (!draftKey || !file) return;
+    if (next === file.content) drafts.delete(draftKey);
+    else drafts.set(draftKey, next);
+  };
+
+  const revert = () => {
+    if (file) change(file.content);
+  };
 
   const save = async () => {
-    if (!path) return;
+    if (!path || !draftKey || !file || !dirty || readOnlyReason || saving) return;
+    const text = content;
     setSaving(true);
     try {
-      await writeFile(projectId, path, content);
-      setEditing(false);
-      setFile((f) => (f ? { ...f, content } : null));
-      useToasts.getState().show("Saved");
-      onFileChanged();
+      await writeFile(projectId, path, text);
+      drafts.delete(draftKey);
+      setFile({ ...file, content: text, size: new TextEncoder().encode(text).length });
+      scheduleGitRefresh(projectId, 400);
     } catch (e) {
       reportError(e);
     } finally {
@@ -414,45 +414,36 @@ function FileViewer({ projectId, path, onFileChanged }: FileViewerProps) {
         <span className="truncate" title={path}>
           {path}
         </span>
+        {dirty && <span className="unsaved-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
         <div className="flex-1" />
-        {file && <span className="text-3">{formatSize(file.size)}</span>}
-        {!file?.binary && editing && (
-          <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={saving}>
-            <Save size={13} />
-            Save
-          </button>
-        )}
-        {!file?.binary && !editing && (
-          <IconButton label="Edit" size="sm" onClick={() => setEditing(true)}>
-            <Edit2 size={13} />
-          </IconButton>
-        )}
-        {editing && (
-          <IconButton label="Cancel" size="sm" onClick={() => setEditing(false)}>
-            <X size={13} />
-          </IconButton>
+        {file && !dirty && <span className="text-3">{formatSize(file.size)}</span>}
+        {dirty && (
+          <>
+            <IconButton label="Discard changes" size="sm" onClick={revert} disabled={saving}>
+              <RotateCcw size={13} />
+            </IconButton>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => void save()} disabled={saving}>
+              <Save size={12} />
+              Save
+              <kbd>⌘S</kbd>
+            </button>
+          </>
         )}
         <IconButton label="Reveal in Finder" size="sm" onClick={() => revealInFinder(projectId, path).catch(reportError)}>
-          <Copy size={13} />
+          <FolderOpen size={13} />
         </IconButton>
       </div>
+      {readOnlyReason && <div className="diff-note">{readOnlyReason}</div>}
       {error ? (
         <div className="panel-empty">{error}</div>
       ) : !file ? (
         <div className="panel-empty">Loading…</div>
       ) : file.binary ? (
         <div className="panel-empty">Binary file not shown</div>
-      ) : editing ? (
-        <textarea className="file-editor" value={content} onChange={(e) => setContent(e.target.value)} />
       ) : (
-        <div className="code-scroll">
-          <pre
-            className="code-highlighted"
-            dangerouslySetInnerHTML={{
-              __html: hljs.highlight(file.content, { language: guessLanguage(path), ignoreIllegals: true }).value,
-            }}
-          />
-        </div>
+        <ErrorBoundary key={path}>
+          <CodeEditor path={path} value={content} readOnly={readOnlyReason !== null} onChange={change} onSave={() => void save()} />
+        </ErrorBoundary>
       )}
     </div>
   );

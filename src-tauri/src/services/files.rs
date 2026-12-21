@@ -127,6 +127,13 @@ pub fn write_file(root: &Path, rel: &str, content: &str) -> AppResult<()> {
     if !parent.exists() {
         return Err(AppError::InvalidInput("Parent folder does not exist".into()));
     }
+    // A symlink inside the project must not lead the write outside of it.
+    if full.exists() {
+        let resolved = full.canonicalize()?;
+        if !resolved.starts_with(&root) || !resolved.is_file() {
+            return Err(AppError::InvalidInput("Path is outside the project".into()));
+        }
+    }
     fs::File::create(&full)?.write_all(content.as_bytes())?;
     Ok(())
 }
@@ -210,7 +217,7 @@ pub fn rename_path(root: &Path, from: &str, to: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Deletes a file or folder (must be empty).
+/// Deletes a file or a folder with everything in it. A symlink is removed, never followed.
 pub fn delete_path(root: &Path, rel: &str) -> AppResult<()> {
     let clean = validate_relative(rel)?;
     if clean.components().count() == 0 {
@@ -221,11 +228,11 @@ pub fn delete_path(root: &Path, rel: &str) -> AppResult<()> {
     if !full.starts_with(&root) {
         return Err(AppError::InvalidInput("Path is outside the project".into()));
     }
-    if !full.exists() {
-        return Err(AppError::NotFound("File or folder not found".into()));
-    }
-    if full.is_dir() {
-        fs::remove_dir(&full)?;
+    let kind = fs::symlink_metadata(&full)
+        .map_err(|_| AppError::NotFound("File or folder not found".into()))?
+        .file_type();
+    if kind.is_dir() {
+        fs::remove_dir_all(&full)?;
     } else {
         fs::remove_file(&full)?;
     }
