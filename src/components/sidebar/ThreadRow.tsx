@@ -40,7 +40,7 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
   return (
     <>
       <div
-        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}`}
+        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}${sending ? " is-working" : ""}`}
         style={depthStyle(depth)}
         onClick={() => void selectThread(thread.id)}
         onDoubleClick={() => setEditing(true)}
