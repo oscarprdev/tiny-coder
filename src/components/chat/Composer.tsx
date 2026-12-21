@@ -18,20 +18,27 @@ const MAX_HEIGHT = 240;
 const ONE_LINE_HEIGHT = 30;
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
-/** Gap between the controls, and the composer's padding and border in one row (see `.composer` in app.css). */
+/** Gap between the controls (see `.composer-bar` in app.css). */
 const ROW_GAP = 8;
+/** The composer's padding and border in one row, and stacked (see `.composer` and `.is-stacked` in app.css). */
 const ROW_PADDING = 8 + 7 + 2;
+const STACKED_PADDING = 16 + 8 + 2;
+/** The stacked controls bar sits this far left of the text's edge. */
+const BAR_OUTSET = 8;
 
 /**
- * Width the composer needs to hold `+`, the pickers and send in a row with the text beside
- * them. The text keeps at least as much room as that row of controls takes.
+ * What the composer needs in each layout, from the measured controls (`+`, the pickers,
+ * send): `stacked` is the controls row alone below the text, the narrowest it gets;
+ * `oneRow` also leaves the text as much room beside them as that row takes.
  */
-function oneRowWidth(form: HTMLElement) {
+function composerWidths(form: HTMLElement) {
   const bar = form.querySelector(".composer-bar");
   const controls = [".icon-btn", ".composer-meta", ".send-btn"].map((s) => bar?.querySelector<HTMLElement>(s)?.offsetWidth ?? 0);
   const controlsRow = controls.reduce((sum, w) => sum + w, 0) + ROW_GAP * (controls.length - 1);
-  const minText = controlsRow;
-  return controlsRow + ROW_GAP + minText + ROW_PADDING;
+  return {
+    stacked: controlsRow - BAR_OUTSET + STACKED_PADDING,
+    oneRow: controlsRow + ROW_GAP + controlsRow + ROW_PADDING,
+  };
 }
 
 /** The space the chat column puts around the composer, left and right. */
@@ -79,10 +86,11 @@ export function Composer() {
     const form = formRef.current;
     if (!form) return;
     const check = () => {
-      const needed = oneRowWidth(form);
-      setNarrow(form.offsetWidth < needed);
-      // The window never goes narrower than this composer (and the sidebar) needs.
-      setComposerMinWidth(Math.ceil(needed + wrapPadding(form)));
+      const widths = composerWidths(form);
+      // Text on the top row as soon as it would not keep its room beside the controls...
+      setNarrow(form.offsetWidth < widths.oneRow);
+      // ...and the window goes no narrower than the stacked composer (and the sidebars) needs.
+      setComposerMinWidth(Math.ceil(widths.stacked + wrapPadding(form)));
     };
     check();
     const observer = new ResizeObserver(check);

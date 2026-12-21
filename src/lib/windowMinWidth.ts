@@ -14,8 +14,8 @@ const sidebarSlotWidth = () => cssPx("--sidebar-w") + cssPx("--sidebar-inset");
 
 /**
  * Keeps the window from getting narrower than the open sidebar, the open overview column
- * (it shares the chat's width with the composer) and what the composer needs to keep its
- * controls and room to write in one row.
+ * (it shares the chat's width with the composer) and the stacked composer, whose text sits
+ * on the top row once there is no room beside the controls.
  */
 export function useWindowMinWidth() {
   const sidebarOpen = useUi((s) => s.sidebarOpen);

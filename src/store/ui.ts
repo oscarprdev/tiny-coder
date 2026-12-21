@@ -52,7 +52,7 @@ interface UiState {
   lastModel: string;
   /** The last effort level picked or used; new threads start with it. */
   lastEffort: string;
-  /** Width the composer needs to keep its controls and room to write in one row, window padding included. Null while there is no composer. */
+  /** Width of the composer stacked (text on top, controls below), the narrowest it gets, with the chat column's padding. Null while there is no composer. */
   composerMinWidth: number | null;
 
   toggleSidebar: () => void;

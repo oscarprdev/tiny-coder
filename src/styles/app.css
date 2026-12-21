@@ -622,7 +622,7 @@ kbd {
   overflow: hidden;
 }
 /*
- * The least the chat is laid out at: the composer's one-row width (measured, set on
+ * The least the chat is laid out at: the stacked composer's width (measured, set on
  * .app) plus the overview column while it is open. The panel never takes it below that.
  */
 .app {
