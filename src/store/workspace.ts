@@ -26,6 +26,8 @@ interface WorkspaceState {
   expanded: Record<string, boolean>;
   messages: Record<string, Message[]>;
   sending: Record<string, boolean>;
+  /** A turn ended and the thread has not been opened or sent to since: the sidebar shows a tick. */
+  finished: Record<string, boolean>;
   /** The reply being written, per thread with a turn running. Saved as a message when the turn ends. */
   drafts: Record<string, string>;
 
@@ -106,6 +108,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   expanded: {},
   messages: {},
   sending: {},
+  finished: {},
   drafts: {},
 
   load: async () => {
@@ -297,11 +300,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   selectThread: async (threadId) => {
     const thread = get().threads.find((t) => t.id === threadId);
     if (!thread) return;
-    set({
+    set((s) => ({
       activeThreadId: threadId,
       activeProjectId: thread.projectId,
       activeWorktreeId: thread.worktreeId,
-    });
+      finished: { ...s.finished, [threadId]: false },
+    }));
     rememberSelection(thread.projectId, thread.worktreeId, threadId);
     if (get().messages[threadId]) return;
     try {
@@ -405,6 +409,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const isPending = (m: Message) => m.id === pending.id || m.id === switched?.id;
     set((s) => ({
       sending: { ...s.sending, [id]: true },
+      finished: { ...s.finished, [id]: false },
       drafts: { ...s.drafts, [id]: "" },
       messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...(switched ? [switched] : []), pending] },
     }));
@@ -424,6 +429,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       useUi.getState().touchModel(model);
       set((s) => ({
         ...turnEnded(s, id),
+        finished: { ...s.finished, [id]: true },
         threads: upsertThread(s.threads, result.thread),
         messages: {
           ...s.messages,

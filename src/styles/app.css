@@ -32,9 +32,8 @@
   --link-hover-bg: #273440;
   --red-text: #ff8a82;
   --amber: #d29922;
-  /* A thread whose agent is working: a light orange with a brighter sweep. */
-  --working: #d9a066;
-  --working-hi: #ffd9a8;
+  /* A thread whose agent finished. */
+  --done: #59d499;
   --add-ln: #8ddb9d;
   --del-ln: #f3a19c;
   --mark: #79c0ff;
@@ -120,8 +119,7 @@
   --link-hover-bg: #dbeafb;
   --red-text: #b3261e;
   --amber: #9a6700;
-  --working: #c98640;
-  --working-hi: #f0a050;
+  --done: #2fa070;
   --add-ln: #316951;
   --del-ln: #9f3329;
   --mark: #0a69c7;
@@ -624,15 +622,6 @@ kbd {
 .worktree-row {
   padding-left: 35px;
 }
-/* The title shimmers in orange while an agent works on the thread. */
-.thread-row.is-working .row-label {
-  color: transparent;
-  background: linear-gradient(90deg, var(--working) 0%, var(--working) 35%, var(--working-hi) 50%, var(--working) 65%, var(--working) 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: shimmer 1.8s linear infinite;
-}
 /* A thread's label lines up with the label of the row it hangs under. */
 .thread-row {
   padding-left: calc(35px + var(--depth, 0) * 16px);
@@ -665,6 +654,19 @@ kbd {
   outline: none;
   -webkit-user-select: text;
   user-select: text;
+}
+
+.row-status {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-2);
+}
+.row-status.is-done {
+  color: var(--done);
+}
+/* The actions take its place on hover. */
+.sidebar-row:hover .row-status {
+  display: none;
 }
 
 .row-actions {
@@ -3133,11 +3135,6 @@ pre code.hljs {
     animation: none;
     background: none;
     color: var(--text-3);
-  }
-  .thread-row.is-working .row-label {
-    animation: none;
-    background: none;
-    color: var(--working);
   }
   *,
   *::before,

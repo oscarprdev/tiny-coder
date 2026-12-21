@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
-import { Ellipsis, Pencil, Trash2 } from "lucide-react";
+import { Check, Ellipsis, Pencil, Trash2 } from "lucide-react";
 import type { ThreadSummary } from "../../lib/types";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
+import { Spinner } from "../ui/Spinner";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { depthStyle } from "./depth";
 
@@ -17,6 +18,7 @@ interface ThreadRowProps {
 export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
   const isActive = useWorkspace((s) => s.activeThreadId === thread.id);
   const sending = useWorkspace((s) => s.sending[thread.id] ?? false);
+  const finished = useWorkspace((s) => s.finished[thread.id] ?? false);
   const selectThread = useWorkspace((s) => s.selectThread);
   const renameThread = useWorkspace((s) => s.renameThread);
   const deleteThread = useWorkspace((s) => s.deleteThread);
@@ -39,7 +41,7 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
   return (
     <>
       <div
-        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}${sending ? " is-working" : ""}`}
+        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}`}
         style={depthStyle(depth)}
         onClick={() => void selectThread(thread.id)}
         onDoubleClick={() => setEditing(true)}
@@ -65,6 +67,9 @@ export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
             {branch ? <span className="row-branch">{branch}</span> : null}
           </>
         )}
+        {/* Where the actions appear on hover: a spinner while the agent works, a tick once it is done. */}
+        {!editing && sending && <Spinner size={13} className="row-status" />}
+        {!editing && !sending && finished && <Check size={14} className="row-status is-done" aria-label="Finished" />}
         {!editing && (
           <div className="row-actions">
             <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
