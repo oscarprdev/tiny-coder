@@ -17,6 +17,7 @@ export function ChatView() {
   const loaded = useWorkspace((s) => s.loaded);
   const messages = useWorkspace((s) => (thread ? (s.messages[thread.id] ?? EMPTY) : EMPTY));
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
+  const draft = useWorkspace((s) => (thread ? (s.drafts[thread.id] ?? "") : ""));
   const openProject = useWorkspace((s) => s.openProject);
   const createThread = useWorkspace((s) => s.createThread);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -27,11 +28,20 @@ export function ChatView() {
   const toggleOverview = useUi((s) => s.toggleOverview);
   const anyWorking = useWorkspace((s) => Object.values(s.sending).some(Boolean));
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** Follow new content only while the user is at the bottom, so reading back up is not interrupted. */
+  const stickRef = useRef(true);
+  const lastRole = messages[messages.length - 1]?.role;
 
   useEffect(() => {
+    stickRef.current = true;
+  }, [thread?.id]);
+  useEffect(() => {
+    if (lastRole === "user") stickRef.current = true;
+  }, [messages.length, lastRole]);
+  useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, thread?.id]);
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+  }, [messages.length, draft, sending, thread?.id]);
 
   return (
     <main className="chat">
@@ -73,7 +83,14 @@ export function ChatView() {
 
       <div className="chat-body">
         <div className="chat-column">
-          <div className="chat-scroll" ref={scrollRef}>
+          <div
+            className="chat-scroll"
+            ref={scrollRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            }}
+          >
             {!loaded ? null : projectCount === 0 ? (
               <EmptyState
                 title="Open a project"
@@ -97,7 +114,14 @@ export function ChatView() {
                 {messages.map((m) => (
                   <MessageItem key={m.id} message={m} />
                 ))}
-                {sending && <div className="message message-activity">Working…</div>}
+                {sending &&
+                  (draft ? (
+                    <div className="message message-assistant">{draft}</div>
+                  ) : (
+                    <div className="message message-activity" role="status">
+                      <span className="shimmer">Thinking…</span>
+                    </div>
+                  ))}
               </div>
             )}
           </div>

@@ -690,6 +690,23 @@ kbd {
 .message-activity {
   color: var(--text-3);
 }
+/* A highlight sweeping across muted text while the agent has nothing to show yet. */
+.shimmer {
+  color: transparent;
+  background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%, var(--text-3) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: shimmer 1.8s linear infinite;
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
 
 .empty-state {
   height: 100%;
@@ -2196,6 +2213,11 @@ button.crumb:hover {
   .spin,
   .spinner-dot {
     animation: none;
+  }
+  .shimmer {
+    animation: none;
+    background: none;
+    color: var(--text-3);
   }
   *,
   *::before,
