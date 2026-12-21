@@ -71,8 +71,12 @@ export interface ToolStep {
   /** What it returned, clipped; unset while it runs. */
   output?: string | null;
   isError: boolean;
-  /** How long a thought took. */
+  /** How long it took. */
   durationMs?: number | null;
+  /** The sub-agent call this step ran in (the id of its `agent` step); unset on the main thread. */
+  parentId?: string | null;
+  /** A second piece of context: a command's description, a sub-agent's type, where a search looked. */
+  detail?: string | null;
 }
 
 /** Code sent with a message: a file and a span of lines. */
@@ -133,7 +137,7 @@ export type TurnEvent =
   | { kind: "reset" }
   | { kind: "text"; text: string }
   | { kind: "step"; step: ToolStep }
-  | { kind: "stepResult"; id: string; output: string; isError: boolean };
+  | { kind: "stepResult"; id: string; output: string; isError: boolean; durationMs?: number | null };
 
 // ---------- Links ----------
 

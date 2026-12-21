@@ -105,7 +105,7 @@ function applyEvent(s: WorkspaceState, threadId: string, event: TurnEvent): Part
       return {
         live: {
           ...s.live,
-          [threadId]: live.map((m) => (m.step?.id === event.id ? { ...m, step: { ...m.step, output: event.output, isError: event.isError } } : m)),
+          [threadId]: live.map((m) => (m.step?.id === event.id ? { ...m, step: { ...m.step, output: event.output, isError: event.isError, ...(event.durationMs != null && { durationMs: event.durationMs }) } } : m)),
         },
       };
   }
