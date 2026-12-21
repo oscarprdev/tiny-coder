@@ -199,7 +199,6 @@ export function Composer() {
               />
             </Menu>
           )}
-          <div className="flex-1" />
           <div className="composer-meta">
             <ModelPicker />
             <EffortPicker />

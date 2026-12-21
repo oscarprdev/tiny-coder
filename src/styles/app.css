@@ -1099,9 +1099,6 @@ kbd {
   order: 0;
   flex: none;
 }
-.composer-bar > .flex-1 {
-  display: none;
-}
 .composer-bar > .composer-meta {
   order: 2;
 }
@@ -1116,8 +1113,9 @@ kbd {
   min-width: 0;
   margin-left: -8px;
 }
-.composer.is-stacked .composer-bar > .flex-1 {
-  display: block;
+/* The pickers and send sit at the right; no spacer element, so the row is exactly its controls and gaps wide. */
+.composer.is-stacked .composer-bar > .composer-meta {
+  margin-left: auto;
 }
 .attach-chip {
   display: inline-flex;
