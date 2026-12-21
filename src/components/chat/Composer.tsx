@@ -17,6 +17,19 @@ const MAX_HEIGHT = 240;
 const ONE_LINE_HEIGHT = 30;
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
+/** The least width the text keeps beside the controls; below it the composer stacks. */
+const MIN_TEXT_WIDTH = 220;
+/** Gap between the controls, and the composer's padding and border in one row (see `.composer` in app.css). */
+const ROW_GAP = 8;
+const ROW_PADDING = 8 + 7 + 2;
+
+/** Whether `+`, the pickers, send and `MIN_TEXT_WIDTH` of text fit side by side in this composer. */
+function fitsOneRow(form: HTMLElement) {
+  const bar = form.querySelector(".composer-bar");
+  const controls = [".icon-btn", ".composer-meta", ".send-btn"].map((s) => bar?.querySelector<HTMLElement>(s)?.offsetWidth ?? 0);
+  const needed = controls.reduce((sum, w) => sum + w, 0) + ROW_GAP * controls.length + ROW_PADDING + MIN_TEXT_WIDTH;
+  return form.offsetWidth >= needed;
+}
 
 export function Composer() {
   const thread = useActiveThread();
@@ -28,10 +41,15 @@ export function Composer() {
   const setReferences = useReferences((s) => s.set);
   const removeReference = useReferences((s) => s.remove);
   const focusSeq = useReferences((s) => s.focusSeq);
-  /** Controls below the text instead of beside it. Set when the text outgrows one line, cleared when it is empty. */
-  const [stacked, setStacked] = useState(false);
+  /** The text outgrew one line: stays set until the composer is empty, so the layout does not flip while typing. */
+  const [textStacked, setTextStacked] = useState(false);
+  /** Too narrow to leave `MIN_TEXT_WIDTH` for the text beside the controls. */
+  const [narrow, setNarrow] = useState(false);
+  // The controls are beside the text or below it, never anything in between.
+  const stacked = textStacked || narrow;
   const menu = useMenuAnchor();
   const ref = useRef<HTMLTextAreaElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const sendTip = useTooltip("Send", "↩");
 
   // One line by default; grow with the content up to a cap, then scroll.
@@ -39,12 +57,25 @@ export function Composer() {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    if (!text) setStacked(false);
-    else if (!stacked && el.scrollHeight > ONE_LINE_HEIGHT) setStacked(true);
+    if (!text) setTextStacked(false);
+    else if (!stacked && el.scrollHeight > ONE_LINE_HEIGHT) setTextStacked(true);
     const next = Math.min(el.scrollHeight, MAX_HEIGHT);
     el.style.height = `${next}px`;
     el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
   }, [text, stacked]);
+
+  // The sidebars and the panel resize the composer; the pickers resize with the model's name.
+  useLayoutEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const check = () => setNarrow(!fitsOneRow(form));
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(form);
+    const meta = form.querySelector(".composer-meta");
+    if (meta) observer.observe(meta);
+    return () => observer.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     ref.current?.focus();
@@ -83,6 +114,7 @@ export function Composer() {
   return (
     <div className="composer-wrap">
       <form
+        ref={formRef}
         className={`composer${stacked ? " is-stacked" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
