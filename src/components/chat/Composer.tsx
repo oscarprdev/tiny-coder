@@ -85,8 +85,8 @@ export function Composer() {
       >
         {(references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
-            {references.map((ref) => (
-              <ReferenceChip key={ref.id} reference={ref} onRemove={() => thread && removeReference(thread.id, ref.id)} />
+            {references.map((r) => (
+              <ReferenceChip key={r.id} reference={r} onRemove={() => thread && removeReference(thread.id, r.id)} />
             ))}
             {attachments.map((file) => (
               <span key={file.id} className="attach-chip">
