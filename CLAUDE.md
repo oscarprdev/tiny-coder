@@ -83,7 +83,8 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 
 ## AI and accounts
 
-- Each turn runs `claude -p --output-format stream-json --verbose --model <alias> --permission-mode plan` in the thread's folder (project or worktree), prompt on stdin, `--resume <session_id>` per thread. Read-only: no edits yet. Failures come back as an assistant message, not an error.
+- Each turn runs `claude -p --output-format stream-json --verbose --include-partial-messages --model <alias> --permission-mode plan` in the thread's folder (project or worktree), prompt on stdin, `--resume <session_id>` per thread. Read-only: no edits yet. Failures come back as an assistant message, not an error.
+- `send_message` saves the user's message first, then streams `TurnEvent`s (`delta`, `reset`) over a `Channel` while the agent writes; the saved messages come back when the turn ends. The store keeps the live text in `drafts[threadId]` and shows the user's message at once. A turn that fails after streaming saves the partial text plus an "Interrupted" activity line.
 - `claude` is found in known install paths, then via a login shell (apps opened from Finder lack the shell PATH). Status comes from `claude auth status`. Models are a static alias list in `services::claude`.
 - The model is per thread (`Thread.model`); new threads start with `ui.lastModel`. Recents live in `tiny-coder:ui`.
 - GitHub sign-in is the OAuth Device Flow (`services::github`). The client ID comes from `TINY_CODER_GITHUB_CLIENT_ID` (runtime or build time); without it the button is disabled. The token lives in the macOS Keychain, never in `profile.json` or the webview.
@@ -97,6 +98,6 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 
 ## Next
 
-- Stream Claude Code turns over a `Channel` (activity lines, tool calls, edits, permissions).
+- Stream tool calls, edits and permissions too (activity lines); reply text already streams.
 - Syntax highlighting in the diff view (the file viewer has it).
 - File watcher in Rust to push git changes instead of refreshing on focus.
