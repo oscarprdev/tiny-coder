@@ -1,17 +1,39 @@
-import { useEffect, type ReactNode } from "react";
-import { Sparkles, UserRound, X } from "lucide-react";
+import { Fragment, useEffect, type ReactNode } from "react";
+import { GitBranch, UserRound, X } from "lucide-react";
 import { type SettingsSection, useUi } from "../../store/ui";
+import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { AccountSection } from "./AccountSection";
-import { AiSection } from "./AiSection";
+import { ClaudeSection } from "./ClaudeSection";
+import { GithubSection } from "./GithubSection";
 
-const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
-  { id: "account", label: "Account", icon: <UserRound size={15} /> },
-  { id: "ai", label: "AI", icon: <Sparkles size={15} /> },
+interface NavItem {
+  id: SettingsSection;
+  label: string;
+  icon: ReactNode;
+}
+
+interface NavGroup {
+  /** A heading above the items: level 1 is a group, level 2 a sub-group. */
+  heading?: { label: string; level: 1 | 2 };
+  items: NavItem[];
+}
+
+const NAV: NavGroup[] = [
+  { items: [{ id: "account", label: "Account", icon: <UserRound size={15} /> }] },
+  { heading: { label: "Integrations", level: 1 }, items: [] },
+  {
+    heading: { label: "Git connector", level: 2 },
+    items: [{ id: "github", label: "GitHub", icon: <GitBranch size={15} /> }],
+  },
+  {
+    heading: { label: "AI providers", level: 2 },
+    items: [{ id: "claude", label: "Claude Code", icon: <ClaudeIcon size={15} /> }],
+  },
 ];
 
-/** ⌘,: account and AI settings. */
+/** ⌘,: profile, preferences and integrations. */
 export function SettingsDialog() {
   const section = useUi((s) => s.settings);
   if (!section) return null;
@@ -36,27 +58,39 @@ function Dialog({ section }: { section: SettingsSection }) {
         <nav className="settings-nav">
           <div className="settings-title">Settings</div>
           <HoverList className="settings-menu">
-            {SECTIONS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className={`settings-nav-item hover-item${section === s.id ? " is-active" : ""}`}
-                aria-current={section === s.id ? "page" : undefined}
-                onClick={() => select(s.id)}
-              >
-                {s.icon}
-                {s.label}
-              </button>
+            {NAV.map((group, i) => (
+              <Fragment key={group.heading?.label ?? i}>
+                {group.heading && (
+                  <div className={`settings-nav-heading is-level-${group.heading.level}`}>{group.heading.label}</div>
+                )}
+                {group.items.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`settings-nav-item hover-item${section === s.id ? " is-active" : ""}`}
+                    aria-current={section === s.id ? "page" : undefined}
+                    onClick={() => select(s.id)}
+                  >
+                    {s.icon}
+                    {s.label}
+                  </button>
+                ))}
+              </Fragment>
             ))}
           </HoverList>
         </nav>
-        <div className="settings-body">
+        <div className="settings-main">
           <div className="settings-close">
             <IconButton label="Close settings" shortcut="Esc" onClick={close}>
               <X size={16} />
             </IconButton>
           </div>
-          {section === "account" ? <AccountSection /> : <AiSection />}
+          {/* The nav stays put; only the page scrolls. */}
+          <div className="settings-body">
+            {section === "account" && <AccountSection />}
+            {section === "github" && <GithubSection />}
+            {section === "claude" && <ClaudeSection />}
+          </div>
         </div>
       </div>
     </div>

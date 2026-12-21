@@ -6,7 +6,7 @@ import type { ClaudeStatus } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
 import { IconButton } from "../ui/IconButton";
 
-export function AiSection() {
+export function ClaudeSection() {
   const status = useAi((s) => s.status);
   const checking = useAi((s) => s.checking);
   const refresh = useAi((s) => s.refresh);
@@ -19,7 +19,7 @@ export function AiSection() {
 
   return (
     <section className="settings-section">
-      <h2>AI</h2>
+      <h2>Claude Code</h2>
       <p className="settings-lead">Chats run through the Claude Code on this Mac, using your own subscription.</p>
 
       <div className="settings-card">

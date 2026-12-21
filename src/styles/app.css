@@ -2536,8 +2536,9 @@ button.crumb:hover {
 }
 .settings {
   display: flex;
-  width: 720px;
-  height: 480px;
+  /* At least half the window wide and three quarters high, never past its edges. */
+  width: max(50vw, 720px);
+  height: max(75vh, 480px);
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 48px);
   overflow: hidden;
@@ -2550,8 +2551,9 @@ button.crumb:hover {
 }
 .settings-nav {
   flex: none;
-  width: 190px;
+  width: 200px;
   padding: 16px 10px;
+  overflow-y: auto;
   background: var(--bg-sidebar);
 }
 .settings-title {
@@ -2564,6 +2566,17 @@ button.crumb:hover {
   flex-direction: column;
   gap: 2px;
   --hover-radius: var(--radius);
+}
+.settings-nav-heading {
+  padding: 14px 8px 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.settings-nav-heading.is-level-1 {
+  padding-top: 18px;
+  font-weight: 600;
+  text-transform: uppercase;
 }
 .settings-nav-item {
   display: flex;
@@ -2583,8 +2596,14 @@ button.crumb:hover {
   background: var(--bg-selected);
   color: var(--text);
 }
-.settings-body {
+.settings-main {
   position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+/* The nav stays put; only the page scrolls. */
+.settings-body {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
@@ -2592,7 +2611,8 @@ button.crumb:hover {
 .settings-close {
   position: absolute;
   top: 10px;
-  right: 10px;
+  right: 18px;
+  z-index: 1;
 }
 .settings-section {
   display: flex;

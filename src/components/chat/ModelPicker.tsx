@@ -28,7 +28,7 @@ export function ModelPicker() {
 
   const connect = () => {
     menu.close();
-    openSettings("ai");
+    openSettings("claude");
   };
 
   return (
