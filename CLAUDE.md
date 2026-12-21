@@ -61,14 +61,14 @@ src-tauri/src/
 - Sidebar, chat, branch menu and Changes follow the active folder (`useActiveRoot`). Picking a branch in `BranchMenu` is a plain `git switch` of the whole folder, so it changes the branch of all its threads; it never swaps the open thread. Opening a thread never moves a checkout.
 - Changes diffs the checkout against where HEAD left `origin/<default>` (else the local default): the branch's commits plus staged, unstaged and untracked work (`git::diff_base`).
 - Without a git repo, branches, worktrees and Changes are disabled with a tooltip; threads stay flat.
-- Branch actions (commit, pull, push, rebase, rename) live in `components/git/GitActionDialog.tsx` and are offered by the overview's "Quick actions". Each one asks in a dialog first. Commit, pull, push and rebase act on HEAD and fail if the named branch is not checked out. Pull is fast-forward only, a conflicted rebase is aborted.
+- Branch actions (commit, pull, push, rebase, rename) live in `components/git/GitActionDialog.tsx` and are offered by the overview's "Quick actions". Each one asks in a dialog first, except the chat's Commit and Push buttons (`components/chat/TurnActions.tsx`), which act at once: Commit uses the first line of the thread's last prompt as its message. Commit, pull, push and rebase act on HEAD and fail if the named branch is not checked out. Pull is fast-forward only, a conflicted rebase is aborted.
 - Commands stay thin: resolve the project root, call a service, return `AppResult<T>`. Blocking work (git, fs) goes through `spawn_blocking`.
 - Errors are `AppError` with a `kind` the UI can branch on (`notFound`, `invalidInput`, `notGitRepo`, `git`, `internal`). Never `unwrap()` in a command.
 - Git runs through the `git` CLI with fixed args and `--relative`, so a project inside a larger repo only sees its own files. Branch names are validated with `git check-ref-format`.
 - Terminal output streams over a `Channel` as raw bytes; input, resize and close are separate commands. Sessions are killed on app exit. Each folder (project or worktree) has its own shells; showing the Terminal tab reuses them and only opens one when there is none (`ensureTerminal`), the `+` button adds another.
 - New command: write the service function, the thin command, register it once in `lib.rs`, mirror types in `types.ts`, add the wrapper in `commands.ts`.
 - New plugin: crate, `.plugin(...)`, capability permission in `src-tauri/capabilities/default.json`, JS package only if the webview calls it.
-- No polling from the webview. Git state refreshes on project/tab change, window focus, after git actions, and shortly after Enter in a terminal.
+- No polling from the webview. Git state refreshes on project/tab change, window focus, after git actions, when a chat turn ends, and shortly after Enter in a terminal.
 - Swappable implementations use the Strategy pattern: a trait, one struct per provider, injected at startup. The chat agent is `services::agent::AgentProvider`; `ClaudeCodeAgent` (over the injected `ClaudeCli`) is injected in `lib.rs`, `OfflineAgent` is the no-op fallback.
 
 ## Look and feel

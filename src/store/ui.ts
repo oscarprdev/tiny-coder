@@ -36,6 +36,8 @@ interface UiState {
   filesTreeOpen: boolean;
   /** A line to scroll to once the selected file loads, per project. */
   fileLine: Record<string, number | null>;
+  /** A file the chat asked the Changes tab to show; `seq` makes repeat requests distinct. */
+  diffFocus: { projectId: string; path: string; seq: number } | null;
   /** The ⌘P search dialog. */
   searchOpen: boolean;
   /** The ⌘, settings dialog; `null` when closed. */
@@ -52,6 +54,8 @@ interface UiState {
   toggleExpanded: () => void;
   setPanelWidth: (width: number) => void;
   openPanel: (tab: PanelTab) => void;
+  /** Opens the side panel on Changes with this file's diff expanded. */
+  openDiff: (projectId: string, path: string) => void;
   toggleOverview: () => void;
   toggleShowDone: () => void;
   setSearch: (search: string | null) => void;
@@ -74,6 +78,7 @@ interface UiState {
 }
 
 let terminalSeq = 0;
+let diffSeq = 0;
 
 export const PANEL_MIN = 380;
 export const PANEL_MAX = 1100;
@@ -96,6 +101,7 @@ export const useUi = create<UiState>()(
       recentFiles: {},
       filesTreeOpen: true,
       fileLine: {},
+      diffFocus: null,
       searchOpen: false,
       settings: null,
       recentModels: [DEFAULT_MODEL],
@@ -107,6 +113,10 @@ export const useUi = create<UiState>()(
       toggleExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded, panelOpen: true })),
       setPanelWidth: (width) => set({ panelWidth: Math.min(PANEL_MAX, Math.max(PANEL_MIN, width)) }),
       openPanel: (tab) => set({ panelOpen: true, panelTab: tab }),
+      openDiff: (projectId, path) => {
+        diffSeq += 1;
+        set({ panelOpen: true, panelTab: "changes", diffFocus: { projectId, path, seq: diffSeq } });
+      },
       toggleOverview: () => set((s) => ({ overviewOpen: !s.overviewOpen })),
       toggleShowDone: () => set((s) => ({ showDone: !s.showDone })),
       setSearch: (search) => set({ search }),

@@ -62,6 +62,7 @@ export function ChangesView({ project }: { project: Root }) {
                 file={file}
                 viewed={viewed[key] ?? false}
                 onToggleViewed={() => setViewed((v) => ({ ...v, [key]: !v[key] }))}
+                onReveal={() => setViewed((v) => (v[key] ? { ...v, [key]: false } : v))}
               />
             );
           })
