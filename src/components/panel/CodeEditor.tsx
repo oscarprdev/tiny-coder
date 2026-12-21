@@ -1,10 +1,15 @@
-import { useDeferredValue, useMemo, useRef } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef } from "react";
 import { highlightToHtml } from "../../lib/highlight";
+
+const LINE_HEIGHT = 20;
 
 interface CodeEditorProps {
   path: string;
   value: string;
   readOnly?: boolean;
+  /** Scrolls to and selects this 1-based line once, then calls `onJumped`. */
+  jumpLine?: number | null;
+  onJumped?: () => void;
   onChange: (value: string) => void;
   onSave: () => void;
 }
@@ -13,9 +18,10 @@ interface CodeEditorProps {
  * A syntax-highlighted editor: a transparent <textarea> on top of a highlighted
  * <pre>. The textarea owns scrolling, caret and undo; the layers behind follow it.
  */
-export function CodeEditor({ path, value, readOnly, onChange, onSave }: CodeEditorProps) {
+export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange, onSave }: CodeEditorProps) {
   const gutterRef = useRef<HTMLPreElement>(null);
   const highlightRef = useRef<HTMLPreElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // Highlighting can lag a frame behind typing on big files; the textarea never does.
   const deferred = useDeferredValue(value);
@@ -36,6 +42,22 @@ export function CodeEditor({ path, value, readOnly, onChange, onSave }: CodeEdit
     }
   };
 
+  // Jump to a line (from search) once the content is in.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!jumpLine || !el) return;
+    const lines = value.split("\n");
+    const target = Math.min(Math.max(1, jumpLine), lines.length);
+    let start = 0;
+    for (let i = 0; i < target - 1; i++) start += lines[i]!.length + 1;
+    const end = start + (lines[target - 1]?.length ?? 0);
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(start, end);
+    el.scrollTop = Math.max(0, (target - 1) * LINE_HEIGHT - el.clientHeight / 3);
+    syncScroll(el);
+    onJumped?.();
+  }, [jumpLine, path, value, onJumped]);
+
   return (
     <div className="editor">
       <pre className="editor-gutter" ref={gutterRef} aria-hidden>
@@ -44,6 +66,7 @@ export function CodeEditor({ path, value, readOnly, onChange, onSave }: CodeEdit
       <div className="editor-code">
         <pre className="editor-highlight" ref={highlightRef} aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
         <textarea
+          ref={inputRef}
           className="editor-input"
           aria-label={`Contents of ${path}`}
           value={value}

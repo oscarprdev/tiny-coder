@@ -24,19 +24,19 @@ export function ChangesView({ project }: { project: Project }) {
             <span className="del">−{git.deletions}</span>
           </span>
         )}
-        <IconButton label="Refresh changes" size="sm" onClick={() => void refresh(project.id)}>
+        <IconButton label="Refresh" size="sm" onClick={() => void refresh(project.id)}>
           <RefreshCw size={14} className={git.loading ? "spin" : undefined} />
         </IconButton>
       </div>
 
       <div className="changes-scroll">
         {firstLoad ? (
-          <div className="panel-empty">Reading changes…</div>
+          <div className="panel-empty">Loading…</div>
         ) : git.error?.kind === "notGitRepo" ? (
           <div className="panel-empty">
             <GitCompareArrows size={20} />
-            <span>{project.name} is not a git repository.</span>
-            <span className="text-3">Run git init in the terminal to track changes.</span>
+            <span>Not a git repo.</span>
+            <span className="text-3">Run git init to track changes.</span>
           </div>
         ) : git.error ? (
           <div className="panel-empty">

@@ -2,6 +2,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Asterisk, Plus } from "lucide-react";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
+import { useTooltip } from "../ui/Tooltip";
+
+const MAX_HEIGHT = 240;
 
 export function Composer() {
   const thread = useActiveThread();
@@ -10,13 +13,16 @@ export function Composer() {
   const sendMessage = useWorkspace((s) => s.sendMessage);
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+  const sendTip = useTooltip("Send", "↩");
 
-  // Grow with the content up to a cap, then scroll.
+  // One line by default; grow with the content up to a cap, then scroll.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+    el.style.height = "auto";
+    const next = Math.min(el.scrollHeight, MAX_HEIGHT);
+    el.style.height = `${next}px`;
+    el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
   }, [text]);
 
   useLayoutEffect(() => {
@@ -42,14 +48,14 @@ export function Composer() {
           void submit();
         }}
       >
-        <IconButton label="Attach (coming soon)" disabled>
+        <IconButton label="Attach" disabled>
           <Plus size={16} />
         </IconButton>
         <textarea
           ref={ref}
           rows={1}
           value={text}
-          placeholder="Ask anything, @ tools, or / for commands..."
+          placeholder="Ask anything, @ tools, / commands"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -65,9 +71,10 @@ export function Composer() {
           </span>
           <span className="text-3">High</span>
         </div>
-        <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send message" title="Send (↩)">
+        <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>
           <ArrowUp size={15} strokeWidth={2.5} />
         </button>
+        {sendTip.tooltip}
       </form>
     </div>
   );

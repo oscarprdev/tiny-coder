@@ -1,5 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, Edit2, FilePlus, FileText, Folder, FolderOpen, FolderPlus, RefreshCw, RotateCcw, Save, X } from "lucide-react";
+import {
+  ChevronRight,
+  Clock,
+  Copy,
+  Edit2,
+  FilePlus,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  PanelRightClose,
+  PanelRightOpen,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  X,
+} from "lucide-react";
+import { copyText } from "../../lib/clipboard";
 import { createFile, createFolder, deletePath, listDir, readFile, renamePath, revealInFinder, writeFile } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
 import type { DirEntry, FileContent, Project } from "../../lib/types";
@@ -7,6 +24,7 @@ import { scheduleGitRefresh } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { CodeEditor } from "./CodeEditor";
@@ -16,9 +34,20 @@ function ancestors(path: string): string[] {
   return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
+function parentOf(path: string): string {
+  return path.split("/").slice(0, -1).join("/");
+}
+
+// A stable fallback: a selector that returns a fresh `[]` re-renders forever.
+const NO_RECENTS: string[] = [];
+
 export function FilesView({ project }: { project: Project }) {
   const selected = useUi((s) => s.selectedFile[project.id] ?? null);
   const selectFile = useUi((s) => s.selectFile);
+  const forgetFile = useUi((s) => s.forgetFile);
+  const renameRecent = useUi((s) => s.renameFile);
+  const treeOpen = useUi((s) => s.filesTreeOpen);
+  const toggleTree = useUi((s) => s.toggleFilesTree);
   const [dirs, setDirs] = useState<Record<string, DirEntry[]>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [createDialog, setCreateDialog] = useState<{ parent: string; type: "file" | "folder"; name: string } | null>(null);
@@ -43,7 +72,7 @@ export function FilesView({ project }: { project: Project }) {
     void loadDir("");
   }, [loadDir]);
 
-  // Reveal a file selected from elsewhere (e.g. the Changes tab).
+  // Reveal a file selected from elsewhere (e.g. the Changes tab or the recents list).
   useEffect(() => {
     if (!selected) return;
     const parents = ancestors(selected);
@@ -55,6 +84,13 @@ export function FilesView({ project }: { project: Project }) {
     const next = !open[path];
     setOpen((o) => ({ ...o, [path]: next }));
     if (next && !dirs[path]) void loadDir(path);
+  };
+
+  /** Opens a folder and everything above it in the tree (breadcrumb clicks). */
+  const openDir = (path: string) => {
+    const chain = [...ancestors(path), path].filter(Boolean);
+    setOpen((o) => ({ ...o, ...Object.fromEntries(chain.map((p) => [p, true])) }));
+    for (const p of chain) if (!dirs[p]) void loadDir(p);
   };
 
   const reload = () => {
@@ -77,11 +113,11 @@ export function FilesView({ project }: { project: Project }) {
   };
 
   const doRename = async (oldPath: string, newName: string) => {
-    const parts = oldPath.split("/");
-    const parent = parts.slice(0, -1).join("/");
+    const parent = parentOf(oldPath);
     const newPath = parent ? `${parent}/${newName}` : newName;
     try {
       await renamePath(project.id, oldPath, newPath);
+      renameRecent(project.id, oldPath, newPath);
       // Keep the open file selected when it, or a folder above it, was renamed.
       if (selected === oldPath) selectFile(project.id, newPath);
       else if (selected?.startsWith(`${oldPath}/`)) selectFile(project.id, newPath + selected.slice(oldPath.length));
@@ -93,9 +129,10 @@ export function FilesView({ project }: { project: Project }) {
   };
 
   const doDelete = async (path: string) => {
-    const parent = path.split("/").slice(0, -1).join("/");
+    const parent = parentOf(path);
     try {
       await deletePath(project.id, path);
+      forgetFile(project.id, path);
       if (selected === path || selected?.startsWith(`${path}/`)) selectFile(project.id, null);
       void loadDir(parent);
       useToasts.getState().show("Deleted");
@@ -106,38 +143,45 @@ export function FilesView({ project }: { project: Project }) {
 
   return (
     <div className="files">
-      <div className="files-tree">
-        <div className="files-tree-head">
-          <span className="truncate">{project.name}</span>
-          <div className="files-tree-actions">
-            <IconButton label="New file" size="sm" onClick={() => setCreateDialog({ parent: "", type: "file", name: "" })}>
-              <FilePlus size={14} />
-            </IconButton>
-            <IconButton label="New folder" size="sm" onClick={() => setCreateDialog({ parent: "", type: "folder", name: "" })}>
-              <FolderPlus size={14} />
-            </IconButton>
-            <IconButton label="Reload files" size="sm" onClick={reload}>
-              <RefreshCw size={13} />
-            </IconButton>
+      <FileViewer project={project} path={selected} treeOpen={treeOpen} onToggleTree={toggleTree} onOpenDir={openDir} />
+
+      <div className={`files-tree${treeOpen ? "" : " is-collapsed"}`} inert={!treeOpen}>
+        <div className="files-tree-inner">
+          <div className="files-tree-head">
+            <span className="truncate">Files</span>
+            <div className="files-tree-actions">
+              <IconButton label="New file" size="sm" onClick={() => setCreateDialog({ parent: "", type: "file", name: "" })}>
+                <FilePlus size={14} />
+              </IconButton>
+              <IconButton label="New folder" size="sm" onClick={() => setCreateDialog({ parent: "", type: "folder", name: "" })}>
+                <FolderPlus size={14} />
+              </IconButton>
+              <IconButton label="Reload" size="sm" onClick={reload}>
+                <RefreshCw size={13} />
+              </IconButton>
+              <IconButton label="Hide tree" size="sm" onClick={toggleTree}>
+                <PanelRightClose size={14} />
+              </IconButton>
+            </div>
           </div>
-        </div>
-        <div className="files-tree-scroll">
-          <TreeLevel
-            projectId={project.id}
-            path=""
-            depth={0}
-            dirs={dirs}
-            open={open}
-            selected={selected}
-            onToggle={toggleDir}
-            onSelect={(p) => selectFile(project.id, p)}
-            onCreateDialog={setCreateDialog}
-            onRenameDialog={setRenameDialog}
-            onDelete={doDelete}
-          />
+          <HoverList className="files-tree-scroll">
+            <TreeLevel
+              projectId={project.id}
+              path=""
+              depth={0}
+              dirs={dirs}
+              open={open}
+              selected={selected}
+              onToggle={toggleDir}
+              onSelect={(p) => selectFile(project.id, p)}
+              onCreateDialog={setCreateDialog}
+              onRenameDialog={setRenameDialog}
+              onDelete={doDelete}
+            />
+          </HoverList>
         </div>
       </div>
-      <FileViewer projectId={project.id} path={selected} />
+
       {createDialog && (
         <CreateDialog
           type={createDialog.type}
@@ -256,7 +300,7 @@ function TreeRow({
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   // New items go inside a folder, or next to a file.
-  const createParent = entry.isDir ? entry.path : entry.path.split("/").slice(0, -1).join("/");
+  const createParent = entry.isDir ? entry.path : parentOf(entry.path);
 
   const closeMenu = () => {
     menu.close();
@@ -266,7 +310,7 @@ function TreeRow({
   return (
     <>
       <div
-        className={`tree-row${isSelected ? " is-selected" : ""}`}
+        className={`tree-row hover-item${isSelected ? " is-selected" : ""}`}
         style={{ paddingLeft: 8 + depth * 14 }}
         onClick={() => (entry.isDir ? onToggle() : onSelect())}
         onContextMenu={(e) => menu.openAt(e, "pointer")}
@@ -315,7 +359,7 @@ function TreeRow({
           />
           <MenuItem
             icon={<X size={14} />}
-            label={confirmDelete ? "Click again to delete" : "Delete"}
+            label={confirmDelete ? "Confirm delete" : "Delete"}
             danger
             onSelect={() => {
               if (!confirmDelete) return setConfirmDelete(true);
@@ -339,11 +383,19 @@ function formatSize(bytes: number) {
 const drafts = new Map<string, string>();
 
 interface FileViewerProps {
-  projectId: string;
+  project: Project;
   path: string | null;
+  treeOpen: boolean;
+  onToggleTree: () => void;
+  onOpenDir: (path: string) => void;
 }
 
-function FileViewer({ projectId, path }: FileViewerProps) {
+function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileViewerProps) {
+  const projectId = project.id;
+  const forgetFile = useUi((s) => s.forgetFile);
+  const jumpLine = useUi((s) => s.fileLine[projectId] ?? null);
+  const clearFileLine = useUi((s) => s.clearFileLine);
+  const onJumped = useCallback(() => clearFileLine(projectId), [clearFileLine, projectId]);
   const [file, setFile] = useState<FileContent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [content, setContent] = useState("");
@@ -362,19 +414,25 @@ function FileViewer({ projectId, path }: FileViewerProps) {
         setFile(f);
         setContent(drafts.get(draftKey) ?? f.content);
       })
-      .catch((e) => !cancelled && setError(toAppError(e).message));
+      .catch((e) => {
+        if (cancelled) return;
+        const err = toAppError(e);
+        setError(err.message);
+        // A recent file that was removed outside the app shouldn't linger in the list.
+        if (err.kind === "notFound") forgetFile(projectId, path);
+      });
     return () => {
       cancelled = true;
     };
-  }, [projectId, path, draftKey]);
+  }, [projectId, path, draftKey, forgetFile]);
 
   // Saving a truncated or non-UTF-8 file would overwrite it with a damaged copy.
   const readOnlyReason = !file
     ? null
     : file.truncated
-      ? "Only the first 1 MB is loaded, so this file is read-only."
+      ? "Read-only: only the first 1 MB is loaded."
       : file.content.includes("�")
-        ? "This file isn't valid UTF-8, so it is read-only."
+        ? "Read-only: not valid UTF-8."
         : null;
   const dirty = file !== null && content !== file.content;
 
@@ -405,21 +463,34 @@ function FileViewer({ projectId, path }: FileViewerProps) {
     }
   };
 
-  if (!path) return <div className="file-viewer panel-empty">Select a file to view it.</div>;
+  const copyPath = async () => {
+    if (!path) return;
+    try {
+      await copyText(`${project.path}/${path}`);
+      useToasts.getState().show("Path copied");
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  const treeToggle = !treeOpen && (
+    <IconButton label="Show tree" size="sm" onClick={onToggleTree}>
+      <PanelRightOpen size={14} />
+    </IconButton>
+  );
+
+  if (!path) return <RecentFiles project={project} trailing={treeToggle} />;
 
   return (
     <div className="file-viewer">
       <div className="file-viewer-head">
-        <FileText size={14} className="text-2" />
-        <span className="truncate" title={path}>
-          {path}
-        </span>
+        <Breadcrumb path={path} onOpenDir={onOpenDir} />
         {dirty && <span className="unsaved-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
         <div className="flex-1" />
-        {file && !dirty && <span className="text-3">{formatSize(file.size)}</span>}
+        {file && !dirty && <span className="text-3 file-size">{formatSize(file.size)}</span>}
         {dirty && (
           <>
-            <IconButton label="Discard changes" size="sm" onClick={revert} disabled={saving}>
+            <IconButton label="Discard" size="sm" onClick={revert} disabled={saving}>
               <RotateCcw size={13} />
             </IconButton>
             <button type="button" className="btn btn-sm btn-primary" onClick={() => void save()} disabled={saving}>
@@ -429,9 +500,13 @@ function FileViewer({ projectId, path }: FileViewerProps) {
             </button>
           </>
         )}
-        <IconButton label="Reveal in Finder" size="sm" onClick={() => revealInFinder(projectId, path).catch(reportError)}>
+        <IconButton label="Copy path" size="sm" onClick={() => void copyPath()}>
+          <Copy size={13} />
+        </IconButton>
+        <IconButton label="Show in Finder" size="sm" onClick={() => revealInFinder(projectId, path).catch(reportError)}>
           <FolderOpen size={13} />
         </IconButton>
+        {treeToggle}
       </div>
       {readOnlyReason && <div className="diff-note">{readOnlyReason}</div>}
       {error ? (
@@ -439,12 +514,94 @@ function FileViewer({ projectId, path }: FileViewerProps) {
       ) : !file ? (
         <div className="panel-empty">Loading…</div>
       ) : file.binary ? (
-        <div className="panel-empty">Binary file not shown</div>
+        <div className="panel-empty">Binary file</div>
       ) : (
         <ErrorBoundary key={path}>
-          <CodeEditor path={path} value={content} readOnly={readOnlyReason !== null} onChange={change} onSave={() => void save()} />
+          <CodeEditor
+            path={path}
+            value={content}
+            readOnly={readOnlyReason !== null}
+            jumpLine={jumpLine}
+            onJumped={onJumped}
+            onChange={change}
+            onSave={() => void save()}
+          />
         </ErrorBoundary>
       )}
+    </div>
+  );
+}
+
+/** `src › components › FilesView.tsx`; folder segments open that folder in the tree. */
+function Breadcrumb({ path, onOpenDir }: { path: string; onOpenDir: (path: string) => void }) {
+  const parts = path.split("/");
+  const name = parts[parts.length - 1] ?? path;
+  return (
+    <nav className="breadcrumb" aria-label="File location" title={path}>
+      {parts.slice(0, -1).map((part, i) => {
+        const dir = parts.slice(0, i + 1).join("/");
+        return (
+          <span className="crumb-wrap" key={dir}>
+            <button type="button" className="crumb" onClick={() => onOpenDir(dir)}>
+              {part}
+            </button>
+            <ChevronRight size={12} className="crumb-sep" />
+          </span>
+        );
+      })}
+      <span className="crumb is-current">
+        <FileText size={13} className="text-2" />
+        {name}
+      </span>
+    </nav>
+  );
+}
+
+function RecentFiles({ project, trailing }: { project: Project; trailing: React.ReactNode }) {
+  const recent = useUi((s) => s.recentFiles[project.id] ?? NO_RECENTS);
+  const selectFile = useUi((s) => s.selectFile);
+  const forgetFile = useUi((s) => s.forgetFile);
+
+  return (
+    <div className="file-viewer">
+      <div className="file-viewer-head">
+        <span className="text-2">No file</span>
+        <div className="flex-1" />
+        {trailing}
+      </div>
+      <div className="recent">
+        <div className="recent-title">
+          <Clock size={13} />
+          Recent
+        </div>
+        {recent.length === 0 ? (
+          <div className="recent-empty">Open a file from the tree.</div>
+        ) : (
+          <HoverList className="recent-list">
+            {recent.map((p) => {
+              const dir = parentOf(p);
+              return (
+                <div key={p} className="recent-row hover-item" onClick={() => selectFile(project.id, p)} title={p}>
+                  <FileText size={14} className="text-3" />
+                  <span className="recent-name truncate">{p.split("/").pop()}</span>
+                  {dir && <span className="recent-dir truncate">{dir}</span>}
+                  <IconButton
+                    label="Remove"
+                    size="sm"
+                    className="recent-remove"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      forgetFile(project.id, p);
+                    }}
+                  >
+                    <X size={12} />
+                  </IconButton>
+                </div>
+              );
+            })}
+          </HoverList>
+        )}
+      </div>
     </div>
   );
 }
@@ -470,7 +627,7 @@ function CreateDialog({ type, onClose, onConfirm }: CreateDialogProps) {
         <input
           ref={inputRef}
           type="text"
-          placeholder={`${type} name`}
+          placeholder="Name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {

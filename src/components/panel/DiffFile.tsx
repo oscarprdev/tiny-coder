@@ -75,7 +75,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFilePr
           {file.deletions > 0 && <span className="del">−{file.deletions}</span>}
         </span>
         <IconButton
-          label={viewed ? "Mark as not viewed" : "Mark as viewed"}
+          label={viewed ? "Unmark viewed" : "Mark viewed"}
           size="sm"
           onClick={(e) => {
             e.stopPropagation();
@@ -84,7 +84,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFilePr
         >
           {viewed ? <CircleCheck size={14} className="add" /> : <Circle size={14} />}
         </IconButton>
-        <IconButton label="File actions" size="sm" onClick={(e) => menu.openAt(e)}>
+        <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
           <Ellipsis size={14} />
         </IconButton>
       </div>
@@ -92,9 +92,9 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFilePr
       {expanded && (
         <div className="diff-body">
           {file.binary ? (
-            <div className="diff-note">Binary file not shown</div>
+            <div className="diff-note">Binary file</div>
           ) : file.hunks.length === 0 ? (
-            <div className="diff-note">{file.status === "renamed" ? "Renamed without changes" : "No text changes"}</div>
+            <div className="diff-note">{file.status === "renamed" ? "Renamed only" : "No text changes"}</div>
           ) : (
             <table className="diff-table">
               <tbody>
@@ -120,12 +120,12 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFilePr
               </tbody>
             </table>
           )}
-          {file.truncated && <div className="diff-note">Diff truncated. Open the file to see all of it.</div>}
+          {file.truncated && <div className="diff-note">Diff truncated.</div>}
         </div>
       )}
       {!open && lineCount > LARGE_DIFF_LINES && !viewed && (
         <button type="button" className="diff-note diff-note-btn" onClick={() => setOpen(true)}>
-          Large diff ({lineCount} lines). Click to show.
+          Show {lineCount} lines
         </button>
       )}
 
@@ -133,7 +133,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFilePr
         <Menu anchor={menu.anchor} align="end" onClose={closeMenu}>
           <MenuItem
             icon={<File size={14} />}
-            label="Open in Files"
+            label="Open"
             disabled={file.status === "deleted"}
             onSelect={() => {
               closeMenu();
@@ -143,7 +143,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFilePr
           />
           <MenuItem
             icon={<FolderOpen size={14} />}
-            label="Reveal in Finder"
+            label="Show in Finder"
             disabled={file.status === "deleted"}
             onSelect={() => {
               closeMenu();
@@ -164,7 +164,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed }: DiffFilePr
           <MenuSeparator />
           <MenuItem
             icon={<Undo2 size={14} />}
-            label={confirmDiscard ? "Click again to discard" : file.status === "untracked" ? "Delete file" : "Discard changes"}
+            label={confirmDiscard ? "Confirm discard" : file.status === "untracked" ? "Delete" : "Discard"}
             danger
             onSelect={() => {
               if (!confirmDiscard) return setConfirmDiscard(true);

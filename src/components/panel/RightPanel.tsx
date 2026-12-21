@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, type CSSProperties } from "react";
 import { CodeXml, FolderTree, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal } from "lucide-react";
 import { useGit } from "../../store/git";
 import { useUi, type PanelTab } from "../../store/ui";
 import { useActiveProject } from "../../store/workspace";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { IconButton } from "../ui/IconButton";
 import { ChangesView } from "./ChangesView";
 
@@ -18,12 +19,13 @@ const TABS: { id: PanelTab; label: string; icon: React.ReactNode }[] = [
 
 /**
  * Branch, changes, files and terminal. It stays mounted while hidden so
- * running terminals keep their shell and scrollback.
+ * running terminals keep their shell and scrollback, and slides open and closed.
  */
 export function RightPanel() {
   const project = useActiveProject();
   const panelOpen = useUi((s) => s.panelOpen);
   const expanded = useUi((s) => s.panelExpanded);
+  const sidebarOpen = useUi((s) => s.sidebarOpen);
   const width = useUi((s) => s.panelWidth);
   const tab = useUi((s) => s.panelTab);
   const openPanel = useUi((s) => s.openPanel);
@@ -39,64 +41,74 @@ export function RightPanel() {
   }, [project, panelOpen, tab, refresh]);
 
   const visible = panelOpen && project !== null;
+  const style = { "--panel-w": `${width}px` } as CSSProperties;
 
   return (
     <section
-      className={`panel${expanded ? " is-expanded" : ""}`}
-      style={{ width: expanded ? undefined : width, display: visible ? undefined : "none" }}
+      className={`panel${expanded ? " is-expanded" : ""}${visible ? "" : " is-closed"}`}
+      style={style}
       aria-label="Side panel"
+      inert={!visible}
     >
-      {!expanded && <ResizeHandle />}
-      <header className="panel-topbar" data-tauri-drag-region>
-        <div className="panel-tabs" role="tablist">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              className={`panel-tab${tab === t.id ? " is-active" : ""}`}
-              onClick={() => openPanel(t.id)}
-            >
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </div>
-        <IconButton label="New terminal" disabled={!project} onClick={() => project && addTerminal(project.id)}>
-          <Plus size={16} />
-        </IconButton>
-        <div className="flex-1" data-tauri-drag-region />
-        <IconButton label={expanded ? "Restore panel size" : "Expand panel"} onClick={toggleExpanded}>
-          {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-        </IconButton>
-        <IconButton label="Hide side panel (⌥⌘B)" onClick={togglePanel}>
-          <PanelRight size={16} />
-        </IconButton>
-      </header>
+      <div className="panel-inner">
+        {!expanded && <ResizeHandle />}
+        <header className="panel-topbar" data-tauri-drag-region>
+          {expanded && !sidebarOpen && <div className="traffic-light-space" data-tauri-drag-region />}
+          <div className="pill-group panel-tabs" role="tablist">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                className={`panel-tab${tab === t.id ? " is-active" : ""}`}
+                onClick={() => openPanel(t.id)}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
+            <IconButton label="New terminal" disabled={!project} onClick={() => project && addTerminal(project.id)}>
+              <Plus size={16} />
+            </IconButton>
+            <span className="tab-indicator" aria-hidden />
+          </div>
+          <div className="flex-1" data-tauri-drag-region />
+          <div className="pill-group">
+            <IconButton label={expanded ? "Shrink" : "Expand"} onClick={toggleExpanded}>
+              {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            </IconButton>
+            <IconButton label="Hide panel" shortcut="⌥⌘B" onClick={togglePanel}>
+              <PanelRight size={16} />
+            </IconButton>
+          </div>
+        </header>
 
-      <div className="panel-body">
-        {project && (
-          <>
-            <div className="panel-view" hidden={tab !== "changes"}>
-              <ChangesView project={project} />
-            </div>
-            <div className="panel-view" hidden={tab !== "files"}>
-              {tab === "files" && (
-                <Suspense fallback={null}>
-                  <FilesView project={project} />
-                </Suspense>
-              )}
-            </div>
-          </>
-        )}
-        <div className="panel-view" hidden={tab !== "terminal"}>
-          {/* Mounted from the first visit on, so shells survive tab switches */}
-          {(tab === "terminal" || hasTerminals) && (
-            <Suspense fallback={null}>
-              <TerminalView visible={visible && tab === "terminal"} />
-            </Suspense>
+        <div className="panel-body">
+          {project && (
+            <>
+              <div className="panel-view" hidden={tab !== "changes"}>
+                <ChangesView project={project} />
+              </div>
+              <div className="panel-view" hidden={tab !== "files"}>
+                {tab === "files" && (
+                  <ErrorBoundary key={project.id}>
+                    <Suspense fallback={null}>
+                      <FilesView project={project} />
+                    </Suspense>
+                  </ErrorBoundary>
+                )}
+              </div>
+            </>
           )}
+          <div className="panel-view" hidden={tab !== "terminal"}>
+            {/* Mounted from the first visit on, so shells survive tab switches */}
+            {(tab === "terminal" || hasTerminals) && (
+              <Suspense fallback={null}>
+                <TerminalView visible={visible && tab === "terminal"} />
+              </Suspense>
+            )}
+          </div>
         </div>
       </div>
     </section>

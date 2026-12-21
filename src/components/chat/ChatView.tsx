@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Folder, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import type { Message } from "../../lib/types";
 import { useUi } from "../../store/ui";
 import { useActiveProject, useActiveThread, useWorkspace } from "../../store/workspace";
@@ -24,6 +24,7 @@ export function ChatView() {
   const togglePanel = useUi((s) => s.togglePanel);
   const overviewOpen = useUi((s) => s.overviewOpen);
   const toggleOverview = useUi((s) => s.toggleOverview);
+  const anyWorking = useWorkspace((s) => Object.values(s.sending).some(Boolean));
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,29 +38,31 @@ export function ChatView() {
         {!sidebarOpen && (
           <>
             <div className="traffic-light-space" data-tauri-drag-region />
-            <IconButton label="Show sidebar (⌘B)" onClick={toggleSidebar}>
-              <PanelLeft size={16} />
-            </IconButton>
-            <IconButton label="New thread (⌘N)" disabled={!project} onClick={() => void createThread()}>
-              <SquarePen size={16} />
-            </IconButton>
+            <div className="round-group">
+              <IconButton label="Show sidebar" shortcut="⌘B" className="icon-btn-round" onClick={toggleSidebar}>
+                <PanelLeft size={16} />
+                {anyWorking && <span className="activity-dot" aria-label="A thread is working" />}
+              </IconButton>
+              <IconButton label="New thread" shortcut="⌘N" className="icon-btn-round" disabled={!project} onClick={() => void createThread()}>
+                <SquarePen size={16} />
+              </IconButton>
+            </div>
           </>
         )}
         {project && (
           <div className="chat-title" data-tauri-drag-region>
-            <Folder size={15} className="text-2" />
             <span data-tauri-drag-region>{thread ? thread.title : project.name}</span>
             {thread && <span className="text-3" data-tauri-drag-region>{project.name}</span>}
           </div>
         )}
         <div className="flex-1" data-tauri-drag-region />
         {project && (
-          <div className="segmented">
-            <IconButton label="Toggle overview" active={overviewOpen} onClick={toggleOverview}>
+          <div className="pill-group">
+            <IconButton label="Overview" active={overviewOpen} onClick={toggleOverview}>
               <List size={16} />
             </IconButton>
             {!panelOpen && (
-              <IconButton label="Show side panel (⌥⌘B)" onClick={togglePanel}>
+              <IconButton label="Show panel" shortcut="⌥⌘B" onClick={togglePanel}>
                 <PanelRight size={16} />
               </IconButton>
             )}
@@ -72,8 +75,8 @@ export function ChatView() {
           <div className="chat-scroll" ref={scrollRef}>
             {!loaded ? null : projectCount === 0 ? (
               <EmptyState
-                title="Open a project to start"
-                body="Pick a folder with code. Tiny Coder shows its threads, branch, changes, files and a terminal."
+                title="Open a project"
+                body="Pick a folder with code."
                 action="Open Project"
                 hint="⌘O"
                 onAction={() => void openProject()}
@@ -81,13 +84,13 @@ export function ChatView() {
             ) : !thread ? (
               <EmptyState
                 title={project ? `New thread in ${project.name}` : "Pick a project"}
-                body="Describe what you want to build or fix. Messages are saved per thread."
+                body="Describe what to build or fix."
                 action={project ? "New Thread" : undefined}
                 hint="⌘N"
                 onAction={() => void createThread()}
               />
             ) : messages.length === 0 ? (
-              <EmptyState title={thread.title} body="No messages yet. Ask anything about this project below." />
+              <EmptyState title={thread.title} body="Ask anything about this project." />
             ) : (
               <div className="messages">
                 {messages.map((m) => (
@@ -99,7 +102,11 @@ export function ChatView() {
           </div>
           {project && <Composer />}
         </div>
-        {project && overviewOpen && <Overview />}
+        {project && (
+          <div className={`overview-slot${overviewOpen ? "" : " is-collapsed"}`} inert={!overviewOpen}>
+            <Overview />
+          </div>
+        )}
       </div>
     </main>
   );

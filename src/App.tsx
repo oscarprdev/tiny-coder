@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { X } from "lucide-react";
 import { ChatView } from "./components/chat/ChatView";
 import { RightPanel } from "./components/panel/RightPanel";
+import { SearchDialog } from "./components/search/SearchDialog";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { useGit } from "./store/git";
 import { useToasts } from "./store/toasts";
@@ -11,6 +12,7 @@ import { useWorkspace } from "./store/workspace";
 export function App() {
   const load = useWorkspace((s) => s.load);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
+  const panelExpanded = useUi((s) => s.panelExpanded && s.panelOpen);
 
   useEffect(() => {
     void load();
@@ -20,10 +22,14 @@ export function App() {
   useRefreshOnFocus();
 
   return (
-    <div className="app">
-      {sidebarOpen && <Sidebar />}
+    <div className={`app${sidebarOpen ? "" : " sidebar-hidden"}${panelExpanded ? " panel-expanded" : ""}`}>
+      {/* Stays mounted so it can slide in and out. */}
+      <div className="sidebar-slot" inert={!sidebarOpen}>
+        <Sidebar />
+      </div>
       <ChatView />
       <RightPanel />
+      <SearchDialog />
       <Toasts />
     </div>
   );
@@ -36,7 +42,10 @@ function useShortcuts() {
       const key = e.key.toLowerCase();
       const ui = useUi.getState();
       const ws = useWorkspace.getState();
-      if (key === "o" && !e.shiftKey) {
+      if (key === "p" && !e.shiftKey) {
+        e.preventDefault();
+        ui.setSearchOpen(!ui.searchOpen);
+      } else if (key === "o" && !e.shiftKey) {
         e.preventDefault();
         void ws.openProject();
       } else if (key === "n" && !e.shiftKey) {

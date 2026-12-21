@@ -57,6 +57,8 @@ pub fn run() {
             commands::files::create_folder,
             commands::files::rename_path,
             commands::files::delete_path,
+            commands::search::search_files,
+            commands::search::search_text,
             commands::terminal::terminal_open,
             commands::terminal::terminal_write,
             commands::terminal::terminal_resize,

@@ -87,6 +87,23 @@ export interface DirEntry {
   isDir: boolean;
 }
 
+// ---------- Search ----------
+
+export interface FileMatch {
+  path: string;
+  name: string;
+  /** Char indexes into `path` that matched, for highlighting. */
+  positions: number[];
+}
+
+export interface TextMatch {
+  path: string;
+  /** 1-based. */
+  line: number;
+  col: number;
+  text: string;
+}
+
 export interface FileContent {
   path: string;
   content: string;

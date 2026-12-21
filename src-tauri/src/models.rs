@@ -158,6 +158,29 @@ pub struct DirEntry {
     pub is_dir: bool,
 }
 
+// ---------- Search ----------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileMatch {
+    pub path: String,
+    pub name: String,
+    /// Char indexes into `path` that matched the query, for highlighting.
+    pub positions: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextMatch {
+    pub path: String,
+    /// 1-based line number.
+    pub line: u32,
+    /// Char index of the match in the original line.
+    pub col: u32,
+    /// The line, trimmed and clipped around the match.
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileContent {

@@ -30,7 +30,7 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.props.fallback) return this.props.fallback(error, this.reset);
     return (
       <div className="panel-empty">
-        <span>Something broke in this view.</span>
+        <span>This view broke.</span>
         <span className="text-3">{error.message}</span>
         <button type="button" className="btn" onClick={this.reset}>
           Try again

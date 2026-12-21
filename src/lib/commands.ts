@@ -6,10 +6,12 @@ import type {
   DirEntry,
   FileContent,
   FileDiff,
+  FileMatch,
   GitOverview,
   Message,
   Project,
   SendMessageResult,
+  TextMatch,
   ThreadStatus,
   ThreadSummary,
   Workspace,
@@ -54,6 +56,12 @@ export const createFolder = (projectId: string, path: string) => call<void>("cre
 export const renamePath = (projectId: string, from: string, to: string) =>
   call<void>("rename_path", { projectId, from, to });
 export const deletePath = (projectId: string, path: string) => call<void>("delete_path", { projectId, path });
+
+// Search
+export const searchFiles = (projectId: string, query: string) =>
+  call<FileMatch[]>("search_files", { projectId, query });
+export const searchText = (projectId: string, query: string) =>
+  call<TextMatch[]>("search_text", { projectId, query });
 
 // Terminal
 export type TerminalMessage = ArrayBuffer | number[] | { exit: true };

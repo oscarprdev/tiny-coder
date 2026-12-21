@@ -1,9 +1,23 @@
-import { useState } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { Check, ChevronDown, GitBranch, Plus } from "lucide-react";
 import { useGit, type GitProjectState } from "../../store/git";
+import { HoverList } from "../ui/HoverList";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 
-export function BranchMenu({ projectId, git }: { projectId: string; git: GitProjectState }) {
+export interface BranchTriggerProps {
+  label: string;
+  disabled: boolean;
+  onClick: (e: MouseEvent) => void;
+}
+
+interface BranchMenuProps {
+  projectId: string;
+  git: GitProjectState;
+  /** Custom trigger; the default is the compact pill used in the Changes bar. */
+  renderTrigger?: (props: BranchTriggerProps) => ReactNode;
+}
+
+export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
   const switchBranch = useGit((s) => s.switchBranch);
   const createBranch = useGit((s) => s.createBranch);
   const menu = useMenuAnchor();
@@ -28,19 +42,29 @@ export function BranchMenu({ projectId, git }: { projectId: string; git: GitProj
     if (ok) close();
   };
 
+  const trigger: BranchTriggerProps = {
+    label,
+    disabled: !git.overview || busy,
+    onClick: (e) => menu.openAt(e),
+  };
+
   return (
     <>
-      <button
-        type="button"
-        className="branch-btn"
-        disabled={!git.overview || busy}
-        onClick={(e) => menu.openAt(e)}
-        title="Switch or create a branch"
-      >
-        <GitBranch size={14} className="text-2" />
-        <span className="truncate">{label}</span>
-        <ChevronDown size={13} className="text-3" />
-      </button>
+      {renderTrigger ? (
+        renderTrigger(trigger)
+      ) : (
+        <button
+          type="button"
+          className="branch-btn"
+          disabled={trigger.disabled}
+          onClick={trigger.onClick}
+          title="Branch"
+        >
+          <GitBranch size={14} className="text-2" />
+          <span className="truncate">{label}</span>
+          <ChevronDown size={13} className="text-3" />
+        </button>
+      )}
 
       {menu.anchor && (
         <Menu anchor={menu.anchor} onClose={close} width={280}>
@@ -48,7 +72,7 @@ export function BranchMenu({ projectId, git }: { projectId: string; git: GitProj
             <input
               autoFocus
               value={filter}
-              placeholder="Find or create a branch"
+              placeholder="Find or create branch"
               onChange={(e) => setFilter(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
@@ -68,10 +92,10 @@ export function BranchMenu({ projectId, git }: { projectId: string; git: GitProj
               <MenuSeparator />
             </>
           )}
-          <MenuLabel>Local branches</MenuLabel>
-          <div className="menu-scroll">
+          <MenuLabel>Branches</MenuLabel>
+          <HoverList className="menu-scroll">
             {branches.length === 0 ? (
-              <div className="menu-empty">No branches match</div>
+              <div className="menu-empty">No match</div>
             ) : (
               branches.map((b) => (
                 <MenuItem
@@ -84,7 +108,7 @@ export function BranchMenu({ projectId, git }: { projectId: string; git: GitProj
                 />
               ))
             )}
-          </div>
+          </HoverList>
         </Menu>
       )}
     </>

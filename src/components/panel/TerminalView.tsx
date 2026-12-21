@@ -9,6 +9,7 @@ import { scheduleGitRefresh } from "../../store/git";
 import { reportError } from "../../store/toasts";
 import { useUi, type TerminalTab } from "../../store/ui";
 import { useActiveProject } from "../../store/workspace";
+import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 
 export function TerminalView({ visible }: { visible: boolean }) {
@@ -30,19 +31,19 @@ export function TerminalView({ visible }: { visible: boolean }) {
   return (
     <div className="terminals">
       {mine.length > 1 && (
-        <div className="terminal-tabs" role="tablist">
+        <HoverList className="terminal-tabs" role="tablist">
           {mine.map((t) => (
             <div
               key={t.key}
               role="tab"
               aria-selected={t.key === active?.key}
-              className={`terminal-tab${t.key === active?.key ? " is-active" : ""}`}
+              className={`terminal-tab hover-item${t.key === active?.key ? " is-active" : ""}`}
               onClick={() => project && selectTerminal(project.id, t.key)}
             >
               <SquareTerminal size={13} />
               <span>{t.title}</span>
               <IconButton
-                label={`Close ${t.title}`}
+                label="Close"
                 size="sm"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -53,7 +54,7 @@ export function TerminalView({ visible }: { visible: boolean }) {
               </IconButton>
             </div>
           ))}
-        </div>
+        </HoverList>
       )}
       <div className="terminal-stack">
         {terminals.map((t) => (

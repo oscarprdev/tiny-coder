@@ -23,6 +23,14 @@ interface UiState {
   activeTerminal: Record<string, string>;
   /** Selected file in the Files tab, per project. */
   selectedFile: Record<string, string | null>;
+  /** Most recently opened files first, per project. */
+  recentFiles: Record<string, string[]>;
+  /** Whether the file tree next to the file viewer is shown. */
+  filesTreeOpen: boolean;
+  /** A line to scroll to once the selected file loads, per project. */
+  fileLine: Record<string, number | null>;
+  /** The ⌘P search dialog. */
+  searchOpen: boolean;
 
   toggleSidebar: () => void;
   togglePanel: () => void;
@@ -35,19 +43,25 @@ interface UiState {
   addTerminal: (projectId: string) => void;
   closeTerminal: (key: string) => void;
   selectTerminal: (projectId: string, key: string) => void;
-  selectFile: (projectId: string, path: string | null) => void;
+  selectFile: (projectId: string, path: string | null, line?: number) => void;
+  clearFileLine: (projectId: string) => void;
+  setSearchOpen: (open: boolean) => void;
+  forgetFile: (projectId: string, path: string) => void;
+  renameFile: (projectId: string, from: string, to: string) => void;
+  toggleFilesTree: () => void;
 }
 
 let terminalSeq = 0;
 
 export const PANEL_MIN = 380;
 export const PANEL_MAX = 1100;
+const RECENT_MAX = 12;
 
 export const useUi = create<UiState>()(
   persist(
     (set, get) => ({
       sidebarOpen: true,
-      panelOpen: true,
+      panelOpen: false,
       panelExpanded: false,
       panelWidth: 560,
       panelTab: "changes",
@@ -57,6 +71,10 @@ export const useUi = create<UiState>()(
       terminals: [],
       activeTerminal: {},
       selectedFile: {},
+      recentFiles: {},
+      filesTreeOpen: true,
+      fileLine: {},
+      searchOpen: false,
 
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
@@ -97,20 +115,56 @@ export const useUi = create<UiState>()(
           };
         }),
       selectTerminal: (projectId, key) => set((s) => ({ activeTerminal: { ...s.activeTerminal, [projectId]: key } })),
-      selectFile: (projectId, path) => set((s) => ({ selectedFile: { ...s.selectedFile, [projectId]: path } })),
+
+      selectFile: (projectId, path, line) =>
+        set((s) => {
+          const recent = s.recentFiles[projectId] ?? [];
+          const recentFiles = path
+            ? { ...s.recentFiles, [projectId]: [path, ...recent.filter((p) => p !== path)].slice(0, RECENT_MAX) }
+            : s.recentFiles;
+          return {
+            selectedFile: { ...s.selectedFile, [projectId]: path },
+            fileLine: { ...s.fileLine, [projectId]: line ?? null },
+            recentFiles,
+          };
+        }),
+      clearFileLine: (projectId) => set((s) => ({ fileLine: { ...s.fileLine, [projectId]: null } })),
+      setSearchOpen: (open) => set({ searchOpen: open }),
+      forgetFile: (projectId, path) =>
+        set((s) => ({
+          recentFiles: {
+            ...s.recentFiles,
+            [projectId]: (s.recentFiles[projectId] ?? []).filter((p) => p !== path && !p.startsWith(`${path}/`)),
+          },
+        })),
+      renameFile: (projectId, from, to) =>
+        set((s) => ({
+          recentFiles: {
+            ...s.recentFiles,
+            [projectId]: (s.recentFiles[projectId] ?? []).map((p) =>
+              p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p,
+            ),
+          },
+        })),
+      toggleFilesTree: () => set((s) => ({ filesTreeOpen: !s.filesTreeOpen })),
     }),
     {
       name: "tiny-coder:ui",
-      // Terminals are live processes; never restore them.
+      version: 2,
+      // Terminals are live processes and the side panel starts closed; never restore them.
       partialize: (s) => ({
         sidebarOpen: s.sidebarOpen,
-        panelOpen: s.panelOpen,
-        panelExpanded: s.panelExpanded,
         panelWidth: s.panelWidth,
         panelTab: s.panelTab,
         overviewOpen: s.overviewOpen,
         showDone: s.showDone,
+        recentFiles: s.recentFiles,
+        filesTreeOpen: s.filesTreeOpen,
       }),
+      migrate: (persisted) => {
+        const { panelOpen: _open, panelExpanded: _expanded, ...rest } = (persisted ?? {}) as Record<string, unknown>;
+        return rest as unknown as UiState;
+      },
     },
   ),
 );

@@ -54,8 +54,9 @@ export function Menu({ anchor, align = "start", width = 220, onClose, children }
   }, [onClose]);
 
   return createPortal(
-    <div ref={ref} className="menu" role="menu" style={{ top: pos.top, left: pos.left, width }}>
+    <div ref={ref} className="menu hover-list" role="menu" style={{ top: pos.top, left: pos.left, width }}>
       {children}
+      <span className="hover-pill" aria-hidden />
     </div>,
     document.body,
   );
@@ -76,7 +77,7 @@ export function MenuItem({ icon, label, hint, danger, checked, disabled, onSelec
     <button
       type="button"
       role="menuitem"
-      className={`menu-item${danger ? " is-danger" : ""}${checked ? " is-checked" : ""}`}
+      className={`menu-item hover-item${danger ? " is-danger" : ""}${checked ? " is-checked" : ""}`}
       disabled={disabled}
       onClick={onSelect}
     >

@@ -19,6 +19,7 @@ import type { Project, ThreadSummary } from "../../lib/types";
 import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
+import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 
@@ -57,14 +58,14 @@ export function Sidebar() {
     <aside className="sidebar">
       <div className="sidebar-header" data-tauri-drag-region>
         <div className="traffic-light-space" data-tauri-drag-region />
-        <IconButton label="Hide sidebar (⌘B)" onClick={toggleSidebar}>
+        <IconButton label="Hide sidebar" shortcut="⌘B" onClick={toggleSidebar}>
           <PanelLeft size={16} />
         </IconButton>
         <div className="flex-1" data-tauri-drag-region />
         <IconButton label="Search threads" active={search !== null} onClick={() => setSearch(search === null ? "" : null)}>
           <Search size={16} />
         </IconButton>
-        <IconButton label="New thread (⌘N)" disabled={projects.length === 0} onClick={() => void createThread()}>
+        <IconButton label="New thread" shortcut="⌘N" disabled={projects.length === 0} onClick={() => void createThread()}>
           <SquarePen size={16} />
         </IconButton>
       </div>
@@ -79,16 +80,16 @@ export function Sidebar() {
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setSearch(null)}
           />
-          <IconButton label="Close search" size="sm" onClick={() => setSearch(null)}>
+          <IconButton label="Close" size="sm" onClick={() => setSearch(null)}>
             <X size={13} />
           </IconButton>
         </div>
       )}
 
-      <div className="sidebar-scroll">
+      <HoverList className="sidebar-scroll">
         <div className="sidebar-section-title">
           <span>{showDone ? "Done" : "Projects"}</span>
-          <IconButton label="Open project (⌘O)" size="sm" onClick={() => void openProject()}>
+          <IconButton label="Open project" shortcut="⌘O" size="sm" onClick={() => void openProject()}>
             <FolderPlus size={14} />
           </IconButton>
         </div>
@@ -96,7 +97,7 @@ export function Sidebar() {
         {projects.length === 0 ? (
           <button type="button" className="sidebar-empty" onClick={() => void openProject()}>
             <FolderOpen size={16} />
-            <span>Open a project folder</span>
+            <span>Open a project</span>
           </button>
         ) : (
           shownProjects.map((project) => (
@@ -108,7 +109,7 @@ export function Sidebar() {
             />
           ))
         )}
-      </div>
+      </HoverList>
 
       <div className="sidebar-footer">
         <button
@@ -139,7 +140,7 @@ function ProjectGroup({ project, threads, forceOpen }: { project: Project; threa
   return (
     <div className="project-group">
       <div
-        className={`sidebar-row project-row${isActive ? " is-selected" : ""}`}
+        className={`sidebar-row hover-item project-row${isActive ? " is-selected" : ""}`}
         onClick={() => {
           selectProject(project.id);
           toggleProject(project.id);
@@ -151,11 +152,11 @@ function ProjectGroup({ project, threads, forceOpen }: { project: Project; threa
         <span className="row-label">{project.name}</span>
         {!open && activeCount > 0 ? <span className="row-count">{activeCount}</span> : null}
         <div className="row-actions">
-          <IconButton label="Project actions" size="sm" onClick={(e) => menu.openAt(e)}>
+          <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
             <Ellipsis size={14} />
           </IconButton>
           <IconButton
-            label={`New thread in ${project.name}`}
+            label="New thread"
             size="sm"
             onClick={(e) => {
               e.stopPropagation();
@@ -181,7 +182,7 @@ function ProjectGroup({ project, threads, forceOpen }: { project: Project; threa
           />
           <MenuItem
             icon={<FolderOpen size={14} />}
-            label="Reveal in Finder"
+            label="Show in Finder"
             onSelect={() => {
               menu.close();
               revealInFinder(project.id, "").catch(reportError);
@@ -190,7 +191,7 @@ function ProjectGroup({ project, threads, forceOpen }: { project: Project; threa
           <MenuSeparator />
           <MenuItem
             icon={<Trash2 size={14} />}
-            label="Remove from sidebar"
+            label="Remove"
             danger
             onSelect={() => {
               menu.close();
@@ -230,7 +231,7 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
   return (
     <>
       <div
-        className={`sidebar-row thread-row${isActive ? " is-selected" : ""}${done ? " is-done" : ""}`}
+        className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}${done ? " is-done" : ""}`}
         onClick={() => void selectThread(thread.id)}
         onDoubleClick={() => setEditing(true)}
         onContextMenu={(e) => menu.openAt(e, "pointer")}
@@ -256,7 +257,7 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
         {!editing && (
           <div className="row-actions">
             <IconButton
-              label={done ? "Move back to active" : "Mark as done"}
+              label={done ? "Reopen" : "Mark done"}
               size="sm"
               onClick={(e) => {
                 e.stopPropagation();
@@ -265,7 +266,7 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
             >
               {done ? <ArchiveRestore size={14} /> : <Archive size={14} />}
             </IconButton>
-            <IconButton label="Thread actions" size="sm" onClick={(e) => menu.openAt(e)}>
+            <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
               <Ellipsis size={14} />
             </IconButton>
           </div>
@@ -284,7 +285,7 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
           />
           <MenuItem
             icon={done ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-            label={done ? "Move back to active" : "Mark as done"}
+            label={done ? "Reopen" : "Mark done"}
             onSelect={() => {
               closeMenu();
               void setThreadStatus(thread.id, done ? "active" : "done");
@@ -293,7 +294,7 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
           <MenuSeparator />
           <MenuItem
             icon={<Trash2 size={14} />}
-            label={confirmDelete ? "Click again to delete" : "Delete thread"}
+            label={confirmDelete ? "Confirm delete" : "Delete"}
             danger
             onSelect={() => {
               if (!confirmDelete) return setConfirmDelete(true);

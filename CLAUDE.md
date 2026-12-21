@@ -66,7 +66,15 @@ src-tauri/src/
 
 ## Look and feel
 
-Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded sidebar, overlay titlebar with native traffic lights (`titleBarStyle: Overlay`), segmented tabs, muted secondary text, green/red diff stats. Reuse the CSS tokens (`--bg-*`, `--text-*`, `--border*`, `--add-*`, `--del-*`) instead of new hex values. Drag regions need `data-tauri-drag-region` on each element, not just the parent.
+Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded sidebar, overlay titlebar with native traffic lights (`titleBarStyle: Overlay`), pill-shaped tab groups (`.pill-group`), muted secondary text, green/red diff stats. Reuse the CSS tokens (`--bg-*`, `--text-*`, `--border*`, `--add-*`, `--del-*`) instead of new hex values. Drag regions need `data-tauri-drag-region` on each element, not just the parent.
+
+- Toolbars sit on the traffic lights' centre line (y = 26): `trafficLightPosition` in `tauri.conf.json` (tao puts the button centre at `y − 2`, so y = 28), the 38px sidebar header inside its 7px inset, and `padding-top: 6px` on the 46px chat/panel topbars. Change one, change all. With the sidebar hidden, the chat topbar shows two round bordered buttons (`.icon-btn-round`) next to the lights.
+- Motion: every panel, sidebar and tree slides with `width` transitions using `--t-move`/`--ease`; they stay mounted and are clipped (`overflow: hidden`, `inert` when closed) instead of unmounted. Hover states on buttons use `--t-fast`.
+- Lists with hover (`sidebar rows, tree, overview, menus, recents, terminal tabs`) wrap in `HoverList` and give rows the `hover-item` class: one `.hover-pill` per list is CSS-anchor-positioned to the hovered row and glides between rows. The panel tabs use the same trick for the active pill (`.tab-indicator`). Set `--hover-radius`/`--hover-bg` per list; `@supports not (anchor-name)` falls back to plain `:hover`.
+- Icon-only buttons go through `IconButton` (`label` is required and becomes the tooltip, optional `shortcut`). Non-`IconButton` icon controls use `useTooltip`. Copy is terse: short verbs, no sentences where a word works.
+- The right side has no borders: containers are inset cards (`--bg-sidebar`) separated by spacing. The only line is the grip on the panel's left edge, which grows to full height on hover.
+- ⌘P opens `components/search/SearchDialog.tsx` (files, text, threads; this project or all). Backend: `services::search` (`ignore` crate walk, so `.gitignore` is respected) via `search_files` / `search_text`. Opening a text hit calls `selectFile(project, path, line)` and the editor jumps to the line.
+- The side panel starts closed on every launch (not persisted). Only Changes, Files and Terminal open it; the branch row in the overview opens the branch menu instead.
 
 ## Persistence
 
@@ -76,5 +84,5 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 ## Next
 
 - Claude Code provider behind `AgentProvider`, streaming turns over a `Channel` (activity lines, tool calls, edits).
-- Syntax highlighting in the diff and file viewer.
+- Syntax highlighting in the diff view (the file viewer has it).
 - File watcher in Rust to push git changes instead of refreshing on focus.

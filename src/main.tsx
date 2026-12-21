@@ -15,7 +15,7 @@ createRoot(root).render(
           <span>Something went wrong.</span>
           <span className="text-3">{error.message}</span>
           <button type="button" className="btn" onClick={reset}>
-            Reload view
+            Reload
           </button>
         </div>
       )}
