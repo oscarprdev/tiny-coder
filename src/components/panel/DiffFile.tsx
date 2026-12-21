@@ -52,7 +52,13 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
     if (!focus) return;
     setOpen(true);
     onReveal();
-    rootRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    // Scroll only the list: scrollIntoView could also shift the panel while it slides open.
+    const el = rootRef.current;
+    const list = el?.closest<HTMLElement>(".changes-scroll");
+    if (el && list) {
+      const offset = el.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      list.scrollTo({ top: list.scrollTop + offset, behavior: "smooth" });
+    }
     useUi.setState({ diffFocus: null });
   }, [focus]);
   const { name, dir } = splitPath(file.path);

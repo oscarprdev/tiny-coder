@@ -803,9 +803,6 @@ kbd {
   justify-content: flex-end;
   gap: 8px;
 }
-.turn-buttons:empty {
-  display: none;
-}
 .chip-btn {
   display: inline-flex;
   align-items: center;
