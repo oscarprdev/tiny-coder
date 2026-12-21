@@ -51,6 +51,16 @@ pub struct Message {
     pub created_at: i64,
 }
 
+/// Live progress of one agent turn, streamed to the chat while the agent works.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TurnEvent {
+    /// More of the reply text.
+    Delta { text: String },
+    /// The agent started a new message (after a tool call): drop the text so far.
+    Reset,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {

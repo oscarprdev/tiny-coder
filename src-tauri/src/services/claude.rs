@@ -1,13 +1,14 @@
 //! Talks to the user's local Claude Code install: finds the binary, reads the
 //! sign-in status and runs one chat turn. Plain Rust, no Tauri types.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::models::{ClaudeState, ClaudeStatus, ModelInfo};
+use crate::models::{ClaudeState, ClaudeStatus, ModelInfo, TurnEvent};
 
 /// Model aliases the `claude` CLI accepts, with the names the picker shows.
 const MODELS: &[(&str, &str)] = &[
@@ -83,21 +84,23 @@ impl ClaudeCli {
         }
     }
 
-    /// Runs one prompt in `cwd` and returns the final answer. Read-only: Claude
-    /// plans and answers but does not edit files.
+    /// Runs one prompt in `cwd` and returns the final answer, reporting the reply
+    /// text to `on_event` as it is written. Read-only: Claude plans and answers
+    /// but does not edit files.
     pub fn run_turn(
         &self,
         cwd: &Path,
         model: &str,
         session_id: Option<&str>,
         prompt: &str,
+        on_event: &mut dyn FnMut(TurnEvent),
     ) -> Result<TurnOutput, TurnError> {
         let bin = self.locate().ok_or(TurnError::NotInstalled)?;
-        let first = self.run_once(&bin, cwd, model, session_id, prompt);
+        let first = self.run_once(&bin, cwd, model, session_id, prompt, &mut *on_event);
         // A deleted or unknown session cannot be resumed; start a fresh one instead.
         if let (Some(_), Err(TurnError::Failed(msg))) = (session_id, &first) {
             if msg.to_lowercase().contains("no conversation found") {
-                return self.run_once(&bin, cwd, model, None, prompt);
+                return self.run_once(&bin, cwd, model, None, prompt, on_event);
             }
         }
         first
@@ -110,6 +113,7 @@ impl ClaudeCli {
         model: &str,
         session_id: Option<&str>,
         prompt: &str,
+        on_event: &mut dyn FnMut(TurnEvent),
     ) -> Result<TurnOutput, TurnError> {
         let mut cmd = command(bin);
         cmd.current_dir(cwd).args([
@@ -117,6 +121,7 @@ impl ClaudeCli {
             "--output-format",
             "stream-json",
             "--verbose",
+            "--include-partial-messages",
             "--model",
             model,
             "--permission-mode",
@@ -125,7 +130,11 @@ impl ClaudeCli {
         if let Some(id) = session_id {
             cmd.args(["--resume", id]);
         }
-        let out = match run_with_timeout(cmd, Some(prompt), TURN_TIMEOUT) {
+        let out = match run_streaming(cmd, Some(prompt), TURN_TIMEOUT, |line| {
+            if let Some(event) = parse_stream_event(line) {
+                on_event(event);
+            }
+        }) {
             Ok(out) => out,
             Err(RunError::Spawn(e)) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Err(TurnError::NotInstalled)
@@ -209,6 +218,26 @@ fn parse_result(stdout: &str) -> Option<ParsedResult> {
         })
 }
 
+/// Reads one stream-json line as reply progress: text deltas, and a reset when the
+/// agent starts a new message. Sub-agent events and everything else are ignored.
+fn parse_stream_event(line: &str) -> Option<TurnEvent> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    if v["type"] != "stream_event" || !v["parent_tool_use_id"].is_null() {
+        return None;
+    }
+    let event = &v["event"];
+    match event["type"].as_str()? {
+        "message_start" => Some(TurnEvent::Reset),
+        "content_block_delta" if event["delta"]["type"] == "text_delta" => {
+            let text = event["delta"]["text"].as_str().filter(|t| !t.is_empty())?;
+            Some(TurnEvent::Delta {
+                text: text.to_string(),
+            })
+        }
+        _ => None,
+    }
+}
+
 fn first_line(text: &str) -> String {
     text.lines()
         .map(str::trim)
@@ -229,9 +258,20 @@ enum RunError {
 
 /// Runs `cmd` with optional stdin and a deadline, capturing both streams.
 fn run_with_timeout(
+    cmd: Command,
+    input: Option<&str>,
+    timeout: Duration,
+) -> Result<Captured, RunError> {
+    run_streaming(cmd, input, timeout, |_| {})
+}
+
+/// Like `run_with_timeout`, and hands each stdout line (newline included) to
+/// `on_line` as soon as the process writes it.
+fn run_streaming(
     mut cmd: Command,
     input: Option<&str>,
     timeout: Duration,
+    mut on_line: impl FnMut(&str),
 ) -> Result<Captured, RunError> {
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -245,19 +285,52 @@ fn run_with_timeout(
             let _ = stdin.write_all(input.as_bytes());
         });
     }
-    let reader = |pipe: Option<Box<dyn Read + Send>>| {
-        thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut buf);
+    let (lines, incoming) = mpsc::channel::<String>();
+    let stdout_pipe = child.stdout.take();
+    let out = thread::spawn(move || {
+        let Some(pipe) = stdout_pipe else { return };
+        let mut reader = BufReader::new(pipe);
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            match reader.read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    if lines.send(String::from_utf8_lossy(&buf).into_owned()).is_err() {
+                        break;
+                    }
+                }
             }
-            String::from_utf8_lossy(&buf).into_owned()
-        })
-    };
-    let out = reader(child.stdout.take().map(|p| Box::new(p) as _));
-    let err = reader(child.stderr.take().map(|p| Box::new(p) as _));
+        }
+    });
+    let stderr_pipe = child.stderr.take();
+    let err = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
 
     let started = Instant::now();
+    let mut stdout = String::new();
+    // The deadline is checked between lines, so a silent process still times out.
+    loop {
+        if started.elapsed() > timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(RunError::TimedOut);
+        }
+        match incoming.recv_timeout(Duration::from_millis(100)) {
+            Ok(line) => {
+                on_line(&line);
+                stdout.push_str(&line);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    // Stdout is closed; the process is exiting.
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
@@ -266,12 +339,13 @@ fn run_with_timeout(
                 let _ = child.wait();
                 return Err(RunError::TimedOut);
             }
-            Ok(None) => thread::sleep(Duration::from_millis(100)),
+            Ok(None) => thread::sleep(Duration::from_millis(50)),
             Err(e) => return Err(RunError::Spawn(e)),
         }
     }
+    let _ = out.join();
     Ok(Captured {
-        stdout: out.join().unwrap_or_default(),
+        stdout,
         stderr: err.join().unwrap_or_default(),
     })
 }

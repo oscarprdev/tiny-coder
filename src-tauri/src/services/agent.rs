@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::error::AppResult;
-use crate::models::{Message, MessageRole, Project, Thread};
+use crate::models::{Message, MessageRole, Project, Thread, TurnEvent};
 use crate::services::claude::{ClaudeCli, TurnError};
 use crate::services::workspace::{new_id, now_millis};
 
@@ -33,16 +33,25 @@ pub struct AgentReply {
 pub trait AgentProvider: Send + Sync {
     /// Produces the agent's reply for one user prompt. Failures the user can act on
     /// (not signed in, not installed) come back as a reply message, not an `Err`.
-    fn respond(&self, request: AgentRequest<'_>) -> AppResult<AgentReply>;
+    /// `on_event` gets the reply text while it is written, before the turn ends.
+    fn respond(
+        &self,
+        request: AgentRequest<'_>,
+        on_event: &mut dyn FnMut(TurnEvent),
+    ) -> AppResult<AgentReply>;
 }
 
-fn assistant_message(text: String) -> Message {
+fn message(role: MessageRole, text: String) -> Message {
     Message {
         id: new_id(),
-        role: MessageRole::Assistant,
+        role,
         text,
         created_at: now_millis(),
     }
+}
+
+fn assistant_message(text: String) -> Message {
+    message(MessageRole::Assistant, text)
 }
 
 /// Answers with a notice; nothing runs.
@@ -50,12 +59,18 @@ fn assistant_message(text: String) -> Message {
 pub struct OfflineAgent;
 
 impl AgentProvider for OfflineAgent {
-    fn respond(&self, request: AgentRequest<'_>) -> AppResult<AgentReply> {
+    fn respond(
+        &self,
+        request: AgentRequest<'_>,
+        on_event: &mut dyn FnMut(TurnEvent),
+    ) -> AppResult<AgentReply> {
+        let text = format!(
+            "No agent is connected, so nothing ran in {}. Your message is saved in this thread.",
+            request.project.name
+        );
+        on_event(TurnEvent::Delta { text: text.clone() });
         Ok(AgentReply {
-            messages: vec![assistant_message(format!(
-                "No agent is connected, so nothing ran in {}. Your message is saved in this thread.",
-                request.project.name
-            ))],
+            messages: vec![assistant_message(text)],
             session_id: None,
         })
     }
@@ -73,13 +88,27 @@ impl ClaudeCodeAgent {
 }
 
 impl AgentProvider for ClaudeCodeAgent {
-    fn respond(&self, request: AgentRequest<'_>) -> AppResult<AgentReply> {
+    fn respond(
+        &self,
+        request: AgentRequest<'_>,
+        on_event: &mut dyn FnMut(TurnEvent),
+    ) -> AppResult<AgentReply> {
+        // The text streamed so far, kept in case the turn fails halfway.
+        let mut draft = String::new();
         let result = self.cli.run_turn(
             request.cwd,
             request.model,
             request.thread.session_id.as_deref(),
             request.prompt,
+            &mut |event| {
+                match &event {
+                    TurnEvent::Delta { text } => draft.push_str(text),
+                    TurnEvent::Reset => draft.clear(),
+                }
+                on_event(event);
+            },
         );
+        let draft = draft.trim();
         Ok(match result {
             Ok(out) => AgentReply {
                 messages: vec![assistant_message(if out.text.is_empty() {
@@ -88,6 +117,13 @@ impl AgentProvider for ClaudeCodeAgent {
                     out.text
                 })],
                 session_id: out.session_id,
+            },
+            Err(_) if !draft.is_empty() => AgentReply {
+                messages: vec![
+                    assistant_message(draft.to_string()),
+                    message(MessageRole::Activity, "Interrupted".into()),
+                ],
+                session_id: None,
             },
             Err(e) => AgentReply {
                 messages: vec![assistant_message(describe_error(&e))],

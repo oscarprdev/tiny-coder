@@ -254,13 +254,16 @@ pub async fn send_message(
     let prompt = user_message.text.clone();
     let turn_model = model.clone();
     let reply = tauri::async_runtime::spawn_blocking(move || {
-        provider.respond(AgentRequest {
-            project: &project,
-            cwd: &cwd,
-            thread: &thread,
-            prompt: &prompt,
-            model: &turn_model,
-        })
+        provider.respond(
+            AgentRequest {
+                project: &project,
+                cwd: &cwd,
+                thread: &thread,
+                prompt: &prompt,
+                model: &turn_model,
+            },
+            &mut |_| {},
+        )
     })
     .await
     .map_err(AppError::internal)??;
