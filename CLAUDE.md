@@ -42,7 +42,7 @@ src/
   components/sidebar  Projects + threads, Done filter, search
   components/chat     ChatView, Composer, Overview ("On <project>" column)
   components/panel    RightPanel tabs: ChangesView/DiffFile/BranchMenu, FilesView, TerminalView
-  components/settings ⌘, dialog: Account (profile, GitHub) and AI (Claude Code status)
+  components/settings ⌘, dialog: Account, Appearance, Shortcuts, then Integrations: GitHub (Git connector), Claude Code and Grok (AI providers)
   components/ui       Menu (portal popover), IconButton
 src-tauri/src/
   lib.rs              Builder, plugins, managed state, the single generate_handler! list
@@ -50,7 +50,7 @@ src-tauri/src/
   models.rs           Serde types (camelCase) shared with the frontend
   state.rs            WorkspaceState (Mutex<WorkspaceStore>)
   commands/           Thin #[tauri::command]s: workspace, profile, github, ai, git, files, terminal
-  services/           Plain Rust, no Tauri types: workspace store, git, files, terminal, agent
+  services/           Plain Rust, no Tauri types: workspace store, git, files, terminal, agent, claude, grok
 ```
 
 ## Rules
@@ -71,7 +71,7 @@ src-tauri/src/
 - New command: write the service function, the thin command, register it once in `lib.rs`, mirror types in `types.ts`, add the wrapper in `commands.ts`.
 - New plugin: crate, `.plugin(...)`, capability permission in `src-tauri/capabilities/default.json`, JS package only if the webview calls it.
 - No polling from the webview. Git state refreshes on project/tab change, window focus, after git actions, when a chat turn ends, and shortly after Enter in a terminal.
-- Swappable implementations use the Strategy pattern: a trait, one struct per provider, injected at startup. The chat agent is `services::agent::AgentProvider`; `ClaudeCodeAgent` (over the injected `ClaudeCli`) is injected in `lib.rs`, `OfflineAgent` is the no-op fallback.
+- Swappable implementations use the Strategy pattern: a trait, one struct per provider, injected at startup. The chat agent is `services::agent::AgentProvider`; `ClaudeCodeAgent` (over the injected `ClaudeCli`) and `GrokAgent` (over `GrokCli`) are injected in `lib.rs` into `Agent`, which picks one per turn from the thread's model (`Provider::of_model`: ids starting `grok:` are Grok), `OfflineAgent` is the no-op fallback. A session id belongs to the agent that made it: switching provider starts a fresh session.
 
 ## Look and feel
 
@@ -99,6 +99,13 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 - Selecting code in a diff (`DiffFile`, rows carry `data-hunk`/`data-line`) or in the file viewer (`CodeEditor`) shows the "Add to thread" / "New thread" tooltip on mouse-up (`components/chat/SelectionTooltip.tsx`, line math in `lib/selection.ts`). Either one adds a `CodeSelection` to `store/references.ts` for that thread (`lib/references.ts`: a new thread is created in the active folder when asked for or none is open); nothing is sent. The composer shows them as blue `ReferenceChip`s (`--link` on `--link-hover-bg`, removable, max 10). `send_message` takes `references` (path, lines, `removed`, code): Rust validates them (`services::references`), the agent prompt gets path, lines and a fenced code block, and the saved `Message.references` keeps only path and lines, which the history renders as the same chips. Diff lines use new-file numbers; a selection of only removed lines uses old-file numbers with `removed`.
 - The composer has two layouts only: one row (`+`, text, model, effort, send) or stacked (`.is-stacked`: chips and text on top, the controls below), never a wrapped in-between. It stacks when the text outgrows one line (and stays stacked until the text is empty, so it does not flip while typing) or when the composer is too narrow to leave the text as much room as the controls row takes (`+`, model, effort, send measured together; `composerWidths().oneRow`, re-checked by a `ResizeObserver` when the sidebars, the panel or the model name resize it). The controls are `.composer-bar`, which is `display: contents` in the single row. The same measurement sets the window's minimum width (`lib/windowMinWidth.ts`, `ui.composerMinWidth`, `setMinSize`): the open sidebar (`--sidebar-w` + `--sidebar-inset`), the open overview column (`--overview-w`, it shares the chat's width) and the stacked composer (`composerWidths().stacked`: the controls row below the text, the narrowest it gets) with the chat column's side padding, so shrinking the window moves the text to the top row first and only then hits the minimum; `minWidth` in `tauri.conf.json` only applies until a composer is measured. The chat is laid out at least `--chat-min-w` (the composer width, set on `.app` as `--composer-min-w`, plus the overview while open) and the side panel's `max-width` leaves it that, down to the panel's own 380px; the pickers never shrink or truncate (the measured width is their natural one, so the minimum can't ratchet down), the layout makes room for them.
 - GitHub sign-in is the OAuth Device Flow (`services::github`). The client ID comes from `TINY_CODER_GITHUB_CLIENT_ID` (runtime or build time); without it the button is disabled. The token lives in the macOS Keychain, never in `profile.json` or the webview.
+
+## Settings, theme and shortcuts
+
+- The settings nav is fixed and only the page scrolls; the dialog is at least 75% of the window high and 50% wide. Order: Account, Appearance, Shortcuts, then Integrations > Git connector (GitHub) and AI providers (Claude Code, Grok).
+- Theme: Dark or Light (`store/theme.ts`, `localStorage` `tiny-coder:theme`), applied as `<html data-theme>` by an inline script in `index.html` before first paint. All colors are tokens in `app.css` (`:root[data-theme="light"]` overrides them); never add a hex or `rgba` literal in a component rule. xterm and highlight.js colors follow the theme too (`TerminalView`, `--hl-*`).
+- Shortcuts: `lib/shortcuts.ts` lists the 7 commands and their defaults, `store/shortcuts.ts` keeps only the user's overrides (`tiny-coder:shortcuts`), `App.tsx` runs them. A combo needs ⌘, ⌃ or ⌥, cannot repeat and cannot be a reserved one (⌘Q, ⌘W, ⌘C, ⌘V, ⌘X, ⌘A, ⌘Z, ⌘S, ⌘M, ⌘H). Tooltips read `useShortcutLabel(id)`, never a hardcoded combo.
+- Grok (`services::grok`): turns run `grok -p <prompt> --output-format streaming-json --allow 'Edit(**)' --deny 'Bash(*)'` (edits yes, shell no), no effort, model `grok:default` runs without `--model`. `grok` has no status command: connected means its sign-in file (`~/.grok/auth.json`) or `XAI_API_KEY` exists, the file is never read. "Connect Grok" runs `grok login` from Rust, which opens the browser; Rust waits for the process (no polling), so a cancel or denial in the browser comes back as `denied`. The page also looks again when the window regains focus.
 
 ## Persistence
 
