@@ -1,7 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Check, ChevronDown, GitBranch, Plus } from "lucide-react";
 import { useGit, type GitProjectState } from "../../store/git";
-import { useWorkspace } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 
@@ -20,7 +19,7 @@ interface BranchMenuProps {
 
 export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
   const createBranch = useGit((s) => s.createBranch);
-  const selectBranch = useWorkspace((s) => s.selectBranch);
+  const switchBranch = useGit((s) => s.switchBranch);
   const menu = useMenuAnchor();
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,18 +33,6 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
   const close = () => {
     menu.close();
     setFilter("");
-  };
-
-  // Same as opening a thread in the sidebar: the screen swaps to the branch's thread (a new one when it
-  // has none) at once, and the checkout follows.
-  const open = (branch: string) => {
-    close();
-    void selectBranch(projectId, branch);
-  };
-  const create = async (name: string) => {
-    const ok = await createBranch(projectId, name);
-    if (ok) await selectBranch(projectId, name);
-    return ok;
   };
 
   const run = async (work: () => Promise<boolean>) => {
@@ -89,8 +76,11 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
               onChange={(e) => setFilter(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
-                if (canCreate) void run(() => create(query));
-                else if (branches[0]) open(branches[0]);
+                if (canCreate) void run(() => createBranch(projectId, query));
+                else if (branches[0]) {
+                  const first = branches[0];
+                  void run(() => switchBranch(projectId, first));
+                }
               }}
             />
           </div>
@@ -100,7 +90,7 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
                 icon={<Plus size={14} />}
                 label={`Create branch “${query}”`}
                 disabled={busy}
-                onSelect={() => void run(() => create(query))}
+                onSelect={() => void run(() => createBranch(projectId, query))}
               />
               <MenuSeparator />
             </>
@@ -117,7 +107,7 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
                   label={b}
                   checked={b === current}
                   disabled={busy}
-                  onSelect={() => open(b)}
+                  onSelect={() => void run(() => switchBranch(projectId, b))}
                 />
               ))
             )}

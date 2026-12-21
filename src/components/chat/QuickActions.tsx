@@ -29,7 +29,6 @@ export function QuickActions({ projectId, worktreeId }: { projectId: string; wor
       {menu.anchor && branch && (
         <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={250}>
           <GitActionMenuItems
-            checkedOut
             rebaseTarget={`origin/${git.overview?.defaultBranch ?? "main"}`}
             onPick={(kind) => {
               menu.close();

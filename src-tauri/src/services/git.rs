@@ -13,7 +13,6 @@ use crate::models::{
     DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOverview,
 };
 use crate::services::files::{is_binary, resolve_existing, validate_relative};
-use crate::services::workspace::new_id;
 
 /// Git's well-known empty tree, used as the base when a repo has no commits yet.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -93,11 +92,6 @@ fn head_branch(root: &Path) -> Option<String> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-}
-
-pub fn current_branch(root: &Path) -> AppResult<Option<String>> {
-    ensure_repo(root)?;
-    Ok(head_branch(root))
 }
 
 pub fn overview(root: &Path) -> AppResult<GitOverview> {
@@ -306,7 +300,7 @@ fn fetch_branch(root: &Path, branch: &str) -> bool {
     }
 }
 
-/// What a new branch starts from: `origin/<default>` once refreshed, else the
+/// What a new worktree branch starts from: `origin/<default>` once refreshed, else the
 /// local default branch, else the current commit when the repo has no main or master.
 fn base_ref(root: &Path) -> String {
     let Some(default) = default_branch(root) else {
@@ -324,23 +318,6 @@ fn base_ref(root: &Path) -> String {
         return remote;
     }
     "HEAD".to_string()
-}
-
-/// Branch for a new thread: a fresh `tiny-coder/<id>` off the up-to-date default
-/// branch, checked out in `root`. `None` outside a git repo; a repo without
-/// commits keeps its current branch.
-pub fn start_thread_branch(root: &Path) -> AppResult<Option<String>> {
-    match ensure_repo(root) {
-        Err(AppError::NotGitRepo) => return Ok(None),
-        other => other?,
-    }
-    if !has_head(root) {
-        return Ok(head_branch(root));
-    }
-    let base = base_ref(root);
-    let name = validate_branch_name(root, &format!("tiny-coder/{}", &new_id()[..8]))?;
-    git(root, &["switch", "--no-track", "-c", &name, &base])?;
-    Ok(Some(name))
 }
 
 /// Folder name for a branch: `feat/login` becomes `feat-login`.

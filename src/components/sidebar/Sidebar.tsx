@@ -46,7 +46,7 @@ export function Sidebar() {
     const projectsWithThreads = new Set<string>();
     for (const t of threads) {
       if ((t.status === "done") !== showDone) continue;
-      if (query && !t.title.toLowerCase().includes(query) && !t.branch?.toLowerCase().includes(query)) continue;
+      if (query && !t.title.toLowerCase().includes(query)) continue;
       const root = t.worktreeId ?? t.projectId;
       visible.set(root, [...(visible.get(root) ?? []), t]);
       projectsWithThreads.add(t.projectId);
@@ -254,7 +254,6 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
             worktreeId={null}
             threads={visible.get(project.id) ?? []}
             depth={0}
-            forceOpen={forceOpen}
           />
           {worktrees.map((worktree) => (
             <WorktreeGroup key={worktree.id} worktree={worktree} threads={visible.get(worktree.id) ?? []} forceOpen={forceOpen} />

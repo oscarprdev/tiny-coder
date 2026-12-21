@@ -28,14 +28,6 @@ pub struct SendMessageResult {
 
 #[tauri::command]
 pub async fn get_workspace(workspace: State<'_, WorkspaceState>) -> AppResult<Workspace> {
-    // Threads from before branches existed adopt their folder's current branch.
-    let pending = workspace.lock()?.folders_with_unbranched_threads();
-    for (project_id, root) in pending {
-        let branch = blocking(move || git::current_branch(&root)).await;
-        if let Ok(Some(branch)) = branch {
-            workspace.lock()?.assign_branch(&project_id, &branch)?;
-        }
-    }
     Ok(workspace.lock()?.snapshot())
 }
 
@@ -72,28 +64,19 @@ pub async fn remove_project(
     workspace.lock()?.remove_project(&project_id)
 }
 
-/// Without `branch` the thread gets a fresh one, checked out in its folder or
-/// worktree. With it, the thread joins that existing branch.
+/// The thread works on whatever branch its folder (project or worktree) has checked out.
 #[tauri::command]
 pub async fn create_thread(
     project_id: String,
     worktree_id: Option<String>,
-    branch: Option<String>,
     workspace: State<'_, WorkspaceState>,
 ) -> AppResult<ThreadSummary> {
-    let branch = match branch {
-        Some(branch) => Some(branch),
-        None => {
-            let root = workspace.project_root(worktree_id.as_deref().unwrap_or(&project_id))?;
-            blocking(move || git::start_thread_branch(&root)).await?
-        }
-    };
     workspace
         .lock()?
-        .create_thread(&project_id, worktree_id.as_deref(), branch)
+        .create_thread(&project_id, worktree_id.as_deref())
 }
 
-/// Renames a branch for the whole project and its threads. Returns the new name.
+/// Renames a branch. Returns the new name.
 #[tauri::command]
 pub async fn rename_branch(
     project_id: String,
@@ -102,15 +85,10 @@ pub async fn rename_branch(
     workspace: State<'_, WorkspaceState>,
 ) -> AppResult<String> {
     let root = workspace.project_root(&project_id)?;
-    let old = from.clone();
-    let name = blocking(move || git::rename_branch(&root, &old, &to)).await?;
-    workspace
-        .lock()?
-        .rename_branch_threads(&project_id, &from, &name)?;
-    Ok(name)
+    blocking(move || git::rename_branch(&root, &from, &to)).await
 }
 
-/// Deletes a branch and its threads. Fails with `needsForce` when git says the
+/// Deletes a branch. Fails with `needsForce` when git says the
 /// branch has unmerged commits and `force` is off.
 #[tauri::command]
 pub async fn delete_branch(
@@ -120,9 +98,7 @@ pub async fn delete_branch(
     workspace: State<'_, WorkspaceState>,
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
-    let name = branch.clone();
-    blocking(move || git::delete_branch(&root, &name, force)).await?;
-    workspace.lock()?.forget_branch_threads(&project_id, &branch)
+    blocking(move || git::delete_branch(&root, &branch, force)).await
 }
 
 /// Adds a worktree for `name` (a branch) under `~/.tiny-coder/worktrees`.

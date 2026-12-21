@@ -70,10 +70,9 @@ pub struct Thread {
     pub status: ThreadStatus,
     pub created_at: i64,
     pub updated_at: i64,
-    /// The branch the thread works on. `None` outside a git repo or on a detached HEAD.
-    #[serde(default)]
-    pub branch: Option<String>,
-    /// `None` when the thread lives in the project folder itself.
+    /// `None` when the thread lives in the project folder itself. Every thread of a folder
+    /// works on that folder's checked-out branch.
+    // Older files also carry a per-thread `branch`; it is ignored when read.
     #[serde(default)]
     pub worktree_id: Option<String>,
     #[serde(default)]
@@ -122,7 +121,6 @@ pub struct ThreadSummary {
     pub status: ThreadStatus,
     pub created_at: i64,
     pub updated_at: i64,
-    pub branch: Option<String>,
     pub worktree_id: Option<String>,
     pub message_count: usize,
     pub model: Option<String>,
@@ -137,7 +135,6 @@ impl From<&Thread> for ThreadSummary {
             status: t.status,
             created_at: t.created_at,
             updated_at: t.updated_at,
-            branch: t.branch.clone(),
             worktree_id: t.worktree_id.clone(),
             message_count: t.messages.len(),
             model: t.model.clone(),

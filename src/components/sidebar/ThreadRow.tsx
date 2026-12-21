@@ -6,8 +6,15 @@ import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { depthStyle } from "./depth";
 
-/** `depth` is the depth of the row the thread sits under; its label lines up with that row's label. */
-export function ThreadRow({ thread, depth }: { thread: ThreadSummary; depth: number }) {
+interface ThreadRowProps {
+  thread: ThreadSummary;
+  /** The depth of the row the thread sits under; its label lines up with that row's label. */
+  depth: number;
+  /** The branch the thread's folder has checked out, shown as a small grey tag. */
+  branch?: string | null;
+}
+
+export function ThreadRow({ thread, depth, branch }: ThreadRowProps) {
   const isActive = useWorkspace((s) => s.activeThreadId === thread.id);
   const sending = useWorkspace((s) => s.sending[thread.id] ?? false);
   const selectThread = useWorkspace((s) => s.selectThread);
@@ -55,7 +62,10 @@ export function ThreadRow({ thread, depth }: { thread: ThreadSummary; depth: num
             }}
           />
         ) : (
-          <span className="row-label">{thread.title}</span>
+          <>
+            <span className="row-label">{thread.title}</span>
+            {branch ? <span className="row-branch">{branch}</span> : null}
+          </>
         )}
         {sending ? <span className="spinner-dot" aria-label="Working" /> : null}
         {!editing && (

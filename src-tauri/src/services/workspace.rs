@@ -167,57 +167,10 @@ impl WorkspaceStore {
         self.save()
     }
 
-    /// Project folders holding threads that predate branches, as (project id, folder).
-    pub fn folders_with_unbranched_threads(&self) -> Vec<(String, PathBuf)> {
-        self.data
-            .projects
-            .iter()
-            .filter(|p| {
-                self.data
-                    .threads
-                    .iter()
-                    .any(|t| t.project_id == p.id && t.worktree_id.is_none() && t.branch.is_none())
-            })
-            .map(|p| (p.id.clone(), PathBuf::from(&p.path)))
-            .collect()
-    }
-
-    /// Points a project folder's unbranched threads at `branch`.
-    pub fn assign_branch(&mut self, project_id: &str, branch: &str) -> AppResult<()> {
-        for thread in self.data.threads.iter_mut().filter(|t| {
-            t.project_id == project_id && t.worktree_id.is_none() && t.branch.is_none()
-        }) {
-            thread.branch = Some(branch.to_string());
-        }
-        self.save()
-    }
-
-    /// Branches are shared by a project's folder and worktrees, so the rename follows in all of them.
-    pub fn rename_branch_threads(&mut self, project_id: &str, from: &str, to: &str) -> AppResult<()> {
-        for thread in self
-            .data
-            .threads
-            .iter_mut()
-            .filter(|t| t.project_id == project_id && t.branch.as_deref() == Some(from))
-        {
-            thread.branch = Some(to.to_string());
-        }
-        self.save()
-    }
-
-    /// Drops the threads of a branch that was deleted.
-    pub fn forget_branch_threads(&mut self, project_id: &str, branch: &str) -> AppResult<()> {
-        self.data
-            .threads
-            .retain(|t| !(t.project_id == project_id && t.branch.as_deref() == Some(branch)));
-        self.save()
-    }
-
     pub fn create_thread(
         &mut self,
         project_id: &str,
         worktree_id: Option<&str>,
-        branch: Option<String>,
     ) -> AppResult<ThreadSummary> {
         self.project(project_id)?;
         if let Some(id) = worktree_id {
@@ -235,7 +188,6 @@ impl WorkspaceStore {
             status: ThreadStatus::Active,
             created_at: now,
             updated_at: now,
-            branch,
             worktree_id: worktree_id.map(str::to_string),
             messages: Vec::new(),
             model: None,

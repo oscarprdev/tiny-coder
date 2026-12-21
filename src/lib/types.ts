@@ -28,8 +28,6 @@ export interface ThreadSummary {
   status: ThreadStatus;
   createdAt: number;
   updatedAt: number;
-  /** Null outside a git repo or on a detached HEAD. */
-  branch: string | null;
   /** Null when the thread lives in the project folder itself. */
   worktreeId: string | null;
   messageCount: number;

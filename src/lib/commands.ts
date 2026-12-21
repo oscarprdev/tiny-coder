@@ -36,17 +36,17 @@ export const removeWorktree = (worktreeId: string, force: boolean) =>
   call<void>("remove_worktree", { worktreeId, force });
 
 // Branches (shared by a project's folder and worktrees, so these take the project id)
-/** Resolves to the new name. Threads on the branch follow it. */
+/** Resolves to the new name. */
 export const renameBranch = (projectId: string, from: string, to: string) =>
   call<string>("rename_branch", { projectId, from, to });
-/** Also deletes the branch's threads. Rejects with kind `needsForce` for unmerged commits when `force` is off. */
+/** Rejects with kind `needsForce` for unmerged commits when `force` is off. */
 export const deleteBranch = (projectId: string, branch: string, force: boolean) =>
   call<void>("delete_branch", { projectId, branch, force });
 
 // Threads
-/** Without `branch`, the thread gets a fresh branch checked out in its folder or worktree. */
-export const createThread = (projectId: string, worktreeId: string | null, branch: string | null) =>
-  call<ThreadSummary>("create_thread", { projectId, worktreeId, branch });
+/** The thread works on whatever branch its folder or worktree has checked out. */
+export const createThread = (projectId: string, worktreeId: string | null) =>
+  call<ThreadSummary>("create_thread", { projectId, worktreeId });
 export const renameThread = (threadId: string, title: string) =>
   call<ThreadSummary>("rename_thread", { threadId, title });
 export const setThreadStatus = (threadId: string, status: ThreadStatus) =>
