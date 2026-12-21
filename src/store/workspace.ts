@@ -18,7 +18,6 @@ interface WorkspaceState {
   projects: Project[];
   worktrees: Worktree[];
   threads: ThreadSummary[];
-  agentName: string;
   activeProjectId: string | null;
   /** Null while the project folder itself is active. */
   activeWorktreeId: string | null;
@@ -44,6 +43,7 @@ interface WorkspaceState {
   renameThread: (threadId: string, title: string) => Promise<void>;
   setThreadStatus: (threadId: string, status: ThreadStatus) => Promise<void>;
   deleteThread: (threadId: string) => Promise<void>;
+  setThreadModel: (threadId: string, model: string) => Promise<void>;
   sendMessage: (text: string) => Promise<boolean>;
 }
 
@@ -93,7 +93,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   projects: [],
   worktrees: [],
   threads: [],
-  agentName: "Claude Code",
   activeProjectId: null,
   activeWorktreeId: null,
   activeThreadId: null,
@@ -103,7 +102,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   load: async () => {
     try {
-      const [workspace, agent] = await Promise.all([api.getWorkspace(), api.getAgentInfo()]);
+      const workspace = await api.getWorkspace();
       let projectId: string | null = null;
       let worktreeId: string | null = null;
       let threadId: string | null = null;
@@ -123,7 +122,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         projects: workspace.projects,
         worktrees: workspace.worktrees,
         threads: workspace.threads,
-        agentName: agent.name,
         activeProjectId: projectId,
         activeWorktreeId: worktreeId,
         expanded: projectId ? { [projectId]: true } : {},
@@ -365,6 +363,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  setThreadModel: async (threadId, model) => {
+    try {
+      const thread = await api.setThreadModel(threadId, model);
+      set((s) => ({ threads: upsertThread(s.threads, thread) }));
+    } catch (e) {
+      reportError(e);
+    }
+  },
+
   sendMessage: async (text) => {
     let threadId = get().activeThreadId;
     if (!threadId) {
@@ -373,9 +380,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       threadId = created.id;
     }
     const id = threadId;
+    const model = get().threads.find((t) => t.id === id)?.model ?? useUi.getState().lastModel;
     set((s) => ({ sending: { ...s.sending, [id]: true } }));
     try {
-      const result = await api.sendMessage(id, text);
+      const result = await api.sendMessage(id, text, model);
+      useUi.getState().touchModel(model);
       set((s) => ({
         threads: upsertThread(s.threads, result.thread),
         messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...result.messages] },

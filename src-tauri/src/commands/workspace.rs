@@ -10,17 +10,12 @@ use crate::models::{
     Message, MessageRole, Project, ThreadStatus, ThreadSummary, Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentRequest};
+use crate::services::claude::is_known_model;
 use crate::services::git;
 use crate::services::workspace::{new_id, now_millis};
 use crate::state::{WorkspaceState, WorktreesDir};
 
 const MAX_PROMPT_LEN: usize = 100_000;
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentInfo {
-    pub name: String,
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,13 +36,6 @@ pub async fn get_workspace(workspace: State<'_, WorkspaceState>) -> AppResult<Wo
         }
     }
     Ok(workspace.lock()?.snapshot())
-}
-
-#[tauri::command]
-pub async fn get_agent_info(agent: State<'_, Agent>) -> AppResult<AgentInfo> {
-    Ok(AgentInfo {
-        name: agent.0.display_name().to_string(),
-    })
 }
 
 /// Shows the native folder picker in Rust, so the webview never hands us a path.
@@ -210,12 +198,32 @@ pub async fn get_thread_messages(
 }
 
 #[tauri::command]
+pub async fn set_thread_model(
+    thread_id: String,
+    model: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<ThreadSummary> {
+    check_model(&model)?;
+    workspace.lock()?.set_thread_model(&thread_id, &model)
+}
+
+fn check_model(model: &str) -> AppResult<()> {
+    if is_known_model(model) {
+        Ok(())
+    } else {
+        Err(AppError::InvalidInput("Unknown model".into()))
+    }
+}
+
+#[tauri::command]
 pub async fn send_message(
     thread_id: String,
     text: String,
+    model: String,
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
 ) -> AppResult<SendMessageResult> {
+    check_model(&model)?;
     let text = text.trim().to_string();
     if text.is_empty() {
         return Err(AppError::InvalidInput("Write a message first".into()));
@@ -224,12 +232,15 @@ pub async fn send_message(
         return Err(AppError::InvalidInput("That message is too long".into()));
     }
 
-    // Copy what the agent needs, then release the lock while it works.
-    let (thread, project) = {
+    // Copy what the agent needs, then release the lock while it works. A thread in a
+    // worktree runs there, not in the project folder.
+    let (thread, project, cwd) = {
         let store = workspace.lock()?;
         let thread = store.thread(&thread_id)?.clone();
         let project = store.project(&thread.project_id)?.clone();
-        (thread, project)
+        let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
+        let cwd = store.project_root(folder_id)?;
+        (thread, project, cwd)
     };
 
     let user_message = Message {
@@ -238,16 +249,29 @@ pub async fn send_message(
         text,
         created_at: now_millis(),
     };
-    let replies = agent.0.respond(AgentRequest {
-        project: &project,
-        thread: &thread,
-        prompt: &user_message.text,
-    })?;
+    // The agent can run for minutes; keep it off the async runtime.
+    let provider = agent.0.clone();
+    let prompt = user_message.text.clone();
+    let turn_model = model.clone();
+    let reply = tauri::async_runtime::spawn_blocking(move || {
+        provider.respond(AgentRequest {
+            project: &project,
+            cwd: &cwd,
+            thread: &thread,
+            prompt: &prompt,
+            model: &turn_model,
+        })
+    })
+    .await
+    .map_err(AppError::internal)??;
 
     let mut messages = vec![user_message];
-    messages.extend(replies);
-    let thread = workspace
-        .lock()?
-        .append_messages(&thread_id, messages.clone())?;
+    messages.extend(reply.messages);
+    let thread = workspace.lock()?.append_messages(
+        &thread_id,
+        messages.clone(),
+        &model,
+        reply.session_id,
+    )?;
     Ok(SendMessageResult { thread, messages })
 }

@@ -1,7 +1,10 @@
 use crate::error::{AppError, AppResult};
 
+pub mod ai;
 pub mod files;
 pub mod git;
+pub mod github;
+pub mod profile;
 pub mod search;
 pub mod terminal;
 pub mod workspace;

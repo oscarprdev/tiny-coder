@@ -1,6 +1,6 @@
 # Tiny Coder
 
-A tiny agentic coding desktop app for macOS. Left sidebar: projects and their threads. Center: the thread's chat. Right panel: branch, changes diff, files viewer and terminal. Claude Code will run behind the chat later; today an offline placeholder answers.
+A tiny agentic coding desktop app for macOS. Left sidebar: projects and their threads. Center: the thread's chat. Right panel: branch, changes diff, files viewer and terminal. Chat replies come from the user's local Claude Code (their own subscription).
 
 ## Stack
 
@@ -42,13 +42,14 @@ src/
   components/sidebar  Projects + threads, Done filter, search
   components/chat     ChatView, Composer, Overview ("On <project>" column)
   components/panel    RightPanel tabs: ChangesView/DiffFile/BranchMenu, FilesView, TerminalView
+  components/settings ⌘, dialog: Account (profile, GitHub) and AI (Claude Code status)
   components/ui       Menu (portal popover), IconButton
 src-tauri/src/
   lib.rs              Builder, plugins, managed state, the single generate_handler! list
   error.rs            AppError, serialized as { kind, message }
   models.rs           Serde types (camelCase) shared with the frontend
   state.rs            WorkspaceState (Mutex<WorkspaceStore>)
-  commands/           Thin #[tauri::command]s: workspace, git, files, terminal
+  commands/           Thin #[tauri::command]s: workspace, profile, github, ai, git, files, terminal
   services/           Plain Rust, no Tauri types: workspace store, git, files, terminal, agent
 ```
 
@@ -66,7 +67,7 @@ src-tauri/src/
 - New command: write the service function, the thin command, register it once in `lib.rs`, mirror types in `types.ts`, add the wrapper in `commands.ts`.
 - New plugin: crate, `.plugin(...)`, capability permission in `src-tauri/capabilities/default.json`, JS package only if the webview calls it.
 - No polling from the webview. Git state refreshes on project/tab change, window focus, after git actions, and shortly after Enter in a terminal.
-- Swappable implementations use the Strategy pattern: a trait, one struct per provider, injected at startup. The chat agent is `services::agent::AgentProvider`; `OfflineAgent` is injected in `lib.rs` today.
+- Swappable implementations use the Strategy pattern: a trait, one struct per provider, injected at startup. The chat agent is `services::agent::AgentProvider`; `ClaudeCodeAgent` (over the injected `ClaudeCli`) is injected in `lib.rs`, `OfflineAgent` is the no-op fallback.
 
 ## Look and feel
 
@@ -80,14 +81,22 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 - ⌘P opens `components/search/SearchDialog.tsx` (files, text, threads; this project or all). Backend: `services::search` (`ignore` crate walk, so `.gitignore` is respected) via `search_files` / `search_text`. Opening a text hit calls `selectFile(project, path, line)` and the editor jumps to the line.
 - The side panel starts closed on every launch (not persisted). Only Changes, Files and Terminal open it; the branch row in the overview opens the branch menu instead.
 
+## AI and accounts
+
+- Each turn runs `claude -p --output-format stream-json --verbose --model <alias> --permission-mode plan` in the thread's folder (project or worktree), prompt on stdin, `--resume <session_id>` per thread. Read-only: no edits yet. Failures come back as an assistant message, not an error.
+- `claude` is found in known install paths, then via a login shell (apps opened from Finder lack the shell PATH). Status comes from `claude auth status`. Models are a static alias list in `services::claude`.
+- The model is per thread (`Thread.model`); new threads start with `ui.lastModel`. Recents live in `tiny-coder:ui`.
+- GitHub sign-in is the OAuth Device Flow (`services::github`). The client ID comes from `TINY_CODER_GITHUB_CLIENT_ID` (runtime or build time); without it the button is disabled. The token lives in the macOS Keychain, never in `profile.json` or the webview.
+
 ## Persistence
 
+- Profile (name, email, GitHub login): `profile.json` next to `workspace.json`.
 - Projects, worktrees, threads and messages: `workspace.json` in the app data dir (`~/Library/Application Support/dev.oscarperez.tinycoder/`).
 - Worktree folders: `~/.tiny-coder/worktrees/<projectId>/<branch>`, created on first use. Removing one asks twice: plain `git worktree remove`, then `--force` only after the user confirms.
 - Layout preferences: `localStorage` (`tiny-coder:ui`), last selection: `tiny-coder:selection`.
 
 ## Next
 
-- Claude Code provider behind `AgentProvider`, streaming turns over a `Channel` (activity lines, tool calls, edits).
+- Stream Claude Code turns over a `Channel` (activity lines, tool calls, edits, permissions).
 - Syntax highlighting in the diff view (the file viewer has it).
 - File watcher in Rust to push git changes instead of refreshing on focus.

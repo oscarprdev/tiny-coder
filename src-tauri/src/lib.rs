@@ -4,14 +4,17 @@ mod models;
 mod services;
 mod state;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tauri::{Manager, RunEvent};
 
-use services::agent::{Agent, OfflineAgent};
+use services::agent::{Agent, ClaudeCodeAgent};
+use services::claude::ClaudeCli;
+use services::github::GithubAuth;
+use services::profile::ProfileStore;
 use services::terminal::TerminalManager;
 use services::workspace::WorkspaceStore;
-use state::{WorkspaceState, WorktreesDir};
+use state::{ProfileState, WorkspaceState, WorktreesDir};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -30,14 +33,17 @@ pub fn run() {
             app.manage(WorkspaceState(Mutex::new(store)));
             let home = app.path().home_dir()?;
             app.manage(WorktreesDir(home.join(".tiny-coder").join("worktrees")));
+            let profile = ProfileStore::load(data_dir.join("profile.json"))?;
+            app.manage(ProfileState(Mutex::new(profile)));
             app.manage(TerminalManager::default());
-            // Swap in the Claude Code provider here once it exists.
-            app.manage(Agent::new(Box::new(OfflineAgent)));
+            app.manage(Arc::new(GithubAuth::default()));
+            let claude = Arc::new(ClaudeCli);
+            app.manage(claude.clone());
+            app.manage(Agent::new(Arc::new(ClaudeCodeAgent::new(claude))));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::workspace::get_workspace,
-            commands::workspace::get_agent_info,
             commands::workspace::open_project,
             commands::workspace::remove_project,
             commands::workspace::create_thread,
@@ -49,7 +55,17 @@ pub fn run() {
             commands::workspace::set_thread_status,
             commands::workspace::delete_thread,
             commands::workspace::get_thread_messages,
+            commands::workspace::set_thread_model,
             commands::workspace::send_message,
+            commands::ai::list_models,
+            commands::ai::get_claude_status,
+            commands::profile::get_profile,
+            commands::profile::update_profile,
+            commands::github::github_start,
+            commands::github::github_open_verification,
+            commands::github::github_wait,
+            commands::github::github_cancel,
+            commands::github::github_disconnect,
             commands::git::git_overview,
             commands::git::git_diff,
             commands::git::git_switch_branch,

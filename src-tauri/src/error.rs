@@ -16,6 +16,9 @@ pub enum AppError {
     /// Git refused because the work would be lost; the same call with `force` goes through.
     #[error("{0}")]
     NeedsForce(String),
+    /// A remote service could not be reached or refused; the message is safe to show.
+    #[error("{0}")]
+    Network(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -40,6 +43,7 @@ impl Serialize for AppError {
             AppError::NotGitRepo => ("notGitRepo", self.to_string()),
             AppError::Git(m) => ("git", m.clone()),
             AppError::NeedsForce(m) => ("needsForce", m.clone()),
+            AppError::Network(m) => ("network", m.clone()),
             internal => {
                 log::error!("internal command error: {internal:?}");
                 ("internal", "Something went wrong".to_string())

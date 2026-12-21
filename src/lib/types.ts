@@ -33,6 +33,8 @@ export interface ThreadSummary {
   /** Null when the thread lives in the project folder itself. */
   worktreeId: string | null;
   messageCount: number;
+  /** Model alias chosen for this thread, if any. */
+  model: string | null;
 }
 
 export interface Workspace {
@@ -55,8 +57,46 @@ export interface SendMessageResult {
   messages: Message[];
 }
 
-export interface AgentInfo {
+// ---------- Profile ----------
+
+export interface Profile {
   name: string;
+  email: string;
+  githubLogin: string | null;
+  /** Whether this build can sign in to GitHub. */
+  githubConfigured: boolean;
+}
+
+export interface DeviceFlowInfo {
+  userCode: string;
+  verificationUri: string;
+  /** Seconds until the code stops working. */
+  expiresIn: number;
+}
+
+export type GithubStatus = "connected" | "denied" | "expired" | "cancelled";
+
+export interface GithubResult {
+  status: GithubStatus;
+  /** Set when `status` is `connected`. */
+  profile: Profile | null;
+}
+
+// ---------- AI ----------
+
+export interface ModelInfo {
+  /** The alias the agent accepts. */
+  id: string;
+  name: string;
+}
+
+export type ClaudeState = "connected" | "loggedOut" | "notInstalled";
+
+export interface ClaudeStatus {
+  state: ClaudeState;
+  email: string | null;
+  /** Subscription plan as Claude Code reports it, e.g. "pro". */
+  plan: string | null;
 }
 
 // ---------- Git ----------
