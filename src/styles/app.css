@@ -640,7 +640,7 @@ kbd {
   transition-delay: calc(min(var(--i, 0), 8) * 24ms);
 }
 
-/* Reordering by dragging: the block fades, a line shows where it lands, a ghost follows the pointer. */
+/* Reordering by dragging */
 body.is-reordering,
 body.is-reordering * {
   cursor: grabbing !important;
@@ -650,31 +650,12 @@ body.is-reordering * {
 body.is-reordering .hover-pill {
   display: none;
 }
+/* The dragged block lifts off the list and follows the pointer; the others slide aside. */
 .is-dragging {
-  opacity: 0.45;
-}
-.is-drop-before {
-  box-shadow: inset 0 2px 0 var(--link);
-}
-.is-drop-after {
-  box-shadow: inset 0 -2px 0 var(--link);
-}
-.reorder-ghost {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 400;
-  max-width: 220px;
-  padding: 4px 10px;
-  overflow: hidden;
+  position: relative;
   border-radius: var(--radius);
   background: var(--bg-pop);
   box-shadow: 0 6px 18px var(--shadow);
-  color: var(--text);
-  font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
 }
 /* The last child's guide stops at its own elbow. */
 .project-group .tree > .tree-item:not(:has(~ .tree-item))::before {
