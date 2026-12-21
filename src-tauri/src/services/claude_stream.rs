@@ -86,6 +86,8 @@ impl StreamParser {
                             output: Some(String::new()),
                             is_error: false,
                             duration_ms: ms,
+                            parent_id: None,
+                            detail: None,
                         },
                     });
                 }
@@ -116,6 +118,7 @@ fn tool_results(content: &Value) -> Vec<TurnEvent> {
                 id: b["tool_use_id"].as_str()?.to_string(),
                 output: clip(&result_text(&b["content"])),
                 is_error: b["is_error"].as_bool().unwrap_or(false),
+                duration_ms: None,
             })
         })
         .collect()
@@ -189,6 +192,8 @@ fn tool_step(id: String, name: &str, input: &Value) -> ToolStep {
         output: None,
         is_error: false,
         duration_ms: None,
+        parent_id: None,
+        detail: None,
     }
 }
 
@@ -280,7 +285,8 @@ mod tests {
             vec![TurnEvent::StepResult {
                 id: "toolu_1".into(),
                 output: "ok".into(),
-                is_error: false
+                is_error: false,
+                duration_ms: None
             }]
         );
         let blocks = r#"{"type":"user","message":{"content":[{"tool_use_id":"toolu_2","type":"tool_result","is_error":true,"content":[{"type":"text","text":"a"},{"type":"text","text":"b"}]}]}}"#;
@@ -289,7 +295,8 @@ mod tests {
             vec![TurnEvent::StepResult {
                 id: "toolu_2".into(),
                 output: "a\nb".into(),
-                is_error: true
+                is_error: true,
+                duration_ms: None
             }]
         );
     }

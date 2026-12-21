@@ -99,6 +99,7 @@ impl TurnLog {
                 id,
                 output,
                 is_error,
+                ..
             } => {
                 let step = self
                     .messages

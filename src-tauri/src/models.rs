@@ -81,9 +81,15 @@ pub struct ToolStep {
     pub output: Option<String>,
     #[serde(default)]
     pub is_error: bool,
-    /// How long a thought took.
+    /// How long it took.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+    /// The sub-agent call this step ran in (the id of its `Agent` step); `None` on the main thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    /// A second piece of context: a command's description, a sub-agent's type, where a search looked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 /// Code the user selected and sent with a message: a file and a span of lines.
@@ -140,6 +146,8 @@ pub enum TurnEvent {
         id: String,
         output: String,
         is_error: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
     },
 }
 
