@@ -35,6 +35,8 @@ export interface ThreadSummary {
   model: string | null;
   /** Effort level chosen for this thread, if any. */
   effort: string | null;
+  /** The model the last turn ran with; differs from `model` after the picker changed. */
+  turnModel: string | null;
 }
 
 export interface Workspace {
@@ -43,13 +45,31 @@ export interface Workspace {
   threads: ThreadSummary[];
 }
 
-export type MessageRole = "user" | "assistant" | "activity";
+/** `model` is a divider: the text is the name of the model the thread switched to. */
+export type MessageRole = "user" | "assistant" | "activity" | "model";
+
+/** Code sent with a message: a file and a span of lines. */
+export interface CodeRef {
+  /** Relative to the thread's folder. */
+  path: string;
+  startLine: number;
+  endLine: number;
+  /** The lines are old-file numbers of removed lines. */
+  removed: boolean;
+}
+
+/** A reference waiting in the composer: the span plus the selected code, which only the agent gets. */
+export interface CodeSelection extends CodeRef {
+  id: string;
+  text: string;
+}
 
 export interface Message {
   id: string;
   role: MessageRole;
   text: string;
   createdAt: number;
+  references: CodeRef[];
 }
 
 /** A file picked for the message being written; Rust keeps it until the message is sent. */

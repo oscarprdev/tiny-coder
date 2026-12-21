@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
-import type { AttachmentInfo, Message, Project, Root, ThreadStatus, ThreadSummary, Worktree } from "../lib/types";
+import type { AttachmentInfo, CodeSelection, Message, Project, Root, ThreadStatus, ThreadSummary, Worktree } from "../lib/types";
+import { useAi } from "./ai";
 import { useGit } from "./git";
 import { reportError, useToasts } from "./toasts";
 import { useUi } from "./ui";
@@ -46,8 +47,13 @@ interface WorkspaceState {
   deleteThread: (threadId: string) => Promise<void>;
   setThreadModel: (threadId: string, model: string) => Promise<void>;
   setThreadEffort: (threadId: string, effort: string) => Promise<void>;
-  sendMessage: (text: string, attachments?: AttachmentInfo[]) => Promise<boolean>;
+  /** Stops the thread's running turn. The reply so far stays in the chat. */
+  stopTurn: (threadId: string) => Promise<void>;
+  sendMessage: (text: string, attachments?: AttachmentInfo[], references?: CodeSelection[]) => Promise<boolean>;
 }
+
+/** The turn running per thread, so a new message can wait for the one it stopped. */
+const inflight = new Map<string, Promise<unknown>>();
 
 const LAST_SELECTION_KEY = "tiny-coder:selection";
 
@@ -359,7 +365,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  sendMessage: async (text, attachments = []) => {
+  stopTurn: async (threadId) => {
+    try {
+      await api.stopTurn(threadId);
+    } catch (e) {
+      reportError(e);
+    }
+  },
+
+  sendMessage: async (text, attachments = [], references = []) => {
     let threadId = get().activeThreadId;
     if (!threadId) {
       const created = await get().createThread();
@@ -367,6 +381,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       threadId = created.id;
     }
     const id = threadId;
+    // A turn still running is stopped first; its saved messages must land before this one.
+    if (get().sending[id]) {
+      await get().stopTurn(id);
+      await inflight.get(id);
+    }
     const thread = get().threads.find((t) => t.id === id);
     const model = thread?.model ?? useUi.getState().lastModel;
     const effort = thread?.effort ?? useUi.getState().lastEffort;
@@ -374,14 +393,37 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const known = get().messages[id]?.length ?? 0;
     // Same text Rust saves, so the message does not change when the saved copy replaces it.
     const shown = attachments.length ? `${text.trim()}\n\nAttached: ${attachments.map((a) => a.name).join(", ")}` : text.trim();
-    const pending: Message = { id: `pending-${Date.now()}`, role: "user", text: shown, createdAt: Date.now() };
+    const pending: Message = {
+      id: `pending-${Date.now()}`,
+      role: "user",
+      text: shown,
+      createdAt: Date.now(),
+      references: references.map(({ path, startLine, endLine, removed }) => ({ path, startLine, endLine, removed })),
+    };
+    // A thread whose last turn ran with another model shows the divider at once, as Rust will save it.
+    const lastModel = thread?.turnModel;
+    const switched: Message | null =
+      lastModel && lastModel !== model
+        ? {
+            id: `pending-model-${Date.now()}`,
+            role: "model",
+            text: useAi.getState().models.find((m) => m.id === model)?.name ?? model,
+            createdAt: Date.now(),
+            references: [],
+          }
+        : null;
+    const isPending = (m: Message) => m.id === pending.id || m.id === switched?.id;
     set((s) => ({
       sending: { ...s.sending, [id]: true },
       drafts: { ...s.drafts, [id]: "" },
-      messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), pending] },
+      messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...(switched ? [switched] : []), pending] },
     }));
+    // Resolves once this turn's messages are in the store, for a message that stops it.
+    let turnDone = () => {};
+    const turn = new Promise<void>((resolve) => (turnDone = resolve));
+    inflight.set(id, turn);
     try {
-      const result = await api.sendMessage(id, text, model, effort, attachments.map((a) => a.id), (event) => {
+      const result = await api.sendMessage(id, text, model, effort, attachments.map((a) => a.id), references, (event) => {
         if (!get().sending[id]) return; // arrived after the turn ended
         set((s) => {
           const draft = s.drafts[id] ?? "";
@@ -395,7 +437,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         threads: upsertThread(s.threads, result.thread),
         messages: {
           ...s.messages,
-          [id]: [...(s.messages[id] ?? []).filter((m) => m.id !== pending.id), ...result.messages],
+          [id]: [...(s.messages[id] ?? []).filter((m) => !isPending(m)), ...result.messages],
         },
       }));
       return true;
@@ -405,10 +447,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const saved = await api.getThreadMessages(id).catch(() => null);
       set((s) => ({
         ...turnEnded(s, id),
-        messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => m.id !== pending.id) },
+        messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => !isPending(m)) },
       }));
       // Saved: it stays in the chat, so the composer must not take the text back.
       return (saved?.length ?? 0) > known;
+    } finally {
+      if (inflight.get(id) === turn) inflight.delete(id);
+      turnDone();
     }
   },
 }));

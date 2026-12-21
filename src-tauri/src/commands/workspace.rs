@@ -14,14 +14,17 @@ use crate::models::{
 };
 use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{message_suffix, prompt_suffix, AttachmentStore, MAX_FILES};
-use crate::services::claude::{is_known_effort, is_known_model};
+use crate::services::claude::{is_known_effort, is_known_model, model_name};
 use crate::services::git;
+use crate::services::references::{self, ReferenceInput};
+use crate::services::turns::TurnRegistry;
 use crate::services::workspace::{new_id, now_millis};
 use crate::state::{WorkspaceState, WorktreesDir};
 
 const MAX_PROMPT_LEN: usize = 100_000;
 
-/// What the user sends: the text, how the agent should run it, and the files attached.
+/// What the user sends: the text, how the agent should run it, the files attached and
+/// the code selected.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendRequest {
@@ -30,6 +33,8 @@ pub struct SendRequest {
     pub model: String,
     pub effort: String,
     pub attachment_ids: Vec<String>,
+    #[serde(default)]
+    pub references: Vec<ReferenceInput>,
 }
 
 #[derive(Serialize)]
@@ -262,6 +267,7 @@ pub async fn send_message(
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
     attachments: State<'_, Arc<AttachmentStore>>,
+    turns: State<'_, TurnRegistry>,
 ) -> AppResult<SendMessageResult> {
     let SendRequest {
         thread_id,
@@ -269,6 +275,7 @@ pub async fn send_message(
         model,
         effort,
         attachment_ids,
+        references: reference_inputs,
     } = request;
     check_model(&model)?;
     check_effort(&effort)?;
@@ -280,6 +287,7 @@ pub async fn send_message(
         return Err(AppError::InvalidInput("That message is too long".into()));
     }
 
+    let code_refs = references::check(&reference_inputs)?;
     let files = attachments.resolve(&attachment_ids)?;
     let extra_dirs = if files.is_empty() {
         Vec::new()
@@ -303,20 +311,40 @@ pub async fn send_message(
         role: MessageRole::User,
         text: format!("{text}{}", message_suffix(&files)),
         created_at: now_millis(),
+        references: code_refs.clone(),
     };
+    // Registered before the message is saved, so a stop from now on reaches this turn.
+    let cancel = turns.begin(&thread_id);
+    // A thread that last ran with another model shows a divider before this message.
+    let mut saved = Vec::new();
+    if thread.turn_model.as_deref().is_some_and(|last| last != model) {
+        saved.push(Message {
+            id: new_id(),
+            role: MessageRole::Model,
+            text: model_name(&model),
+            created_at: now_millis(),
+            references: Vec::new(),
+        });
+    }
+    saved.push(user_message.clone());
     workspace.lock()?.append_messages(
         &thread_id,
-        vec![user_message.clone()],
+        saved.clone(),
         &model,
         &effort,
         None,
     )?;
     // The agent can run for minutes; keep it off the async runtime.
     let provider = agent.0.clone();
-    let prompt = format!("{text}{}", prompt_suffix(&files));
+    let prompt = format!(
+        "{text}{}{}",
+        references::prompt_suffix(&code_refs, &reference_inputs),
+        prompt_suffix(&files)
+    );
     let turn_model = model.clone();
     let turn_effort = effort.clone();
-    let reply = tauri::async_runtime::spawn_blocking(move || {
+    let turn_cancel = cancel.clone();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
         provider.respond(
             AgentRequest {
                 project: &project,
@@ -326,6 +354,7 @@ pub async fn send_message(
                 model: &turn_model,
                 effort: &turn_effort,
                 extra_dirs: &extra_dirs,
+                cancel: &turn_cancel,
             },
             // A closed channel only means nobody is watching; the turn still finishes.
             &mut |event| {
@@ -333,8 +362,9 @@ pub async fn send_message(
             },
         )
     })
-    .await
-    .map_err(AppError::internal)??;
+    .await;
+    turns.finish(&thread_id, &cancel);
+    let reply = joined.map_err(AppError::internal)??;
 
     let thread = workspace.lock()?.append_messages(
         &thread_id,
@@ -343,7 +373,13 @@ pub async fn send_message(
         &effort,
         reply.session_id,
     )?;
-    let mut messages = vec![user_message];
+    let mut messages = saved;
     messages.extend(reply.messages);
     Ok(SendMessageResult { thread, messages })
+}
+
+/// Stops the thread's running turn: the reply so far is saved, then "Stopped".
+#[tauri::command]
+pub fn stop_turn(thread_id: String, turns: State<'_, TurnRegistry>) {
+    turns.stop(&thread_id);
 }

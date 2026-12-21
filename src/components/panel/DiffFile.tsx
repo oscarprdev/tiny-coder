@@ -2,10 +2,12 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { ChevronRight, Circle, CircleCheck, Copy, Ellipsis, File, FileText, FolderOpen, Undo2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import { splitPath } from "../../lib/path";
+import { diffSelection } from "../../lib/selection";
 import type { DiffHunk, FileDiff } from "../../lib/types";
 import { useGit } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
+import { onSelectionEnd, useSelectionTooltip } from "../chat/SelectionTooltip";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 
@@ -46,6 +48,8 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
   const selectFile = useUi((s) => s.selectFile);
   const menu = useMenuAnchor();
   const rootRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const tip = useSelectionTooltip();
   // Non-zero while the chat asked for this file: open it, scroll to it, then drop the request.
   const focus = useUi((s) => (s.diffFocus?.projectId === projectId && s.diffFocus.path === file.path ? s.diffFocus.seq : 0));
   useEffect(() => {
@@ -102,7 +106,17 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
       </div>
 
       {expanded && (
-        <div className="diff-body">
+        <div
+          ref={bodyRef}
+          className="diff-body"
+          onMouseDown={(e) =>
+            onSelectionEnd(e, (x, y) => {
+              const lines = bodyRef.current && diffSelection(file, bodyRef.current);
+              if (lines) tip.show(x, y, { path: file.path, ...lines });
+              else tip.hide();
+            })
+          }
+        >
           {file.binary ? (
             <div className="diff-note">Binary file</div>
           ) : file.hunks.length === 0 ? (
@@ -121,7 +135,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
                         </tr>
                       )}
                       {hunk.lines.map((line, j) => (
-                        <tr key={j} className={`diff-line ${line.kind}`}>
+                        <tr key={j} className={`diff-line ${line.kind}`} data-hunk={i} data-line={j}>
                           <td className="ln">{line.kind === "remove" ? line.oldLine : line.newLine}</td>
                           <td className="code">{line.text || " "}</td>
                         </tr>
@@ -141,6 +155,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
         </button>
       )}
 
+      {tip.element}
       {menu.anchor && (
         <Menu anchor={menu.anchor} align="end" onClose={closeMenu}>
           <MenuItem

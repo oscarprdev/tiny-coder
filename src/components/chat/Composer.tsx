@@ -1,55 +1,130 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Plus, Upload, X } from "lucide-react";
+import { ArrowUp, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
 import type { AttachmentInfo } from "../../lib/types";
 import { reportError } from "../../store/toasts";
+import { useReferences, useThreadReferences } from "../../store/references";
+import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
+import { ReferenceChip } from "./ReferenceChip";
 import { useTooltip } from "../ui/Tooltip";
 
 const MAX_HEIGHT = 240;
+/** Height of the textarea with one line of text; taller content means the text outgrew its row. */
+const ONE_LINE_HEIGHT = 30;
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
+/** Gap between the controls (see `.composer-bar` in app.css). */
+const ROW_GAP = 8;
+/** The composer's padding and border in one row, and stacked (see `.composer` and `.is-stacked` in app.css). */
+const ROW_PADDING = 8 + 7 + 2;
+const STACKED_PADDING = 16 + 8 + 2;
+/** The stacked controls bar sits this far left of the text's edge. */
+const BAR_OUTSET = 8;
+
+/**
+ * What the composer needs in each layout, from the measured controls (`+`, the pickers,
+ * send): `stacked` is the controls row alone below the text, the narrowest it gets;
+ * `oneRow` also leaves the text as much room beside them as that row takes.
+ */
+function composerWidths(form: HTMLElement) {
+  const bar = form.querySelector(".composer-bar");
+  const controls = [".icon-btn", ".composer-meta", ".send-btn"].map((s) => bar?.querySelector<HTMLElement>(s)?.offsetWidth ?? 0);
+  const controlsRow = controls.reduce((sum, w) => sum + w, 0) + ROW_GAP * (controls.length - 1);
+  return {
+    stacked: controlsRow - BAR_OUTSET + STACKED_PADDING,
+    oneRow: controlsRow + ROW_GAP + controlsRow + ROW_PADDING,
+  };
+}
+
+/** The space the chat column puts around the composer, left and right. */
+function wrapPadding(form: HTMLElement) {
+  const style = getComputedStyle(form.parentElement ?? form);
+  return parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+}
 
 export function Composer() {
   const thread = useActiveThread();
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const sendMessage = useWorkspace((s) => s.sendMessage);
+  const stopTurn = useWorkspace((s) => s.stopTurn);
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<AttachmentInfo[]>([]);
+  const references = useThreadReferences(thread?.id);
+  const setReferences = useReferences((s) => s.set);
+  const removeReference = useReferences((s) => s.remove);
+  const focusSeq = useReferences((s) => s.focusSeq);
+  const setComposerMinWidth = useUi((s) => s.setComposerMinWidth);
+  /** The text outgrew one line: stays set until the composer is empty, so the layout does not flip while typing. */
+  const [textStacked, setTextStacked] = useState(false);
+  /** Too narrow to leave the text as much room as the controls row takes. */
+  const [narrow, setNarrow] = useState(false);
+  // The controls are beside the text or below it, never anything in between.
+  const stacked = textStacked || narrow;
   const menu = useMenuAnchor();
   const ref = useRef<HTMLTextAreaElement>(null);
-  const sendTip = useTooltip("Send", "↩");
+  const formRef = useRef<HTMLFormElement>(null);
+  const sendTip = useTooltip(sending ? "Stop" : "Send", sending ? undefined : "↩");
 
   // One line by default; grow with the content up to a cap, then scroll.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
+    if (!text) setTextStacked(false);
+    else if (!stacked && el.scrollHeight > ONE_LINE_HEIGHT) setTextStacked(true);
     const next = Math.min(el.scrollHeight, MAX_HEIGHT);
     el.style.height = `${next}px`;
     el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
-  }, [text]);
+  }, [text, stacked]);
+
+  // The sidebars and the panel resize the composer; the pickers resize with the model's name.
+  useLayoutEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const check = () => {
+      const widths = composerWidths(form);
+      // Text on the top row as soon as it would not keep its room beside the controls...
+      setNarrow(form.offsetWidth < widths.oneRow);
+      // ...and the window goes no narrower than the stacked composer (and the sidebars) needs.
+      setComposerMinWidth(Math.ceil(widths.stacked + wrapPadding(form)));
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(form);
+    const meta = form.querySelector(".composer-meta");
+    if (meta) observer.observe(meta);
+    return () => {
+      observer.disconnect();
+      setComposerMinWidth(null);
+    };
+  }, [setComposerMinWidth]);
 
   useLayoutEffect(() => {
     ref.current?.focus();
-  }, [thread?.id]);
+  }, [thread?.id, focusSeq]);
 
-  const canSend = text.trim().length > 0 && !sending;
+  // A message sent while the agent answers stops that answer first.
+  const canSend = text.trim().length > 0;
 
   const submit = async () => {
     if (!canSend) return;
     const value = text;
     const files = attachments;
+    const refs = references;
+    const threadId = thread?.id;
     setText("");
     setAttachments([]);
-    const ok = await sendMessage(value, files);
+    if (threadId) setReferences(threadId, []);
+    const ok = await sendMessage(value, files, refs);
     if (!ok) {
       setText(value);
       setAttachments(files);
+      if (threadId) setReferences(threadId, refs);
     }
   };
 
@@ -67,14 +142,18 @@ export function Composer() {
   return (
     <div className="composer-wrap">
       <form
-        className="composer"
+        ref={formRef}
+        className={`composer${stacked ? " is-stacked" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        {attachments.length > 0 && (
+        {(references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
+            {references.map((r) => (
+              <ReferenceChip key={r.id} reference={r} onRemove={() => thread && removeReference(thread.id, r.id)} />
+            ))}
             {attachments.map((file) => (
               <span key={file.id} className="attach-chip">
                 <span className="truncate">{file.name}</span>
@@ -89,25 +168,6 @@ export function Composer() {
             ))}
           </div>
         )}
-        <IconButton
-          label="Add context"
-          tooltipOver=".composer"
-          aria-haspopup="menu"
-          aria-expanded={menu.anchor !== null}
-          onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
-        >
-          <Plus size={16} />
-        </IconButton>
-        {menu.anchor && (
-          <Menu anchor={menu.anchor} width={190} onClose={menu.close}>
-            <MenuItem
-              icon={<Upload size={14} />}
-              label="Upload files"
-              disabled={attachments.length >= MAX_ATTACHMENTS}
-              onSelect={() => void upload()}
-            />
-          </Menu>
-        )}
         <textarea
           ref={ref}
           rows={1}
@@ -121,14 +181,47 @@ export function Composer() {
             }
           }}
         />
-        <div className="composer-meta">
-          <ModelPicker />
-          <EffortPicker />
+        <div className="composer-bar">
+          <IconButton
+            label="Add context"
+            tooltipOver=".composer"
+            aria-haspopup="menu"
+            aria-expanded={menu.anchor !== null}
+            onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
+          >
+            <Plus size={16} />
+          </IconButton>
+          {menu.anchor && (
+            <Menu anchor={menu.anchor} width={190} className="chat-menu" onClose={menu.close}>
+              <MenuItem
+                icon={<Upload size={14} />}
+                label="Upload files"
+                disabled={attachments.length >= MAX_ATTACHMENTS}
+                onSelect={() => void upload()}
+              />
+            </Menu>
+          )}
+          <div className="composer-meta">
+            <ModelPicker />
+            <EffortPicker />
+          </div>
+          {sending ? (
+            <button
+              type="button"
+              className="send-btn is-stop"
+              aria-label="Stop"
+              onClick={() => thread && void stopTurn(thread.id)}
+              {...sendTip.handlers}
+            >
+              <Square size={11} fill="currentColor" strokeWidth={0} />
+            </button>
+          ) : (
+            <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>
+              <ArrowUp size={15} strokeWidth={2.5} />
+            </button>
+          )}
+          {sendTip.tooltip}
         </div>
-        <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>
-          <ArrowUp size={15} strokeWidth={2.5} />
-        </button>
-        {sendTip.tooltip}
       </form>
     </div>
   );

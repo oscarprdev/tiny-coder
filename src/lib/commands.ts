@@ -3,6 +3,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import type {
   AttachmentInfo,
+  CodeSelection,
   ClaudeStatus,
   DeviceFlowInfo,
   DirEntry,
@@ -62,6 +63,8 @@ export const setThreadModel = (threadId: string, model: string) =>
 export const pickAttachments = (limit: number) => call<AttachmentInfo[]>("pick_attachments", { limit });
 export const setThreadEffort = (threadId: string, effort: string) =>
   call<ThreadSummary>("set_thread_effort", { threadId, effort });
+/** Stops the thread's running turn; its reply so far is saved with a "Stopped" line. */
+export const stopTurn = (threadId: string) => call<void>("stop_turn", { threadId });
 /** Saves the message, then runs the turn; `onEvent` gets the reply text while it is written. */
 export const sendMessage = (
   threadId: string,
@@ -69,12 +72,20 @@ export const sendMessage = (
   model: string,
   effort: string,
   attachmentIds: string[],
+  references: CodeSelection[],
   onEvent: (event: TurnEvent) => void,
 ) => {
   const events = new Channel<TurnEvent>();
   events.onmessage = onEvent;
   return call<SendMessageResult>("send_message", {
-    request: { threadId, text, model, effort, attachmentIds },
+    request: {
+      threadId,
+      text,
+      model,
+      effort,
+      attachmentIds,
+      references: references.map(({ path, startLine, endLine, removed, text }) => ({ path, startLine, endLine, removed, text })),
+    },
     onEvent: events,
   });
 };

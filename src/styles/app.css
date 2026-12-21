@@ -33,6 +33,9 @@
   --mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
   --topbar-h: 46px;
   --sidebar-w: 280px;
+  /* Space between the sidebar and the chat; the window's minimum width counts it too. */
+  --sidebar-inset: 6px;
+  --overview-w: 230px;
   --tree-w: 240px;
 
   /* Motion: one curve and two speeds for the whole app. */
@@ -142,18 +145,37 @@ kbd {
 .del {
   color: var(--red);
 }
-.spin {
-  animation: spin 0.8s linear infinite;
+/* The Geist spinner: bars around a circle, each fading in turn (see `ui/Spinner.tsx`). */
+.spinner {
+  position: relative;
+  display: inline-block;
+  flex: none;
 }
-@keyframes spin {
+.spinner > i {
+  position: absolute;
+  top: 0;
+  left: 43%;
+  width: 14%;
+  height: 28%;
+  border-radius: 999px;
+  background: currentColor;
+  /* Turn around the spinner's centre: half its height, in bar heights. */
+  transform-origin: 50% 178.6%;
+  opacity: 0.15;
+  animation: spinner-fade 1.2s linear infinite;
+}
+@keyframes spinner-fade {
+  from {
+    opacity: 1;
+  }
   to {
-    transform: rotate(360deg);
+    opacity: 0.15;
   }
 }
 
 /* ---------- Layout ---------- */
 .app {
-  --sidebar-slot: calc(var(--sidebar-w) + 6px);
+  --sidebar-slot: calc(var(--sidebar-w) + var(--sidebar-inset));
   display: flex;
   height: 100vh;
   width: 100vw;
@@ -518,12 +540,8 @@ kbd {
 
 .spinner-dot {
   margin-left: auto;
-  width: 13px;
-  height: 13px;
   flex: none;
-  border-radius: 50%;
-  border: 1.5px dashed var(--text-2);
-  animation: spin 2.4s linear infinite;
+  color: var(--text-2);
 }
 .sidebar-row:hover .spinner-dot {
   display: none;
@@ -618,9 +636,18 @@ kbd {
   flex-direction: column;
   overflow: hidden;
 }
-/* Keep the chat laid out at a sane width while the panels slide over it. */
+/*
+ * The least the chat is laid out at: the stacked composer's width (measured, set on
+ * .app) plus the overview column while it is open. The panel never takes it below that.
+ */
+.app {
+  --chat-min-w: calc(var(--composer-min-w, 360px) + var(--overview-w));
+}
+.app.overview-hidden {
+  --chat-min-w: var(--composer-min-w, 360px);
+}
 .chat > * {
-  min-width: 360px;
+  min-width: var(--chat-min-w);
 }
 
 .chat-topbar {
@@ -694,8 +721,37 @@ kbd {
   background: var(--bg-raised);
   border-radius: var(--radius-lg);
 }
+.bubble-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
 .message-activity {
   color: var(--text-3);
+}
+/* "Switched to <model>": the label between two rules that fade out towards the edges. */
+.model-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--text-2);
+}
+.model-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.model-switch-line {
+  flex: 1;
+  max-width: 230px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--border-strong));
+}
+.model-switch-line:last-child {
+  background: linear-gradient(to left, transparent, var(--border-strong));
 }
 
 /* Markdown replies: block elements carry the spacing, so no pre-wrap. */
@@ -807,7 +863,7 @@ kbd {
 }
 .turn-buttons {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 8px;
 }
 .chip-btn {
@@ -1022,6 +1078,7 @@ kbd {
 }
 .composer {
   max-width: 780px;
+  min-width: 0;
   margin: 0 auto;
   display: flex;
   flex-wrap: wrap;
@@ -1033,12 +1090,70 @@ kbd {
   border-radius: 16px;
   transition: border-color var(--t-fast) var(--ease);
 }
+/* Once the text outgrows one line (and until it is empty again) the controls drop below it. */
+.composer.is-stacked {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+  padding: 12px 8px 8px 16px;
+}
 .composer-chips {
+  order: -1;
   flex: 0 0 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   padding: 2px 4px 2px;
+}
+.composer.is-stacked .composer-chips {
+  flex: none;
+  padding: 0 8px 2px 0;
+}
+/* A file and line span: the link blue on its tinted background. */
+.ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 300px;
+  height: 26px;
+  padding: 0 10px;
+  background: var(--link-hover-bg);
+  color: var(--link);
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+.ref-chip svg {
+  flex: none;
+}
+.ref-chip.is-removable {
+  padding-right: 2px;
+}
+/* One row: the bar's children join the composer's row, around the text. */
+.composer-bar {
+  display: contents;
+}
+.composer-bar > .icon-btn {
+  order: 0;
+  flex: none;
+}
+.composer-bar > .composer-meta {
+  order: 2;
+}
+.composer-bar > .send-btn {
+  order: 3;
+}
+.composer.is-stacked .composer-bar {
+  order: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: -8px;
+}
+/* The pickers and send sit at the right; no spacer element, so the row is exactly its controls and gaps wide. */
+.composer.is-stacked .composer-bar > .composer-meta {
+  margin-left: auto;
 }
 .attach-chip {
   display: inline-flex;
@@ -1055,6 +1170,7 @@ kbd {
   border-color: var(--border-strong);
 }
 .composer textarea {
+  order: 1;
   flex: 1;
   min-width: 0;
   resize: none;
@@ -1070,13 +1186,21 @@ kbd {
   -webkit-user-select: text;
   user-select: text;
 }
+.composer.is-stacked textarea {
+  order: 0;
+  flex: none;
+  width: 100%;
+  padding-right: 8px;
+}
 .composer textarea::placeholder {
   color: var(--text-3);
 }
+/* The pickers never shrink or truncate: the layout makes room for their full width. */
 .composer-meta {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: none;
   height: 28px;
   font-size: 13px;
   white-space: nowrap;
@@ -1085,7 +1209,12 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex: none;
   font-weight: 500;
+}
+.composer-model svg,
+.composer-effort {
+  flex: none;
 }
 .model-trigger {
   height: 26px;
@@ -1151,7 +1280,7 @@ kbd {
 /* Overview column: slides shut, stays mounted */
 .overview-slot {
   flex: none;
-  width: 230px;
+  width: var(--overview-w);
   overflow: hidden;
   transition: width var(--t-move) var(--ease);
 }
@@ -1159,7 +1288,7 @@ kbd {
   width: 0;
 }
 .overview {
-  width: 230px;
+  width: var(--overview-w);
   height: 100%;
   flex: none;
   padding: 10px 16px 16px 8px;
@@ -1226,6 +1355,10 @@ kbd {
   overflow: hidden;
   background: var(--bg-panel);
   transition: width var(--t-move) var(--ease);
+}
+/* Leaves the chat its minimum width, but never squeezes the panel below its own. */
+.panel:not(.is-expanded) {
+  max-width: max(380px, calc(100vw - var(--sidebar-slot) - var(--chat-min-w)));
 }
 /* Everything but the left sidebar. */
 .panel.is-expanded {
@@ -1970,6 +2103,16 @@ button.crumb:hover {
   --hover-bg: var(--bg-active);
   animation: menu-in var(--t-fast) var(--ease);
 }
+/* The selection tooltip: two actions side by side, above the pointer. */
+.selection-tip {
+  display: flex;
+  gap: 2px;
+  white-space: nowrap;
+}
+.selection-tip .menu-item {
+  width: auto;
+  padding: 0 10px 0 8px;
+}
 @keyframes menu-in {
   from {
     opacity: 0;
@@ -2030,7 +2173,8 @@ button.crumb:hover {
   color: #ff8a82;
 }
 /* The effort picker: big rounded rows, the current level filled in. */
-.effort-menu {
+/* Every dropdown in the chat (add context, model, effort) shares this look. */
+.chat-menu {
   padding: 6px;
   background: rgba(28, 28, 30, 0.96);
   -webkit-backdrop-filter: blur(18px);
@@ -2038,20 +2182,23 @@ button.crumb:hover {
   border-radius: 16px;
   --hover-radius: 10px;
 }
-.effort-menu .menu-item {
+.chat-menu .menu-item {
   height: 32px;
   gap: 10px;
   padding: 0 10px;
   border-radius: 10px;
   font-size: 13px;
 }
-.effort-menu .menu-item.is-checked {
+.chat-menu .menu-item.is-checked {
   background: var(--bg-active);
   font-weight: 400;
 }
-.effort-menu .menu-item-icon {
+.chat-menu .menu-item-icon {
   width: 14px;
   color: var(--text);
+}
+.chat-menu .menu-label {
+  padding: 6px 10px 4px;
 }
 .menu-item-icon {
   width: 16px;
@@ -2601,6 +2748,21 @@ button.crumb:hover {
   white-space: pre-wrap;
   word-break: break-word;
 }
+.toast {
+  animation: toast-in var(--t-move) var(--ease);
+  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.toast.is-closing {
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+  pointer-events: none;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
 .toast span {
   flex: 1;
 }
@@ -2614,9 +2776,9 @@ button.crumb:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spin,
-  .spinner-dot {
+  .spinner > i {
     animation: none;
+    opacity: 0.6;
   }
   .shimmer {
     animation: none;

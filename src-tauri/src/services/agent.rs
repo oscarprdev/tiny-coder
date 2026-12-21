@@ -3,6 +3,7 @@
 //! the user's local Claude Code. `OfflineAgent` stays as a no-op fallback.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::error::AppResult;
@@ -25,6 +26,8 @@ pub struct AgentRequest<'a> {
     pub effort: &'a str,
     /// Folders outside `cwd` the agent may read (where attached files live).
     pub extra_dirs: &'a [PathBuf],
+    /// Set when the user stops the turn.
+    pub cancel: &'a AtomicBool,
 }
 
 /// What a turn produced.
@@ -51,6 +54,7 @@ fn message(role: MessageRole, text: String) -> Message {
         role,
         text,
         created_at: now_millis(),
+        references: Vec::new(),
     }
 }
 
@@ -106,6 +110,7 @@ impl AgentProvider for ClaudeCodeAgent {
                 effort: request.effort,
                 extra_dirs: request.extra_dirs,
                 session_id: request.thread.session_id.as_deref(),
+                cancel: request.cancel,
             },
             request.prompt,
             &mut |event| {
@@ -118,6 +123,18 @@ impl AgentProvider for ClaudeCodeAgent {
         );
         let draft = draft.trim();
         Ok(match result {
+            // Keep what was written, then say the turn was stopped.
+            Err(TurnError::Cancelled) => {
+                let mut messages = Vec::new();
+                if !draft.is_empty() {
+                    messages.push(assistant_message(draft.to_string()));
+                }
+                messages.push(message(MessageRole::Activity, "Stopped".into()));
+                AgentReply {
+                    messages,
+                    session_id: None,
+                }
+            }
             Ok(out) => AgentReply {
                 messages: vec![assistant_message(if out.text.is_empty() {
                     "Claude Code returned no text.".to_string()
@@ -148,6 +165,7 @@ fn describe_error(error: &TurnError) -> String {
             "Claude Code isn't installed. Install it, then run `claude login` in a terminal.".into()
         }
         TurnError::TimedOut => "Claude Code took too long to answer. Try again.".into(),
+        TurnError::Cancelled => "Stopped.".into(),
         TurnError::Failed(msg) => {
             let lower = msg.to_lowercase();
             if ["login", "not logged in", "authenticat", "oauth"]
