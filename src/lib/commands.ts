@@ -47,6 +47,13 @@ export const listDir = (projectId: string, path: string) => call<DirEntry[]>("li
 export const readFile = (projectId: string, path: string) => call<FileContent>("read_file", { projectId, path });
 export const revealInFinder = (projectId: string, path: string) =>
   call<void>("reveal_in_finder", { projectId, path });
+export const writeFile = (projectId: string, path: string, content: string) =>
+  call<void>("write_file", { projectId, path, content });
+export const createFile = (projectId: string, path: string) => call<void>("create_file", { projectId, path });
+export const createFolder = (projectId: string, path: string) => call<void>("create_folder", { projectId, path });
+export const renamePath = (projectId: string, from: string, to: string) =>
+  call<void>("rename_path", { projectId, from, to });
+export const deletePath = (projectId: string, path: string) => call<void>("delete_path", { projectId, path });
 
 // Terminal
 export type TerminalMessage = ArrayBuffer | number[] | { exit: true };

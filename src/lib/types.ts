@@ -93,4 +93,5 @@ export interface FileContent {
   size: number;
   binary: boolean;
   truncated: boolean;
+  language?: string;
 }

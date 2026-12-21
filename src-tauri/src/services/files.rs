@@ -2,7 +2,7 @@
 //! relative and is checked to stay inside the root.
 
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
@@ -106,4 +106,128 @@ pub fn read_file(root: &Path, rel: &str) -> AppResult<FileContent> {
 
 pub fn is_binary(bytes: &[u8]) -> bool {
     bytes.iter().take(8000).any(|b| *b == 0)
+}
+
+/// Writes content to a file, creating it if it doesn't exist.
+/// The parent directory must exist.
+pub fn write_file(root: &Path, rel: &str, content: &str) -> AppResult<()> {
+    let clean = validate_relative(rel)?;
+    if clean.components().count() == 0 {
+        return Err(AppError::InvalidInput("Cannot write to root".into()));
+    }
+    let root = root.canonicalize()?;
+    let full = root.join(&clean);
+    if !full.starts_with(&root) {
+        return Err(AppError::InvalidInput("Path is outside the project".into()));
+    }
+    let parent = full.parent().ok_or_else(|| AppError::InvalidInput("No parent".into()))?;
+    if !parent.starts_with(&root) {
+        return Err(AppError::InvalidInput("Path is outside the project".into()));
+    }
+    if !parent.exists() {
+        return Err(AppError::InvalidInput("Parent folder does not exist".into()));
+    }
+    fs::File::create(&full)?.write_all(content.as_bytes())?;
+    Ok(())
+}
+
+/// Creates a new file. The parent directory must exist.
+/// Returns an error if the file already exists.
+pub fn create_file(root: &Path, rel: &str) -> AppResult<()> {
+    let clean = validate_relative(rel)?;
+    if clean.components().count() == 0 {
+        return Err(AppError::InvalidInput("Invalid file path".into()));
+    }
+    let root = root.canonicalize()?;
+    let full = root.join(&clean);
+    if !full.starts_with(&root) {
+        return Err(AppError::InvalidInput("Path is outside the project".into()));
+    }
+    if full.exists() {
+        return Err(AppError::InvalidInput("File already exists".into()));
+    }
+    let parent = full.parent().ok_or_else(|| AppError::InvalidInput("No parent".into()))?;
+    if !parent.starts_with(&root) {
+        return Err(AppError::InvalidInput("Path is outside the project".into()));
+    }
+    if !parent.exists() {
+        return Err(AppError::InvalidInput("Parent folder does not exist".into()));
+    }
+    fs::File::create(&full)?;
+    Ok(())
+}
+
+/// Creates a new folder. The parent directory must exist.
+pub fn create_folder(root: &Path, rel: &str) -> AppResult<()> {
+    let clean = validate_relative(rel)?;
+    if clean.components().count() == 0 {
+        return Err(AppError::InvalidInput("Invalid folder path".into()));
+    }
+    let root = root.canonicalize()?;
+    let full = root.join(&clean);
+    if !full.starts_with(&root) {
+        return Err(AppError::InvalidInput("Path is outside the project".into()));
+    }
+    if full.exists() {
+        return Err(AppError::InvalidInput("Folder already exists".into()));
+    }
+    let parent = full.parent().ok_or_else(|| AppError::InvalidInput("No parent".into()))?;
+    if !parent.starts_with(&root) {
+        return Err(AppError::InvalidInput("Path is outside the project".into()));
+    }
+    if !parent.exists() {
+        return Err(AppError::InvalidInput("Parent folder does not exist".into()));
+    }
+    fs::create_dir(&full)?;
+    Ok(())
+}
+
+/// Renames or moves a file or folder. The destination parent must exist.
+/// If destination already exists, returns an error.
+pub fn rename_path(root: &Path, from: &str, to: &str) -> AppResult<()> {
+    let clean_from = validate_relative(from)?;
+    let clean_to = validate_relative(to)?;
+    if clean_from.components().count() == 0 || clean_to.components().count() == 0 {
+        return Err(AppError::InvalidInput("Invalid path".into()));
+    }
+    let root = root.canonicalize()?;
+    let full_from = root.join(&clean_from);
+    let full_to = root.join(&clean_to);
+    if !full_from.starts_with(&root) || !full_to.starts_with(&root) {
+        return Err(AppError::InvalidInput("Path is outside the project".into()));
+    }
+    if !full_from.exists() {
+        return Err(AppError::NotFound("Source not found".into()));
+    }
+    if full_to.exists() {
+        return Err(AppError::InvalidInput("Destination already exists".into()));
+    }
+    let parent_to = full_to.parent().ok_or_else(|| AppError::InvalidInput("No parent".into()))?;
+    if !parent_to.starts_with(&root) || !parent_to.exists() {
+        return Err(AppError::InvalidInput("Destination parent does not exist".into()));
+    }
+    fs::rename(&full_from, &full_to)?;
+    Ok(())
+}
+
+/// Deletes a file or folder (must be empty).
+pub fn delete_path(root: &Path, rel: &str) -> AppResult<()> {
+    let clean = validate_relative(rel)?;
+    if clean.components().count() == 0 {
+        return Err(AppError::InvalidInput("Cannot delete root".into()));
+    }
+    let root = root.canonicalize()?;
+    let full = root.join(&clean);
+    if !full.starts_with(&root) {
+        return Err(AppError::InvalidInput("Path is outside the project".into()));
+    }
+    if !full.exists() {
+        return Err(AppError::NotFound("File or folder not found".into()));
+    }
+    if full.is_dir() {
+        fs::remove_dir(&full)?;
+    } else {
+        fs::remove_file(&full)?;
+    }
+    Ok(())
 }
