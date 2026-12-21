@@ -1,5 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef } from "react";
 import { highlightToHtml } from "../../lib/highlight";
+import { selectedLines } from "../../lib/selection";
+import { onSelectionEnd, useSelectionTooltip } from "../chat/SelectionTooltip";
 
 const LINE_HEIGHT = 20;
 
@@ -22,6 +24,7 @@ export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange
   const gutterRef = useRef<HTMLPreElement>(null);
   const highlightRef = useRef<HTMLPreElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const tip = useSelectionTooltip();
 
   // Highlighting can lag a frame behind typing on big files; the textarea never does.
   const deferred = useDeferredValue(value);
@@ -77,6 +80,14 @@ export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange
           wrap="off"
           onChange={(e) => onChange(e.target.value)}
           onScroll={(e) => syncScroll(e.currentTarget)}
+          onMouseDown={(e) =>
+            onSelectionEnd(e, (x, y) => {
+              const el = inputRef.current;
+              const lines = el && selectedLines(el.value, el.selectionStart, el.selectionEnd);
+              if (lines) tip.show(x, y, { path, ...lines });
+              else tip.hide();
+            })
+          }
           onKeyDown={(e) => {
             if (e.metaKey && e.key.toLowerCase() === "s") {
               e.preventDefault();
@@ -89,6 +100,7 @@ export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange
           }}
         />
       </div>
+      {tip.element}
     </div>
   );
 }

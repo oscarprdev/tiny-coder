@@ -2011,6 +2011,16 @@ button.crumb:hover {
   --hover-bg: var(--bg-active);
   animation: menu-in var(--t-fast) var(--ease);
 }
+/* The selection tooltip: two actions side by side, above the pointer. */
+.selection-tip {
+  display: flex;
+  gap: 2px;
+  white-space: nowrap;
+}
+.selection-tip .menu-item {
+  width: auto;
+  padding: 0 10px 0 8px;
+}
 @keyframes menu-in {
   from {
     opacity: 0;
