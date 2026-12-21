@@ -3,6 +3,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import type {
   AttachmentInfo,
+  CodeSelection,
   ClaudeStatus,
   DeviceFlowInfo,
   DirEntry,
@@ -69,12 +70,20 @@ export const sendMessage = (
   model: string,
   effort: string,
   attachmentIds: string[],
+  references: CodeSelection[],
   onEvent: (event: TurnEvent) => void,
 ) => {
   const events = new Channel<TurnEvent>();
   events.onmessage = onEvent;
   return call<SendMessageResult>("send_message", {
-    request: { threadId, text, model, effort, attachmentIds },
+    request: {
+      threadId,
+      text,
+      model,
+      effort,
+      attachmentIds,
+      references: references.map(({ path, startLine, endLine, removed, text }) => ({ path, startLine, endLine, removed, text })),
+    },
     onEvent: events,
   });
 };

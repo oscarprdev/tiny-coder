@@ -16,12 +16,14 @@ use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{message_suffix, prompt_suffix, AttachmentStore, MAX_FILES};
 use crate::services::claude::{is_known_effort, is_known_model};
 use crate::services::git;
+use crate::services::references::{self, ReferenceInput};
 use crate::services::workspace::{new_id, now_millis};
 use crate::state::{WorkspaceState, WorktreesDir};
 
 const MAX_PROMPT_LEN: usize = 100_000;
 
-/// What the user sends: the text, how the agent should run it, and the files attached.
+/// What the user sends: the text, how the agent should run it, the files attached and
+/// the code selected.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendRequest {
@@ -30,6 +32,8 @@ pub struct SendRequest {
     pub model: String,
     pub effort: String,
     pub attachment_ids: Vec<String>,
+    #[serde(default)]
+    pub references: Vec<ReferenceInput>,
 }
 
 #[derive(Serialize)]
@@ -269,6 +273,7 @@ pub async fn send_message(
         model,
         effort,
         attachment_ids,
+        references: reference_inputs,
     } = request;
     check_model(&model)?;
     check_effort(&effort)?;
@@ -280,6 +285,7 @@ pub async fn send_message(
         return Err(AppError::InvalidInput("That message is too long".into()));
     }
 
+    let code_refs = references::check(&reference_inputs)?;
     let files = attachments.resolve(&attachment_ids)?;
     let extra_dirs = if files.is_empty() {
         Vec::new()
@@ -303,6 +309,7 @@ pub async fn send_message(
         role: MessageRole::User,
         text: format!("{text}{}", message_suffix(&files)),
         created_at: now_millis(),
+        references: code_refs.clone(),
     };
     workspace.lock()?.append_messages(
         &thread_id,
@@ -313,7 +320,11 @@ pub async fn send_message(
     )?;
     // The agent can run for minutes; keep it off the async runtime.
     let provider = agent.0.clone();
-    let prompt = format!("{text}{}", prompt_suffix(&files));
+    let prompt = format!(
+        "{text}{}{}",
+        references::prompt_suffix(&code_refs, &reference_inputs),
+        prompt_suffix(&files)
+    );
     let turn_model = model.clone();
     let turn_effort = effort.clone();
     let reply = tauri::async_runtime::spawn_blocking(move || {

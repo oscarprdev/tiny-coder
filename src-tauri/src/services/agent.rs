@@ -51,6 +51,7 @@ fn message(role: MessageRole, text: String) -> Message {
         role,
         text,
         created_at: now_millis(),
+        references: Vec::new(),
     }
 }
 

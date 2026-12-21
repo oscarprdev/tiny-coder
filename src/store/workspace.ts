@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
-import type { AttachmentInfo, Message, Project, Root, ThreadStatus, ThreadSummary, Worktree } from "../lib/types";
+import type { AttachmentInfo, CodeSelection, Message, Project, Root, ThreadStatus, ThreadSummary, Worktree } from "../lib/types";
 import { useGit } from "./git";
 import { reportError, useToasts } from "./toasts";
 import { useUi } from "./ui";
@@ -46,7 +46,7 @@ interface WorkspaceState {
   deleteThread: (threadId: string) => Promise<void>;
   setThreadModel: (threadId: string, model: string) => Promise<void>;
   setThreadEffort: (threadId: string, effort: string) => Promise<void>;
-  sendMessage: (text: string, attachments?: AttachmentInfo[]) => Promise<boolean>;
+  sendMessage: (text: string, attachments?: AttachmentInfo[], references?: CodeSelection[]) => Promise<boolean>;
 }
 
 const LAST_SELECTION_KEY = "tiny-coder:selection";
@@ -359,7 +359,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  sendMessage: async (text, attachments = []) => {
+  sendMessage: async (text, attachments = [], references = []) => {
     let threadId = get().activeThreadId;
     if (!threadId) {
       const created = await get().createThread();
@@ -374,14 +374,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const known = get().messages[id]?.length ?? 0;
     // Same text Rust saves, so the message does not change when the saved copy replaces it.
     const shown = attachments.length ? `${text.trim()}\n\nAttached: ${attachments.map((a) => a.name).join(", ")}` : text.trim();
-    const pending: Message = { id: `pending-${Date.now()}`, role: "user", text: shown, createdAt: Date.now() };
+    const pending: Message = {
+      id: `pending-${Date.now()}`,
+      role: "user",
+      text: shown,
+      createdAt: Date.now(),
+      references: references.map(({ path, startLine, endLine, removed }) => ({ path, startLine, endLine, removed })),
+    };
     set((s) => ({
       sending: { ...s.sending, [id]: true },
       drafts: { ...s.drafts, [id]: "" },
       messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), pending] },
     }));
     try {
-      const result = await api.sendMessage(id, text, model, effort, attachments.map((a) => a.id), (event) => {
+      const result = await api.sendMessage(id, text, model, effort, attachments.map((a) => a.id), references, (event) => {
         if (!get().sending[id]) return; // arrived after the turn ended
         set((s) => {
           const draft = s.drafts[id] ?? "";

@@ -45,11 +45,28 @@ export interface Workspace {
 
 export type MessageRole = "user" | "assistant" | "activity";
 
+/** Code sent with a message: a file and a span of lines. */
+export interface CodeRef {
+  /** Relative to the thread's folder. */
+  path: string;
+  startLine: number;
+  endLine: number;
+  /** The lines are old-file numbers of removed lines. */
+  removed: boolean;
+}
+
+/** A reference waiting in the composer: the span plus the selected code, which only the agent gets. */
+export interface CodeSelection extends CodeRef {
+  id: string;
+  text: string;
+}
+
 export interface Message {
   id: string;
   role: MessageRole;
   text: string;
   createdAt: number;
+  references: CodeRef[];
 }
 
 /** A file picked for the message being written; Rust keeps it until the message is sent. */

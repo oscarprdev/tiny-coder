@@ -42,6 +42,19 @@ pub enum MessageRole {
     Activity,
 }
 
+/// Code the user selected and sent with a message: a file and a span of lines.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeRef {
+    /// Relative to the thread's folder, `/`-separated.
+    pub path: String,
+    pub start_line: u32,
+    pub end_line: u32,
+    /// The lines are old-file numbers of removed lines.
+    #[serde(default)]
+    pub removed: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
@@ -49,6 +62,9 @@ pub struct Message {
     pub role: MessageRole,
     pub text: String,
     pub created_at: i64,
+    /// Code sent with a user message; the agent got the code, the chat shows the spans.
+    #[serde(default)]
+    pub references: Vec<CodeRef>,
 }
 
 /// Live progress of one agent turn, streamed to the chat while the agent works.
