@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { X } from "lucide-react";
 import { ChatView } from "./components/chat/ChatView";
 import { RightPanel } from "./components/panel/RightPanel";
@@ -17,6 +17,8 @@ export function App() {
   const load = useWorkspace((s) => s.load);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   const panelExpanded = useUi((s) => s.panelExpanded && s.panelOpen);
+  const overviewOpen = useUi((s) => s.overviewOpen);
+  const composerMinWidth = useUi((s) => s.composerMinWidth);
 
   useEffect(() => {
     void load();
@@ -29,7 +31,10 @@ export function App() {
   useWindowMinWidth();
 
   return (
-    <div className={`app${sidebarOpen ? "" : " sidebar-hidden"}${panelExpanded ? " panel-expanded" : ""}`}>
+    <div
+      className={`app${sidebarOpen ? "" : " sidebar-hidden"}${overviewOpen ? "" : " overview-hidden"}${panelExpanded ? " panel-expanded" : ""}`}
+      style={composerMinWidth === null ? undefined : ({ "--composer-min-w": `${composerMinWidth}px` } as CSSProperties)}
+    >
       {/* Stays mounted so it can slide in and out. */}
       <div className="sidebar-slot" inert={!sidebarOpen}>
         <Sidebar />

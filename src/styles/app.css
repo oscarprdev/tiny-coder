@@ -35,6 +35,7 @@
   --sidebar-w: 280px;
   /* Space between the sidebar and the chat; the window's minimum width counts it too. */
   --sidebar-inset: 6px;
+  --overview-w: 230px;
   --tree-w: 240px;
 
   /* Motion: one curve and two speeds for the whole app. */
@@ -620,9 +621,18 @@ kbd {
   flex-direction: column;
   overflow: hidden;
 }
-/* Keep the chat laid out at a sane width while the panels slide over it. */
+/*
+ * The least the chat is laid out at: the composer's one-row width (measured, set on
+ * .app) plus the overview column while it is open. The panel never takes it below that.
+ */
+.app {
+  --chat-min-w: calc(var(--composer-min-w, 360px) + var(--overview-w));
+}
+.app.overview-hidden {
+  --chat-min-w: var(--composer-min-w, 360px);
+}
 .chat > * {
-  min-width: 360px;
+  min-width: var(--chat-min-w);
 }
 
 .chat-topbar {
@@ -1030,6 +1040,7 @@ kbd {
 }
 .composer {
   max-width: 780px;
+  min-width: 0;
   margin: 0 auto;
   display: flex;
   flex-wrap: wrap;
@@ -1152,6 +1163,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 0 1 auto;
   min-width: 0;
   height: 28px;
   font-size: 13px;
@@ -1232,7 +1244,7 @@ kbd {
 /* Overview column: slides shut, stays mounted */
 .overview-slot {
   flex: none;
-  width: 230px;
+  width: var(--overview-w);
   overflow: hidden;
   transition: width var(--t-move) var(--ease);
 }
@@ -1240,7 +1252,7 @@ kbd {
   width: 0;
 }
 .overview {
-  width: 230px;
+  width: var(--overview-w);
   height: 100%;
   flex: none;
   padding: 10px 16px 16px 8px;
@@ -1307,6 +1319,10 @@ kbd {
   overflow: hidden;
   background: var(--bg-panel);
   transition: width var(--t-move) var(--ease);
+}
+/* Leaves the chat its minimum width, but never squeezes the panel below its own. */
+.panel:not(.is-expanded) {
+  max-width: max(380px, calc(100vw - var(--sidebar-slot) - var(--chat-min-w)));
 }
 /* Everything but the left sidebar. */
 .panel.is-expanded {
