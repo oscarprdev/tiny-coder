@@ -6,13 +6,15 @@ interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   label: string;
   /** Keyboard shortcut shown in the tooltip, e.g. "⌘B". */
   shortcut?: string;
+  /** CSS selector of an ancestor the tooltip should span, above it (see `useTooltip`). */
+  tooltipOver?: string;
   active?: boolean;
   size?: "sm" | "md";
   children: ReactNode;
 }
 
-export function IconButton({ label, shortcut, active, size = "md", className, children, ...rest }: IconButtonProps) {
-  const { handlers, tooltip } = useTooltip(label, shortcut);
+export function IconButton({ label, shortcut, tooltipOver, active, size = "md", className, children, ...rest }: IconButtonProps) {
+  const { handlers, tooltip } = useTooltip(label, shortcut, { over: tooltipOver });
   return (
     <>
       <button

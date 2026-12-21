@@ -1946,6 +1946,10 @@ button.crumb:hover {
   white-space: nowrap;
   animation: tip-in var(--t-fast) var(--ease);
 }
+.tooltip.is-wide {
+  justify-content: center;
+  padding: 6px 10px;
+}
 .tooltip kbd {
   margin: 0;
   color: var(--text-3);
