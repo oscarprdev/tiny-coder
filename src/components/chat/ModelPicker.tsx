@@ -40,7 +40,7 @@ export function ModelPicker() {
         onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
       >
         <Asterisk size={13} />
-        {label}
+        <span className="truncate">{label}</span>
         <ChevronDown size={12} className="text-3" />
       </button>
       {menu.anchor && (

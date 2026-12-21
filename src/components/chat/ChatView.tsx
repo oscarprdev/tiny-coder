@@ -7,6 +7,7 @@ import { IconButton } from "../ui/IconButton";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { Overview } from "./Overview";
+import { ReferenceChip } from "./ReferenceChip";
 import { Thinking } from "./Thinking";
 import { TurnActions } from "./TurnActions";
 
@@ -147,7 +148,16 @@ function MessageItem({ message }: { message: Message }) {
   if (message.role === "user") {
     return (
       <div className="message message-user">
-        <div className="bubble">{message.text}</div>
+        <div className="bubble">
+          {message.references.length > 0 && (
+            <div className="bubble-refs">
+              {message.references.map((r, i) => (
+                <ReferenceChip key={i} reference={r} />
+              ))}
+            </div>
+          )}
+          {message.text}
+        </div>
       </div>
     );
   }

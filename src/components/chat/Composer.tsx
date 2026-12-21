@@ -3,11 +3,13 @@ import { ArrowUp, Plus, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
 import type { AttachmentInfo } from "../../lib/types";
 import { reportError } from "../../store/toasts";
+import { useReferences, useThreadReferences } from "../../store/references";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
+import { ReferenceChip } from "./ReferenceChip";
 import { useTooltip } from "../ui/Tooltip";
 
 const MAX_HEIGHT = 240;
@@ -20,6 +22,10 @@ export function Composer() {
   const sendMessage = useWorkspace((s) => s.sendMessage);
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<AttachmentInfo[]>([]);
+  const references = useThreadReferences(thread?.id);
+  const setReferences = useReferences((s) => s.set);
+  const removeReference = useReferences((s) => s.remove);
+  const focusSeq = useReferences((s) => s.focusSeq);
   const menu = useMenuAnchor();
   const ref = useRef<HTMLTextAreaElement>(null);
   const sendTip = useTooltip("Send", "↩");
@@ -36,7 +42,7 @@ export function Composer() {
 
   useLayoutEffect(() => {
     ref.current?.focus();
-  }, [thread?.id]);
+  }, [thread?.id, focusSeq]);
 
   const canSend = text.trim().length > 0 && !sending;
 
@@ -44,12 +50,16 @@ export function Composer() {
     if (!canSend) return;
     const value = text;
     const files = attachments;
+    const refs = references;
+    const threadId = thread?.id;
     setText("");
     setAttachments([]);
-    const ok = await sendMessage(value, files);
+    if (threadId) setReferences(threadId, []);
+    const ok = await sendMessage(value, files, refs);
     if (!ok) {
       setText(value);
       setAttachments(files);
+      if (threadId) setReferences(threadId, refs);
     }
   };
 
@@ -73,8 +83,11 @@ export function Composer() {
           void submit();
         }}
       >
-        {attachments.length > 0 && (
+        {(references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
+            {references.map((ref) => (
+              <ReferenceChip key={ref.id} reference={ref} onRemove={() => thread && removeReference(thread.id, ref.id)} />
+            ))}
             {attachments.map((file) => (
               <span key={file.id} className="attach-chip">
                 <span className="truncate">{file.name}</span>
@@ -89,25 +102,6 @@ export function Composer() {
             ))}
           </div>
         )}
-        <IconButton
-          label="Add context"
-          tooltipOver=".composer"
-          aria-haspopup="menu"
-          aria-expanded={menu.anchor !== null}
-          onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
-        >
-          <Plus size={16} />
-        </IconButton>
-        {menu.anchor && (
-          <Menu anchor={menu.anchor} width={190} onClose={menu.close}>
-            <MenuItem
-              icon={<Upload size={14} />}
-              label="Upload files"
-              disabled={attachments.length >= MAX_ATTACHMENTS}
-              onSelect={() => void upload()}
-            />
-          </Menu>
-        )}
         <textarea
           ref={ref}
           rows={1}
@@ -121,14 +115,36 @@ export function Composer() {
             }
           }}
         />
-        <div className="composer-meta">
-          <ModelPicker />
-          <EffortPicker />
+        <div className="composer-bar">
+          <IconButton
+            label="Add context"
+            tooltipOver=".composer"
+            aria-haspopup="menu"
+            aria-expanded={menu.anchor !== null}
+            onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
+          >
+            <Plus size={16} />
+          </IconButton>
+          {menu.anchor && (
+            <Menu anchor={menu.anchor} width={190} onClose={menu.close}>
+              <MenuItem
+                icon={<Upload size={14} />}
+                label="Upload files"
+                disabled={attachments.length >= MAX_ATTACHMENTS}
+                onSelect={() => void upload()}
+              />
+            </Menu>
+          )}
+          <div className="flex-1" />
+          <div className="composer-meta">
+            <ModelPicker />
+            <EffortPicker />
+          </div>
+          <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>
+            <ArrowUp size={15} strokeWidth={2.5} />
+          </button>
+          {sendTip.tooltip}
         </div>
-        <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" {...sendTip.handlers}>
-          <ArrowUp size={15} strokeWidth={2.5} />
-        </button>
-        {sendTip.tooltip}
       </form>
     </div>
   );
