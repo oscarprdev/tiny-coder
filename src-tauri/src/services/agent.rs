@@ -10,7 +10,9 @@ use crate::models::{Message, MessageRole, Project, Thread};
 use crate::services::claude::{ClaudeCli, TurnError};
 use crate::services::workspace::{new_id, now_millis};
 
-/// Everything a provider gets for one turn. `thread` carries the resumable session.
+/// Everything a provider gets for one turn. `thread` carries the resumable session;
+/// `project` is only read by the offline fallback.
+#[allow(dead_code)]
 pub struct AgentRequest<'a> {
     pub project: &'a Project,
     /// The folder the thread works in: the project or one of its worktrees.
