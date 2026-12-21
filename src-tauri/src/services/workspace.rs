@@ -1,0 +1,228 @@
+//! Projects and threads, persisted as one JSON file in the app data dir.
+//! Plain Rust, no Tauri types.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{AppError, AppResult};
+use crate::models::{
+    Message, MessageRole, Project, Thread, ThreadStatus, ThreadSummary, Workspace,
+};
+
+pub const DEFAULT_THREAD_TITLE: &str = "New thread";
+const MAX_TITLE_LEN: usize = 120;
+
+pub fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
+}
+
+pub fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct WorkspaceData {
+    #[serde(default)]
+    projects: Vec<Project>,
+    #[serde(default)]
+    threads: Vec<Thread>,
+}
+
+pub struct WorkspaceStore {
+    file: PathBuf,
+    data: WorkspaceData,
+}
+
+impl WorkspaceStore {
+    /// Loads the store from `file`, starting empty when it does not exist yet.
+    pub fn load(file: PathBuf) -> AppResult<Self> {
+        let data = match fs::read_to_string(&file) {
+            Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|e| {
+                log::error!("workspace file is corrupt, starting empty: {e}");
+                WorkspaceData::default()
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => WorkspaceData::default(),
+            Err(e) => return Err(e.into()),
+        };
+        Ok(Self { file, data })
+    }
+
+    fn save(&self) -> AppResult<()> {
+        if let Some(dir) = self.file.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let tmp = self.file.with_extension("json.tmp");
+        fs::write(&tmp, serde_json::to_vec_pretty(&self.data)?)?;
+        fs::rename(&tmp, &self.file)?;
+        Ok(())
+    }
+
+    pub fn snapshot(&self) -> Workspace {
+        Workspace {
+            projects: self.data.projects.clone(),
+            threads: self.data.threads.iter().map(ThreadSummary::from).collect(),
+        }
+    }
+
+    pub fn project(&self, project_id: &str) -> AppResult<&Project> {
+        self.data
+            .projects
+            .iter()
+            .find(|p| p.id == project_id)
+            .ok_or_else(|| AppError::NotFound("Project not found".into()))
+    }
+
+    /// Absolute root of a project; commands resolve every relative path against it.
+    pub fn project_root(&self, project_id: &str) -> AppResult<PathBuf> {
+        let root = PathBuf::from(&self.project(project_id)?.path);
+        if !root.is_dir() {
+            return Err(AppError::NotFound(
+                "The project folder no longer exists".into(),
+            ));
+        }
+        Ok(root)
+    }
+
+    /// Adds a folder as a project, or returns the existing project for that folder.
+    pub fn add_project(&mut self, folder: &Path) -> AppResult<Project> {
+        let canonical = folder
+            .canonicalize()
+            .map_err(|_| AppError::NotFound("Folder not found".into()))?;
+        if !canonical.is_dir() {
+            return Err(AppError::InvalidInput("A project must be a folder".into()));
+        }
+        let path = canonical.to_string_lossy().to_string();
+        if let Some(existing) = self.data.projects.iter().find(|p| p.path == path) {
+            return Ok(existing.clone());
+        }
+        let name = canonical
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.clone());
+        let project = Project {
+            id: new_id(),
+            name,
+            path,
+            added_at: now_millis(),
+        };
+        self.data.projects.push(project.clone());
+        self.save()?;
+        Ok(project)
+    }
+
+    pub fn remove_project(&mut self, project_id: &str) -> AppResult<()> {
+        self.project(project_id)?;
+        self.data.projects.retain(|p| p.id != project_id);
+        self.data.threads.retain(|t| t.project_id != project_id);
+        self.save()
+    }
+
+    pub fn create_thread(&mut self, project_id: &str) -> AppResult<ThreadSummary> {
+        self.project(project_id)?;
+        let now = now_millis();
+        let thread = Thread {
+            id: new_id(),
+            project_id: project_id.to_string(),
+            title: DEFAULT_THREAD_TITLE.to_string(),
+            status: ThreadStatus::Active,
+            created_at: now,
+            updated_at: now,
+            messages: Vec::new(),
+        };
+        let summary = ThreadSummary::from(&thread);
+        self.data.threads.push(thread);
+        self.save()?;
+        Ok(summary)
+    }
+
+    pub fn thread(&self, thread_id: &str) -> AppResult<&Thread> {
+        self.data
+            .threads
+            .iter()
+            .find(|t| t.id == thread_id)
+            .ok_or_else(|| AppError::NotFound("Thread not found".into()))
+    }
+
+    fn thread_mut(&mut self, thread_id: &str) -> AppResult<&mut Thread> {
+        self.data
+            .threads
+            .iter_mut()
+            .find(|t| t.id == thread_id)
+            .ok_or_else(|| AppError::NotFound("Thread not found".into()))
+    }
+
+    pub fn rename_thread(&mut self, thread_id: &str, title: &str) -> AppResult<ThreadSummary> {
+        let title = clean_title(title)?;
+        let thread = self.thread_mut(thread_id)?;
+        thread.title = title;
+        thread.updated_at = now_millis();
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
+    pub fn set_thread_status(
+        &mut self,
+        thread_id: &str,
+        status: ThreadStatus,
+    ) -> AppResult<ThreadSummary> {
+        let thread = self.thread_mut(thread_id)?;
+        thread.status = status;
+        thread.updated_at = now_millis();
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
+    pub fn delete_thread(&mut self, thread_id: &str) -> AppResult<()> {
+        self.thread(thread_id)?;
+        self.data.threads.retain(|t| t.id != thread_id);
+        self.save()
+    }
+
+    /// Appends messages and, on the first user message, titles the thread after it.
+    pub fn append_messages(
+        &mut self,
+        thread_id: &str,
+        messages: Vec<Message>,
+    ) -> AppResult<ThreadSummary> {
+        let thread = self.thread_mut(thread_id)?;
+        if thread.title == DEFAULT_THREAD_TITLE && thread.messages.is_empty() {
+            if let Some(first) = messages.iter().find(|m| m.role == MessageRole::User) {
+                thread.title = title_from_prompt(&first.text);
+            }
+        }
+        thread.messages.extend(messages);
+        thread.updated_at = now_millis();
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+}
+
+fn clean_title(title: &str) -> AppResult<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(AppError::InvalidInput("A thread needs a title".into()));
+    }
+    Ok(title.chars().take(MAX_TITLE_LEN).collect())
+}
+
+fn title_from_prompt(prompt: &str) -> String {
+    let line = prompt.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let mut title: String = line.chars().take(48).collect();
+    if line.chars().count() > 48 {
+        title = format!("{}…", title.trim_end());
+    }
+    if title.is_empty() {
+        DEFAULT_THREAD_TITLE.to_string()
+    } else {
+        title
+    }
+}

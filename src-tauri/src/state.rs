@@ -1,0 +1,20 @@
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+
+use crate::error::{AppError, AppResult};
+use crate::services::workspace::WorkspaceStore;
+
+/// Projects and threads. Keep critical sections short: copy out, then do slow work.
+pub struct WorkspaceState(pub Mutex<WorkspaceStore>);
+
+impl WorkspaceState {
+    pub fn lock(&self) -> AppResult<MutexGuard<'_, WorkspaceStore>> {
+        self.0
+            .lock()
+            .map_err(|_| AppError::internal("workspace state poisoned"))
+    }
+
+    pub fn project_root(&self, project_id: &str) -> AppResult<PathBuf> {
+        self.lock()?.project_root(project_id)
+    }
+}

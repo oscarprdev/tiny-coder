@@ -1,0 +1,110 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+export type MenuAnchor = DOMRect | { x: number; y: number };
+
+interface MenuProps {
+  anchor: MenuAnchor;
+  align?: "start" | "end";
+  width?: number;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/** A floating menu in a portal, so scroll containers never clip it. */
+export function Menu({ anchor, align = "start", width = 220, onClose, children }: MenuProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: -9999, left: -9999 });
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const h = el.offsetHeight;
+    let top: number;
+    let left: number;
+    if ("x" in anchor && !("width" in anchor)) {
+      top = anchor.y;
+      left = anchor.x;
+    } else {
+      const r = anchor as DOMRect;
+      top = r.bottom + 4;
+      left = align === "end" ? r.right - width : r.left;
+      if (top + h > window.innerHeight - 8) top = r.top - h - 4;
+    }
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
+    setPos({ top, left });
+  }, [anchor, align, width]);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", onClose);
+    return () => {
+      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", onClose);
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div ref={ref} className="menu" role="menu" style={{ top: pos.top, left: pos.left, width }}>
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+interface MenuItemProps {
+  icon?: ReactNode;
+  label: ReactNode;
+  hint?: ReactNode;
+  danger?: boolean;
+  checked?: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+}
+
+export function MenuItem({ icon, label, hint, danger, checked, disabled, onSelect }: MenuItemProps) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className={`menu-item${danger ? " is-danger" : ""}${checked ? " is-checked" : ""}`}
+      disabled={disabled}
+      onClick={onSelect}
+    >
+      <span className="menu-item-icon">{icon}</span>
+      <span className="menu-item-label">{label}</span>
+      {hint ? <span className="menu-item-hint">{hint}</span> : null}
+    </button>
+  );
+}
+
+export function MenuSeparator() {
+  return <div className="menu-separator" role="separator" />;
+}
+
+export function MenuLabel({ children }: { children: ReactNode }) {
+  return <div className="menu-label">{children}</div>;
+}
+
+/** Holds a menu's anchor; `open(e)` anchors to the clicked element or the pointer. */
+export function useMenuAnchor() {
+  const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
+  return {
+    anchor,
+    openAt: (e: React.MouseEvent, at: "element" | "pointer" = "element") => {
+      e.preventDefault();
+      e.stopPropagation();
+      setAnchor(at === "pointer" ? { x: e.clientX, y: e.clientY } : e.currentTarget.getBoundingClientRect());
+    },
+    close: () => setAnchor(null),
+  };
+}

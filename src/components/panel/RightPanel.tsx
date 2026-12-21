@@ -1,0 +1,131 @@
+import { lazy, Suspense, useEffect, useRef } from "react";
+import { CodeXml, FolderTree, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal } from "lucide-react";
+import { useGit } from "../../store/git";
+import { useUi, type PanelTab } from "../../store/ui";
+import { useActiveProject } from "../../store/workspace";
+import { IconButton } from "../ui/IconButton";
+import { ChangesView } from "./ChangesView";
+
+// xterm and the file tree load on first use to keep startup light.
+const FilesView = lazy(() => import("./FilesView").then((m) => ({ default: m.FilesView })));
+const TerminalView = lazy(() => import("./TerminalView").then((m) => ({ default: m.TerminalView })));
+
+const TABS: { id: PanelTab; label: string; icon: React.ReactNode }[] = [
+  { id: "changes", label: "Changes", icon: <CodeXml size={15} /> },
+  { id: "files", label: "Files", icon: <FolderTree size={15} /> },
+  { id: "terminal", label: "Terminal", icon: <SquareTerminal size={15} /> },
+];
+
+/**
+ * Branch, changes, files and terminal. It stays mounted while hidden so
+ * running terminals keep their shell and scrollback.
+ */
+export function RightPanel() {
+  const project = useActiveProject();
+  const panelOpen = useUi((s) => s.panelOpen);
+  const expanded = useUi((s) => s.panelExpanded);
+  const width = useUi((s) => s.panelWidth);
+  const tab = useUi((s) => s.panelTab);
+  const openPanel = useUi((s) => s.openPanel);
+  const togglePanel = useUi((s) => s.togglePanel);
+  const toggleExpanded = useUi((s) => s.toggleExpanded);
+  const addTerminal = useUi((s) => s.addTerminal);
+  const refresh = useGit((s) => s.refresh);
+  const hasTerminals = useUi((s) => s.terminals.length > 0);
+
+  // Fresh git state when the project changes or the Changes tab is shown.
+  useEffect(() => {
+    if (project && panelOpen && tab === "changes") void refresh(project.id);
+  }, [project, panelOpen, tab, refresh]);
+
+  const visible = panelOpen && project !== null;
+
+  return (
+    <section
+      className={`panel${expanded ? " is-expanded" : ""}`}
+      style={{ width: expanded ? undefined : width, display: visible ? undefined : "none" }}
+      aria-label="Side panel"
+    >
+      {!expanded && <ResizeHandle />}
+      <header className="panel-topbar" data-tauri-drag-region>
+        <div className="panel-tabs" role="tablist">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`panel-tab${tab === t.id ? " is-active" : ""}`}
+              onClick={() => openPanel(t.id)}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+        <IconButton label="New terminal" disabled={!project} onClick={() => project && addTerminal(project.id)}>
+          <Plus size={16} />
+        </IconButton>
+        <div className="flex-1" data-tauri-drag-region />
+        <IconButton label={expanded ? "Restore panel size" : "Expand panel"} onClick={toggleExpanded}>
+          {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+        </IconButton>
+        <IconButton label="Hide side panel (⌥⌘B)" onClick={togglePanel}>
+          <PanelRight size={16} />
+        </IconButton>
+      </header>
+
+      <div className="panel-body">
+        {project && (
+          <>
+            <div className="panel-view" hidden={tab !== "changes"}>
+              <ChangesView project={project} />
+            </div>
+            <div className="panel-view" hidden={tab !== "files"}>
+              {tab === "files" && (
+                <Suspense fallback={null}>
+                  <FilesView project={project} />
+                </Suspense>
+              )}
+            </div>
+          </>
+        )}
+        <div className="panel-view" hidden={tab !== "terminal"}>
+          {/* Mounted from the first visit on, so shells survive tab switches */}
+          {(tab === "terminal" || hasTerminals) && (
+            <Suspense fallback={null}>
+              <TerminalView visible={visible && tab === "terminal"} />
+            </Suspense>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ResizeHandle() {
+  const setPanelWidth = useUi((s) => s.setPanelWidth);
+  const dragging = useRef(false);
+
+  return (
+    <div
+      className="panel-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize side panel"
+      onPointerDown={(e) => {
+        dragging.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        document.body.classList.add("is-resizing");
+      }}
+      onPointerMove={(e) => {
+        if (dragging.current) setPanelWidth(window.innerWidth - e.clientX);
+      }}
+      onPointerUp={(e) => {
+        dragging.current = false;
+        e.currentTarget.releasePointerCapture(e.pointerId);
+        document.body.classList.remove("is-resizing");
+      }}
+    />
+  );
+}

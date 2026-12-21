@@ -1,0 +1,96 @@
+// Mirrors src-tauri/src/models.rs. Keep both sides in lockstep.
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  addedAt: number;
+}
+
+export type ThreadStatus = "active" | "done";
+
+export interface ThreadSummary {
+  id: string;
+  projectId: string;
+  title: string;
+  status: ThreadStatus;
+  createdAt: number;
+  updatedAt: number;
+  messageCount: number;
+}
+
+export interface Workspace {
+  projects: Project[];
+  threads: ThreadSummary[];
+}
+
+export type MessageRole = "user" | "assistant" | "activity";
+
+export interface Message {
+  id: string;
+  role: MessageRole;
+  text: string;
+  createdAt: number;
+}
+
+export interface SendMessageResult {
+  thread: ThreadSummary;
+  messages: Message[];
+}
+
+export interface AgentInfo {
+  name: string;
+}
+
+// ---------- Git ----------
+
+export interface GitOverview {
+  branch: string | null;
+  branches: string[];
+  headShort: string | null;
+}
+
+export type FileChangeStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
+export type DiffLineKind = "context" | "add" | "remove";
+
+export interface DiffLine {
+  kind: DiffLineKind;
+  oldLine: number | null;
+  newLine: number | null;
+  text: string;
+}
+
+export interface DiffHunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: DiffLine[];
+}
+
+export interface FileDiff {
+  path: string;
+  oldPath: string | null;
+  status: FileChangeStatus;
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  truncated: boolean;
+  hunks: DiffHunk[];
+}
+
+// ---------- Files ----------
+
+export interface DirEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+}
+
+export interface FileContent {
+  path: string;
+  content: string;
+  size: number;
+  binary: boolean;
+  truncated: boolean;
+}

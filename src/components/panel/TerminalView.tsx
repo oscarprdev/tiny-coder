@@ -1,0 +1,185 @@
+import { useEffect, useRef } from "react";
+import { Channel } from "@tauri-apps/api/core";
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { SquareTerminal, X } from "lucide-react";
+import * as api from "../../lib/commands";
+import { scheduleGitRefresh } from "../../store/git";
+import { reportError } from "../../store/toasts";
+import { useUi, type TerminalTab } from "../../store/ui";
+import { useActiveProject } from "../../store/workspace";
+import { IconButton } from "../ui/IconButton";
+
+export function TerminalView({ visible }: { visible: boolean }) {
+  const project = useActiveProject();
+  const terminals = useUi((s) => s.terminals);
+  const activeKey = useUi((s) => (project ? s.activeTerminal[project.id] : undefined));
+  const addTerminal = useUi((s) => s.addTerminal);
+  const closeTerminal = useUi((s) => s.closeTerminal);
+  const selectTerminal = useUi((s) => s.selectTerminal);
+
+  const mine = project ? terminals.filter((t) => t.projectId === project.id) : [];
+  const active = mine.find((t) => t.key === activeKey) ?? mine[mine.length - 1];
+
+  // The first visit to the tab opens a shell for the project.
+  useEffect(() => {
+    if (visible && project && mine.length === 0) addTerminal(project.id);
+  }, [visible, project, mine.length, addTerminal]);
+
+  return (
+    <div className="terminals">
+      {mine.length > 1 && (
+        <div className="terminal-tabs" role="tablist">
+          {mine.map((t) => (
+            <div
+              key={t.key}
+              role="tab"
+              aria-selected={t.key === active?.key}
+              className={`terminal-tab${t.key === active?.key ? " is-active" : ""}`}
+              onClick={() => project && selectTerminal(project.id, t.key)}
+            >
+              <SquareTerminal size={13} />
+              <span>{t.title}</span>
+              <IconButton
+                label={`Close ${t.title}`}
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeTerminal(t.key);
+                }}
+              >
+                <X size={12} />
+              </IconButton>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="terminal-stack">
+        {terminals.map((t) => (
+          <TerminalInstance key={t.key} tab={t} visible={visible && t.key === active?.key} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const THEME = {
+  background: "#181818",
+  foreground: "#e4e4e4",
+  cursor: "#e4e4e4",
+  cursorAccent: "#181818",
+  selectionBackground: "#3a3d41",
+  black: "#1e1e1e",
+  red: "#f85149",
+  green: "#3fb950",
+  yellow: "#d29922",
+  blue: "#58a6ff",
+  magenta: "#bc8cff",
+  cyan: "#39c5cf",
+  white: "#d0d0d0",
+  brightBlack: "#6e7681",
+  brightRed: "#ff7b72",
+  brightGreen: "#56d364",
+  brightYellow: "#e3b341",
+  brightBlue: "#79c0ff",
+  brightMagenta: "#d2a8ff",
+  brightCyan: "#56d4dd",
+  brightWhite: "#ffffff",
+};
+
+/** One xterm bound to one shell. Mounted for the tab's whole life, hidden when inactive. */
+function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const idRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    let disposed = false;
+
+    const term = new Terminal({
+      fontFamily: '"SF Mono", ui-monospace, Menlo, monospace',
+      fontSize: 12,
+      lineHeight: 1.25,
+      cursorBlink: true,
+      allowProposedApi: false,
+      scrollback: 5000,
+      macOptionIsMeta: true,
+      theme: THEME,
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(host);
+    termRef.current = term;
+    fitRef.current = fit;
+    if (host.offsetWidth > 0) fit.fit();
+
+    const output = new Channel<api.TerminalMessage>();
+    output.onmessage = (msg) => {
+      if (msg instanceof ArrayBuffer) term.write(new Uint8Array(msg));
+      else if (Array.isArray(msg)) term.write(Uint8Array.from(msg));
+      else if (msg && typeof msg === "object" && "exit" in msg) {
+        term.write("\r\n\x1b[2m[Process exited]\x1b[0m\r\n");
+        idRef.current = null;
+      }
+    };
+
+    const input = term.onData((data) => {
+      const id = idRef.current;
+      if (id === null) return;
+      api.terminalWrite(id, data).catch(() => {});
+      // A command may have changed files; refresh the diff once things settle.
+      if (data.includes("\r")) scheduleGitRefresh(tab.projectId, 1500);
+    });
+
+    api
+      .terminalOpen(tab.projectId, term.cols, term.rows, output)
+      .then((id) => {
+        if (disposed) void api.terminalClose(id);
+        else idRef.current = id;
+      })
+      .catch((e) => {
+        term.write(`\x1b[31mCouldn't start a shell.\x1b[0m\r\n`);
+        reportError(e);
+      });
+
+    let resizeTimer = 0;
+    const observer = new ResizeObserver(() => {
+      if (host.offsetWidth === 0 || host.offsetHeight === 0) return;
+      fit.fit();
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        const id = idRef.current;
+        if (id !== null) api.terminalResize(id, term.cols, term.rows).catch(() => {});
+      }, 60);
+    });
+    observer.observe(host);
+
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      window.clearTimeout(resizeTimer);
+      input.dispose();
+      const id = idRef.current;
+      idRef.current = null;
+      if (id !== null) void api.terminalClose(id);
+      term.dispose();
+      termRef.current = null;
+      fitRef.current = null;
+    };
+  }, [tab.projectId]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const raf = requestAnimationFrame(() => {
+      fitRef.current?.fit();
+      termRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [visible]);
+
+  return <div ref={hostRef} className="terminal-host" style={{ display: visible ? undefined : "none" }} />;
+}

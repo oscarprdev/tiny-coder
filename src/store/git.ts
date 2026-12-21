@@ -1,0 +1,121 @@
+import { create } from "zustand";
+import * as api from "../lib/commands";
+import { toAppError, type AppError } from "../lib/ipc";
+import type { FileDiff, GitOverview } from "../lib/types";
+import { reportError } from "./toasts";
+
+export interface GitProjectState {
+  overview: GitOverview | null;
+  files: FileDiff[];
+  additions: number;
+  deletions: number;
+  loading: boolean;
+  error: AppError | null;
+  loadedAt: number;
+}
+
+interface GitState {
+  byProject: Record<string, GitProjectState>;
+  refresh: (projectId: string) => Promise<void>;
+  switchBranch: (projectId: string, branch: string) => Promise<boolean>;
+  createBranch: (projectId: string, name: string) => Promise<boolean>;
+  discardFile: (projectId: string, path: string) => Promise<void>;
+}
+
+const empty: GitProjectState = {
+  overview: null,
+  files: [],
+  additions: 0,
+  deletions: 0,
+  loading: false,
+  error: null,
+  loadedAt: 0,
+};
+
+const inFlight = new Map<string, Promise<void>>();
+
+export const useGit = create<GitState>((set, get) => {
+  const patch = (projectId: string, next: Partial<GitProjectState>) =>
+    set((s) => ({
+      byProject: { ...s.byProject, [projectId]: { ...(s.byProject[projectId] ?? empty), ...next } },
+    }));
+
+  return {
+    byProject: {},
+
+    refresh: (projectId) => {
+      // Coalesce overlapping refreshes for the same project.
+      const running = inFlight.get(projectId);
+      if (running) return running;
+      const work = (async () => {
+        patch(projectId, { loading: true });
+        try {
+          const [overview, files] = await Promise.all([api.gitOverview(projectId), api.gitDiff(projectId)]);
+          patch(projectId, {
+            overview,
+            files,
+            additions: files.reduce((n, f) => n + f.additions, 0),
+            deletions: files.reduce((n, f) => n + f.deletions, 0),
+            error: null,
+            loading: false,
+            loadedAt: Date.now(),
+          });
+        } catch (e) {
+          patch(projectId, { ...empty, error: toAppError(e), loadedAt: Date.now() });
+        } finally {
+          inFlight.delete(projectId);
+        }
+      })();
+      inFlight.set(projectId, work);
+      return work;
+    },
+
+    switchBranch: async (projectId, branch) => {
+      try {
+        await api.gitSwitchBranch(projectId, branch);
+        await get().refresh(projectId);
+        return true;
+      } catch (e) {
+        reportError(e);
+        return false;
+      }
+    },
+
+    createBranch: async (projectId, name) => {
+      try {
+        await api.gitCreateBranch(projectId, name);
+        await get().refresh(projectId);
+        return true;
+      } catch (e) {
+        reportError(e);
+        return false;
+      }
+    },
+
+    discardFile: async (projectId, path) => {
+      try {
+        await api.gitDiscardFile(projectId, path);
+      } catch (e) {
+        reportError(e);
+      }
+      await get().refresh(projectId);
+    },
+  };
+});
+
+export function useGitProject(projectId: string | null | undefined): GitProjectState {
+  return useGit((s) => (projectId ? s.byProject[projectId] : undefined) ?? empty);
+}
+
+/** Refreshes git state shortly after something may have changed files (e.g. a terminal command). */
+const scheduled = new Map<string, number>();
+export function scheduleGitRefresh(projectId: string, delay = 1200) {
+  window.clearTimeout(scheduled.get(projectId));
+  scheduled.set(
+    projectId,
+    window.setTimeout(() => {
+      scheduled.delete(projectId);
+      void useGit.getState().refresh(projectId);
+    }, delay),
+  );
+}

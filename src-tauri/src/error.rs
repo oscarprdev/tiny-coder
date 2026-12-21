@@ -1,0 +1,51 @@
+use serde::{ser::SerializeStruct, Serialize, Serializer};
+
+/// The single error type every command returns. It serializes as
+/// `{ kind, message }` so the frontend can branch on `kind`.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    InvalidInput(String),
+    #[error("This folder is not a git repository")]
+    NotGitRepo,
+    /// A git command failed; the message is git's own stderr, which is safe and useful to show.
+    #[error("{0}")]
+    Git(String),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Tauri(#[from] tauri::Error),
+    #[error("{0}")]
+    Internal(String),
+}
+
+impl AppError {
+    pub fn internal(e: impl std::fmt::Display) -> Self {
+        AppError::Internal(e.to_string())
+    }
+}
+
+impl Serialize for AppError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (kind, message) = match self {
+            AppError::NotFound(m) => ("notFound", m.clone()),
+            AppError::InvalidInput(m) => ("invalidInput", m.clone()),
+            AppError::NotGitRepo => ("notGitRepo", self.to_string()),
+            AppError::Git(m) => ("git", m.clone()),
+            internal => {
+                log::error!("internal command error: {internal:?}");
+                ("internal", "Something went wrong".to_string())
+            }
+        };
+        let mut s = serializer.serialize_struct("AppError", 2)?;
+        s.serialize_field("kind", kind)?;
+        s.serialize_field("message", &message)?;
+        s.end()
+    }
+}
+
+pub type AppResult<T> = Result<T, AppError>;

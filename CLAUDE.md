@@ -1,0 +1,80 @@
+# Tiny Coder
+
+A tiny agentic coding desktop app for macOS. Left sidebar: projects and their threads. Center: the thread's chat. Right panel: branch, changes diff, files viewer and terminal. Claude Code will run behind the chat later; today an offline placeholder answers.
+
+## Stack
+
+- Tauri 2 (Rust backend in `src-tauri/`), macOS first (WebKit webview).
+- React 19 + TypeScript + Vite 8, pnpm.
+- State: zustand stores in `src/store/`. Icons: `lucide-react`. Terminal: `@xterm/xterm` + `portable-pty`.
+- Plain CSS with tokens in `src/styles/app.css`. No Tailwind, no component library.
+
+## Commands
+
+```bash
+pnpm install
+pnpm tauri dev          # run the app
+pnpm typecheck          # tsc --noEmit
+pnpm build              # typecheck + vite build
+cd src-tauri && cargo clippy
+pnpm tauri build        # release bundle (.app / .dmg)
+pnpm tauri icon app-icon.svg   # regenerate icons
+```
+
+## Skills
+
+Project skills live in `.claude/skills/`. Load the matching one before touching that area:
+
+- `tauri-fundamentals`: `tauri.conf.json`, capabilities, build, Cargo profile.
+- `tauri-commands`: adding or changing `#[tauri::command]`s, `AppError`, managed state, TS wrappers.
+- `tauri-frontend`: `invoke`, channels/events from React, Vite config, titlebar and windows.
+- `tauri-patterns`: dialogs, files, background tasks, channels, tray/menu.
+- `tauri-plugins`: adding a `tauri-plugin-*`, permissions and scopes.
+
+## Layout
+
+```text
+src/
+  lib/types.ts        Mirrors src-tauri/src/models.rs (keep in lockstep)
+  lib/ipc.ts          call(): invoke that always rejects with AppError { kind, message }
+  lib/commands.ts     The only file that knows command names
+  store/              workspace (projects, threads, messages), git, ui (layout, terminals), toasts
+  components/sidebar  Projects + threads, Done filter, search
+  components/chat     ChatView, Composer, Overview ("On <project>" column)
+  components/panel    RightPanel tabs: ChangesView/DiffFile/BranchMenu, FilesView, TerminalView
+  components/ui       Menu (portal popover), IconButton
+src-tauri/src/
+  lib.rs              Builder, plugins, managed state, the single generate_handler! list
+  error.rs            AppError, serialized as { kind, message }
+  models.rs           Serde types (camelCase) shared with the frontend
+  state.rs            WorkspaceState (Mutex<WorkspaceStore>)
+  commands/           Thin #[tauri::command]s: workspace, git, files, terminal
+  services/           Plain Rust, no Tauri types: workspace store, git, files, terminal, agent
+```
+
+## Rules
+
+- Rust owns system access. The webview never sends absolute paths: projects are picked with the native dialog in Rust (`open_project`), and every later command takes a `projectId` plus a relative path checked by `services::files::resolve_existing` / `validate_relative`.
+- Commands stay thin: resolve the project root, call a service, return `AppResult<T>`. Blocking work (git, fs) goes through `spawn_blocking`.
+- Errors are `AppError` with a `kind` the UI can branch on (`notFound`, `invalidInput`, `notGitRepo`, `git`, `internal`). Never `unwrap()` in a command.
+- Git runs through the `git` CLI with fixed args and `--relative`, so a project inside a larger repo only sees its own files. Branch names are validated with `git check-ref-format`.
+- Terminal output streams over a `Channel` as raw bytes; input, resize and close are separate commands. Sessions are killed on app exit.
+- New command: write the service function, the thin command, register it once in `lib.rs`, mirror types in `types.ts`, add the wrapper in `commands.ts`.
+- New plugin: crate, `.plugin(...)`, capability permission in `src-tauri/capabilities/default.json`, JS package only if the webview calls it.
+- No polling from the webview. Git state refreshes on project/tab change, window focus, after git actions, and shortly after Enter in a terminal.
+- Swappable implementations use the Strategy pattern: a trait, one struct per provider, injected at startup. The chat agent is `services::agent::AgentProvider`; `OfflineAgent` is injected in `lib.rs` today.
+
+## Look and feel
+
+Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded sidebar, overlay titlebar with native traffic lights (`titleBarStyle: Overlay`), segmented tabs, muted secondary text, green/red diff stats. Reuse the CSS tokens (`--bg-*`, `--text-*`, `--border*`, `--add-*`, `--del-*`) instead of new hex values. Drag regions need `data-tauri-drag-region` on each element, not just the parent.
+
+## Persistence
+
+- Projects, threads and messages: `workspace.json` in the app data dir (`~/Library/Application Support/dev.oscarperez.tinycoder/`).
+- Layout preferences: `localStorage` (`tiny-coder:ui`), last selection: `tiny-coder:selection`.
+
+## Next
+
+- Claude Code provider behind `AgentProvider`, streaming turns over a `Channel` (activity lines, tool calls, edits).
+- Syntax highlighting in the diff and file viewer.
+- File watcher in Rust to push git changes instead of refreshing on focus.

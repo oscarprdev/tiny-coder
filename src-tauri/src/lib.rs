@@ -1,0 +1,68 @@
+mod commands;
+mod error;
+mod models;
+mod services;
+mod state;
+
+use std::sync::Mutex;
+
+use tauri::{Manager, RunEvent};
+
+use services::agent::{Agent, OfflineAgent};
+use services::terminal::TerminalManager;
+use services::workspace::WorkspaceStore;
+use state::WorkspaceState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .build(),
+        )
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let store = WorkspaceStore::load(data_dir.join("workspace.json"))?;
+            app.manage(WorkspaceState(Mutex::new(store)));
+            app.manage(TerminalManager::default());
+            // Swap in the Claude Code provider here once it exists.
+            app.manage(Agent::new(Box::new(OfflineAgent)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::workspace::get_workspace,
+            commands::workspace::get_agent_info,
+            commands::workspace::open_project,
+            commands::workspace::remove_project,
+            commands::workspace::create_thread,
+            commands::workspace::rename_thread,
+            commands::workspace::set_thread_status,
+            commands::workspace::delete_thread,
+            commands::workspace::get_thread_messages,
+            commands::workspace::send_message,
+            commands::git::git_overview,
+            commands::git::git_diff,
+            commands::git::git_switch_branch,
+            commands::git::git_create_branch,
+            commands::git::git_discard_file,
+            commands::files::list_dir,
+            commands::files::read_file,
+            commands::files::reveal_in_finder,
+            commands::terminal::terminal_open,
+            commands::terminal::terminal_write,
+            commands::terminal::terminal_resize,
+            commands::terminal::terminal_close,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tiny-coder");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            handle.state::<TerminalManager>().close_all();
+        }
+    });
+}

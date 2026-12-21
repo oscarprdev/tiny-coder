@@ -1,0 +1,59 @@
+// The only file that knows command names.
+import { Channel } from "@tauri-apps/api/core";
+import { call } from "./ipc";
+import type {
+  AgentInfo,
+  DirEntry,
+  FileContent,
+  FileDiff,
+  GitOverview,
+  Message,
+  Project,
+  SendMessageResult,
+  ThreadStatus,
+  ThreadSummary,
+  Workspace,
+} from "./types";
+
+// Workspace
+export const getWorkspace = () => call<Workspace>("get_workspace");
+export const getAgentInfo = () => call<AgentInfo>("get_agent_info");
+export const openProject = () => call<Project | null>("open_project");
+export const removeProject = (projectId: string) => call<void>("remove_project", { projectId });
+
+// Threads
+export const createThread = (projectId: string) => call<ThreadSummary>("create_thread", { projectId });
+export const renameThread = (threadId: string, title: string) =>
+  call<ThreadSummary>("rename_thread", { threadId, title });
+export const setThreadStatus = (threadId: string, status: ThreadStatus) =>
+  call<ThreadSummary>("set_thread_status", { threadId, status });
+export const deleteThread = (threadId: string) => call<void>("delete_thread", { threadId });
+export const getThreadMessages = (threadId: string) => call<Message[]>("get_thread_messages", { threadId });
+export const sendMessage = (threadId: string, text: string) =>
+  call<SendMessageResult>("send_message", { threadId, text });
+
+// Git
+export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });
+export const gitDiff = (projectId: string) => call<FileDiff[]>("git_diff", { projectId });
+export const gitSwitchBranch = (projectId: string, branch: string) =>
+  call<void>("git_switch_branch", { projectId, branch });
+export const gitCreateBranch = (projectId: string, name: string) =>
+  call<void>("git_create_branch", { projectId, name });
+export const gitDiscardFile = (projectId: string, path: string) =>
+  call<void>("git_discard_file", { projectId, path });
+
+// Files
+export const listDir = (projectId: string, path: string) => call<DirEntry[]>("list_dir", { projectId, path });
+export const readFile = (projectId: string, path: string) => call<FileContent>("read_file", { projectId, path });
+export const revealInFinder = (projectId: string, path: string) =>
+  call<void>("reveal_in_finder", { projectId, path });
+
+// Terminal
+export type TerminalMessage = ArrayBuffer | number[] | { exit: true };
+
+export const terminalOpen = (projectId: string, cols: number, rows: number, onOutput: Channel<TerminalMessage>) =>
+  call<number>("terminal_open", { projectId, cols, rows, onOutput });
+export const terminalWrite = (id: number, data: string) => call<void>("terminal_write", { id, data });
+export const terminalResize = (id: number, cols: number, rows: number) =>
+  call<void>("terminal_resize", { id, cols, rows });
+export const terminalClose = (id: number) => call<void>("terminal_close", { id });
