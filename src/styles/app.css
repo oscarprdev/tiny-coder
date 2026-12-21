@@ -579,39 +579,35 @@ kbd {
   color: var(--text-3);
   font-size: 13px;
 }
-/* Tree lines: a vertical guide down the children of a row, an elbow into each one. */
+/* Tree lines: a vertical guide down a project's children, and an elbow into each worktree. Threads get none. */
 .tree {
   --guide-x: 18px;
   --elbow: 11px;
 }
-.tree .tree {
-  --guide-x: 39px;
-  --elbow: 6px;
-}
 .tree-item {
   position: relative;
 }
-.tree-item::before,
-.tree-item::after {
+.project-group > .tree > .tree-item::before,
+.project-group > .tree > .tree-item.is-worktree::after {
   content: "";
   position: absolute;
   background: var(--border-strong);
   pointer-events: none;
 }
-.tree-item::before {
+.project-group > .tree > .tree-item::before {
   left: var(--guide-x);
   top: 0;
   bottom: 0;
   width: 1px;
 }
-.tree-item::after {
+.project-group > .tree > .tree-item.is-worktree::after {
   left: var(--guide-x);
   top: 17px;
   width: var(--elbow);
   height: 1px;
 }
 /* The last child's guide stops at its own elbow. */
-.tree > .tree-item:not(:has(~ .tree-item))::before {
+.project-group > .tree > .tree-item:not(:has(~ .tree-item))::before {
   bottom: auto;
   height: 17px;
 }

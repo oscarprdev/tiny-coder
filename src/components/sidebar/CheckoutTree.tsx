@@ -66,7 +66,7 @@ export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupPro
 
   return (
     <>
-      <div className="tree-item">
+      <div className="tree-item is-worktree">
         <div
           className={`sidebar-row hover-item worktree-row${isActive ? " is-selected" : ""}`}
           onClick={() => {
