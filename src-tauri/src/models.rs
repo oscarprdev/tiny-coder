@@ -70,6 +70,32 @@ pub struct Thread {
     pub messages: Vec<Message>,
 }
 
+/// The local user. Persisted in `profile.json`; the GitHub token lives in the Keychain, never here.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    #[serde(default = "default_name")]
+    pub name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub github_login: Option<String>,
+}
+
+fn default_name() -> String {
+    crate::services::profile::DEFAULT_NAME.to_string()
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Profile {
+            name: default_name(),
+            email: String::new(),
+            github_login: None,
+        }
+    }
+}
+
 /// A thread without its messages, for the sidebar.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
