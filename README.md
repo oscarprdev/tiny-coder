@@ -15,85 +15,64 @@ A lightweight agentic coding desktop application built with Tauri 2, React 19, a
 
 ## System Requirements
 
-### Windows (PC)
-
-- **Windows 10** (1909 or later) or **Windows 11**
-- **8 GB RAM** minimum (16 GB recommended)
-- **2 GB free disk space**
-- **[Git](https://git-scm.com/download/win)** (for version control)
-- **[Claude Code](https://docs.anthropic.com/en/docs/build-a-chatbot#claude-code)** or **Grok** CLI installed (for AI features)
-
-### macOS
-
 - **macOS 11** (Big Sur) or later
 - **Apple Silicon (M1+)** or **Intel** support
+- **8 GB RAM** minimum (16 GB recommended)
+- **5 GB free disk space** (for dependencies and build)
 
-## Installation (Windows)
+## Installation
 
-### Quick Start
+### Prerequisites
 
-1. **Download the Latest Release**
-   - Go to the [Releases](https://github.com/oscarperez-dev/tiny-coder/releases) page
-   - Download the `.msi` installer for Windows
-   - Run the installer and follow the on-screen instructions
+Before building the app, ensure you have:
 
-2. **Configure AI Provider**
-   - Open Tiny Coder
-   - Go to **Settings** → **Integrations** → **AI Providers**
-   - Sign in with your preferred provider (Claude Code or Grok)
-   - Authorize GitHub integration for PR management
+1. **Node.js (LTS)** – [Download](https://nodejs.org/)
+2. **Rust** – [Install](https://www.rust-lang.org/tools/install)
+   - Rust toolchain is required for compiling the Tauri backend
 
-3. **Open Your First Project**
-   - Click the **+** button in the sidebar
-   - Select a local folder containing a git repository
-   - Start creating threads and coding!
+### Build from Source
 
-### From Source (Development)
-
-If you want to build and run from source on Windows:
-
-#### Prerequisites
-
-1. **Node.js and pnpm**
+1. **Clone the repository**
    ```bash
-   # Download Node.js from https://nodejs.org/ (LTS version)
-   # Install pnpm globally
+   git clone https://github.com/oscarperez-dev/tiny-coder.git
+   cd tiny-coder
+   ```
+
+2. **Install pnpm** (if you don't have it)
+   ```bash
    npm install -g pnpm
    ```
 
-2. **Rust**
+3. **Install dependencies**
    ```bash
-   # Download and run from https://www.rust-lang.org/tools/install
-   # This installs rustup, which manages Rust versions
-   rustup default stable
+   pnpm install
    ```
 
-3. **Git**
-   - Download from https://git-scm.com/download/win
-   - Or use `winget`: `winget install git.git`
+4. **Build the app**
+   ```bash
+   pnpm tauri build
+   ```
 
-4. **Visual Studio Build Tools** (required by Tauri on Windows)
-   - Download from https://visualstudio.microsoft.com/visual-cpp-build-tools/
-   - Run the installer and select **Desktop development with C++**
+   This creates:
+   - **Tiny Coder.app** – The application (in `src-tauri/target/release/bundle/macos/`)
+   - **Tiny Coder.dmg** – DMG installer (in `src-tauri/target/release/bundle/dmg/`)
 
-#### Build Instructions
+   ⏱️ **Note:** The first build takes ~5-10 minutes due to Rust compilation. Subsequent builds are faster.
 
-```bash
-# Clone the repository
-git clone https://github.com/oscarperez-dev/tiny-coder.git
-cd tiny-coder
+5. **Install the App**
+   - **Option 1:** Double-click the `.dmg` file and drag the app to Applications
+   - **Option 2:** Directly run the `.app` from the build folder
 
-# Install dependencies
-pnpm install
+6. **Configure AI Provider**
+   - Open Tiny Coder
+   - Go to **Settings** → **Integrations** → **AI Providers**
+   - Sign in with Claude Code or Grok
+   - Authorize GitHub integration for PR management (optional)
 
-# Run in development mode
-pnpm tauri dev
-
-# Build the production app
-pnpm tauri build
-```
-
-The built application will be in `src-tauri/target/release/bundle/msi/`.
+7. **Open Your First Project**
+   - Click the **+** button in the sidebar
+   - Select a folder containing a git repository
+   - Start creating threads and coding!
 
 ## Development
 
