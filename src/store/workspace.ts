@@ -22,10 +22,14 @@ interface WorkspaceState {
   /** Null while the project folder itself is active. */
   activeWorktreeId: string | null;
   activeThreadId: string | null;
+  /** A branch picked with no thread open on it. Cleared by every other selection. */
+  activeBranch: string | null;
   /** Open sidebar groups: projects (closed by default), worktrees and branches (open by default). */
   expanded: Record<string, boolean>;
   messages: Record<string, Message[]>;
   sending: Record<string, boolean>;
+  /** The reply being written, per thread with a turn running. Saved as a message when the turn ends. */
+  drafts: Record<string, string>;
 
   load: () => Promise<void>;
   openProject: () => Promise<void>;
@@ -39,7 +43,10 @@ interface WorkspaceState {
   renameBranch: (projectId: string, from: string, to: string) => Promise<boolean>;
   deleteBranch: (projectId: string, branch: string, force: boolean) => Promise<"removed" | "needsForce" | "failed">;
   createThread: (target?: ThreadTarget) => Promise<ThreadSummary | null>;
-  selectThread: (threadId: string) => Promise<void>;
+  /** Opens a thread. Unless `align` is false, the folder's checkout moves to the thread's branch. */
+  selectThread: (threadId: string, align?: boolean) => Promise<void>;
+  /** Selects a branch of a folder (project or worktree): its latest thread opens, or a new thread starts on it. */
+  selectBranch: (rootId: string, branch: string) => Promise<void>;
   renameThread: (threadId: string, title: string) => Promise<void>;
   setThreadStatus: (threadId: string, status: ThreadStatus) => Promise<void>;
   deleteThread: (threadId: string) => Promise<void>;
@@ -56,6 +63,40 @@ function rememberSelection(projectId: string | null, worktreeId: string | null, 
 function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
   const exists = threads.some((t) => t.id === thread.id);
   return exists ? threads.map((t) => (t.id === thread.id ? thread : t)) : [...threads, thread];
+}
+
+/** One checkout move at a time per folder, so quick switching cannot race two `git switch`es. */
+const checkouts = new Map<string, Promise<void>>();
+
+/**
+ * Moves a folder's checkout to `branch` unless it is there already. Does nothing without a
+ * repository or when the branch is gone (the chat banner explains that), or once `wanted` is
+ * false because the user selected something else meanwhile. Git errors are toasted.
+ */
+function alignCheckout(rootId: string, branch: string, wanted: () => boolean): Promise<void> {
+  const run = async () => {
+    if (!wanted()) return;
+    await useGit.getState().refresh(rootId);
+    const overview = useGit.getState().byProject[rootId]?.overview;
+    if (!overview || overview.branch === branch || !overview.branches.includes(branch) || !wanted()) return;
+    await useGit.getState().switchBranch(rootId, branch);
+  };
+  const next = (checkouts.get(rootId) ?? Promise.resolve()).then(run).catch(() => {});
+  checkouts.set(rootId, next);
+  return next;
+}
+
+/** Whether `branch` of folder `rootId` is the one the sidebar is on: its thread is open, or it was picked bare. */
+export function isBranchActive(s: WorkspaceState, rootId: string, branch: string) {
+  if ((s.activeWorktreeId ?? s.activeProjectId) !== rootId) return false;
+  const thread = s.threads.find((t) => t.id === s.activeThreadId);
+  return thread ? thread.branch === branch : s.activeBranch === branch;
+}
+
+/** The turn of a thread is over: it is no longer sending and its draft is gone. */
+function turnEnded(s: WorkspaceState, threadId: string) {
+  const { [threadId]: _draft, ...drafts } = s.drafts;
+  return { sending: { ...s.sending, [threadId]: false }, drafts };
 }
 
 /** Key of a branch group in `expanded`. */
@@ -96,9 +137,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   activeProjectId: null,
   activeWorktreeId: null,
   activeThreadId: null,
+  activeBranch: null,
   expanded: {},
   messages: {},
   sending: {},
+  drafts: {},
 
   load: async () => {
     try {
@@ -126,7 +169,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         activeWorktreeId: worktreeId,
         expanded: projectId ? { [projectId]: true } : {},
       });
-      if (threadId) await get().selectThread(threadId);
+      // Restoring the last session never moves a checkout.
+      if (threadId) await get().selectThread(threadId, false);
     } catch (e) {
       set({ loaded: true });
       reportError(e);
@@ -143,6 +187,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         activeProjectId: project.id,
         activeWorktreeId: null,
         activeThreadId: null,
+        activeBranch: null,
         expanded: { ...s.expanded, [project.id]: true },
       }));
       rememberSelection(project.id, null, null);
@@ -165,6 +210,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           activeProjectId: removedActive ? (projects[0]?.id ?? null) : s.activeProjectId,
           activeWorktreeId: removedActive ? null : s.activeWorktreeId,
           activeThreadId: removedActive ? null : s.activeThreadId,
+          activeBranch: removedActive ? null : s.activeBranch,
         };
       });
     } catch (e) {
@@ -176,7 +222,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => {
       const thread = s.threads.find((t) => t.id === s.activeThreadId);
       const keep = thread?.projectId === projectId && thread.worktreeId === null;
-      return { activeProjectId: projectId, activeWorktreeId: null, activeThreadId: keep ? s.activeThreadId : null };
+      return {
+        activeProjectId: projectId,
+        activeWorktreeId: null,
+        activeThreadId: keep ? s.activeThreadId : null,
+        activeBranch: null,
+      };
     });
     rememberSelection(projectId, null, get().activeThreadId);
   },
@@ -199,6 +250,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         activeProjectId: worktree.projectId,
         activeWorktreeId: worktreeId,
         activeThreadId: keep ? s.activeThreadId : null,
+        activeBranch: null,
       };
     });
     rememberSelection(worktree.projectId, worktreeId, get().activeThreadId);
@@ -212,6 +264,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         activeProjectId: projectId,
         activeWorktreeId: worktree.id,
         activeThreadId: null,
+        activeBranch: null,
         expanded: { ...s.expanded, [projectId]: true, [worktree.id]: true },
       }));
       rememberSelection(projectId, worktree.id, null);
@@ -251,6 +304,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const name = await api.renameBranch(projectId, from, to);
       set((s) => ({
         threads: s.threads.map((t) => (t.projectId === projectId && t.branch === from ? { ...t, branch: name } : t)),
+        activeBranch: s.activeProjectId === projectId && s.activeBranch === from ? name : s.activeBranch,
       }));
       useToasts.getState().show(`Renamed to ${name}`);
       refreshProjectGit(projectId);
@@ -271,7 +325,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     set((s) => {
       const gone = new Set(s.threads.filter((t) => t.projectId === projectId && t.branch === branch).map((t) => t.id));
-      return withoutThreads(s, gone);
+      return {
+        ...withoutThreads(s, gone),
+        activeBranch: s.activeProjectId === projectId && s.activeBranch === branch ? null : s.activeBranch,
+      };
     });
     const { activeProjectId, activeWorktreeId, activeThreadId } = get();
     rememberSelection(activeProjectId, activeWorktreeId, activeThreadId);
@@ -286,18 +343,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (!projectId) return null;
     const worktreeId = target ? (target.worktreeId ?? null) : state.activeWorktreeId;
     const rootId = worktreeId ?? projectId;
+    // Without a target, a thread joins the branch picked in the sidebar, else it gets a fresh one.
+    const branch = target ? target.branch : state.activeThreadId === null ? (state.activeBranch ?? undefined) : undefined;
     if (creatingThread) return null;
     creatingThread = true;
     try {
-      const thread = await api.createThread(projectId, worktreeId, target?.branch ?? null);
+      const thread = await api.createThread(projectId, worktreeId, branch ?? null);
       // A fresh branch moves HEAD; read it before the chat compares branches.
-      if (!target?.branch) await useGit.getState().refresh(rootId);
+      if (!branch) await useGit.getState().refresh(rootId);
       set((s) => ({
         threads: [...s.threads, thread],
         messages: { ...s.messages, [thread.id]: [] },
         activeProjectId: projectId,
         activeWorktreeId: worktreeId,
         activeThreadId: thread.id,
+        activeBranch: null,
         expanded: {
           ...s.expanded,
           [projectId]: true,
@@ -315,11 +375,19 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  selectThread: async (threadId) => {
+  selectThread: async (threadId, align = true) => {
     const thread = get().threads.find((t) => t.id === threadId);
     if (!thread) return;
-    set({ activeThreadId: threadId, activeProjectId: thread.projectId, activeWorktreeId: thread.worktreeId });
+    set({
+      activeThreadId: threadId,
+      activeProjectId: thread.projectId,
+      activeWorktreeId: thread.worktreeId,
+      activeBranch: null,
+    });
     rememberSelection(thread.projectId, thread.worktreeId, threadId);
+    if (align && thread.branch) {
+      void alignCheckout(thread.worktreeId ?? thread.projectId, thread.branch, () => get().activeThreadId === threadId);
+    }
     if (get().messages[threadId]) return;
     try {
       const messages = await api.getThreadMessages(threadId);
@@ -327,6 +395,29 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     } catch (e) {
       reportError(e);
     }
+  },
+
+  selectBranch: async (rootId, branch) => {
+    const worktree = get().worktrees.find((w) => w.id === rootId) ?? null;
+    const projectId = worktree?.projectId ?? rootId;
+    const worktreeId = worktree?.id ?? null;
+    const latest = get()
+      .threads.filter((t) => t.projectId === projectId && t.worktreeId === worktreeId && t.branch === branch)
+      .filter((t) => t.status === "active")
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (latest) return get().selectThread(latest.id);
+    set((s) => ({
+      activeProjectId: projectId,
+      activeWorktreeId: worktreeId,
+      activeThreadId: null,
+      activeBranch: branch,
+      expanded: { ...s.expanded, [projectId]: true, [rootId]: true, [branchKey(rootId, branch)]: true },
+    }));
+    rememberSelection(projectId, worktreeId, null);
+    const stillHere = () => get().activeThreadId === null && get().activeBranch === branch;
+    await alignCheckout(rootId, branch, stillHere);
+    // No thread on this branch yet: start one, so picking a branch always lands in a chat.
+    if (stillHere()) await get().createThread({ projectId, worktreeId, branch });
   },
 
   renameThread: async (threadId, title) => {
@@ -381,20 +472,43 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const id = threadId;
     const model = get().threads.find((t) => t.id === id)?.model ?? useUi.getState().lastModel;
-    set((s) => ({ sending: { ...s.sending, [id]: true } }));
+    // Show the message at once; the saved copy replaces it when the turn ends.
+    const known = get().messages[id]?.length ?? 0;
+    const pending: Message = { id: `pending-${Date.now()}`, role: "user", text: text.trim(), createdAt: Date.now() };
+    set((s) => ({
+      sending: { ...s.sending, [id]: true },
+      drafts: { ...s.drafts, [id]: "" },
+      messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), pending] },
+    }));
     try {
-      const result = await api.sendMessage(id, text, model);
+      const result = await api.sendMessage(id, text, model, (event) => {
+        if (!get().sending[id]) return; // arrived after the turn ended
+        set((s) => {
+          const draft = s.drafts[id] ?? "";
+          const next = event.kind === "reset" ? "" : draft ? draft + event.text : event.text.trimStart();
+          return { drafts: { ...s.drafts, [id]: next } };
+        });
+      });
       useUi.getState().touchModel(model);
       set((s) => ({
+        ...turnEnded(s, id),
         threads: upsertThread(s.threads, result.thread),
-        messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...result.messages] },
+        messages: {
+          ...s.messages,
+          [id]: [...(s.messages[id] ?? []).filter((m) => m.id !== pending.id), ...result.messages],
+        },
       }));
       return true;
     } catch (e) {
       reportError(e);
-      return false;
-    } finally {
-      set((s) => ({ sending: { ...s.sending, [id]: false } }));
+      // The message may have been saved before the failure: the saved thread is the truth.
+      const saved = await api.getThreadMessages(id).catch(() => null);
+      set((s) => ({
+        ...turnEnded(s, id),
+        messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => m.id !== pending.id) },
+      }));
+      // Saved: it stays in the chat, so the composer must not take the text back.
+      return (saved?.length ?? 0) > known;
     }
   },
 }));

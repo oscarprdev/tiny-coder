@@ -1,13 +1,14 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Message, MessageRole, Project, ThreadStatus, ThreadSummary, Workspace, Worktree,
+    Message, MessageRole, Project, ThreadStatus, ThreadSummary, TurnEvent, Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentRequest};
 use crate::services::claude::is_known_model;
@@ -215,11 +216,15 @@ fn check_model(model: &str) -> AppResult<()> {
     }
 }
 
+/// Runs one turn. The user's message is saved before the agent starts; the reply
+/// text arrives on `on_event` while it is written, and the saved messages come back
+/// when the turn ends.
 #[tauri::command]
 pub async fn send_message(
     thread_id: String,
     text: String,
     model: String,
+    on_event: Channel<TurnEvent>,
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
 ) -> AppResult<SendMessageResult> {
@@ -249,29 +254,38 @@ pub async fn send_message(
         text,
         created_at: now_millis(),
     };
+    workspace
+        .lock()?
+        .append_messages(&thread_id, vec![user_message.clone()], &model, None)?;
     // The agent can run for minutes; keep it off the async runtime.
     let provider = agent.0.clone();
     let prompt = user_message.text.clone();
     let turn_model = model.clone();
     let reply = tauri::async_runtime::spawn_blocking(move || {
-        provider.respond(AgentRequest {
-            project: &project,
-            cwd: &cwd,
-            thread: &thread,
-            prompt: &prompt,
-            model: &turn_model,
-        })
+        provider.respond(
+            AgentRequest {
+                project: &project,
+                cwd: &cwd,
+                thread: &thread,
+                prompt: &prompt,
+                model: &turn_model,
+            },
+            // A closed channel only means nobody is watching; the turn still finishes.
+            &mut |event| {
+                let _ = on_event.send(event);
+            },
+        )
     })
     .await
     .map_err(AppError::internal)??;
 
-    let mut messages = vec![user_message];
-    messages.extend(reply.messages);
     let thread = workspace.lock()?.append_messages(
         &thread_id,
-        messages.clone(),
+        reply.messages.clone(),
         &model,
         reply.session_id,
     )?;
+    let mut messages = vec![user_message];
+    messages.extend(reply.messages);
     Ok(SendMessageResult { thread, messages })
 }

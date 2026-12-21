@@ -4,7 +4,8 @@ import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { ModelPicker } from "./ModelPicker";
 import { useTooltip } from "../ui/Tooltip";
-import { BranchBanner, useBranchGate } from "./BranchBanner";
+import { BranchBanner } from "./BranchBanner";
+import { useBranchGate } from "./useBranchGate";
 
 const MAX_HEIGHT = 240;
 
