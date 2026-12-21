@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Ellipsis, FolderGit2, FolderOpen, Plus, SquarePen, Trash2 } from "lucide-react";
+import { Ellipsis, FolderOpen, Plus, SquarePen, Trash2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
@@ -7,7 +7,6 @@ import { reportError } from "../../store/toasts";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
-import { depthStyle } from "./depth";
 import { RemoveWorktreeDialog } from "./RemoveWorktreeDialog";
 import { ThreadRow } from "./ThreadRow";
 
@@ -38,7 +37,9 @@ export function CheckoutThreads({ projectId, worktreeId, threads, depth }: Check
   return (
     <>
       {threads.map((thread) => (
-        <ThreadRow key={thread.id} thread={thread} depth={depth} branch={branch} />
+        <div key={thread.id} className="tree-item">
+          <ThreadRow thread={thread} depth={depth} branch={branch} />
+        </div>
       ))}
     </>
   );
@@ -50,7 +51,7 @@ interface WorktreeGroupProps {
   forceOpen: boolean;
 }
 
-/** A worktree under its project and its threads. */
+/** A worktree under its project and its threads; the tree lines stand in for an icon. */
 export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[worktree.id] ?? true);
   const isActive = useWorkspace((s) => s.activeWorktreeId === worktree.id && s.activeThreadId === null);
@@ -65,44 +66,46 @@ export function WorktreeGroup({ worktree, threads, forceOpen }: WorktreeGroupPro
 
   return (
     <>
-      <div
-        className={`sidebar-row hover-item worktree-row${isActive ? " is-selected" : ""}`}
-        style={depthStyle(1)}
-        onClick={() => {
-          selectWorktree(worktree.id);
-          toggleGroup(worktree.id);
-        }}
-        onContextMenu={(e) => menu.openAt(e, "pointer")}
-        title={worktree.path}
-      >
-        <FolderGit2 size={16} className="row-icon" />
-        <span className="row-label">{worktree.name}</span>
-        {!open && activeCount > 0 ? <span className="row-count">{activeCount}</span> : null}
-        <div className="row-actions">
-          <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
-            <Ellipsis size={14} />
-          </IconButton>
-          <IconButton
-            label={`New thread in ${worktree.name}`}
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              newThread();
-            }}
-          >
-            <Plus size={14} />
-          </IconButton>
+      <div className="tree-item">
+        <div
+          className={`sidebar-row hover-item worktree-row${isActive ? " is-selected" : ""}`}
+          onClick={() => {
+            selectWorktree(worktree.id);
+            toggleGroup(worktree.id);
+          }}
+          onContextMenu={(e) => menu.openAt(e, "pointer")}
+          title={worktree.path}
+        >
+          <span className="row-label">{worktree.name}</span>
+          {!open && activeCount > 0 ? <span className="row-count">{activeCount}</span> : null}
+          <div className="row-actions">
+            <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
+              <Ellipsis size={14} />
+            </IconButton>
+            <IconButton
+              label={`New thread in ${worktree.name}`}
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                newThread();
+              }}
+            >
+              <Plus size={14} />
+            </IconButton>
+          </div>
         </div>
-      </div>
 
-      {open && (
-        <CheckoutThreads
-          projectId={worktree.projectId}
-          worktreeId={worktree.id}
-          threads={threads}
-          depth={1}
-        />
-      )}
+        {open && (
+          <div className="tree">
+            <CheckoutThreads
+              projectId={worktree.projectId}
+              worktreeId={worktree.id}
+              threads={threads}
+              depth={1}
+            />
+          </div>
+        )}
+      </div>
 
       {menu.anchor && (
         <Menu anchor={menu.anchor} onClose={menu.close}>

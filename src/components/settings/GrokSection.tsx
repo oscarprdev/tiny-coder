@@ -81,13 +81,10 @@ export function GrokSection() {
         Chats run through the Grok CLI on this Mac. Grok can edit files in the thread&apos;s folder; shell commands are denied.
       </p>
 
-      <div className="settings-card is-column">
+      <div className="settings-card is-column provider-card">
         <div className="settings-card-row">
           <GrokIcon size={18} />
-          <div className="settings-card-text">
-            <span className="settings-card-title">Grok</span>
-            <span className="text-3">{waiting ? "Finish signing in in your browser…" : view.detail}</span>
-          </div>
+          <span className="settings-card-title">Grok</span>
           <span className={`status-pill is-${view.tone}`}>{checking && !status ? "Checking…" : view.label}</span>
           <IconButton label="Refresh status" disabled={checking || waiting} onClick={() => void refresh()}>
             {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
@@ -108,22 +105,25 @@ export function GrokSection() {
               </button>
             ))}
         </div>
-        {flow.phase === "error" && <span className="field-error">{flow.message}</span>}
-        {status?.state === "notInstalled" && (
-          <div className="settings-card-row">
-            <code className="install-command">{INSTALL_COMMAND}</code>
-            <IconButton
-              label="Copy install command"
-              onClick={() =>
-                copyText(INSTALL_COMMAND)
-                  .then(() => useToasts.getState().show("Command copied"))
-                  .catch(reportError)
-              }
-            >
-              <Copy size={15} />
-            </IconButton>
-          </div>
-        )}
+        <div className="provider-body">
+          <span className="text-3">{waiting ? "Finish signing in in your browser…" : view.detail}</span>
+          {flow.phase === "error" && <span className="field-error">{flow.message}</span>}
+          {status?.state === "notInstalled" && (
+            <div className="settings-card-row">
+              <code className="install-command">{INSTALL_COMMAND}</code>
+              <IconButton
+                label="Copy install command"
+                onClick={() =>
+                  copyText(INSTALL_COMMAND)
+                    .then(() => useToasts.getState().show("Command copied"))
+                    .catch(reportError)
+                }
+              >
+                <Copy size={15} />
+              </IconButton>
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );

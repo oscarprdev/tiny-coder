@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
+  ChevronRight,
   Ellipsis,
-  Folder,
   FolderOpen,
   FolderPlus,
   GitBranchPlus,
@@ -219,7 +219,7 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
         onContextMenu={(e) => menu.openAt(e, "pointer")}
         title={project.path}
       >
-        {open ? <FolderOpen size={16} className="row-icon" /> : <Folder size={16} className="row-icon" />}
+        <ChevronRight size={16} className={`row-icon chevron${open ? " is-open" : ""}`} />
         <span className="row-label">{project.name}</span>
         {!open && activeCount > 0 ? <span className="row-count">{activeCount}</span> : null}
         <div className="row-actions">
@@ -252,7 +252,7 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
       </div>
 
       {open && (
-        <>
+        <div className="tree">
           <CheckoutThreads
             projectId={project.id}
             worktreeId={null}
@@ -262,7 +262,7 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
           {worktrees.map((worktree) => (
             <WorktreeGroup key={worktree.id} worktree={worktree} threads={visible.get(worktree.id) ?? []} forceOpen={forceOpen} />
           ))}
-        </>
+        </div>
       )}
 
       {menu.anchor && (
@@ -279,6 +279,16 @@ function ProjectGroup({ project, visible, query, forceOpen }: ProjectGroupProps)
                   onChange={(e) => setName(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void submitWorktree()}
                 />
+              </div>
+              <div className="menu-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!name.trim() || busy}
+                  onClick={() => void submitWorktree()}
+                >
+                  Create
+                </button>
               </div>
             </>
           ) : (
