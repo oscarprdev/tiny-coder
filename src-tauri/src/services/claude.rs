@@ -33,6 +33,14 @@ pub fn models() -> Vec<ModelInfo> {
         .collect()
 }
 
+/// The name the picker shows for a model alias; the alias itself when it is unknown.
+pub fn model_name(id: &str) -> String {
+    MODELS
+        .iter()
+        .find(|(alias, _)| *alias == id)
+        .map_or_else(|| id.to_string(), |(_, name)| (*name).to_string())
+}
+
 pub fn is_known_model(id: &str) -> bool {
     MODELS.iter().any(|(known, _)| *known == id)
 }

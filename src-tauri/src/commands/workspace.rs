@@ -14,7 +14,7 @@ use crate::models::{
 };
 use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{message_suffix, prompt_suffix, AttachmentStore, MAX_FILES};
-use crate::services::claude::{is_known_effort, is_known_model};
+use crate::services::claude::{is_known_effort, is_known_model, model_name};
 use crate::services::git;
 use crate::services::references::{self, ReferenceInput};
 use crate::services::workspace::{new_id, now_millis};
@@ -311,9 +311,21 @@ pub async fn send_message(
         created_at: now_millis(),
         references: code_refs.clone(),
     };
+    // A thread that last ran with another model shows a divider before this message.
+    let mut saved = Vec::new();
+    if thread.turn_model.as_deref().is_some_and(|last| last != model) {
+        saved.push(Message {
+            id: new_id(),
+            role: MessageRole::Model,
+            text: model_name(&model),
+            created_at: now_millis(),
+            references: Vec::new(),
+        });
+    }
+    saved.push(user_message.clone());
     workspace.lock()?.append_messages(
         &thread_id,
-        vec![user_message.clone()],
+        saved.clone(),
         &model,
         &effort,
         None,
@@ -354,7 +366,7 @@ pub async fn send_message(
         &effort,
         reply.session_id,
     )?;
-    let mut messages = vec![user_message];
+    let mut messages = saved;
     messages.extend(reply.messages);
     Ok(SendMessageResult { thread, messages })
 }

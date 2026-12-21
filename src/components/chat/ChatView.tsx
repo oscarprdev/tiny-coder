@@ -3,6 +3,7 @@ import { FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react
 import type { Message } from "../../lib/types";
 import { useUi } from "../../store/ui";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
+import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { IconButton } from "../ui/IconButton";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
@@ -145,6 +146,18 @@ export function ChatView() {
 }
 
 function MessageItem({ message }: { message: Message }) {
+  if (message.role === "model") {
+    return (
+      <div className="model-switch" role="separator">
+        <span className="model-switch-line" />
+        <span className="model-switch-label">
+          <ClaudeIcon size={14} />
+          Switched to {message.text}
+        </span>
+        <span className="model-switch-line" />
+      </div>
+    );
+  }
   if (message.role === "user") {
     return (
       <div className="message message-user">

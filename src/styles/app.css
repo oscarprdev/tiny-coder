@@ -715,6 +715,29 @@ kbd {
 .message-activity {
   color: var(--text-3);
 }
+/* "Switched to <model>": the label between two rules that fade out towards the edges. */
+.model-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--text-2);
+}
+.model-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.model-switch-line {
+  flex: 1;
+  max-width: 230px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--border-strong));
+}
+.model-switch-line:last-child {
+  background: linear-gradient(to left, transparent, var(--border-strong));
+}
 
 /* Markdown replies: block elements carry the spacing, so no pre-wrap. */
 .message-assistant {

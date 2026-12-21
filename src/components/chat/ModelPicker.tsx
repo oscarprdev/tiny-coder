@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Asterisk, Check, ChevronDown, Plug, Search } from "lucide-react";
+import { Check, ChevronDown, Plug, Search } from "lucide-react";
 import type { ModelInfo } from "../../lib/types";
 import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
+import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { Menu, MenuLabel, useMenuAnchor } from "../ui/Menu";
 
 /** The composer's model button and its dropdown. */
@@ -39,7 +40,7 @@ export function ModelPicker() {
         aria-expanded={menu.anchor !== null}
         onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
       >
-        <Asterisk size={13} />
+        <ClaudeIcon size={13} />
         {label}
         <ChevronDown size={12} className="text-3" />
       </button>
@@ -113,7 +114,7 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
                   onClick={() => onPick(m.id)}
                 >
                   <span className="menu-item-icon">
-                    <Asterisk size={14} />
+                    <ClaudeIcon size={14} />
                   </span>
                   <span className="menu-item-label">{m.name}</span>
                   {m.id === current && <Check size={14} className="text-2" />}

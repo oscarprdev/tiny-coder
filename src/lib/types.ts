@@ -35,6 +35,8 @@ export interface ThreadSummary {
   model: string | null;
   /** Effort level chosen for this thread, if any. */
   effort: string | null;
+  /** The model the last turn ran with; differs from `model` after the picker changed. */
+  turnModel: string | null;
 }
 
 export interface Workspace {
@@ -43,7 +45,8 @@ export interface Workspace {
   threads: ThreadSummary[];
 }
 
-export type MessageRole = "user" | "assistant" | "activity";
+/** `model` is a divider: the text is the name of the model the thread switched to. */
+export type MessageRole = "user" | "assistant" | "activity" | "model";
 
 /** Code sent with a message: a file and a span of lines. */
 export interface CodeRef {

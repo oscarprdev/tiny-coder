@@ -2,6 +2,7 @@ import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import type { AttachmentInfo, CodeSelection, Message, Project, Root, ThreadStatus, ThreadSummary, Worktree } from "../lib/types";
+import { useAi } from "./ai";
 import { useGit } from "./git";
 import { reportError, useToasts } from "./toasts";
 import { useUi } from "./ui";
@@ -381,10 +382,23 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       createdAt: Date.now(),
       references: references.map(({ path, startLine, endLine, removed }) => ({ path, startLine, endLine, removed })),
     };
+    // A thread whose last turn ran with another model shows the divider at once, as Rust will save it.
+    const lastModel = thread?.turnModel;
+    const switched: Message | null =
+      lastModel && lastModel !== model
+        ? {
+            id: `pending-model-${Date.now()}`,
+            role: "model",
+            text: useAi.getState().models.find((m) => m.id === model)?.name ?? model,
+            createdAt: Date.now(),
+            references: [],
+          }
+        : null;
+    const isPending = (m: Message) => m.id === pending.id || m.id === switched?.id;
     set((s) => ({
       sending: { ...s.sending, [id]: true },
       drafts: { ...s.drafts, [id]: "" },
-      messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), pending] },
+      messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...(switched ? [switched] : []), pending] },
     }));
     try {
       const result = await api.sendMessage(id, text, model, effort, attachments.map((a) => a.id), references, (event) => {
@@ -401,7 +415,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         threads: upsertThread(s.threads, result.thread),
         messages: {
           ...s.messages,
-          [id]: [...(s.messages[id] ?? []).filter((m) => m.id !== pending.id), ...result.messages],
+          [id]: [...(s.messages[id] ?? []).filter((m) => !isPending(m)), ...result.messages],
         },
       }));
       return true;
@@ -411,7 +425,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const saved = await api.getThreadMessages(id).catch(() => null);
       set((s) => ({
         ...turnEnded(s, id),
-        messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => m.id !== pending.id) },
+        messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => !isPending(m)) },
       }));
       // Saved: it stays in the chat, so the composer must not take the text back.
       return (saved?.length ?? 0) > known;

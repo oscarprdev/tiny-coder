@@ -40,6 +40,8 @@ pub enum MessageRole {
     Assistant,
     /// Muted activity lines such as "Ran 3 commands".
     Activity,
+    /// A divider saying the model changed; the text is the new model's name.
+    Model,
 }
 
 /// Code the user selected and sent with a message: a file and a span of lines.
@@ -102,6 +104,10 @@ pub struct Thread {
     /// The agent's conversation id, used to resume the thread's context.
     #[serde(default)]
     pub session_id: Option<String>,
+    /// The model the last turn ran with. `model` also follows the picker, so only this
+    /// tells whether the next message switches models.
+    #[serde(default)]
+    pub turn_model: Option<String>,
 }
 
 /// The local user. Persisted in `profile.json`; the GitHub token lives in the Keychain, never here.
@@ -143,6 +149,7 @@ pub struct ThreadSummary {
     pub worktree_id: Option<String>,
     pub message_count: usize,
     pub model: Option<String>,
+    pub turn_model: Option<String>,
     pub effort: Option<String>,
 }
 
@@ -158,6 +165,7 @@ impl From<&Thread> for ThreadSummary {
             worktree_id: t.worktree_id.clone(),
             message_count: t.messages.len(),
             model: t.model.clone(),
+            turn_model: t.turn_model.clone(),
             effort: t.effort.clone(),
         }
     }

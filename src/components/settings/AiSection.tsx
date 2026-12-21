@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Asterisk, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+import { ClaudeIcon } from "../ui/ClaudeIcon";
 import type { ClaudeStatus } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
 import { IconButton } from "../ui/IconButton";
@@ -21,7 +22,7 @@ export function AiSection() {
       <p className="settings-lead">Chats run through the Claude Code on this Mac, using your own subscription.</p>
 
       <div className="settings-card">
-        <Asterisk size={18} />
+        <ClaudeIcon size={18} />
         <div className="settings-card-text">
           <span className="settings-card-title">Claude Code</span>
           <span className="text-3">{view.detail}</span>

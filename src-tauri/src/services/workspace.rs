@@ -193,6 +193,7 @@ impl WorkspaceStore {
             model: None,
             effort: None,
             session_id: None,
+            turn_model: None,
         };
         let summary = ThreadSummary::from(&thread);
         self.data.threads.push(thread);
@@ -273,6 +274,7 @@ impl WorkspaceStore {
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
         thread.model = Some(model.to_string());
+        thread.turn_model = Some(model.to_string());
         thread.effort = Some(effort.to_string());
         if session_id.is_some() {
             thread.session_id = session_id;
