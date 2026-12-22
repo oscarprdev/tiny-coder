@@ -1,6 +1,5 @@
-import { memo, useLayoutEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
-import { stickToBottom } from "../../lib/stickToBottom";
 import { groupTurns } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useAi } from "../../store/ai";
