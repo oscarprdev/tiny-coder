@@ -71,6 +71,8 @@ function useShortcuts() {
       const id = commandFor(combo, useShortcutStore.getState().overrides);
       if (!id) return;
       e.preventDefault();
+      // Nothing moves behind Settings: only what closes it or takes its place.
+      if (useUi.getState().settings && id !== "settings" && id !== "search") return;
       ACTIONS[id]();
     };
     window.addEventListener("keydown", onKey);
@@ -111,7 +113,7 @@ const ACTIONS: Record<CommandId, () => void> = {
 function travel(delta: -1 | 1) {
   const ui = useUi.getState();
   // Moving would focus the editor behind the dialog.
-  if (ui.settings || ui.searchOpen || usePullDialog.getState().open) return;
+  if (ui.searchOpen || usePullDialog.getState().open) return;
   const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
   const rootId = activeWorktreeId ?? activeProjectId;
   if (rootId && ui.panelOpen && ui.panelTab === "files") ui.travel(rootId, delta);

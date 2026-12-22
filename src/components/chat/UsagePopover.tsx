@@ -56,8 +56,6 @@ export function UsagePopover({ onClose }: { onClose: () => void }) {
           className="btn"
           onClick={() => {
             onClose();
-            // Or Enter would send the draft from behind Settings.
-            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
             openCurrentUsage();
           }}
         >

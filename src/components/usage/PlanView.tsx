@@ -5,41 +5,79 @@ import { formatPercent, formatReset, modelLabel } from "../../lib/usage";
 import { useAi } from "../../store/ai";
 import { usePlanUsage } from "../../store/planUsage";
 import { ProviderIcon } from "../ui/ProviderIcon";
+import { ReadError } from "../ui/ReadError";
+import { Loading, Skeleton } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
-import { HalfRing, modelColor, partStyle, providerColor, Row, ShareBar, staggerStyle, useReveal } from "./UsageChart";
+import {
+  HalfRing,
+  modelColor,
+  partStyle,
+  providerColor,
+  RingSkeleton,
+  Row,
+  ShareBar,
+  staggerStyle,
+  useReveal,
+} from "./UsageChart";
 
 /** `compact` is only the limit bars: no chart, per model rows or notes about them. */
 export function PlanView({ compact = false }: { compact?: boolean }) {
-  const usage = usePlanUsage((s) => s.usage);
-  const failed = usePlanUsage((s) => s.failed);
   const load = usePlanUsage((s) => s.load);
-  const grok = useAi((s) => s.grokStatus?.state === "connected");
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  return compact ? <CompactPlan /> : <FullPlan />;
+}
+
+function CompactPlan() {
+  const usage = usePlanUsage((s) => s.usage);
+  const failed = usePlanUsage((s) => s.failed);
+
+  if (usage) {
+    return (
+      <>
+        <Plan usage={usage} compact />
+        {failed && <p className="usage-note">Couldn't refresh</p>}
+      </>
+    );
+  }
+  return (
+    <p className="usage-note">
+      {failed ? (
+        "Usage unavailable"
+      ) : (
+        <>
+          <Spinner /> Loading usage
+        </>
+      )}
+    </p>
+  );
+}
+
+function FullPlan() {
+  const usage = usePlanUsage((s) => s.usage);
+  const failed = usePlanUsage((s) => s.failed);
+  const load = usePlanUsage((s) => s.load);
+  const grok = useAi((s) => s.grokStatus?.state === "connected");
+
   return (
     <>
-      {usage ? (
-        <>
-          <Plan usage={usage} compact={compact} />
-          {failed && <p className="usage-note">Couldn't refresh</p>}
-        </>
-      ) : failed ? (
-        <p className="usage-note">Usage unavailable</p>
-      ) : (
-        <p className="usage-note">
-          <Spinner /> Loading usage
-        </p>
+      {failed && (
+        <ReadError
+          message={usage ? "Couldn't refresh your plan's usage" : "Couldn't read your plan's usage"}
+          onRetry={() => void load()}
+        />
       )}
-      {!compact && grok && <p className="usage-note">Grok reports no plan limits.</p>}
+      {usage ? <Plan usage={usage} /> : !failed && <PlanSkeleton />}
+      {grok && <p className="usage-note">Grok reports no plan limits.</p>}
     </>
   );
 }
 
 /** Mounts once there is something to show, which is when the reveal plays. */
-function Plan({ usage, compact }: { usage: PlanUsage; compact: boolean }) {
+function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean }) {
   const reveal = useReveal();
   const weekly = usage.limits.find((l) => l.kind === "weekly");
   const models = [...usage.models]
@@ -63,10 +101,10 @@ function Plan({ usage, compact }: { usage: PlanUsage; compact: boolean }) {
             />
             <div className="usage-total">
               <strong>{formatPercent(weekly.percent)}</strong>
-              <span className="text-3">of this week</span>
+              <span className="text-2">of this week</span>
             </div>
           </div>
-          <p className="usage-note">Model split: Claude Code on this Mac.</p>
+          <p className="usage-note">{SPLIT_NOTE}</p>
         </>
       )}
 
@@ -94,9 +132,34 @@ function Plan({ usage, compact }: { usage: PlanUsage; compact: boolean }) {
   );
 }
 
+const SESSION = "Current session";
+const WEEK = "This week";
+const SPLIT_NOTE = "Model split: Claude Code on this Mac.";
+
 function limitLabel({ kind, model }: PlanLimit): string {
-  if (kind === "session") return "Current session";
-  return model ? `This week · ${model}` : "This week";
+  if (kind === "session") return SESSION;
+  return model ? `${WEEK} · ${model}` : WEEK;
+}
+
+/** The ring, and the two limits a plan always has. */
+function PlanSkeleton() {
+  return (
+    <Loading label="Loading usage" className="usage">
+      <RingSkeleton />
+      <p className="usage-note">{SPLIT_NOTE}</p>
+      <div className="limit-list">
+        {[SESSION, WEEK].map((label) => (
+          <div key={label}>
+            <div className="limit-head">
+              <span>{label}</span>
+              <Skeleton width={28} />
+            </div>
+            <div className="limit-bar" />
+          </div>
+        ))}
+      </div>
+    </Loading>
+  );
 }
 
 /** Where a limit's colour warns. */

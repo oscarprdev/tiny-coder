@@ -1,11 +1,8 @@
 import { useEffect } from "react";
-import { RefreshCw } from "lucide-react";
-import { ClaudeIcon } from "../ui/ClaudeIcon";
-import { Spinner } from "../ui/Spinner";
-import type { ClaudeStatus } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
-import { IconButton } from "../ui/IconButton";
+import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { ModelSwitches } from "./ModelSwitches";
+import { CommandLine, ConnectorCard, SettingsPage } from "./parts";
 
 export function ClaudeSection() {
   const status = useAi((s) => s.status);
@@ -16,46 +13,32 @@ export function ClaudeSection() {
     void refresh();
   }, [refresh]);
 
-  const view = describe(status);
+  const connected = status?.state === "connected";
+  const plan = connected && planLabel(status.plan);
 
   return (
-    <section className="settings-section">
-      <h2>Claude Code</h2>
-      <p className="settings-lead">Chats run through the Claude Code on this Mac, using your own subscription.</p>
-
-      <div className="settings-card is-column provider-card">
-        <div className="settings-card-row">
-          <ClaudeIcon size={18} />
-          <span className="settings-card-title">Claude Code</span>
-          <span className={`status-pill is-${view.tone}`}>{checking && !status ? "Checking…" : view.label}</span>
-          <IconButton label="Refresh status" disabled={checking} onClick={() => void refresh()}>
-            {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
-          </IconButton>
-        </div>
-        <div className="provider-body">
-          <span className="text-3">{view.detail}</span>
-        </div>
-      </div>
+    <SettingsPage title="Claude Code" lead="Chats run through the Claude Code on this Mac, using your own subscription.">
+      <ConnectorCard
+        icon={<ClaudeIcon size={18} />}
+        name="Claude Code"
+        state={status?.state ?? null}
+        checking={checking}
+        detail={connected ? [status.email, plan && `${plan} plan`].filter(Boolean).join(" · ") : null}
+        onRefresh={() => void refresh()}
+      >
+        {status && !connected && (
+          <>
+            <span>
+              {status.state === "notInstalled"
+                ? "Install Claude Code, run this in a terminal to sign in, then refresh."
+                : "Run this in a terminal to sign in, then refresh."}
+            </span>
+            <CommandLine command="claude auth login" />
+          </>
+        )}
+      </ConnectorCard>
 
       <ModelSwitches provider="claude" />
-    </section>
+    </SettingsPage>
   );
-}
-
-function describe(status: ClaudeStatus | null): { label: string; detail: string; tone: "on" | "off" | "idle" } {
-  if (!status) return { label: "Checking…", detail: "Looking for Claude Code", tone: "idle" };
-  switch (status.state) {
-    case "connected": {
-      const plan = planLabel(status.plan);
-      return {
-        label: "Connected",
-        detail: [status.email, plan && `${plan} plan`].filter(Boolean).join(" · ") || "Signed in",
-        tone: "on",
-      };
-    }
-    case "loggedOut":
-      return { label: "Not connected", detail: "Run `claude login` in a terminal, then refresh.", tone: "off" };
-    case "notInstalled":
-      return { label: "Not installed", detail: "Install Claude Code, run `claude login`, then refresh.", tone: "off" };
-  }
 }

@@ -66,7 +66,7 @@ Before building the app, ensure you have:
 
 6. **Configure AI Provider**
    - Open Tiny Coder
-   - Go to **Settings** → **Integrations** → **AI Providers**
+   - Go to **Settings** → **AI providers**
    - Sign in with Claude Code or Grok
    - Authorize GitHub integration for PR management (optional)
 
@@ -136,7 +136,7 @@ Tiny Coder supports multiple AI providers:
 - **Claude Code** – Full code editing capabilities with reasoning
 - **Grok** – Alternative AI provider for coding assistance
 
-Accounts are managed through **Settings** → **Integrations** → **AI providers**. Credentials are securely stored in your system keychain.
+Accounts are managed through **Settings** → **AI providers**. Credentials are securely stored in your system keychain.
 
 ### GitHub Integration
 
@@ -145,7 +145,7 @@ Connect your GitHub account to:
 - Commit and push changes
 - Link issues and PRs to your work
 
-Configure in **Settings** → **Integrations** → **Git connector** (GitHub).
+Configure in **Settings** → **Connectors** → **GitHub**.
 
 ## Usage
 

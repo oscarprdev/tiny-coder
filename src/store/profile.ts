@@ -5,16 +5,21 @@ import { reportError } from "./toasts";
 
 interface ProfileState {
   profile: Profile | null;
+  /** The last read gave nothing. */
+  failed: boolean;
   load: () => Promise<void>;
   set: (profile: Profile) => void;
 }
 
 export const useProfile = create<ProfileState>((set) => ({
   profile: null,
+  failed: false,
   load: async () => {
+    set({ failed: false });
     try {
       set({ profile: await api.getProfile() });
     } catch (e) {
+      set({ failed: true });
       reportError(e);
     }
   },

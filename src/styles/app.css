@@ -259,9 +259,22 @@ button {
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
-[role="tab"]:focus-visible {
+[role="tab"]:focus-visible,
+/* The box that stands for the radio in it. */
+:is(.scope-btn, .theme-option):has(:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
+}
+/* The native radio of an option drawn some other way: unseen over it, it takes the focus and the
+   arrow keys, and presses go to its label. */
+.unseen-radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 input,
@@ -590,7 +603,7 @@ body.is-resizing .sidebar-slot {
     opacity var(--t-fast) var(--ease),
     transform var(--t-fast) var(--ease);
 }
-.btn:active:not(:disabled) {
+.btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: scale(0.97);
 }
 .btn-primary {
@@ -607,7 +620,7 @@ body.is-resizing .sidebar-slot {
 .split-btn {
   display: inline-flex;
 }
-.split-btn > .btn:active:not(:disabled) {
+.split-btn > .btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: none;
 }
 .split-btn > .btn:first-child {
@@ -672,7 +685,8 @@ body.is-resizing .sidebar-slot {
   padding: 0 8px;
 }
 
-.sidebar-search {
+.sidebar-search,
+.settings-search {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -683,7 +697,8 @@ body.is-resizing .sidebar-slot {
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-.sidebar-search input {
+.sidebar-search input,
+.settings-search input {
   flex: 1;
   min-width: 0;
   background: none;
@@ -1657,10 +1672,10 @@ button.status-chip:hover:not(:disabled) {
   font-size: 13px;
   transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
-.chip-btn:hover:not(:disabled) {
+.chip-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--bg-active);
 }
-.chip-btn:active:not(:disabled) {
+.chip-btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: scale(0.97);
 }
 .chip-btn:disabled {
@@ -2751,6 +2766,9 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
     width var(--t-move) var(--ease);
 }
 .scope-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
   height: 22px;
   padding: 0 10px;
   border-radius: 999px;
@@ -2798,7 +2816,7 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
 }
 
 /* Only shows when it takes a while, so quick loads do not flash it. */
-.panel-empty.is-late {
+.is-late {
   animation: late-in var(--t-fast) var(--ease) 250ms both;
 }
 @keyframes late-in {
@@ -3460,6 +3478,10 @@ pre code.hljs {
   z-index: 150;
   animation: fade-in var(--t-overlay) ease-out;
 }
+/* Asked from Settings: over it, and under its own menus. */
+.dialog-overlay.is-over-settings {
+  z-index: 185;
+}
 
 .dialog {
   animation: dialog-in var(--t-overlay) ease-out;
@@ -3471,6 +3493,7 @@ pre code.hljs {
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   box-shadow: 0 20px 40px var(--shadow);
+  outline: none;
   max-width: 380px;
   width: 90%;
 }
@@ -3513,7 +3536,7 @@ pre code.hljs {
 
 .dialog input:focus,
 .dialog textarea:focus {
-  border-color: var(--border-strong);
+  border-color: var(--text-2);
 }
 
 .dialog-actions {
@@ -3610,7 +3633,7 @@ pre code.hljs {
   transition: border-color var(--t-fast) var(--ease);
 }
 .md-editor:focus-within {
-  border-color: var(--border-strong);
+  border-color: var(--text-2);
 }
 .md-editor-bar {
   display: flex;
@@ -3674,13 +3697,12 @@ pre code.hljs {
   max-width: min(960px, 100% - 48px);
   height: min(760px, 100vh - 80px);
   padding: 16px 0 0;
-  outline: none;
 }
 /* Their usual background is the dialog's own in dark mode. */
-:is(.pull-dialog, .sheet-dialog) .btn:not(.btn-primary) {
+:is(.pull-dialog, .sheet-dialog, .settings) .btn:not(.btn-primary) {
   background: var(--bg-active);
 }
-:is(.pull-dialog, .sheet-dialog) .btn:not(.btn-primary):hover:not(:disabled) {
+:is(.pull-dialog, .sheet-dialog, .settings) .btn:not(.btn-primary):hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--ov-5);
 }
 .pull-head {
@@ -3857,8 +3879,6 @@ pre code.hljs {
   flex: none;
 }
 .pull-tabs .scope-btn {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
   height: 24px;
   padding: 0 12px;
@@ -3894,7 +3914,8 @@ pre code.hljs {
   gap: 10px;
 }
 .pull-note,
-.pull-notice {
+.pull-notice,
+.read-error {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4030,7 +4051,7 @@ pre code.hljs {
 .merge-glow .btn:not(.btn-primary) {
   background: linear-gradient(var(--bg-active) 0 0), var(--bg-input);
 }
-.merge-glow .btn:not(.btn-primary):hover:not(:disabled) {
+.merge-glow .btn:not(.btn-primary):hover:not(:disabled, [aria-disabled="true"]) {
   background: linear-gradient(var(--ov-5) 0 0), var(--bg-input);
 }
 .merge-glow::before {
@@ -4055,7 +4076,7 @@ pre code.hljs {
   transition: opacity var(--t-move) var(--ease);
   animation: glow-drift 3s linear infinite paused;
 }
-.merge-glow:has(.btn:enabled):hover::before {
+.merge-glow:has(.btn:enabled:not([aria-disabled="true"])):hover::before {
   opacity: 0.6;
   animation-play-state: running;
 }
@@ -4370,7 +4391,6 @@ pre code.hljs {
   height: var(--below-h);
   padding: 16px 0 0;
   overflow: hidden;
-  outline: none;
   animation: sheet-in var(--t-move) var(--ease);
 }
 /* It slides off the dialog under it. */
@@ -5568,36 +5588,56 @@ button.stage-bubble:hover {
   overflow: hidden;
   background: var(--bg-modal);
   border-radius: 14px;
+  /* It takes the focus only to hold it: no ring. */
+  outline: none;
   box-shadow:
     0 24px 60px var(--shadow),
     0 0 0 1px var(--ov-3);
   animation: pop-in var(--t-overlay) ease-out;
 }
+/* The title and the search stay; only the pages scroll. */
 .settings-nav {
+  display: flex;
   flex: none;
+  flex-direction: column;
   width: 200px;
-  padding: 16px 10px;
-  overflow-y: auto;
   background: var(--bg-sidebar);
 }
-.settings-title {
-  padding: 0 8px 12px;
-  font-size: 15px;
+/* "Settings", the page's title and the X are on one line. */
+.settings-title,
+.settings-section h2 {
+  line-height: 28px;
   font-weight: 600;
+}
+.settings-title {
+  padding: 14px 18px 8px;
+  font-size: 15px;
+}
+.settings-search {
+  flex: none;
+  margin: 0 10px 8px;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.settings-search:focus-within {
+  border-color: var(--text-2);
+}
+.settings-search > svg {
+  flex: none;
+  color: var(--text-2);
 }
 .settings-menu {
   --hover-radius: var(--radius);
+  flex: 1;
+  min-height: 0;
+  padding: 4px 10px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .settings-nav-heading {
   padding: 14px 8px 4px;
-  color: var(--text-3);
   font-size: 11px;
+  font-weight: 500;
   letter-spacing: 0.02em;
-}
-.settings-nav-heading.is-level-1 {
-  padding-top: 18px;
-  font-weight: 600;
-  text-transform: uppercase;
 }
 .settings-nav-item {
   display: flex;
@@ -5610,12 +5650,36 @@ button.stage-bubble:hover {
   text-align: left;
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
+.settings-nav-item > svg {
+  flex: none;
+}
 .settings-nav-item:hover {
   color: var(--text);
 }
 .settings-nav-item.is-active {
   background: var(--bg-selected);
   color: var(--text);
+}
+/* The keyword that found the page. */
+.settings-nav-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-nav-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.settings-nav-empty:has(button) {
+  padding: 4px 18px;
 }
 .settings-main {
   position: relative;
@@ -5628,18 +5692,31 @@ button.stage-bubble:hover {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  /* What takes the focus is not left under the page's title. */
+  scroll-padding: 56px 0 16px;
 }
 .settings-close {
   position: absolute;
-  top: 10px;
+  top: 14px;
   right: 18px;
-  z-index: 1;
+  z-index: 2;
 }
 .settings-section {
   display: flex;
   flex-direction: column;
   gap: var(--settings-gap);
-  padding: 24px 28px;
+  padding: 0 28px 28px;
+}
+/* It stays while the page scrolls, which fades out under it. */
+.settings-section h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -28px -14px;
+  padding: 14px 64px 10px 28px;
+  background: linear-gradient(var(--bg-modal) 80%, transparent);
+  font-size: 16px;
 }
 /* A titled section of a page (Models, Themes, Fonts). */
 .settings-panel {
@@ -5651,35 +5728,35 @@ button.stage-bubble:hover {
 .settings-section > :not(h2, .settings-lead) + .settings-panel {
   margin-top: calc(var(--settings-section-gap) - var(--settings-gap));
 }
-.settings-section h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
 .settings-section h3 {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
 }
-.settings-lead {
+.settings-lead,
+.settings-note {
   margin: 0;
   color: var(--text-2);
   text-wrap: pretty;
+}
+.settings-panel > .settings-note {
+  margin-top: calc(4px - var(--settings-gap));
+}
+.settings-section > .scope-toggle {
+  align-self: flex-start;
 }
 .settings-identity {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.settings-identity-text,
-.settings-card-text {
+.settings-identity-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-.settings-identity-name,
-.settings-card-title {
+.settings-identity-name {
   font-weight: 500;
 }
 .settings-form {
@@ -5700,15 +5777,15 @@ button.stage-bubble:hover {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  outline: none;
   color: var(--text);
   font-size: 13px;
+  outline: none;
   -webkit-user-select: text;
   user-select: text;
   transition: border-color var(--t-fast) var(--ease);
 }
 .field input:focus {
-  border-color: var(--border-strong);
+  border-color: var(--text-2);
 }
 .field input[aria-invalid="true"] {
   border-color: var(--del-bar);
@@ -5719,60 +5796,59 @@ button.stage-bubble:hover {
 }
 .settings-actions {
   display: flex;
-  justify-content: flex-end;
-}
-.settings-actions .btn:disabled {
-  opacity: 0.5;
-}
-.settings-card {
-  display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
-  padding: 12px 14px;
+}
+
+/* A card of settings, one a row: its name, what it is for, and its control at the end. */
+.setting-list,
+.connector {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
-.settings-card.is-column {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
+.setting-list {
+  overflow: hidden;
 }
-.provider-card {
-  gap: 6px;
-}
-.provider-card .settings-card-title {
-  flex: 1;
-}
-/* Under the title, lined up with it, not with the icon. */
-.provider-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-left: 30px;
-}
-.settings-card-row {
+.setting-row {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-height: 44px;
+  padding: 6px 14px;
 }
-.settings-card-text {
-  flex: 1;
+.setting-row + .setting-row {
+  border-top: 1px solid var(--border);
 }
-/* A provider's models, one switch a row. */
-.settings-card.model-settings {
-  gap: var(--list-gap);
-  padding: 6px;
+/* Its icon, not its box, ends on the line of the other controls. */
+.setting-row > .icon-btn:last-child {
+  margin-right: -4px;
 }
-.model-setting {
-  justify-content: space-between;
-  min-height: 34px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
+.connector-head > .icon-btn:last-child {
+  margin-right: -6px;
+}
+/* Checking again: at work, not off. */
+.connector-head > .icon-btn:has(.spinner) {
+  opacity: 1;
+}
+/* The whole row flips it. */
+.setting-row.is-switch {
   transition: background-color var(--t-fast) var(--ease);
 }
-.model-setting:hover {
+.setting-row.is-switch:hover {
   background: var(--bg-hover);
+}
+.setting-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.setting-hint {
+  color: var(--text-2);
+  font-size: 12px;
 }
 .switch {
   position: relative;
@@ -5800,21 +5876,54 @@ button.stage-bubble:hover {
   background: var(--bg);
   transform: translateX(12px);
 }
-.settings-card .btn:disabled {
-  opacity: 0.5;
+
+/* Something the app connects to: whether it is, and the next step under it. */
+.connector {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
 }
-.install-command {
+.connector-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.connector-head > svg {
+  flex: none;
+}
+.connector-text {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
-  padding: 4px 10px;
-  overflow-x: auto;
-  border-radius: var(--radius-sm);
-  background: var(--bg-active);
-  font-family: var(--mono);
+}
+.connector-name {
+  font-weight: 500;
+}
+/* A long account wraps, and the mark stays on its first line. */
+.connector-status {
+  display: flex;
+  gap: 6px;
+  color: var(--text-2);
   font-size: 12px;
-  white-space: nowrap;
-  -webkit-user-select: text;
-  user-select: text;
+  overflow-wrap: anywhere;
+}
+.connector-status > .status-mark {
+  margin-top: 2px;
+}
+/* Lined up with the name, not with the icon. */
+.connector-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 30px;
+}
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .device-code {
   padding: 4px 10px;
@@ -5826,44 +5935,27 @@ button.stage-bubble:hover {
   -webkit-user-select: text;
   user-select: text;
 }
-.status-pill {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
+.command-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 2px 10px;
+  border-radius: var(--radius-sm);
   background: var(--bg-active);
-  color: var(--text-2);
+}
+/* A long one wraps: what will run is all in sight. */
+.command-line > code {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  font-family: var(--mono);
   font-size: 12px;
-}
-.status-pill.is-on {
-  background: var(--add-bg);
-  color: var(--green);
-}
-.status-pill.is-off {
-  background: var(--del-bg);
-  color: var(--red-text);
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Shortcuts */
-.shortcut-list {
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.shortcut-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 6px 10px 6px 14px;
-}
-.shortcut-row + .shortcut-row {
-  border-top: 1px solid var(--border);
-}
-.shortcut-label {
-  flex: 1;
-}
 .shortcut-key {
   min-width: 84px;
   height: 26px;
@@ -5884,11 +5976,6 @@ button.stage-bubble:hover {
 }
 
 /* Appearance */
-.font-setting {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 .font-button {
   display: inline-flex;
   align-items: center;
@@ -5920,16 +6007,18 @@ button.stage-bubble:hover {
 }
 .font-sample {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   white-space: nowrap;
 }
 
+/* As wide as two of the themes under them. */
 .theme-options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 220px));
+  grid-template-columns: repeat(2, minmax(0, 332px));
   gap: 12px;
 }
 .theme-option {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -5950,7 +6039,9 @@ button.stage-bubble:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 4px 2px;
+  /* Nearer the card's end, so the longest name fits on one line in a narrow window. */
+  margin-right: -4px;
+  padding: 0 0 2px 4px;
   font-weight: 500;
 }
 /* The themes, four a row and smaller than the two modes above them. */
@@ -5981,6 +6072,7 @@ button.stage-bubble:hover {
   flex: 1;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
   padding: 6px 4px;
 }
 .theme-preview-line {
@@ -5998,7 +6090,7 @@ button.stage-bubble:hover {
   margin-top: auto;
 }
 .theme-preview-code > i {
-  width: 14px;
+  flex: 0 1 14px;
   height: 6px;
   border-radius: 3px;
   background: var(--hl-keyword);
@@ -6027,6 +6119,13 @@ button.stage-bubble:hover {
 }
 .usage-arc {
   stroke-linejoin: round;
+}
+/* Not known yet. Opaque, or the stroke would show over the fill. */
+.usage-arc.is-skeleton {
+  fill: currentColor;
+  stroke: currentColor;
+  color: color-mix(in srgb, var(--text) 10%, var(--bg-modal));
+  animation: skeleton-pulse 900ms ease-in-out infinite alternate;
 }
 .usage-arc-top {
   stop-color: color-mix(in srgb, var(--part) 92%, white);
@@ -6154,16 +6253,13 @@ button.stage-bubble:hover {
 }
 
 /* The current plan usage, in Settings > Usage and the /usage popover. */
-.usage-tabs {
-  align-self: flex-start;
-}
 .usage-note {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   margin: 8px 0 0;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 12px;
   text-align: center;
 }
@@ -6187,7 +6283,7 @@ button.stage-bubble:hover {
 }
 .limit-reset {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 12px;
 }
 /* What is used fills from the left. */
@@ -6220,6 +6316,10 @@ button.stage-bubble:hover {
 }
 .usage-popover > * {
   flex: none;
+}
+/* Quieter over the chat. */
+.usage-popover :is(.usage-note, .limit-reset) {
+  color: var(--text-3);
 }
 .usage-popover-head {
   display: flex;
@@ -6365,7 +6465,8 @@ button.stage-bubble:hover {
     animation: none;
     opacity: 0.6;
   }
-  .skeleton {
+  .skeleton,
+  .usage-arc.is-skeleton {
     animation: none;
   }
   /* Still, and all the way round. */
@@ -6426,7 +6527,7 @@ button.stage-bubble:hover {
   opacity: 0.5;
 }
 /* At work, not off: it stays readable, with room for its spinner. */
-:is(.btn, .chip-btn)[aria-busy="true"]:disabled {
+:is(.btn, .chip-btn)[aria-busy="true"] {
   gap: 6px;
   opacity: 0.85;
 }

@@ -1,16 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, RefreshCw } from "lucide-react";
 import * as api from "../../lib/commands";
-import { copyText } from "../../lib/clipboard";
 import { toAppError } from "../../lib/ipc";
-import type { GrokLoginOutcome, GrokStatus } from "../../lib/types";
+import type { GrokLoginOutcome } from "../../lib/types";
 import { useAi } from "../../store/ai";
-import { reportError, useToasts } from "../../store/toasts";
+import { reportError } from "../../store/toasts";
 import { Button } from "../ui/Button";
 import { GrokIcon } from "../ui/GrokIcon";
-import { IconButton } from "../ui/IconButton";
-import { Spinner } from "../ui/Spinner";
 import { ModelSwitches } from "./ModelSwitches";
+import { CommandLine, ConnectorCard, SettingsPage } from "./parts";
 
 const INSTALL_COMMAND = "curl -fsSL https://x.ai/cli/install.sh | bash";
 
@@ -73,74 +70,48 @@ export function GrokSection() {
     }
   };
 
-  const view = describe(status);
-  const waiting = flow.phase === "waiting";
+  const state = status?.state ?? null;
+  const waiting = state === "loggedOut" && flow.phase === "waiting";
 
   return (
-    <section className="settings-section">
-      <h2>Grok</h2>
-      <p className="settings-lead">
-        Chats run through the Grok CLI on this Mac. Grok can edit files in the thread&apos;s folder; shell commands are denied.
-      </p>
-
-      <div className="settings-card is-column provider-card">
-        <div className="settings-card-row">
-          <GrokIcon size={18} />
-          <span className="settings-card-title">Grok</span>
-          <span className={`status-pill is-${view.tone}`}>{checking && !status ? "Checking…" : view.label}</span>
-          <IconButton label="Refresh status" disabled={checking || waiting} onClick={() => void refresh()}>
-            {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
-          </IconButton>
-          {status?.state === "connected" && (
+    <SettingsPage
+      title="Grok"
+      lead="Chats run through the Grok CLI on this Mac. Grok can edit files in the thread's folder; shell commands are denied."
+    >
+      <ConnectorCard
+        icon={<GrokIcon size={18} />}
+        name="Grok"
+        state={waiting ? "waiting" : state}
+        checking={checking}
+        error={flow.phase === "error" ? flow.message : null}
+        onRefresh={waiting ? undefined : () => void refresh()}
+        action={
+          state === "connected" ? (
             <Button className="btn btn-sm" busy={disconnecting} onClick={() => void disconnect()}>
               Disconnect
             </Button>
-          )}
-          {status?.state === "loggedOut" &&
-            (waiting ? (
-              <button type="button" className="btn btn-sm" onClick={cancel}>
-                Cancel
-              </button>
-            ) : (
-              <button type="button" className="btn btn-sm" onClick={() => void connect()}>
+          ) : waiting ? (
+            <Button className="btn btn-sm" onClick={cancel}>
+              Cancel
+            </Button>
+          ) : (
+            state === "loggedOut" && (
+              <Button className="btn btn-primary btn-sm" onClick={() => void connect()}>
                 {flow.phase === "error" ? "Try again" : "Connect Grok"}
-              </button>
-            ))}
-        </div>
-        <div className="provider-body">
-          <span className="text-3">{waiting ? "Finish signing in in your browser…" : view.detail}</span>
-          {flow.phase === "error" && <span className="field-error">{flow.message}</span>}
-          {status?.state === "notInstalled" && (
-            <div className="settings-card-row">
-              <code className="install-command">{INSTALL_COMMAND}</code>
-              <IconButton
-                label="Copy install command"
-                onClick={() =>
-                  copyText(INSTALL_COMMAND)
-                    .then(() => useToasts.getState().show("Command copied"))
-                    .catch(reportError)
-                }
-              >
-                <Copy size={15} />
-              </IconButton>
-            </div>
-          )}
-        </div>
-      </div>
+              </Button>
+            )
+          )
+        }
+      >
+        {state === "notInstalled" && (
+          <>
+            <span>Run this in a terminal to install it, then refresh.</span>
+            <CommandLine command={INSTALL_COMMAND} />
+          </>
+        )}
+      </ConnectorCard>
 
       <ModelSwitches provider="grok" />
-    </section>
+    </SettingsPage>
   );
-}
-
-function describe(status: GrokStatus | null): { label: string; detail: string; tone: "on" | "off" | "idle" } {
-  if (!status) return { label: "Checking…", detail: "Looking for Grok", tone: "idle" };
-  switch (status.state) {
-    case "connected":
-      return { label: "Connected", detail: "Signed in", tone: "on" };
-    case "loggedOut":
-      return { label: "Not connected", detail: "Sign in with your browser to use Grok.", tone: "off" };
-    case "notInstalled":
-      return { label: "Not installed", detail: "Install Grok in a terminal, then refresh.", tone: "off" };
-  }
 }

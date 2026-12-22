@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, ExternalLink, Link2 } from "lucide-react";
+import { Copy, ExternalLink } from "lucide-react";
 import * as api from "../../lib/commands";
 import { copyText } from "../../lib/clipboard";
 import { toAppError } from "../../lib/ipc";
@@ -7,19 +7,9 @@ import type { DeviceFlowInfo } from "../../lib/types";
 import { reportError, useToasts } from "../../store/toasts";
 import { useProfile } from "../../store/profile";
 import { Button } from "../ui/Button";
+import { GithubIcon } from "../ui/GithubIcon";
 import { IconButton } from "../ui/IconButton";
-
-export function GithubSection() {
-  return (
-    <section className="settings-section">
-      <h2>GitHub</h2>
-      <p className="settings-lead">
-        Sign in for pull requests and link previews. Asks for read and write access to your repositories.
-      </p>
-      <GithubBlock />
-    </section>
-  );
-}
+import { ConnectorCard, SettingsPage } from "./parts";
 
 type Flow =
   | { phase: "idle" }
@@ -32,8 +22,10 @@ const OUTCOME_MESSAGE = {
   expired: "The code expired.",
 } as const;
 
-function GithubBlock() {
+export function GithubSection() {
   const profile = useProfile((s) => s.profile);
+  const failed = useProfile((s) => s.failed);
+  const load = useProfile((s) => s.load);
   const setProfile = useProfile((s) => s.set);
   const [flow, setFlow] = useState<Flow>({ phase: "idle" });
   const [disconnecting, setDisconnecting] = useState(false);
@@ -43,14 +35,12 @@ function GithubBlock() {
   // Leaving the dialog ends a sign-in that is still waiting.
   useEffect(() => () => void api.githubCancel().catch(() => {}), []);
 
-  if (!profile) return null;
-
   const connect = async () => {
     const mine = ++attempt.current;
     const latest = () => attempt.current === mine;
     setFlow({ phase: "starting" });
     try {
-      if (!profile.githubConfigured) {
+      if (!profile?.githubConfigured) {
         const connected = await api.githubConnectCli();
         setProfile(connected);
         if (latest()) setFlow({ phase: "idle" });
@@ -85,72 +75,72 @@ function GithubBlock() {
     }
   };
 
-  if (profile.githubLogin) {
-    return (
-      <div className="settings-card">
-        <Link2 size={18} />
-        <div className="settings-card-text">
-          <span className="settings-card-title">@{profile.githubLogin}</span>
-          <span className="text-3">Connected</span>
-        </div>
-        <Button className="btn btn-sm" busy={disconnecting} onClick={() => void disconnect()}>
-          Disconnect
-        </Button>
-      </div>
-    );
-  }
-
-  if (flow.phase === "waiting") {
-    const { info } = flow;
-    return (
-      <div className="settings-card is-column">
-        <div className="settings-card-row">
-          <Link2 size={18} />
-          <div className="settings-card-text">
-            <span className="settings-card-title">Enter this code on GitHub</span>
-            <span className="text-3">Waiting for you to authorize…</span>
-          </div>
-        </div>
-        <div className="settings-card-row">
-          <code className="device-code">{info.userCode}</code>
-          <IconButton
-            label="Copy code"
-            onClick={() =>
-              copyText(info.userCode)
-                .then(() => useToasts.getState().show("Code copied"))
-                .catch(reportError)
-            }
-          >
-            <Copy size={15} />
-          </IconButton>
-          <div className="flex-1" />
-          <button type="button" className="btn btn-sm" onClick={() => api.githubOpenVerification().catch(reportError)}>
-            <ExternalLink size={13} />
-            Open GitHub
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => void api.githubCancel()}>
-            Cancel
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const login = profile?.githubLogin;
+  const waiting = !login && flow.phase === "waiting" ? flow.info : null;
 
   return (
-    <div className="settings-card is-column">
-      <div className="settings-card-row">
-        <Link2 size={18} />
-        <div className="settings-card-text">
-          <span className="settings-card-title">Not connected</span>
-          <span className="text-3">
-            {profile.githubConfigured ? "Link your GitHub account." : "Uses your GitHub CLI sign-in."}
-          </span>
-        </div>
-        <Button className="btn btn-sm" busy={flow.phase === "starting"} onClick={() => void connect()}>
-          {flow.phase === "error" ? "Try again" : "Connect GitHub"}
-        </Button>
-      </div>
-      {flow.phase === "error" && <span className="field-error">{flow.message}</span>}
-    </div>
+    <SettingsPage
+      title="GitHub"
+      lead={
+        <>
+          For pull requests and link previews.
+          {profile &&
+            (profile.githubConfigured
+              ? " Asks for read and write access to your repositories."
+              : " Uses the GitHub CLI's sign-in on this Mac.")}
+        </>
+      }
+    >
+      <ConnectorCard
+        icon={<GithubIcon size={18} />}
+        name="GitHub"
+        state={!profile ? null : login ? "connected" : waiting ? "waiting" : "loggedOut"}
+        checking={!profile && !failed}
+        detail={login && `@${login}`}
+        error={!login && flow.phase === "error" ? flow.message : null}
+        onRefresh={profile ? undefined : () => void load()}
+        action={
+          !profile ? null : login ? (
+            <Button className="btn btn-sm" busy={disconnecting} onClick={() => void disconnect()}>
+              Disconnect
+            </Button>
+          ) : waiting ? (
+            <Button className="btn btn-sm" onClick={() => void api.githubCancel()}>
+              Cancel
+            </Button>
+          ) : (
+            <Button className="btn btn-primary btn-sm" busy={flow.phase === "starting"} onClick={() => void connect()}>
+              {flow.phase === "error" ? "Try again" : "Connect GitHub"}
+            </Button>
+          )
+        }
+      >
+        {waiting && (
+          <>
+            <span>Enter this code on GitHub:</span>
+            <div className="device-row">
+              <code className="device-code">{waiting.userCode}</code>
+              <IconButton
+                label="Copy code"
+                onClick={() =>
+                  copyText(waiting.userCode)
+                    .then(() => useToasts.getState().show("Code copied"))
+                    .catch(reportError)
+                }
+              >
+                <Copy size={15} />
+              </IconButton>
+              <Button
+                className="btn btn-primary btn-sm"
+                icon={<ExternalLink size={13} />}
+                onClick={() => api.githubOpenVerification().catch(reportError)}
+              >
+                Open GitHub
+              </Button>
+            </div>
+          </>
+        )}
+      </ConnectorCard>
+    </SettingsPage>
   );
 }
