@@ -2,6 +2,7 @@ pub mod agent;
 pub mod attachments;
 pub mod claude;
 pub mod claude_models;
+pub mod claude_plan;
 pub mod claude_stream;
 pub mod claude_tasks;
 pub mod claude_usage;

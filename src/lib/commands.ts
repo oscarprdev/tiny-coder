@@ -19,6 +19,7 @@ import type {
   LinkInfo,
   Message,
   ModelInfo,
+  PlanUsage,
   Profile,
   Project,
   PullRequest,
@@ -132,6 +133,8 @@ export const listModels = () => call<ModelInfo[]>("list_models");
 export const refreshModels = () => call<ModelInfo[]>("refresh_models");
 /** The tokens every turn of the app used, per model. */
 export const getUsage = () => call<UsageStats>("get_usage");
+/** The subscription's limits from Claude Code; null when it can't say. */
+export const getPlanUsage = () => call<PlanUsage | null>("get_plan_usage");
 export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
 export const getGrokStatus = () => call<GrokStatus>("get_grok_status");
 /** Opens the browser sign-in and resolves when it ends. */

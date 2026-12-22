@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { BrushCleaning, FoldVertical, Sparkles } from "lucide-react";
+import { BrushCleaning, ChartPie, FoldVertical, Sparkles } from "lucide-react";
 import type { CommandId, SlashItem, SlashSection } from "../../lib/slash";
 import { HoverList } from "../ui/HoverList";
 import { useTooltip } from "../ui/Tooltip";
@@ -8,6 +8,7 @@ import { useTooltip } from "../ui/Tooltip";
 const COMMAND_ICONS: Record<CommandId, typeof Sparkles> = {
   summarize: FoldVertical,
   clean: BrushCleaning,
+  usage: ChartPie,
 };
 
 interface SkillPopoverProps {
@@ -16,12 +17,12 @@ interface SkillPopoverProps {
   active: number;
   onActive: (index: number) => void;
   onSelect: (item: SlashItem) => void;
-  /** Why the commands cannot run, when they cannot (shown as their tooltip). */
-  commandsOff: string | null;
+  /** Why a command cannot run, when it cannot (shown as its tooltip). */
+  commandOff: (id: CommandId) => string | null;
 }
 
 /** The commands and skills list above the composer, as wide as the composer. The textarea keeps focus and drives it. */
-export function SkillPopover({ sections, active, onActive, onSelect, commandsOff }: SkillPopoverProps) {
+export function SkillPopover({ sections, active, onActive, onSelect, commandOff }: SkillPopoverProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -49,7 +50,7 @@ export function SkillPopover({ sections, active, onActive, onSelect, commandsOff
                     item={item}
                     index={i}
                     active={i === active}
-                    disabledReason={item.kind === "command" ? commandsOff : null}
+                    disabledReason={item.kind === "command" ? commandOff(item.id) : null}
                     onActive={onActive}
                     onSelect={onSelect}
                   />

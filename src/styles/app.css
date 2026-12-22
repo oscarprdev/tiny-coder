@@ -98,6 +98,8 @@
 
   /* Motion: one curve and two speeds for the whole app. */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Slow at both ends: for what is watched being drawn, the usage ring and bars. */
+  --ease-draw: cubic-bezier(0.45, 0.05, 0.25, 1);
   --t-fast: 150ms;
   --t-move: 240ms;
 
@@ -3995,6 +3997,127 @@ pre code.hljs {
   margin-left: -17px;
 }
 
+/* The current plan usage, in Settings > Usage and the /usage popover. */
+.usage-tabs {
+  align-self: flex-start;
+}
+.usage-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: center;
+}
+.limit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.limit-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.limit-head > :last-child {
+  margin-left: auto;
+}
+.limit-reset {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+/* What is used fills from the left. */
+.limit-bar {
+  --part: var(--provider-claude);
+  height: 4px;
+  margin: 8px 0 0;
+  border-radius: 2px;
+  background: var(--border-hover);
+}
+.limit-bar[data-level="near"] {
+  --part: var(--amber);
+}
+.limit-bar[data-level="high"] {
+  --part: var(--red);
+}
+.limit-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--part);
+}
+
+/* The /usage popover, over the composer like the skills list. */
+.usage-popover {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px 14px;
+  overflow-y: auto;
+}
+.usage-popover > * {
+  flex: none;
+}
+.usage-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 500;
+}
+.usage-popover-head > .btn {
+  height: 24px;
+  padding: 0 10px;
+  background: var(--bg-hover);
+  font-size: 12px;
+}
+.usage-popover-head > .btn:hover {
+  background: var(--bg-active);
+}
+.usage.is-compact {
+  max-width: none;
+}
+.usage.is-compact .limit-list {
+  margin-top: 0;
+  gap: 12px;
+}
+
+/* The reveal: the ring is drawn from left to right and the bars fill the same way. It plays
+   only while `is-revealing` is on, just after mounting (`useReveal`). */
+.usage-reveal {
+  fill: none;
+  stroke: white;
+  stroke-dasharray: 1 2;
+}
+.is-revealing .usage-reveal {
+  animation: ring-reveal 1400ms var(--ease-draw) backwards;
+}
+.is-revealing .usage-bar,
+.is-revealing .limit-bar > i {
+  animation: bar-reveal 1100ms var(--ease-draw) calc(var(--i, 0) * 60ms) backwards;
+}
+@keyframes ring-reveal {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+/* Past the edges by 2px, so Grok's faint outline is not cut. */
+@keyframes bar-reveal {
+  from {
+    clip-path: inset(-2px 100% -2px -2px);
+  }
+  to {
+    clip-path: inset(-2px);
+  }
+}
+
 /* ---------- Toasts ---------- */
 .toasts {
   position: fixed;
@@ -4068,6 +4191,11 @@ pre code.hljs {
     animation: none;
     background: none;
     color: var(--text-3);
+  }
+  /* A delayed bar would stay hidden until its turn. */
+  .is-revealing .usage-bar,
+  .is-revealing .limit-bar > i {
+    animation-delay: 0ms !important;
   }
   *,
   *::before,

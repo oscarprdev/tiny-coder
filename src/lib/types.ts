@@ -250,6 +250,33 @@ export interface UsageStats {
   models: ModelUsage[];
 }
 
+/** The current five hour session, the week, or the week for one model. */
+export type PlanLimitKind = "session" | "weekly" | "weeklyModel";
+
+export interface PlanLimit {
+  kind: PlanLimitKind;
+  /** The model's name, for `weeklyModel` only. */
+  model: string | null;
+  /** Used, 0 to 100. */
+  percent: number;
+  /** When it starts over, as the CLI wrote it. */
+  resetsAt: string | null;
+}
+
+/** A model's part of this week's Claude Code use on this machine, 0 to 100. */
+export interface ModelShare {
+  model: string;
+  share: number;
+}
+
+/** What Claude Code says about the subscription's limits. */
+export interface PlanUsage {
+  plan: string | null;
+  /** Empty for an account without plan limits, such as an API key. */
+  limits: PlanLimit[];
+  models: ModelShare[];
+}
+
 export type ProviderState = "connected" | "loggedOut" | "notInstalled";
 
 export interface ClaudeStatus {

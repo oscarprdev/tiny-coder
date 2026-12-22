@@ -427,6 +427,49 @@ pub struct UsageStats {
     pub models: Vec<ModelUsage>,
 }
 
+/// Which of the subscription's limits a `PlanLimit` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlanLimitKind {
+    /// The current five hour session.
+    Session,
+    /// The week, all models.
+    Weekly,
+    /// The week for one model, named by `PlanLimit.model`.
+    WeeklyModel,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanLimit {
+    pub kind: PlanLimitKind,
+    /// The model's name, for `weeklyModel` only.
+    pub model: Option<String>,
+    /// Used, 0 to 100.
+    pub percent: f64,
+    /// When it starts over, as the CLI wrote it.
+    pub resets_at: Option<String>,
+}
+
+/// A model's part of this week's Claude Code use on this machine.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelShare {
+    pub model: String,
+    /// 0 to 100.
+    pub share: f64,
+}
+
+/// What Claude Code says about the subscription's limits.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanUsage {
+    pub plan: Option<String>,
+    /// Empty for an account without plan limits, such as an API key.
+    pub limits: Vec<PlanLimit>,
+    pub models: Vec<ModelShare>,
+}
+
 /// Where a skill was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -43,6 +43,22 @@ export function formatRange(since: number, until: number): string {
   return from === to ? from : `${from} → ${to}`;
 }
 
+export function formatPercent(percent: number): string {
+  return percent > 0 && percent < 1 ? "<1%" : `${Math.round(percent)}%`;
+}
+
+/** "Resets in 2h 15m", in days and hours from a day on; null when it can't be read. */
+export function formatReset(resetsAt: string | null, now: number): string | null {
+  const at = resetsAt ? Date.parse(resetsAt) : NaN;
+  if (Number.isNaN(at)) return null;
+  const minutes = Math.ceil((at - now) / 60_000);
+  if (minutes <= 0) return "Resets now";
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const parts = days > 0 ? [`${days}d`, hours && `${hours}h`] : [hours && `${hours}h`, minutes % 60 && `${minutes % 60}m`];
+  return `Resets in ${parts.filter(Boolean).join(" ")}`;
+}
+
 // ---------- The half ring ----------
 
 /** Its outer and inner radius, in the chart's own units. */
@@ -56,11 +72,20 @@ const MIN_ANGLE = 8;
 
 export const CHART = { width: OUTER * 2, height: OUTER };
 
+/** The arc a mask draws from left to right to reveal the ring: down its middle, a little thicker. */
+const MIDDLE = (OUTER + INNER) / 2;
+export const REVEAL = {
+  d: `M${OUTER - MIDDLE} ${OUTER}A${MIDDLE} ${MIDDLE} 0 0 1 ${OUTER + MIDDLE} ${OUTER}`,
+  width: OUTER - INNER + CORNER * 2,
+};
+
 /**
  * One SVG path per share (they add up to 1), from left to right. The paths are drawn `CORNER`
  * short on every side: a round stroke twice that wide fills it and rounds the corners.
+ * Nothing to draw when no share is above zero.
  */
 export function halfRing(shares: number[]): string[] {
+  if (!shares.some((s) => s > 0)) return [];
   const wide = shares.filter((s) => s * 180 >= MIN_ANGLE);
   const left = 180 - MIN_ANGLE * (shares.length - wide.length);
   const scale = left / wide.reduce((n, s) => n + s, 0);

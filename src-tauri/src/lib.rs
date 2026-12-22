@@ -97,6 +97,7 @@ pub fn run() {
             commands::ai::list_models,
             commands::ai::refresh_models,
             commands::ai::get_usage,
+            commands::ai::get_plan_usage,
             commands::ai::get_claude_status,
             commands::ai::get_grok_status,
             commands::ai::grok_login,

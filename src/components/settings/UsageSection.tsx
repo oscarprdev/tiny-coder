@@ -1,41 +1,57 @@
-import {
-  type CSSProperties,
-  type PointerEvent,
-  type ReactNode,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import { Zap } from "lucide-react";
 import * as api from "../../lib/commands";
 import type { Provider, UsageStats } from "../../lib/types";
-import {
-  breakdown,
-  CHART,
-  CORNER,
-  formatRange,
-  formatShare,
-  formatTokens,
-  GAP,
-  halfRing,
-  modelLabel,
-} from "../../lib/usage";
+import { breakdown, formatRange, formatShare, formatTokens, modelLabel } from "../../lib/usage";
 import { useLive } from "../../store/live";
 import { reportError } from "../../store/toasts";
+import { type UsageTab, useUi } from "../../store/ui";
 import { ProviderIcon } from "../ui/ProviderIcon";
+import { PlanView } from "../usage/PlanView";
+import { HalfRing, modelColor, partStyle, providerColor, Row, ShareBar, useReveal } from "../usage/UsageChart";
 
 const PROVIDERS: Record<Provider, string> = { claude: "Claude Code", grok: "Grok" };
 
-/** How much of its provider's colour each of its models keeps, biggest first; the rest is white. */
-const SHADES = [100, 78, 60, 46, 34];
-
-const providerColor = (provider: Provider) => `var(--provider-${provider})`;
-const partStyle = (color: string) => ({ "--part": color }) as CSSProperties;
+const TABS: { id: UsageTab; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "current", label: "Current" },
+];
 
 export function UsageSection() {
+  const tab = useUi((s) => s.usageTab);
+  const setTab = useUi((s) => s.setUsageTab);
+
+  return (
+    <section className="settings-section">
+      <h2>Usage</h2>
+      <div className="scope-toggle usage-tabs" role="radiogroup" aria-label="Usage to show">
+        <span className="scope-indicator" aria-hidden />
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="radio"
+            aria-checked={tab === t.id}
+            className={`scope-btn${tab === t.id ? " is-on" : ""}`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "all" ? (
+        <AllUsage />
+      ) : (
+        <>
+          <p className="settings-lead">How much of your Claude plan's session and weekly limits is used.</p>
+          <PlanView />
+        </>
+      )}
+    </section>
+  );
+}
+
+function AllUsage() {
   const [stats, setStats] = useState<UsageStats | null>(null);
   // A turn is counted when it ends, so read again whenever one does.
   const running = useLive((s) => Object.keys(s.turns).length);
@@ -52,20 +68,19 @@ export function UsageSection() {
   }, [running]);
 
   return (
-    <section className="settings-section">
-      <h2>Usage</h2>
+    <>
       <p className="settings-lead">Tokens used across all projects, cached ones included.</p>
       {stats && (stats.models.length > 0 ? <Usage stats={stats} /> : <p className="text-3">Nothing counted yet. It starts with your next message.</p>)}
-    </section>
+    </>
   );
 }
 
 function Usage({ stats }: { stats: UsageStats }) {
+  const reveal = useReveal();
   const { total, top, others } = breakdown(stats.models);
   const rows = top.map((m, i) => {
     const rank = top.slice(0, i).filter((other) => other.provider === m.provider).length;
-    const color = `color-mix(in srgb, ${providerColor(m.provider)} ${SHADES[rank]}%, white)`;
-    return { ...m, name: modelLabel(m.model), color, share: m.tokens / total };
+    return { ...m, name: modelLabel(m.model), color: modelColor(m.provider, rank), share: m.tokens / total };
   });
   const rest = {
     name: "Other models",
@@ -75,9 +90,11 @@ function Usage({ stats }: { stats: UsageStats }) {
   };
 
   return (
-    <div className="usage">
+    <div className={`usage${reveal}`}>
       <div className="usage-chart">
-        <HalfRing parts={others.count > 0 ? [...rows, rest] : rows} />
+        <HalfRing
+          parts={(others.count > 0 ? [...rows, rest] : rows).map((p) => ({ ...p, value: formatTokens(p.tokens) }))}
+        />
         <div className="usage-total">
           <strong>{formatTokens(total)}</strong>
           <span className="text-3">{formatRange(stats.since, stats.until)}</span>
@@ -85,24 +102,21 @@ function Usage({ stats }: { stats: UsageStats }) {
       </div>
 
       <ul className="usage-list">
-        {rows.map(({ model, name, provider, tokens, color, share }) => (
+        {rows.map(({ model, name, provider, tokens, color, share }, i) => (
           <li key={`${provider}:${model}`} data-provider={provider} style={partStyle(color)}>
-            <Row name={name} detail={PROVIDERS[provider]} tokens={tokens} share={share}>
+            <Row name={name} detail={PROVIDERS[provider]} value={formatTokens(tokens)} sub={formatShare(share)}>
               <span className="usage-icon" style={partStyle(providerColor(provider))}>
                 <ProviderIcon provider={provider} size={18} />
               </span>
             </Row>
-            <div className="usage-bar" aria-hidden>
-              {share < 1 && <i style={{ flex: 1 - share }} />}
-              <i style={{ flex: share }} />
-            </div>
+            <ShareBar share={share} index={i} />
           </li>
         ))}
       </ul>
 
       {others.count > 0 && (
         <div className="usage-others">
-          <Row name={rest.name} detail={String(others.count)} tokens={rest.tokens} share={rest.share}>
+          <Row name={rest.name} detail={String(others.count)} value={formatTokens(rest.tokens)} sub={formatShare(rest.share)}>
             <span className="usage-stack">
               {Array.from({ length: Math.min(others.count, 3) }, (_, i) => (
                 <span key={i} className="usage-icon">
@@ -114,105 +128,5 @@ function Usage({ stats }: { stats: UsageStats }) {
         </div>
       )}
     </div>
-  );
-}
-
-interface RowProps {
-  name: string;
-  detail: string;
-  tokens: number;
-  share: number;
-  /** The icon. */
-  children: ReactNode;
-}
-
-function Row({ name, detail, tokens, share, children }: RowProps) {
-  return (
-    <div className="usage-row">
-      {children}
-      <div className="usage-text">
-        <span className="truncate">{name}</span>
-        <span className="text-3">{detail}</span>
-      </div>
-      <div className="usage-text is-end">
-        <span>{formatTokens(tokens)}</span>
-        <span className="text-3">{formatShare(share)}</span>
-      </div>
-    </div>
-  );
-}
-
-interface Part {
-  name: string;
-  tokens: number;
-  share: number;
-  color: string;
-  /** None for the part the other models share. */
-  provider?: Provider;
-}
-
-/** The chart. The rows below say the same in text, so it is hidden from screen readers. */
-function HalfRing({ parts }: { parts: Part[] }) {
-  const id = useId();
-  const [hover, setHover] = useState<{ index: number; x: number; y: number } | null>(null);
-  const paths = halfRing(parts.map((p) => p.share));
-  const hovered = hover && parts[hover.index];
-  const follow = (index: number) => (e: PointerEvent) => setHover({ index, x: e.clientX, y: e.clientY });
-
-  return (
-    <>
-      <svg viewBox={`0 0 ${CHART.width} ${CHART.height}`} aria-hidden>
-        {parts.map(({ color, provider }, i) => (
-          <g key={i} style={partStyle(color)} onPointerMove={follow(i)} onPointerLeave={() => setHover(null)}>
-            {provider === "grok" && <path className="usage-arc-edge" d={paths[i]} strokeWidth={CORNER * 2 + 2} />}
-            <linearGradient id={`${id}${i}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" className="usage-arc-top" />
-              <stop offset="1" className="usage-arc-bottom" />
-            </linearGradient>
-            <path
-              className="usage-arc"
-              d={paths[i]}
-              fill={`url(#${id}${i})`}
-              stroke={`url(#${id}${i})`}
-              strokeWidth={CORNER * 2}
-            />
-            {/* Reaches halfway into the gaps, so the tooltip does not blink between two parts. */}
-            <path className="usage-arc-hit" d={paths[i]} strokeWidth={CORNER * 2 + GAP} />
-          </g>
-        ))}
-      </svg>
-      {hover && hovered && <PartTooltip part={hovered} x={hover.x} y={hover.y} />}
-    </>
-  );
-}
-
-/** Space between the pointer and its tooltip, and between the tooltip and the window's edges. */
-const TIP_OFFSET = 12;
-const TIP_MARGIN = 8;
-
-/** Follows the pointer: centered above it, below it when there is no room. */
-function PartTooltip({ part, x, y }: { part: Part; x: number; y: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const { name, tokens, provider, color } = part;
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const { offsetWidth: w, offsetHeight: h } = el;
-    const above = y - h - TIP_OFFSET;
-    const left = Math.max(TIP_MARGIN, Math.min(x - w / 2, window.innerWidth - w - TIP_MARGIN));
-    el.style.left = `${left}px`;
-    el.style.top = `${above < TIP_MARGIN ? y + TIP_OFFSET * 2 : above}px`;
-  }, [x, y, name, tokens]);
-
-  return createPortal(
-    <div ref={ref} className="tooltip usage-tip" data-provider={provider} aria-hidden>
-      <span className="usage-icon" style={partStyle(provider ? providerColor(provider) : color)}>
-        {provider ? <ProviderIcon provider={provider} size={12} /> : <Zap size={11} fill="currentColor" />}
-      </span>
-      <span>{name}</span>
-      <strong>{formatTokens(tokens)}</strong>
-    </div>,
-    document.body,
   );
 }

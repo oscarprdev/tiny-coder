@@ -6,7 +6,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{ClaudeStatus, GrokStatus, LinkInfo, ModelInfo, UsageStats};
+use crate::models::{ClaudeStatus, GrokStatus, LinkInfo, ModelInfo, PlanUsage, UsageStats};
 use crate::services::claude::ClaudeCli;
 use crate::services::claude_models::ModelCatalog;
 use crate::services::grok::{self, GrokAuth, GrokCli, LoginOutcome};
@@ -45,6 +45,18 @@ fn all_models(catalog: &ModelCatalog) -> Vec<ModelInfo> {
 #[tauri::command]
 pub async fn get_usage(usage: State<'_, Arc<UsageStore>>) -> AppResult<UsageStats> {
     Ok(usage.get())
+}
+
+/// The subscription's limits as Claude Code reports them; `None` when it can't say.
+#[tauri::command]
+pub async fn get_plan_usage(
+    cli: State<'_, Arc<ClaudeCli>>,
+    catalog: State<'_, Arc<ModelCatalog>>,
+) -> AppResult<Option<PlanUsage>> {
+    let (cli, catalog) = (cli.inner().clone(), catalog.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || cli.plan_usage(catalog.dir()))
+        .await
+        .map_err(AppError::internal)
 }
 
 /// Checks the local Claude Code install and its sign-in. Spawns the CLI, so it runs off the runtime.
