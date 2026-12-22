@@ -2,11 +2,12 @@
 //! All commands run inside the project root and use `--relative` paths, so a
 //! project that is a subfolder of a bigger repository only sees its own files.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -420,29 +421,27 @@ fn base_ref(root: &Path) -> AppResult<String> {
     Ok(if default.local { default.name } else { remote })
 }
 
-/// Only one refresh at a time: a worktree created while `prepare_worktree` still fetches waits
-/// for that fetch instead of starting its own.
-static REFRESHING: Mutex<()> = Mutex::new(());
+/// When each repository's default branch was last fetched here. Held while fetching: a worktree
+/// created while `prepare_worktree` still fetches waits for that fetch, not for its own.
+static FETCHED: LazyLock<Mutex<HashMap<(PathBuf, String), Instant>>> =
+    LazyLock::new(Mutex::default);
 
 /// Fetches origin's default branch, unless it was just fetched. False when it could not.
 fn refresh_default(root: &Path, default: &str) -> bool {
-    // Nothing is guarded but the order, so a poisoned lock is still usable.
-    let _one_at_a_time = REFRESHING.lock().unwrap_or_else(|e| e.into_inner());
-    fetched_recently(root, default) || fetch_branch(root, default)
-}
-
-/// Whether the last fetch, whoever ran it, brought this branch less than `FETCH_FRESH` ago.
-fn fetched_recently(root: &Path, branch: &str) -> bool {
-    let Ok(path) = git(root, &["rev-parse", "--git-path", "FETCH_HEAD"]) else {
-        return false;
-    };
-    let path = root.join(path.trim());
-    let fresh = fs::metadata(&path)
-        .and_then(|m| m.modified())
-        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < FETCH_FRESH));
-    fresh
-        && fs::read_to_string(&path)
-            .is_ok_and(|heads| heads.contains(&format!("branch '{branch}' of ")))
+    // Times have no invariant a panic could break, so a poisoned lock is still usable.
+    let mut fetched = FETCHED.lock().unwrap_or_else(|e| e.into_inner());
+    let key = (root.to_path_buf(), default.to_string());
+    if fetched
+        .get(&key)
+        .is_some_and(|at| at.elapsed() < FETCH_FRESH)
+    {
+        return true;
+    }
+    let done = fetch_branch(root, default);
+    if done {
+        fetched.insert(key, Instant::now());
+    }
+    done
 }
 
 /// Refreshes what a new worktree starts from ahead of time, while the user types its name.
