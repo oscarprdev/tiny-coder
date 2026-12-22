@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type PullTab = "description" | "messages" | "pipeline";
+export type PullTab = "description" | "messages" | "commits" | "pipeline";
 
 interface OpenPull {
   /** The project or worktree folder of the pull request's repository. */

@@ -1,178 +1,169 @@
-import { useState, type KeyboardEvent } from "react";
-import { ArrowRight, CircleAlert, CircleCheck, CircleSlash, Clock, GitBranch, MessageSquare, Pencil } from "lucide-react";
-import { gitEditPullRequest, gitSetPullRequestField } from "../../lib/commands";
+import { useState } from "react";
+import { MessageSquare, Pencil } from "lucide-react";
+import { gitSetPullRequestField } from "../../lib/commands";
 import { plainMarkdown } from "../../lib/githubMarkdown";
-import { timeAgo } from "../../lib/links";
-import type { PullEdit, PullField as FieldName, PullRequestDetails, ReviewState } from "../../lib/types";
+import type {
+  AuthorRole,
+  ChecksState,
+  MessageCount,
+  PullAction,
+  PullField as FieldName,
+  PullRequestDetails,
+  PullRequestOptions,
+  ReviewState,
+} from "../../lib/types";
+import type { Remote } from "../../lib/useRemote";
 import { useProfile } from "../../store/profile";
+import type { PullTab } from "../../store/pullDialog";
 import { hasDraft, useDraft } from "../../store/pullDrafts";
-import { reportError, useToasts } from "../../store/toasts";
+import { reportError } from "../../store/toasts";
 import { placeLabel } from "../../store/workspace";
 import { Markdown } from "../chat/Markdown";
-import { plural } from "../git/GitActionDialog";
 import { MarkdownEditor } from "../git/MarkdownEditor";
-import { BasePicker, LabelChip, peopleOptions, Person, PullField, usePullOptions } from "./PullFields";
+import { IconButton } from "../ui/IconButton";
+import { Loading, Skeleton, SkeletonText } from "../ui/Skeleton";
+import { StatusMark, type Status } from "../ui/StatusMark";
+import { MergeBox, MergeBoxSkeleton } from "./MergeBox";
+import { LabelChip, peopleOptions, Person, PullField } from "./PullFields";
+import { usePullEdit } from "./usePullEdit";
 
-const REVIEW: Record<ReviewState, { label: string; icon: typeof Clock }> = {
-  requested: { label: "Waiting for review", icon: Clock },
-  approved: { label: "Approved", icon: CircleCheck },
-  changesRequested: { label: "Requested changes", icon: CircleAlert },
-  commented: { label: "Commented", icon: MessageSquare },
-  dismissed: { label: "Review dismissed", icon: CircleSlash },
+/** What an author is to the repository, as a badge says it. */
+export const ROLE: Record<AuthorRole, string> = {
+  owner: "Owner",
+  member: "Member",
+  collaborator: "Collaborator",
+  contributor: "Contributor",
 };
 
-function ReviewMark({ state }: { state: ReviewState }) {
-  const { label, icon: Icon } = REVIEW[state];
-  return (
-    <span className={`review-mark is-${state}`} role="img" aria-label={label} title={label}>
-      <Icon size={13} />
-    </span>
-  );
-}
+const REVIEW: Record<ReviewState, Status> = {
+  requested: { tone: "wait", label: "Waiting for review" },
+  approved: { tone: "good", label: "Approved" },
+  changesRequested: { tone: "bad", label: "Requested changes" },
+  commented: { tone: "none", label: "Commented", icon: MessageSquare },
+  dismissed: { tone: "none", label: "Review dismissed" },
+};
 
 interface DescriptionTabProps {
   rootId: string;
   pull: PullRequestDetails;
+  options: Remote<PullRequestOptions>;
+  checks: ChecksState | null;
+  messages: MessageCount | null;
+  busy: PullAction | null;
+  act: (action: PullAction | "merge") => void;
   /** Reads the pull request again, here and in the overview. */
   reload: () => Promise<void>;
+  onTab: (tab: PullTab) => void;
 }
 
-/** What a pull request says and who is on it, and the form to change its title, text and base. */
-export function DescriptionTab({ rootId, pull, reload }: DescriptionTabProps) {
-  const key = `edit:${rootId}:${pull.number}`;
-  // A form closed halfway opens again where it was left.
-  const [editing, setEditing] = useState(() => hasDraft(`${key}:title`, `${key}:body`, `${key}:base`));
-  const options = usePullOptions(rootId);
-  const optionsError = options.error?.message ?? null;
-
+/** Whether a pull request can be merged, what it says and who is on it. */
+export function DescriptionTab({ rootId, pull, options, checks, messages, busy, act, reload, onTab }: DescriptionTabProps) {
   return (
     <div className="pull-description">
-      <div className="pull-main">
-        {editing && pull.canEdit ? (
-          <EditForm
-            rootId={rootId}
-            pull={pull}
-            draftKey={key}
-            branches={options.data?.branches ?? null}
-            branchesError={optionsError}
-            reload={reload}
-            onDone={() => setEditing(false)}
-          />
-        ) : (
-          <>
-            <div className="pull-byline text-2">
-              <span className="truncate">
-                {pull.author} opened it{" "}
-                <time dateTime={pull.createdAt} title={new Date(pull.createdAt).toLocaleString()}>
-                  {timeAgo(pull.createdAt)}
-                </time>
-              </span>
-              {pull.canEdit && (
-                <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>
-                  <Pencil size={12} />
-                  Edit
-                </button>
-              )}
-            </div>
-            <div className="pull-text">
-              {pull.body.trim() ? <Markdown text={plainMarkdown(pull.body)} /> : <span className="text-3">No description</span>}
-            </div>
-          </>
-        )}
+      <div className="pull-main fade-list">
+        <MergeBox pull={pull} checks={checks} messages={messages} busy={busy} act={act} onTab={onTab} />
+        <Body rootId={rootId} pull={pull} reload={reload} />
       </div>
       <Side rootId={rootId} pull={pull} options={options} reload={reload} />
     </div>
   );
 }
 
-interface EditFormProps {
+interface BodyProps {
   rootId: string;
   pull: PullRequestDetails;
-  draftKey: string;
-  branches: string[] | null;
-  branchesError: string | null;
   reload: () => Promise<void>;
-  onDone: () => void;
 }
 
-function EditForm({ rootId, pull, draftKey, branches, branchesError, reload, onDone }: EditFormProps) {
-  const [title, setTitle] = useDraft(`${draftKey}:title`, pull.title);
-  const [body, setBody] = useDraft(`${draftKey}:body`, pull.body);
-  const [base, setBase] = useDraft(`${draftKey}:base`, pull.base);
-  const [busy, setBusy] = useState(false);
-  const isOpen = pull.state === "open" || pull.state === "draft";
+/** The description, and the form to change it in the same place. */
+function Body({ rootId, pull, reload }: BodyProps) {
+  const draftKey = `edit:${rootId}:${pull.number}:body`;
+  const [body, setBody] = useDraft(draftKey, pull.body);
+  // A form closed halfway opens again where it was left.
+  const [editing, setEditing] = useState(() => hasDraft(draftKey));
+  const { busy, save } = usePullEdit(rootId, pull.number, reload);
+  const isEditing = editing && pull.canEdit;
 
   const finish = () => {
-    setTitle(null);
     setBody(null);
-    setBase(null);
-    onDone();
+    setEditing(false);
   };
-
-  const save = async () => {
-    if (busy || !title.trim()) return;
-    // Only what changed: the rest may have been edited on GitHub meanwhile.
-    const edit: PullEdit = {};
-    if (title.trim() !== pull.title) edit.title = title.trim();
-    if (body !== pull.body) edit.body = body;
-    if (base !== pull.base) edit.base = base;
-    if (Object.keys(edit).length === 0) return finish();
-    setBusy(true);
-    const where = placeLabel(rootId, `#${pull.number}`);
-    try {
-      await gitEditPullRequest(rootId, pull.number, edit);
-      useToasts.getState().show("Updated pull request", where);
-      await reload();
-      finish();
-    } catch (e) {
-      reportError(e, `Update failed · ${where}`);
-    }
-    setBusy(false);
-  };
-
-  const onEnter = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && !e.nativeEvent.isComposing) void save();
+  const submit = async () => {
+    if (busy) return;
+    if (body === pull.body || (await save({ body }))) finish();
   };
 
   return (
-    <div className="pull-form">
-      <label className="field">
-        Title
-        <input autoFocus type="text" value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} onKeyDown={onEnter} />
-      </label>
-      {/* Not a label: a click on it would press the first toolbar button. */}
-      <div className="field">
-        Description
-        <MarkdownEditor
-          label="Description"
-          value={body}
-          rows={14}
-          placeholder="What changed and why"
-          disabled={busy}
-          onChange={setBody}
-          onKeyDown={(e) => e.metaKey && onEnter(e)}
-        />
-      </div>
-      {isOpen && (
-        <div className="pull-form-base text-2">
-          Merges into
-          <BasePicker value={base} branches={branches} error={branchesError} disabled={busy} onPick={setBase} />
+    <section className="pull-section" aria-label="Description">
+      <header className="pull-field-head">
+        <span>Description</span>
+        {pull.canEdit && !isEditing && (
+          <IconButton label="Edit description" size="sm" onClick={() => setEditing(true)}>
+            <Pencil size={13} />
+          </IconButton>
+        )}
+      </header>
+      {isEditing ? (
+        <div className="pull-card-form">
+          <MarkdownEditor
+            label="Description"
+            value={body}
+            rows={12}
+            placeholder="What changed and why"
+            disabled={busy}
+            autoFocus
+            onChange={setBody}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && e.metaKey && !e.nativeEvent.isComposing) void submit();
+            }}
+          />
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={finish}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void submit()}>
+              {busy ? "Saving…" : "Save"}
+              <kbd>⌘↩</kbd>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="pull-text">
+          {pull.body.trim() ? <Markdown text={plainMarkdown(pull.body)} /> : <i className="text-3">No description</i>}
         </div>
       )}
-      <div className="dialog-actions">
-        <button type="button" className="btn" disabled={busy} onClick={finish}>
-          Cancel
-        </button>
-        <button type="button" className="btn btn-primary" disabled={busy || !title.trim()} onClick={() => void save()}>
-          {busy ? "Saving…" : "Save"}
-        </button>
+    </section>
+  );
+}
+
+/** The tab's boxes while the pull request is read. */
+export function DescriptionSkeleton() {
+  return (
+    <div className="pull-description">
+      <div className="pull-main fade-list">
+        <MergeBoxSkeleton />
+        <Loading label="Loading description" className="pull-section">
+          <div className="pull-field-head">Description</div>
+          <SkeletonText widths={["92%", "97%", "84%", "46%"]} />
+        </Loading>
       </div>
+      <Loading label="Loading details" className="pull-side fade-list">
+        {["Reviewers", "Assignees", "Labels"].map((label) => (
+          <div key={label} className="pull-field">
+            <div className="pull-field-head">{label}</div>
+            <div className="person">
+              <Skeleton width={22} height={22} round />
+              <Skeleton width={96} />
+            </div>
+          </div>
+        ))}
+      </Loading>
     </div>
   );
 }
 
-interface SideProps extends DescriptionTabProps {
-  options: ReturnType<typeof usePullOptions>;
+interface SideProps extends BodyProps {
+  options: Remote<PullRequestOptions>;
 }
 
 /** Who and what is on the pull request. Each pick is sent at once and shows before GitHub confirms it. */
@@ -221,7 +212,7 @@ function Side({ rootId, pull, options, reload }: SideProps) {
   const remove = (field: FieldName, name: string) => (pull.canEdit ? () => void set(field, name, false) : undefined);
 
   return (
-    <aside className="pull-side" aria-label="Details">
+    <aside className="pull-side fade-list" aria-label="Details">
       <PullField
         label="Reviewers"
         placeholder="Find a reviewer"
@@ -231,16 +222,17 @@ function Side({ rootId, pull, options, reload }: SideProps) {
         allowOther
         readOnly={!pull.canEdit}
         onToggle={(name, on) => void set("reviewer", name, on)}
+        empty="No reviewers"
       >
         {[
           ...reviewed.map((r) => (
-            <Person key={`${r.team}:${r.name}`} name={r.name}>
-              <ReviewMark state={r.state} />
+            <Person key={`${r.team}:${r.name}`} name={r.name} team={r.team}>
+              <StatusMark {...REVIEW[r.state]} size={15} />
             </Person>
           )),
           ...asked.map((name) => (
             <Person key={name} name={name} onRemove={remove("reviewer", name)}>
-              <ReviewMark state="requested" />
+              <StatusMark {...REVIEW.requested} size={15} />
             </Person>
           )),
         ]}
@@ -254,6 +246,18 @@ function Side({ rootId, pull, options, reload }: SideProps) {
         allowOther
         readOnly={!pull.canEdit}
         onToggle={(name, on) => void set("assignee", name, on)}
+        empty={
+          me && pull.canEdit ? (
+            <>
+              No one ·{" "}
+              <button type="button" className="text-btn" onClick={() => void set("assignee", me, true)}>
+                Assign yourself
+              </button>
+            </>
+          ) : (
+            "No one"
+          )
+        }
       >
         {assignees.map((name) => (
           <Person key={name} name={name} onRemove={remove("assignee", name)} />
@@ -267,27 +271,12 @@ function Side({ rootId, pull, options, reload }: SideProps) {
         selected={labels}
         readOnly={!pull.canEdit}
         onToggle={(name, on) => void set("label", name, on)}
+        empty="No labels"
       >
         {labels.map((name) => (
           <LabelChip key={name} name={name} color={colorOf(name)} onRemove={remove("label", name)} />
         ))}
       </PullField>
-      <section className="pull-field" aria-label="Changes">
-        <header className="pull-field-head">Changes</header>
-        <div className="pull-branches" title={`${pull.head} into ${pull.base}`}>
-          <GitBranch size={13} />
-          <span className="truncate">{pull.head}</span>
-          <ArrowRight size={12} />
-          <span className="truncate">{pull.base}</span>
-        </div>
-        <div className="text-2">
-          {plural(pull.commits, "commit")} · {plural(pull.files, "file")}
-        </div>
-        <span className="stat">
-          <span className="add">+{pull.additions}</span>
-          <span className="del">−{pull.deletions}</span>
-        </span>
-      </section>
     </aside>
   );
 }

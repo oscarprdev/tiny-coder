@@ -1,53 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  CircleCheck,
-  CircleDashed,
-  CircleMinus,
-  CirclePlay,
-  CircleSlash,
-  CircleX,
-  ExternalLink,
-  RotateCw,
-} from "lucide-react";
+import { Ellipsis, ExternalLink, Play, RotateCw, X } from "lucide-react";
 import { gitPipeline, gitRerun, openLink } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
+import { plainMarkdown } from "../../lib/githubMarkdown";
 import { formatDuration } from "../../lib/turns";
 import type { JobStatus, Pipeline, PipelineGroup, PipelineJob, RerunTarget } from "../../lib/types";
 import { reportError, useToasts } from "../../store/toasts";
 import { placeLabel } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
-import { Spinner } from "../ui/Spinner";
+import { Loading, Skeleton } from "../ui/Skeleton";
+import { StatusMark, type Status } from "../ui/StatusMark";
+import { Markdown } from "./Markdown";
 
 /** GitHub takes a moment to show a rerun. */
 const RERUN_RELOAD_MS = 3000;
 
-const STATUS_LABEL: Record<JobStatus, string> = {
-  queued: "Queued",
-  running: "Running",
-  passed: "Passed",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  skipped: "Skipped",
-  manual: "Action required",
+const STATUS: Record<JobStatus, Status> = {
+  queued: { tone: "none", label: "Queued", icon: Ellipsis },
+  running: { tone: "wait", label: "Running", running: true },
+  passed: { tone: "good", label: "Passed" },
+  failed: { tone: "bad", label: "Failed" },
+  cancelled: { tone: "none", label: "Cancelled", icon: X },
+  skipped: { tone: "none", label: "Skipped" },
+  manual: { tone: "wait", label: "Action required", icon: Play },
 };
-
-const STATUS_ICON = {
-  queued: CircleDashed,
-  passed: CircleCheck,
-  failed: CircleX,
-  cancelled: CircleSlash,
-  skipped: CircleMinus,
-  manual: CirclePlay,
-} as const;
-
-function StatusIcon({ status }: { status: JobStatus }) {
-  const Icon = status === "running" ? null : STATUS_ICON[status];
-  return (
-    <span className={`job-status is-${status}`} role="img" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]}>
-      {Icon ? <Icon size={15} /> : <Spinner size={14} />}
-    </span>
-  );
-}
 
 function openLabel(url: string): string {
   try {
@@ -202,11 +178,11 @@ export function PipelineTab({ rootId, number, refreshSeq, onReloaded }: Pipeline
         ) : (
           <div className="pipeline-graph">
             {group.stages.map((stage, i) => (
-              <div key={i} className="pipeline-column">
+              <div key={i} className="pipeline-column fade-list">
                 {stage.map((j) => {
                   const rerunId = j.rerunId;
                   return (
-                    <div key={j.id} className={`pipeline-job is-${j.status}${j === job ? " is-selected" : ""}`}>
+                    <div key={j.id} className={`pipeline-job status-chip is-${STATUS[j.status].tone}${j === job ? " is-selected" : ""}`}>
                       <button
                         type="button"
                         className="pipeline-job-main"
@@ -214,7 +190,7 @@ export function PipelineTab({ rootId, number, refreshSeq, onReloaded }: Pipeline
                         title={j.name}
                         onClick={() => setSelected({ group: group.id, id: j.id, name: j.name })}
                       >
-                        <StatusIcon status={j.status} />
+                        <StatusMark {...STATUS[j.status]} />
                         <span className="truncate">{j.name}</span>
                       </button>
                       {rerunId != null && (
@@ -249,16 +225,44 @@ export function PipelineTab({ rootId, number, refreshSeq, onReloaded }: Pipeline
           </button>
         </div>
       )}
-      {!pipeline && !error && (
-        <div className="pull-note">
-          <Spinner size={18} />
-        </div>
-      )}
+      {!pipeline && !error && <PipelineSkeleton />}
       {pipeline && pipeline.groups.length === 0 && <div className="pull-note text-3">No checks yet</div>}
-      {pipeline && pipeline.groups.length > 0 && <div className="pipeline-body">{pipeline.groups.map(renderGroup)}</div>}
+      {pipeline && pipeline.groups.length > 0 && <div className="pipeline-body fade-list">{pipeline.groups.map(renderGroup)}</div>}
 
-      {job && <JobDetails job={job} />}
+      {job && <JobDetails key={job.id} job={job} />}
     </>
+  );
+}
+
+/** A workflow of two stages and a lone check, in the boxes the real ones come in. */
+function PipelineSkeleton() {
+  return (
+    <Loading label="Loading checks" className="pipeline-body fade-list">
+      {[
+        { name: 96, stages: [[112, 84], [128]] },
+        { name: 64, stages: [[120]] },
+      ].map(({ name, stages }) => (
+        <div key={name} className="pipeline-group">
+          <div className="pipeline-group-head">
+            <Skeleton width={name} />
+          </div>
+          <div className="pipeline-graph">
+            {stages.map((stage) => (
+              <div key={stage[0]} className="pipeline-column fade-list">
+                {stage.map((width) => (
+                  <div key={width} className="pipeline-job status-chip is-none">
+                    <div className="pipeline-job-main">
+                      <Skeleton width={16} height={16} round />
+                      <Skeleton width={width} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </Loading>
   );
 }
 
@@ -268,31 +272,35 @@ function JobDetails({ job }: { job: PipelineJob }) {
   return (
     <section className="pipeline-details" aria-label="Job details">
       <header className="pipeline-group-head">
-        <StatusIcon status={job.status} />
+        <StatusMark {...STATUS[job.status]} />
         <span className="truncate">{job.name}</span>
         <span className="text-3">
-          {STATUS_LABEL[job.status]}
+          {STATUS[job.status].label}
           {duration != null && job.status !== "queued" && job.status !== "skipped" ? ` · ${formatDuration(duration)}` : ""}
         </span>
         <div className="flex-1" />
         {url && (
-          <button type="button" className="btn btn-sm" onClick={() => open(url)}>
-            <ExternalLink size={13} />
+          <button type="button" className="md-link out-link" onClick={() => open(url)}>
             {openLabel(url)}
+            <ExternalLink size={12} />
           </button>
         )}
       </header>
       {job.steps.length > 0 && (
-        <ol className="pipeline-steps">
+        <ol className="pipeline-steps fade-list">
           {job.steps.map((step, i) => (
             <li key={i} className={`is-${step.status}`}>
-              <StatusIcon status={step.status} />
+              <StatusMark {...STATUS[step.status]} size={14} />
               <span className="truncate">{step.name}</span>
             </li>
           ))}
         </ol>
       )}
-      {job.summary && <p className="pipeline-summary">{job.summary}</p>}
+      {job.summary && (
+        <div className="pipeline-summary pull-text">
+          <Markdown text={plainMarkdown(job.summary)} />
+        </div>
+      )}
     </section>
   );
 }

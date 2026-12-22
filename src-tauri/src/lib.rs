@@ -124,6 +124,8 @@ pub fn run() {
             commands::git::git_branch_changes,
             commands::git::git_create_pull_request,
             commands::git::git_pull_request_details,
+            commands::git::git_pull_request_commits,
+            commands::git::git_commit_diff,
             commands::git::git_pull_request_options,
             commands::git::git_edit_pull_request,
             commands::git::git_set_pull_request_field,

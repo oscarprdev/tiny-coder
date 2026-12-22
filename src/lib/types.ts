@@ -356,6 +356,8 @@ export interface DiffHunk {
   oldLines: number;
   newStart: number;
   newLines: number;
+  /** What git says the lines are in, such as a function's first line. Often empty. */
+  section: string;
   lines: DiffLine[];
 }
 
@@ -408,6 +410,8 @@ export interface PullRequestDetails extends PullRequest {
   /** Markdown, empty without a description. */
   body: string;
   author: string;
+  authorAvatar: string | null;
+  authorRole: AuthorRole | null;
   /** ISO 8601. */
   createdAt: string;
   head: string;
@@ -422,6 +426,22 @@ export interface PullRequestDetails extends PullRequest {
   /** Signed in, so changes can be asked for. GitHub still decides. */
   canEdit: boolean;
 }
+
+/** A commit of a pull request. */
+export interface PullCommit {
+  sha: string;
+  /** The first line of its message. */
+  title: string;
+  author: string;
+  /** Null when its author has no GitHub account. */
+  avatar: string | null;
+  /** ISO 8601. */
+  committedAt: string;
+  url: string;
+}
+
+/** What someone is to the repository they write on; null for everyone else. */
+export type AuthorRole = "owner" | "member" | "collaborator" | "contributor";
 
 /** `requested` was asked and has not answered yet. */
 export type ReviewState = "requested" | "approved" | "changesRequested" | "commented" | "dismissed";
@@ -499,6 +519,8 @@ export interface CommentedCode {
 export interface PullMessage {
   id: string;
   author: string;
+  avatar: string | null;
+  role: AuthorRole | null;
   bot: boolean;
   /** Written by who opened the pull request. */
   byAuthor: boolean;
@@ -578,7 +600,7 @@ export interface PipelineJob {
   startedAt: string | null;
   completedAt: string | null;
   steps: PipelineStep[];
-  /** What a third-party check says about itself. */
+  /** What a third-party check says about itself, in markdown. */
   summary: string | null;
   /** Set when this job can run again. */
   rerunId: number | null;

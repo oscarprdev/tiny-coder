@@ -39,6 +39,18 @@
   --focus-ring: color-mix(in srgb, var(--text) 38%, transparent);
   --chart-other: var(--text-3);
 }
+/* On a light background the same mix looks washed out.
+   `:where` keeps it as weak as the palettes below, so one can give its own. */
+[data-palette][data-theme="light"]:where(:not([data-palette="default"])) {
+  --add-bg: color-mix(in srgb, var(--green) 22%, transparent);
+  --add-num: color-mix(in srgb, var(--green) 20%, transparent);
+  --add-word: color-mix(in srgb, var(--green) 32%, transparent);
+  --del-bg: color-mix(in srgb, var(--red) 18%, transparent);
+  --del-num: color-mix(in srgb, var(--red) 18%, transparent);
+  --del-word: color-mix(in srgb, var(--red) 28%, transparent);
+  --add-ln: color-mix(in srgb, var(--green) 30%, var(--text));
+  --del-ln: color-mix(in srgb, var(--red) 50%, var(--text));
+}
 
 /* One Dark Pro and Atom's One Light. */
 [data-palette="one"][data-theme="dark"] {

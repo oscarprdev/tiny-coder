@@ -3,8 +3,8 @@ use tauri::State;
 use super::blocking;
 use crate::error::AppResult;
 use crate::models::{
-    BranchChanges, Conversation, GitOverview, GitSnapshot, MergeMethod, NewPullRequest, Pipeline,
-    PullAction, PullEdit, PullField, PullRequest, PullRequestDetails, PullRequestOptions,
+    BranchChanges, Conversation, FileDiff, GitOverview, GitSnapshot, MergeMethod, NewPullRequest,
+    Pipeline, PullAction, PullCommit, PullEdit, PullField, PullRequest, PullRequestDetails, PullRequestOptions,
     PullRequestPlan, RerunTarget,
 };
 use crate::services::git;
@@ -172,6 +172,31 @@ pub async fn git_pull_request_details(
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
     blocking(move || provider.details(&root, number)).await
+}
+
+/// The commits of a pull request, oldest first.
+#[tauri::command]
+pub async fn git_pull_request_commits(
+    project_id: String,
+    number: u64,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<Vec<PullCommit>> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.commits(&root, number)).await
+}
+
+/// What one commit of a pull request changed, fetched first when it isn't on this machine.
+#[tauri::command]
+pub async fn git_commit_diff(
+    project_id: String,
+    number: u64,
+    sha: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<Vec<FileDiff>> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::pull_commit_diff(&root, number, &sha)).await
 }
 
 /// The people, labels and branches a pull request's fields can be set to.

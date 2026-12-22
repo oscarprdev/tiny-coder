@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, ExternalLink, MessageSquarePlus, Reply, TextQuote, Undo2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronRight, CircleCheck, Ellipsis, ExternalLink, FileSymlink, MessageSquarePlus, Reply, TextQuote, Undo2 } from "lucide-react";
 import { gitComment, gitResolveThread, openLink } from "../../lib/commands";
 import { plainMarkdown } from "../../lib/githubMarkdown";
 import { timeAgo } from "../../lib/links";
 import { addComment, commentSelection, type ReferenceTarget } from "../../lib/references";
 import type { CommentedCode, Conversation, ConversationItem, PullMessage, ReviewState } from "../../lib/types";
 import type { Remote } from "../../lib/useRemote";
-import { initials } from "../../store/profile";
 import { usePullDialog } from "../../store/pullDialog";
 import { hasDraft, useDraft } from "../../store/pullDrafts";
 import { reportError, useToasts } from "../../store/toasts";
@@ -14,17 +13,24 @@ import { useUi } from "../../store/ui";
 import { placeLabel, useWorkspace } from "../../store/workspace";
 import { Markdown } from "../chat/Markdown";
 import { MarkdownEditor } from "../git/MarkdownEditor";
-import { FileTypeIcon } from "../ui/FileTypeIcon";
+import { Avatar } from "../ui/Avatar";
+import { Collapse } from "../ui/Collapse";
 import { IconButton } from "../ui/IconButton";
-import { Spinner } from "../ui/Spinner";
+import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
+import { Loading, Skeleton, SkeletonText } from "../ui/Skeleton";
+import { StatusMark, type Tone } from "../ui/StatusMark";
+import { ROLE } from "./DescriptionTab";
 
 const VERDICT: Record<ReviewState, string> = {
-  requested: "",
+  requested: "commented",
   approved: "approved",
   changesRequested: "requested changes",
   commented: "reviewed",
   dismissed: "had their review dismissed",
 };
+
+/** Only what decides something has a colour. */
+const VERDICT_TONE: Partial<Record<ReviewState, Tone>> = { approved: "good", changesRequested: "bad" };
 
 /** Lines of the diff that show above a comment before "Show more". */
 const LINES_ABOVE = 3;
@@ -74,20 +80,15 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
   }
 
   if (!data) {
+    if (!error) return <MessagesSkeleton />;
     return (
       <div className="pull-note">
-        {error ? (
-          <>
-            <span className="field-error" role="alert">
-              {error.message}
-            </span>
-            <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void conversation.reload()}>
-              Retry
-            </button>
-          </>
-        ) : (
-          <Spinner size={18} />
-        )}
+        <span className="field-error" role="alert">
+          {error.message}
+        </span>
+        <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void conversation.reload()}>
+          Retry
+        </button>
       </div>
     );
   }
@@ -112,7 +113,7 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
   const isMissing = focus !== null && !data.items.some(isFocused);
 
   return (
-    <div className="pull-messages">
+    <div className="pull-messages fade-list">
       {error && (
         <span className="field-error" role="alert">
           {error.message}
@@ -123,9 +124,9 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
         <div className="pull-notice">
           Some messages aren't shown
           {url && (
-            <button type="button" className="btn btn-sm" onClick={() => open(url)}>
-              <ExternalLink size={12} />
+            <button type="button" className="md-link out-link" onClick={() => open(url)}>
               Open on GitHub
+              <ExternalLink size={12} />
             </button>
           )}
         </div>
@@ -151,6 +152,29 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
         onSubmit={(body) => send(body, null)}
       />
     </div>
+  );
+}
+
+/** Two comments, in the boxes the real ones come in. */
+function MessagesSkeleton() {
+  return (
+    <Loading label="Loading messages" className="pull-messages fade-list">
+      {[
+        { name: 84, lines: ["88%", "94%", "52%"] },
+        { name: 112, lines: ["76%", "38%"] },
+      ].map(({ name, lines }) => (
+        <div key={name} className="pull-card pull-message">
+          <div className="pull-message-head">
+            <Skeleton width={22} height={22} round />
+            <Skeleton width={name} />
+            <Skeleton width={48} />
+          </div>
+          <div className="pull-card-body">
+            <SkeletonText widths={lines} />
+          </div>
+        </div>
+      ))}
+    </Loading>
   );
 }
 
@@ -189,11 +213,16 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
   }, [focused]);
 
   const reply = () => {
-    // Only threads take replies. Anything else is answered by a comment that quotes it.
-    const first = item.messages[0];
-    if (!code && first && !hasDraft(draftKey)) setDraft(quote(first.body));
     setAsked(true);
     setReplying(true);
+  };
+
+  /** Only threads take replies. Anything else is answered by a comment that quotes it. */
+  const sendReply = async (body: string) => {
+    const first = item.messages[0];
+    const sent = await send(code || !first ? body : quote(first.body) + body, code ? item.id : null);
+    if (sent) setReplying(false);
+    return sent;
   };
 
   const stopReplying = () => {
@@ -223,70 +252,81 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
     setBusy(false);
   };
 
-  return (
-    <article ref={card} className={`pull-item${focused ? " is-focused" : ""}${resolved ? " is-resolved" : ""}`}>
-      {code && (
-        <CodeHead rootId={rootId} code={code} resolved={resolved} isOpen={isOpen} onToggle={() => setUnfolded(!isOpen)} />
-      )}
-      {isOpen && (
-        <>
-          {code && code.lines.length > 0 && <CodeLines code={code} />}
-          {item.messages.map((message, i) => (
-            <MessageView key={message.id} message={message} verdict={i === 0 ? item.verdict : null} />
-          ))}
-          {replying ? (
-            <CommentForm
-              draftKey={draftKey}
-              label="Reply"
-              placeholder="Write a reply"
-              submitLabel="Reply"
-              autoFocus={asked}
-              onSubmit={async (body) => {
-                const sent = await send(body, code ? item.id : null);
-                if (sent) setReplying(false);
-                return sent;
-              }}
-              onCancel={stopReplying}
-            />
-          ) : (
-            <div className="pull-item-actions">
-              <button type="button" className="btn btn-sm" onClick={reply}>
-                <Reply size={13} />
-                Reply
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                title="Ask the agent about this in a new thread"
-                disabled={busy || !branch}
-                onClick={() => void link("new")}
-              >
-                <MessageSquarePlus size={13} />
-                New thread
-              </button>
-              {threadIsHere && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  title="Ask the agent about this in the open thread"
-                  disabled={busy || !branch}
-                  onClick={() => void link("current")}
-                >
-                  <TextQuote size={13} />
-                  Add to thread
-                </button>
-              )}
-              <div className="flex-1" />
-              {item.canResolve && (
-                <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void resolve()}>
-                  {resolved ? <Undo2 size={13} /> : <Check size={13} />}
-                  {resolved ? "Unresolve" : "Resolve"}
-                </button>
-              )}
-            </div>
+  const more = (
+    <MoreMenu
+      url={item.messages[0]?.url}
+      disabled={busy || !branch}
+      onNewThread={() => void link("new")}
+      onAddToThread={threadIsHere ? () => void link("current") : undefined}
+    />
+  );
+  const resolveButton = item.canResolve && (
+    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void resolve()}>
+      {resolved ? "Unresolve" : "Resolve"}
+    </button>
+  );
+
+  const content = (
+    <>
+      {code && code.lines.length > 0 && <CodeLines code={code} />}
+      {item.messages.map((message, i) => (
+        <MessageView key={message.id} message={message} verdict={i === 0 ? item.verdict : null} isReply={i > 0} inThread={code !== null}>
+          {!code && (
+            <>
+              <IconButton label="Reply" size="sm" disabled={replying} onClick={reply}>
+                <Reply size={14} />
+              </IconButton>
+              {more}
+            </>
           )}
-        </>
+        </MessageView>
+      ))}
+      {replying ? (
+        <div className="pull-item-foot">
+          <CommentForm
+            draftKey={draftKey}
+            label="Reply"
+            placeholder="Write a reply"
+            submitLabel="Reply"
+            autoFocus={asked}
+            note={code ? undefined : `GitHub will show ${last?.author}'s message quoted above it`}
+            onSubmit={sendReply}
+            onCancel={stopReplying}
+          >
+            {resolveButton}
+          </CommentForm>
+        </div>
+      ) : (
+        code && (
+          <div className="pull-item-foot is-closed">
+            <button type="button" className="pull-reply" onClick={reply}>
+              Write a reply
+            </button>
+            {resolveButton}
+          </div>
+        )
       )}
+    </>
+  );
+
+  return (
+    <article ref={card} className={`pull-card pull-item${focused ? " is-focused" : ""}${resolved ? " is-resolved" : ""}`}>
+      {code && (
+        <CodeHead rootId={rootId} code={code} resolved={resolved} isOpen={isOpen} onToggle={() => setUnfolded(!isOpen)}>
+          {item.canResolve && (
+            <IconButton
+              label={resolved ? "Unresolve" : "Resolve"}
+              size="sm"
+              disabled={busy}
+              onClick={() => void resolve()}
+            >
+              {resolved ? <Undo2 size={14} /> : <CircleCheck size={14} />}
+            </IconButton>
+          )}
+          {more}
+        </CodeHead>
+      )}
+      {code ? <Collapse open={isOpen}>{content}</Collapse> : content}
       {!isOpen && last && (
         <button type="button" className="pull-folded truncate text-3" onClick={() => setUnfolded(true)}>
           {last.author}: {plainMarkdown(last.body).split("\n")[0]}
@@ -296,9 +336,49 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
   );
 }
 
+interface MoreMenuProps {
+  /** Where it is on GitHub. */
+  url?: string;
+  /** Turns the agent's items off. */
+  disabled: boolean;
+  onNewThread: () => void;
+  /** Absent when no thread of this folder is open. */
+  onAddToThread?: () => void;
+}
+
+/** What else can be done with a message: hand it to the agent, or see it on GitHub. */
+function MoreMenu({ url, disabled, onNewThread, onAddToThread }: MoreMenuProps) {
+  const menu = useMenuAnchor();
+  const pick = (action: () => void) => () => {
+    menu.close();
+    action();
+  };
+  return (
+    <>
+      <IconButton label="More" size="sm" aria-haspopup="menu" onClick={(e) => menu.openAt(e)}>
+        <Ellipsis size={15} />
+      </IconButton>
+      {menu.anchor && (
+        <Menu anchor={menu.anchor} align="end" onClose={menu.close}>
+          <MenuItem icon={<MessageSquarePlus size={14} />} label="New thread" disabled={disabled} onSelect={pick(onNewThread)} />
+          {onAddToThread && (
+            <MenuItem icon={<TextQuote size={14} />} label="Add to thread" disabled={disabled} onSelect={pick(onAddToThread)} />
+          )}
+          {url && (
+            <>
+              <MenuSeparator />
+              <MenuItem icon={<ExternalLink size={14} />} label="Open on GitHub" onSelect={pick(() => open(url))} />
+            </>
+          )}
+        </Menu>
+      )}
+    </>
+  );
+}
+
 /** The start of a message as a markdown quote, with room to write below it. */
 function quote(body: string): string {
-  const lines = plainMarkdown(body).split("\n");
+  const lines = plainMarkdown(body, true).split("\n");
   const kept = lines.length > QUOTED_LINES ? [...lines.slice(0, QUOTED_LINES), "…"] : lines;
   return `${kept.map((line) => `> ${line}`.trimEnd()).join("\n")}\n\n`;
 }
@@ -309,41 +389,52 @@ interface CodeHeadProps {
   resolved: boolean;
   isOpen: boolean;
   onToggle: () => void;
+  /** The thread's own buttons, after the one that opens the file. */
+  children: ReactNode;
 }
 
-/** The file and lines a thread is about. The name opens the file; the arrow folds the thread. */
-function CodeHead({ rootId, code, resolved, isOpen, onToggle }: CodeHeadProps) {
+function linesLabel({ startLine, endLine }: CommentedCode): string {
+  if (endLine === null) return "";
+  return startLine === null || startLine === endLine ? `Line ${endLine}` : `Lines ${startLine}–${endLine}`;
+}
+
+/** The file and lines a thread is about, which fold the thread. */
+function CodeHead({ rootId, code, resolved, isOpen, onToggle, children }: CodeHeadProps) {
   const closeDialog = usePullDialog((s) => s.close);
   const selectFile = useUi((s) => s.selectFile);
   const openPanel = useUi((s) => s.openPanel);
-  const { path, localPath, startLine, endLine, removed, outdated } = code;
-  const lines = endLine === null ? "" : startLine === null || startLine === endLine ? `:${endLine}` : `:${startLine}-${endLine}`;
-  const label = `${path}${lines}`;
+  const { path, localPath, endLine, removed, outdated } = code;
 
   return (
-    <header className="pull-code-head">
-      <IconButton label={isOpen ? "Hide thread" : "Show thread"} size="sm" aria-expanded={isOpen} onClick={onToggle}>
+    <header className="pull-card-head">
+      <button type="button" className="pull-file" aria-expanded={isOpen} title={path} onClick={onToggle}>
         <ChevronRight size={14} className={`chevron${isOpen ? " is-open" : ""}`} />
-      </IconButton>
-      <button
-        type="button"
-        className="pull-file"
-        title={localPath ? `Open ${label}` : label}
-        disabled={!localPath}
-        onClick={() => {
-          if (!localPath) return;
-          closeDialog();
-          // Old-file and outdated lines are somewhere else by now.
-          selectFile(rootId, localPath, removed || outdated ? undefined : (endLine ?? undefined));
-          openPanel("files");
-        }}
-      >
-        <FileTypeIcon name={path} size={13} />
-        <span className="truncate">{label}</span>
+        <span className="pull-file-name truncate">{path}</span>
+        <span className="pull-file-lines text-2">{linesLabel(code)}</span>
       </button>
-      {removed && <span className="badge">Removed</span>}
-      {outdated && <span className="badge">Outdated</span>}
-      {resolved && <span className="badge">Resolved</span>}
+      {removed && <span className="badge is-outline">Removed</span>}
+      {outdated && <span className="badge is-outline">Outdated</span>}
+      {resolved && (
+        <span className="verdict">
+          <StatusMark tone="good" size={14} />
+          Resolved
+        </span>
+      )}
+      {localPath && (
+        <IconButton
+          label="Open file"
+          size="sm"
+          onClick={() => {
+            closeDialog();
+            // Old-file and outdated lines are somewhere else by now.
+            selectFile(rootId, localPath, removed || outdated ? undefined : (endLine ?? undefined));
+            openPanel("files");
+          }}
+        >
+          <FileSymlink size={14} />
+        </IconButton>
+      )}
+      {children}
     </header>
   );
 }
@@ -378,35 +469,45 @@ function CodeLines({ code }: { code: CommentedCode }) {
   );
 }
 
-function MessageView({ message, verdict }: { message: PullMessage; verdict: ReviewState | null }) {
-  const { author, bot, byAuthor, createdAt, edited, body, url } = message;
+interface MessageViewProps {
+  message: PullMessage;
+  verdict: ReviewState | null;
+  /** Not the first of its thread. */
+  isReply: boolean;
+  /** One of a thread, whose head has the buttons for all of it. */
+  inThread: boolean;
+  /** Buttons at the end of its head. */
+  children?: ReactNode;
+}
+
+function MessageView({ message, verdict, isReply, inThread, children }: MessageViewProps) {
+  const { author, avatar, role, bot, byAuthor, createdAt, edited, body, url } = message;
+  const tone = verdict && VERDICT_TONE[verdict];
+  const about = [edited && "Edited", role && ROLE[role], byAuthor && "Author"].filter(Boolean).join(" · ");
   return (
     <div className="pull-message">
-      <span className="avatar" aria-hidden>
-        {initials(author)}
-      </span>
-      <div className="pull-message-main">
-        <header className="pull-message-head">
-          <b className="truncate">{author}</b>
-          {byAuthor && <span className="badge">Author</span>}
-          {bot && <span className="badge">Bot</span>}
-          {verdict && VERDICT[verdict] && <span className={`verdict is-${verdict}`}>{VERDICT[verdict]}</span>}
-          <span className="text-3">
-            <time dateTime={createdAt} title={new Date(createdAt).toLocaleString()}>
-              {timeAgo(createdAt)}
-            </time>
-            {edited && " · edited"}
-          </span>
-          <div className="flex-1" />
-          {url && (
-            <IconButton label="Open on GitHub" size="sm" className="pull-message-link" onClick={() => open(url)}>
-              <ExternalLink size={12} />
-            </IconButton>
-          )}
-        </header>
-        <div className="pull-text">
-          <Markdown text={plainMarkdown(body)} />
-        </div>
+      <header className="pull-message-head">
+        <Avatar name={author} url={avatar} />
+        <b className="truncate">{author}</b>
+        {bot && <span className="badge is-outline">Bot</span>}
+        <span className={tone ? "verdict" : "text-2"}>
+          {tone && <StatusMark tone={tone} size={14} />}
+          {verdict ? VERDICT[verdict] : isReply ? "replied" : "commented"}
+        </span>
+        <time className="text-3" dateTime={createdAt} title={new Date(createdAt).toLocaleString()}>
+          {timeAgo(createdAt)}
+        </time>
+        <div className="flex-1" />
+        {about && <span className="text-3">{about}</span>}
+        {inThread && url && (
+          <IconButton label="Open on GitHub" size="sm" onClick={() => open(url)}>
+            <ExternalLink size={13} />
+          </IconButton>
+        )}
+        {children}
+      </header>
+      <div className="pull-card-body pull-text">
+        <Markdown text={plainMarkdown(body)} />
       </div>
     </div>
   );
@@ -419,12 +520,16 @@ interface CommentFormProps {
   placeholder: string;
   submitLabel: string;
   autoFocus?: boolean;
+  /** What to know before sending it. */
+  note?: string;
   /** True once it was sent, which empties the field. */
   onSubmit: (body: string) => Promise<boolean>;
   onCancel?: () => void;
+  /** More buttons, before the one that sends. */
+  children?: ReactNode;
 }
 
-function CommentForm({ draftKey, label, placeholder, submitLabel, autoFocus, onSubmit, onCancel }: CommentFormProps) {
+function CommentForm({ draftKey, label, placeholder, submitLabel, autoFocus, note, onSubmit, onCancel, children }: CommentFormProps) {
   const [text, setText] = useDraft(draftKey);
   const [busy, setBusy] = useState(false);
 
@@ -450,11 +555,13 @@ function CommentForm({ draftKey, label, placeholder, submitLabel, autoFocus, onS
         }}
       />
       <div className="dialog-actions">
+        {note && <span className="pull-form-note text-3">{note}</span>}
         {onCancel && (
           <button type="button" className="btn btn-sm" disabled={busy} onClick={onCancel}>
             Cancel
           </button>
         )}
+        {children}
         <button type="button" className="btn btn-sm btn-primary" disabled={busy || !text.trim()} onClick={() => void submit()}>
           {submitLabel}
           <kbd>⌘↩</kbd>

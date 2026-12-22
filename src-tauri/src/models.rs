@@ -433,6 +433,8 @@ pub struct PullRequestDetails {
     /// Markdown, empty without a description.
     pub body: String,
     pub author: String,
+    pub author_avatar: Option<String>,
+    pub author_role: Option<AuthorRole>,
     /// ISO 8601.
     pub created_at: String,
     pub head: String,
@@ -446,6 +448,31 @@ pub struct PullRequestDetails {
     pub labels: Vec<Label>,
     /// Signed in, so changes can be asked for. GitHub still decides.
     pub can_edit: bool,
+}
+
+/// A commit of a pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullCommit {
+    pub sha: String,
+    /// The first line of its message.
+    pub title: String,
+    pub author: String,
+    /// `None` when its author has no GitHub account.
+    pub avatar: Option<String>,
+    /// ISO 8601.
+    pub committed_at: String,
+    pub url: String,
+}
+
+/// What someone is to the repository they write on; nothing for everyone else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AuthorRole {
+    Owner,
+    Member,
+    Collaborator,
+    Contributor,
 }
 
 /// Someone who reviewed a pull request or was asked to.
@@ -554,6 +581,8 @@ pub struct CommentedCode {
 pub struct PullMessage {
     pub id: String,
     pub author: String,
+    pub avatar: Option<String>,
+    pub role: Option<AuthorRole>,
     pub bot: bool,
     /// Written by who opened the pull request.
     pub by_author: bool,
@@ -700,7 +729,7 @@ pub struct PipelineJob {
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
     pub steps: Vec<PipelineStep>,
-    /// What a third-party check says about itself.
+    /// What a third-party check says about itself, in markdown.
     pub summary: Option<String>,
     /// Set when this job can run again.
     pub rerun_id: Option<u64>,
@@ -938,6 +967,8 @@ pub struct DiffHunk {
     pub old_lines: u32,
     pub new_start: u32,
     pub new_lines: u32,
+    /// What git says the lines are in, such as a function's first line. Often empty.
+    pub section: String,
     pub lines: Vec<DiffLine>,
 }
 

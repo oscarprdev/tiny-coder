@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useEscape } from "../../lib/useEscape";
+import { useLeave } from "../../lib/useLeave";
 import { useTooltip } from "./Tooltip";
 
 export type MenuAnchor = DOMRect | { x: number; y: number };
@@ -40,6 +41,7 @@ export function Menu({ anchor, align = "start", width = 220, className, onClose,
     setPos({ top, left });
   }, [anchor, align, width]);
 
+  useLeave(ref);
   useEscape(onClose);
   useEffect(() => {
     const onDown = (e: MouseEvent) => {

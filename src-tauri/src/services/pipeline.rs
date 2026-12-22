@@ -251,7 +251,8 @@ fn check_job(v: &Value) -> Option<PipelineJob> {
         .into_iter()
         .filter_map(string)
         .collect::<Vec<_>>()
-        .join("\n");
+        // Markdown: a line of its own for the title takes a blank one.
+        .join("\n\n");
     Some(PipelineJob {
         id: format!("check:{}", v["id"].as_u64()?),
         name: string(&v["name"])?,

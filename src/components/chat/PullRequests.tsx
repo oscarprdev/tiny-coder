@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { Ellipsis, ExternalLink, FileText, GitMerge, MessageSquare, Workflow } from "lucide-react";
+import { Ellipsis, ExternalLink, FileText, GitCommitHorizontal, GitMerge, MessageSquare, Workflow } from "lucide-react";
 import { openLink } from "../../lib/commands";
 import type { PullAction, PullRequest } from "../../lib/types";
 import { useWhileChecking } from "../../lib/useWhileChecking";
@@ -128,6 +128,7 @@ function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
         <Menu anchor={menu.anchor} onClose={menu.close}>
           <MenuItem icon={<FileText size={14} />} label="View description" onSelect={pick(() => show("description"))} />
           <MenuItem icon={<MessageSquare size={14} />} label="See messages" onSelect={pick(() => show("messages"))} />
+          <MenuItem icon={<GitCommitHorizontal size={14} />} label="See commits" onSelect={pick(() => show("commits"))} />
           <MenuItem icon={<Workflow size={14} />} label="View pipeline" onSelect={pick(() => show("pipeline"))} />
           <MenuItem
             icon={<ExternalLink size={14} />}

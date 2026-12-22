@@ -1,0 +1,154 @@
+import { GitPullRequestClosed, GitPullRequestDraft, TriangleAlert, type LucideIcon } from "lucide-react";
+import type { ChecksState, MessageCount, PullAction, PullRequestDetails, Reviewer } from "../../lib/types";
+import type { PullTab } from "../../store/pullDialog";
+import { plural } from "../git/GitActionDialog";
+import { Loading, Skeleton } from "../ui/Skeleton";
+import { StatusMark, type Status, type Tone } from "../ui/StatusMark";
+import { mergeBlocker, PULL_ACTIONS } from "./usePullActions";
+
+interface MergeStatus {
+  tone: Tone;
+  icon?: LucideIcon;
+  running?: boolean;
+  title: string;
+  detail: string;
+  /** The way forward, when there is one here. */
+  action?: PullAction | "merge";
+}
+
+function statusOf(pull: PullRequestDetails): MergeStatus {
+  const { state, merge, base, canEdit } = pull;
+  if (state === "merged") return { tone: "merged", title: "Merged", detail: `Its changes are in ${base}` };
+  if (state === "closed") {
+    return { tone: "bad", icon: GitPullRequestClosed, title: "Closed", detail: "It was closed without merging", action: "reopen" };
+  }
+  if (state === "draft") {
+    return { tone: "none", icon: GitPullRequestDraft, title: "Still a draft", detail: "Mark it ready for review to merge it", action: "ready" };
+  }
+  const blocked = { tone: "wait" as const, icon: TriangleAlert, action: "merge" as const };
+  switch (merge?.state) {
+    case "ready":
+      return { tone: "good", title: "Ready to merge", detail: "All requirements are met", action: "merge" };
+    case "unstable":
+      return { ...blocked, title: "Can be merged", detail: "Some checks that aren't required failed or still run" };
+    case "conflicts":
+      return { ...blocked, tone: "bad", icon: undefined, title: `Conflicts with ${base}`, detail: "Resolve them to merge it" };
+    case "behind":
+      return { ...blocked, title: `Behind ${base}`, detail: `Update the branch with ${base} to merge it` };
+    case "blocked":
+      return { ...blocked, title: "Merging is blocked", detail: "Needs a review or a required check" };
+    case "checking":
+      return { ...blocked, tone: "none", running: true, title: "Checking for conflicts", detail: "GitHub is still working it out" };
+    default:
+      return {
+        ...blocked,
+        tone: "none",
+        title: "Merge status unknown",
+        detail: canEdit ? "GitHub didn't say. Refresh to ask again" : "Connect GitHub in Settings to merge",
+      };
+  }
+}
+
+export const CHECKS: Record<ChecksState, Status> = {
+  passed: { tone: "good", label: "Checks passed" },
+  failed: { tone: "bad", label: "Checks failed" },
+  running: { tone: "wait", label: "Checks running", running: true },
+};
+
+function commentsOf({ total, unresolved }: MessageCount): Status {
+  if (unresolved > 0) return { tone: "wait", label: `${unresolved} unresolved` };
+  return { tone: "none", label: total > 0 ? plural(total, "comment") : "No comments" };
+}
+
+function reviewsOf(reviewers: Reviewer[]): Status {
+  const having = (state: Reviewer["state"]) => reviewers.filter((r) => r.state === state).length;
+  if (having("changesRequested") > 0) return { tone: "bad", label: "Changes requested" };
+  if (having("approved") > 0) return { tone: "good", label: plural(having("approved"), "approval") };
+  if (having("requested") > 0) return { tone: "wait", label: "Waiting for review" };
+  return { tone: "none", label: "No reviews" };
+}
+
+interface MergeBoxProps {
+  pull: PullRequestDetails;
+  checks: ChecksState | null;
+  messages: MessageCount | null;
+  busy: PullAction | null;
+  act: (action: PullAction | "merge") => void;
+  onTab: (tab: PullTab) => void;
+}
+
+/** Whether it can be merged, the button to do it, and what that depends on. */
+export function MergeBox({ pull, checks, messages, busy, act, onTab }: MergeBoxProps) {
+  const { tone, icon, running, title, detail, action } = statusOf(pull);
+  const isMerge = action === "merge";
+  const isOff = busy !== null || !pull.canEdit || (isMerge && mergeBlocker(pull.merge) !== undefined);
+  // Filled only when it is what to do next.
+  const isNext = action === "ready" || (isMerge && pull.merge?.state === "ready");
+
+  return (
+    <section className="pull-card merge-box" aria-label="Merge">
+      <StatusMark tone={tone} icon={icon} running={running} size={26} />
+      <div className="merge-text">
+        <b>{title}</b>
+        <span className="text-2">{detail}</span>
+      </div>
+      {action && (
+        <button type="button" className={`btn${isNext ? " btn-primary" : ""}`} disabled={isOff} onClick={() => act(action)}>
+          {isMerge ? "Merge pull request" : PULL_ACTIONS[action].label}
+        </button>
+      )}
+      <div className="merge-chips">
+        <Chip status={checks ? CHECKS[checks] : { tone: "none", label: "No checks" }} opens="Pipeline" onOpen={() => onTab("pipeline")} />
+        <Chip status={reviewsOf(pull.reviewers)} />
+        {/* Unknown until GitHub is connected. */}
+        {messages && <Chip status={commentsOf(messages)} opens="Messages" onOpen={() => onTab("messages")} />}
+      </div>
+    </section>
+  );
+}
+
+interface ChipProps {
+  status: Status;
+  /** The tab that says more. */
+  opens?: string;
+  onOpen?: () => void;
+}
+
+/** One of the things that decide it. */
+function Chip({ status: { label, ...mark }, opens, onOpen }: ChipProps) {
+  const content = (
+    <>
+      <StatusMark {...mark} />
+      {label}
+    </>
+  );
+  const className = `status-chip is-${mark.tone}`;
+  if (!onOpen) return <span className={className}>{content}</span>;
+  return (
+    <button type="button" className={className} title={`Open ${opens}`} onClick={onOpen}>
+      {content}
+    </button>
+  );
+}
+
+export function MergeBoxSkeleton() {
+  return (
+    <Loading label="Loading merge status" className="pull-card merge-box">
+      <Skeleton width={26} height={26} round />
+      <div className="merge-text">
+        <span className="skeleton-line">
+          <Skeleton width={120} />
+        </span>
+        <span className="skeleton-line">
+          <Skeleton width={190} />
+        </span>
+      </div>
+      <Skeleton width={140} height={30} />
+      <div className="merge-chips">
+        <Skeleton width={124} height={26} round />
+        <Skeleton width={102} height={26} round />
+        <Skeleton width={112} height={26} round />
+      </div>
+    </Loading>
+  );
+}

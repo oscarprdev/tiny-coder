@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { Check, Plus } from "lucide-react";
 import { HoverList } from "../ui/HoverList";
 import { Menu, MenuItem, type MenuAnchor } from "../ui/Menu";
+import { Loading, SkeletonText } from "../ui/Skeleton";
 
 export interface Option {
   name: string;
@@ -80,8 +81,13 @@ export function OptionPicker({ anchor, placeholder, options, error, selected, al
           />
         ))}
         {isOther && <MenuItem icon={<Plus size={14} />} label={`Use “${query}”`} onSelect={() => pick(query)} />}
-        {matches.length === 0 && !isOther && (
-          <div className="menu-empty">{waiting ? "Loading…" : (error ?? (query ? "No match" : "None"))}</div>
+        {waiting && !isOther && (
+          <Loading label="Loading" className="menu-skeleton">
+            <SkeletonText widths={["55%", "70%", "45%"]} line={28} />
+          </Loading>
+        )}
+        {!waiting && matches.length === 0 && !isOther && (
+          <div className="menu-empty">{error ?? (query ? "No match" : "None")}</div>
         )}
       </HoverList>
     </Menu>

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::error::{AppError, AppResult};
 use crate::models::{
     ChecksState, Conversation, Label, MergeMethod, MergeState, Mergeability, NewPullRequest,
-    Pipeline, PullAction, PullEdit, PullField, PullRequest, PullRequestDetails,
+    Pipeline, PullAction, PullCommit, PullEdit, PullField, PullRequest, PullRequestDetails,
     PullRequestOptions, PullRequestPlan, RerunTarget, ReviewState, Reviewer,
 };
 use crate::services::conversation::{self, MAX_BODY};
@@ -34,6 +34,8 @@ pub trait PullRequestProvider: Send + Sync {
     fn for_branch(&self, root: &Path, branch: &str) -> AppResult<Vec<PullRequest>>;
     /// Pull request `number` on its own, whatever branch is checked out.
     fn details(&self, root: &Path, number: u64) -> AppResult<PullRequestDetails>;
+    /// Its commits, oldest first. GitHub lists 250 at most.
+    fn commits(&self, root: &Path, number: u64) -> AppResult<Vec<PullCommit>>;
     /// What the fields of the repo's pull requests can be set to.
     fn options(&self, root: &Path) -> AppResult<PullRequestOptions>;
     /// Changes its title, description or base.
@@ -337,6 +339,18 @@ impl PullRequestProvider for GithubPullRequests {
         Ok(details(read, &pull, &reviews, connected))
     }
 
+    fn commits(&self, root: &Path, number: u64) -> AppResult<Vec<PullCommit>> {
+        let (owner, repo) = require_repo(root)?;
+        let list = get_all(&format!("/repos/{owner}/{repo}/pulls/{number}/commits"))
+            .map_err(|_| AppError::Network("Can't read its commits".into()))?;
+        Ok(list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(pull_commit)
+            .collect())
+    }
+
     fn options(&self, root: &Path) -> AppResult<PullRequestOptions> {
         let (owner, repo) = require_repo(root)?;
         let read = |what: &str| {
@@ -558,6 +572,8 @@ fn details(
             .as_str()
             .unwrap_or("ghost")
             .to_string(),
+        author_avatar: pull["user"]["avatar_url"].as_str().map(String::from),
+        author_role: conversation::author_role(&pull["author_association"]),
         created_at: text(&pull["created_at"]),
         head: text(&pull["head"]["ref"]),
         base: text(&pull["base"]["ref"]),
@@ -570,6 +586,23 @@ fn details(
         labels: label_list(&pull["labels"]),
         can_edit,
     }
+}
+
+fn pull_commit(v: &Value) -> Option<PullCommit> {
+    let text = |v: &Value| v.as_str().map(String::from);
+    let written = &v["commit"];
+    let message = written["message"].as_str().unwrap_or_default();
+    Some(PullCommit {
+        sha: text(&v["sha"])?,
+        title: message.lines().next().unwrap_or_default().trim().to_string(),
+        // The account when GitHub knows it, else the name git was given.
+        author: text(&v["author"]["login"])
+            .or_else(|| text(&written["author"]["name"]))
+            .unwrap_or_else(|| "ghost".to_string()),
+        avatar: text(&v["author"]["avatar_url"]),
+        committed_at: text(&written["committer"]["date"]).unwrap_or_default(),
+        url: text(&v["html_url"]).unwrap_or_default(),
+    })
 }
 
 /// Who reviewed a pull request, with their last word, and who is still asked to.
@@ -791,6 +824,9 @@ mod tests {
         fn details(&self, _: &Path, _: u64) -> AppResult<PullRequestDetails> {
             unimplemented!()
         }
+        fn commits(&self, _: &Path, _: u64) -> AppResult<Vec<PullCommit>> {
+            unimplemented!()
+        }
         fn options(&self, _: &Path) -> AppResult<PullRequestOptions> {
             unimplemented!()
         }
@@ -873,6 +909,26 @@ mod tests {
         repo.write("a.txt", "two\n");
         repo.commit("second");
         repo
+    }
+
+    #[test]
+    fn commits_tell_their_title_and_author() {
+        let v = json!({
+            "sha": "abc", "html_url": "https://github.com/o/r/commit/abc",
+            "author": { "login": "ana", "avatar_url": "https://a/1" },
+            "commit": {
+                "message": "feat: x\r\n\r\nWhy\r\nand how",
+                "author": { "name": "Ana B" },
+                "committer": { "date": "2026-01-01T00:00:00Z" },
+            },
+        });
+        let commit = pull_commit(&v).expect("commit");
+        assert_eq!(commit.title, "feat: x");
+        assert_eq!((commit.author.as_str(), commit.avatar.as_deref()), ("ana", Some("https://a/1")));
+        // An email GitHub doesn't know has only the name git was given.
+        let stranger = json!({ "sha": "b", "author": null, "commit": v["commit"].clone() });
+        let commit = pull_commit(&stranger).expect("commit");
+        assert_eq!((commit.author.as_str(), commit.avatar), ("Ana B", None));
     }
 
     #[test]

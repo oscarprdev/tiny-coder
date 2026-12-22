@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    CommentedCode, Conversation, ConversationItem, MessageCount, PullMessage, ReviewState,
+    AuthorRole, CommentedCode, Conversation, ConversationItem, MessageCount, PullMessage, ReviewState,
 };
 use crate::services::git;
 use crate::services::github_api::{graphql, send, Verb};
@@ -35,7 +35,9 @@ query($owner: String!, $repo: String!, $number: Int!) {
     }
   }
 }
-fragment text on Comment { id author { __typename login } body createdAt lastEditedAt }";
+fragment text on Comment {
+  id author { __typename login avatarUrl(size: 48) } authorAssociation body createdAt lastEditedAt
+}";
 
 const COUNTS: &str = "
 query($owner: String!, $repo: String!, $branch: String!) {
@@ -257,6 +259,8 @@ fn message(v: &Value, opener: Option<&str>) -> Option<PullMessage> {
     Some(PullMessage {
         id: v["id"].as_str()?.to_string(),
         author: author.to_string(),
+        avatar: v["author"]["avatarUrl"].as_str().map(String::from),
+        role: author_role(&v["authorAssociation"]),
         bot: v["author"]["__typename"].as_str() == Some("Bot"),
         by_author: opener == Some(author),
         created_at: string(&v["createdAt"]),
@@ -265,6 +269,17 @@ fn message(v: &Value, opener: Option<&str>) -> Option<PullMessage> {
         body: string(&v["body"]).replace("\r\n", "\n"),
         url: string(&v["url"]),
     })
+}
+
+/// What GitHub says an author is to the repository; `None` for a passer-by.
+pub fn author_role(association: &Value) -> Option<AuthorRole> {
+    match association.as_str()? {
+        "OWNER" => Some(AuthorRole::Owner),
+        "MEMBER" => Some(AuthorRole::Member),
+        "COLLABORATOR" => Some(AuthorRole::Collaborator),
+        "CONTRIBUTOR" => Some(AuthorRole::Contributor),
+        _ => None,
+    }
 }
 
 /// How GitHub's words for a review read here; `None` for one that isn't sent.
@@ -482,7 +497,10 @@ mod tests {
         let ghost = with(message("a", "x", at), json!({ "author": null }));
         let bot = with(
             message("b", "helper", at),
-            json!({ "author": { "__typename": "Bot", "login": "helper" }, "lastEditedAt": at }),
+            json!({
+                "author": { "__typename": "Bot", "login": "helper", "avatarUrl": "https://a/1" },
+                "authorAssociation": "OWNER", "lastEditedAt": at,
+            }),
         );
         let mut v = pull(vec![ghost, bot], vec![], vec![]);
         v["comments"]["totalCount"] = json!(150);
@@ -492,6 +510,8 @@ mod tests {
         assert_eq!((first.author.as_str(), first.bot, first.edited), ("ghost", false, false));
         let second = &talk.items[1].messages[0];
         assert_eq!((second.author.as_str(), second.bot, second.edited), ("helper", true, true));
+        assert_eq!((first.avatar.as_deref(), first.role), (None, None));
+        assert_eq!((second.avatar.as_deref(), second.role), (Some("https://a/1"), Some(AuthorRole::Owner)));
         // The count is GitHub's own, however many were read.
         assert_eq!(count(&v).total, 150);
     }

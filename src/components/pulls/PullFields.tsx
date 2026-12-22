@@ -1,8 +1,8 @@
 import { useCallback, type ReactNode } from "react";
-import { ChevronDown, Pencil, X } from "lucide-react";
+import { ChevronDown, Settings, X } from "lucide-react";
 import { gitPullRequestOptions } from "../../lib/commands";
 import { useRemote } from "../../lib/useRemote";
-import { initials } from "../../store/profile";
+import { Avatar, githubAvatar } from "../ui/Avatar";
 import { IconButton } from "../ui/IconButton";
 import { useMenuAnchor } from "../ui/Menu";
 import { labelStyle, OptionPicker, type Option } from "./OptionPicker";
@@ -40,6 +40,8 @@ interface PullFieldProps {
   readOnly?: boolean;
   disabled?: boolean;
   onToggle: (name: string, on: boolean) => void;
+  /** Shows in place of the values when there are none. */
+  empty?: ReactNode;
   /** The current values, if any. */
   children: ReactNode[];
 }
@@ -55,6 +57,7 @@ export function PullField({
   readOnly,
   disabled,
   onToggle,
+  empty = "None",
   children,
 }: PullFieldProps) {
   const menu = useMenuAnchor();
@@ -64,11 +67,11 @@ export function PullField({
         <span>{label}</span>
         {!readOnly && (
           <IconButton label={`Edit ${label.toLowerCase()}`} size="sm" disabled={disabled} onClick={(e) => menu.openAt(e)}>
-            <Pencil size={12} />
+            <Settings size={13} />
           </IconButton>
         )}
       </header>
-      <div className="pull-field-values">{children.length > 0 ? children : <span className="text-3">None</span>}</div>
+      <div className="pull-field-values fade-list">{children.length > 0 ? children : <span className="text-3">{empty}</span>}</div>
       {menu.anchor && (
         <OptionPicker
           anchor={menu.anchor}
@@ -90,13 +93,11 @@ interface ValueProps {
   onRemove?: () => void;
 }
 
-/** A reviewer or an assignee; `children` says more about them. */
-export function Person({ name, onRemove, children }: ValueProps & { children?: ReactNode }) {
+/** A reviewer or an assignee; `children` says more about them. A team has no picture. */
+export function Person({ name, team, onRemove, children }: ValueProps & { team?: boolean; children?: ReactNode }) {
   return (
     <div className="person">
-      <span className="avatar" aria-hidden>
-        {initials(name)}
-      </span>
+      <Avatar name={name} url={team ? null : githubAvatar(name)} />
       <span className="truncate" title={name}>
         {name}
       </span>

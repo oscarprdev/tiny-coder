@@ -19,6 +19,7 @@ import type {
   GrokStatus,
   DeviceFlowInfo,
   DirEntry,
+  FileDiff,
   FileContent,
   FileMatch,
   GitOverview,
@@ -32,6 +33,7 @@ import type {
   Profile,
   Project,
   NewPullRequest,
+  PullCommit,
   PullRequest,
   PullRequestDetails,
   PullRequestOptions,
@@ -182,6 +184,12 @@ export const gitCreatePullRequest = (projectId: string, branch: string, pull: Ne
 /** A pull request on its own, whatever branch is checked out. */
 export const gitPullRequestDetails = (projectId: string, number: number) =>
   call<PullRequestDetails>("git_pull_request_details", { projectId, number });
+/** The commits of a pull request, oldest first. GitHub lists 250 at most. */
+export const gitPullRequestCommits = (projectId: string, number: number) =>
+  call<PullCommit[]>("git_pull_request_commits", { projectId, number });
+/** What one commit of a pull request changed. */
+export const gitCommitDiff = (projectId: string, number: number, sha: string) =>
+  call<FileDiff[]>("git_commit_diff", { projectId, number, sha });
 /** The people, labels and branches a pull request's fields can be set to. */
 export const gitPullRequestOptions = (projectId: string) =>
   call<PullRequestOptions>("git_pull_request_options", { projectId });

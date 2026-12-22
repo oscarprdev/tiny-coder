@@ -733,20 +733,38 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
 
 /// `base` against the working tree, without the untracked files.
 fn tracked_diff(root: &Path, base: &str) -> AppResult<Vec<FileDiff>> {
-    let raw = git(
-        root,
-        &[
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--relative",
-            "-M",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            base,
-        ],
-    )?;
-    Ok(parse_unified_diff(&raw))
+    diff(root, &["--relative", base])
+}
+
+fn diff(root: &Path, args: &[&str]) -> AppResult<Vec<FileDiff>> {
+    let fixed = [
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "-M",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ];
+    git(root, &[&fixed, args].concat()).map(|raw| parse_unified_diff(&raw))
+}
+
+/// What commit `sha` of pull request `number` changed, against its first parent. The whole
+/// commit, as GitHub shows it, also when the project is a folder of the repository. One that
+/// isn't here, such as someone else's, is fetched first.
+pub fn pull_commit_diff(root: &Path, number: u64, sha: &str) -> AppResult<Vec<FileDiff>> {
+    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(AppError::InvalidInput("Invalid commit".into()));
+    }
+    let commit = format!("{sha}^{{commit}}");
+    if !ref_exists(root, &commit) {
+        fetch_branch(root, &format!("refs/pull/{number}/head"));
+        if !ref_exists(root, &commit) {
+            return Err(AppError::Git("Can't get that commit from GitHub".into()));
+        }
+    }
+    let parent = format!("{sha}^");
+    let from = if ref_exists(root, &parent) { parent.as_str() } else { EMPTY_TREE };
+    diff(root, &[from, sha, "--"])
 }
 
 fn untracked_files(root: &Path) -> AppResult<Vec<FileDiff>> {
@@ -811,6 +829,7 @@ fn untracked_diff(root: &Path, rel: &str) -> FileDiff {
             old_lines: 0,
             new_start: 1,
             new_lines: file.additions,
+            section: String::new(),
             lines,
         });
     }
@@ -997,6 +1016,7 @@ pub fn parse_unified_diff(raw: &str) -> Vec<FileDiff> {
                     old_lines,
                     new_start,
                     new_lines,
+                    section: line.splitn(3, "@@").nth(2).unwrap_or_default().trim().to_string(),
                     lines: Vec::new(),
                 });
                 hunk = Some(OpenHunk {
@@ -1092,6 +1112,25 @@ pub(crate) mod tests {
 
     fn paths(files: &[FileDiff]) -> Vec<&str> {
         files.iter().map(|f| f.path.as_str()).collect()
+    }
+
+    #[test]
+    fn a_commit_shows_only_its_own_changes() {
+        let repo = Repo::new();
+        let first = repo.git(&["rev-parse", "HEAD"]);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        let second = repo.git(&["rev-parse", "HEAD"]);
+        repo.write("a.txt", "three\n");
+        let changed = |sha: &str| {
+            let files = pull_commit_diff(&repo.root(), 1, sha.trim()).expect("diff");
+            let file = &files[0];
+            (files.len(), file.status, file.additions, file.deletions)
+        };
+        assert_eq!(changed(&second), (1, FileChangeStatus::Modified, 1, 1));
+        // The first commit has nothing before it.
+        assert_eq!(changed(&first), (1, FileChangeStatus::Added, 1, 0));
+        assert!(pull_commit_diff(&repo.root(), 1, "--output=x").is_err());
     }
 
     #[test]

@@ -1,25 +1,24 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ellipsis, ExternalLink, RefreshCw, X } from "lucide-react";
-import { gitConversation, gitPullRequestDetails, openLink } from "../../lib/commands";
-import type { ChecksState, Conversation, MessageCount, PullRequest } from "../../lib/types";
+import { gitConversation, gitPullRequestDetails } from "../../lib/commands";
+import type { ChecksState, Conversation, MessageCount } from "../../lib/types";
 import { useEscape } from "../../lib/useEscape";
+import { useLeave } from "../../lib/useLeave";
 import { useRemote } from "../../lib/useRemote";
 import { useWhileChecking } from "../../lib/useWhileChecking";
 import { usePullDialog, type PullTab } from "../../store/pullDialog";
 import { usePulls } from "../../store/pulls";
-import { reportError } from "../../store/toasts";
 import { PipelineTab } from "../chat/PipelineDialog";
-import { IconButton } from "../ui/IconButton";
-import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
-import { PullRequestIcon } from "../ui/PullRequestIcon";
-import { Spinner } from "../ui/Spinner";
-import { Switch } from "../ui/Switch";
-import { useTooltip } from "../ui/Tooltip";
-import { DescriptionTab } from "./DescriptionTab";
+import { Skeleton } from "../ui/Skeleton";
+import { StatusMark } from "../ui/StatusMark";
+import { CommitsTab } from "./CommitsTab";
+import { DescriptionSkeleton, DescriptionTab } from "./DescriptionTab";
+import { CHECKS } from "./MergeBox";
 import { MessagesTab } from "./MessagesTab";
-import { mergeBlocker, PULL_ACTIONS, usePullActions } from "./usePullActions";
+import { usePullOptions } from "./PullFields";
+import { PullHeader, PullSize } from "./PullHeader";
+import { usePullActions } from "./usePullActions";
 
-/** Everything about one pull request: its description, its messages and its pipeline. */
+/** Everything about one pull request: its description, its messages, its commits and its pipeline. */
 export function PullRequestDialog() {
   const open = usePullDialog((s) => s.open);
   if (!open) return null;
@@ -51,12 +50,13 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
   const readMessages = useCallback(() => gitConversation(rootId, number), [rootId, number]);
   const details = useRemote(readDetails);
   const conversation = useRemote(readMessages);
+  const options = usePullOptions(rootId);
   /** Tabs opened so far: they stay mounted, so going back finds them as they were. */
   const [visited, setVisited] = useState<PullTab[]>([tab]);
-  /** Bumped by Refresh, for the pipeline, which reads itself. */
+  /** Bumped by Refresh, for the commits and the pipeline, which read themselves. */
   const [refreshSeq, setRefreshSeq] = useState(0);
+  const overlay = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
-  const menu = useMenuAnchor();
 
   const pull = details.data;
   const known = pull ?? listed;
@@ -76,6 +76,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
 
   const { busy, act, dialogs } = usePullActions(rootId, pr, reload);
   useWhileChecking(pull?.merge?.state === "checking", pull, reload);
+  useLeave(overlay);
   useEscape(close);
   useEffect(() => dialog.current?.focus(), []);
 
@@ -89,17 +90,16 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
     setRefreshSeq((n) => n + 1);
   };
 
-  const url = pr?.url;
-  const isOpen = pr?.state === "open" || pr?.state === "draft";
-  const isDraft = busy === "draft" || (pr?.state === "draft" && busy !== "ready");
-  const canEdit = pull?.canEdit ?? false;
   const loading = details.loading || conversation.loading;
+
+  // The list is read again with every read of the pipeline, so its mark is the newest.
+  const checks = (listed ?? pull)?.checks ?? null;
 
   const tabs: { id: PullTab; label: ReactNode }[] = [
     { id: "description", label: "Description" },
     { id: "messages", label: <MessagesLabel count={messages} /> },
-    // The list is read again with every read of the pipeline, so its mark is the newest.
-    { id: "pipeline", label: <PipelineLabel checks={(listed ?? pull)?.checks ?? null} /> },
+    { id: "commits", label: <CommitsLabel count={pull?.commits ?? 0} /> },
+    { id: "pipeline", label: <PipelineLabel checks={checks} /> },
   ];
 
   const panel = (id: PullTab, content: ReactNode) =>
@@ -111,7 +111,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
 
   return (
     <>
-      <div className="dialog-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div ref={overlay} className="dialog-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
         <div
           ref={dialog}
           className="dialog pull-dialog"
@@ -120,55 +120,40 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
           aria-label={`Pull request #${number}`}
           tabIndex={-1}
         >
-          <header className="pull-head">
-            <PullRequestIcon state={pr?.state ?? null} size={17} ready={pr?.merge?.state === "ready"} />
-            <h3 className="truncate" title={pr?.title}>
-              {pr?.title ?? "Pull request"}
-            </h3>
-            <span className="text-3">#{number}</span>
-            {(pr?.state === "merged" || pr?.state === "closed") && (
-              <span className="badge">{pr.state === "merged" ? "Merged" : "Closed"}</span>
-            )}
-            <div className="flex-1" />
-            {isOpen && (
-              <label className="dialog-toggle">
-                Draft
-                <Switch
-                  label="Draft"
-                  checked={isDraft}
-                  disabled={!canEdit || busy !== null}
-                  onChange={(on) => act(on ? "draft" : "ready")}
-                />
-              </label>
-            )}
-            {pr?.state === "open" && <MergeButton pr={pr} disabled={busy !== null} onMerge={() => act("merge")} />}
-            <IconButton label="More" disabled={!pr} onClick={(e) => menu.openAt(e)}>
-              <Ellipsis size={15} />
-            </IconButton>
-            <IconButton label="Refresh" disabled={loading} onClick={refresh}>
-              {loading ? <Spinner size={14} /> : <RefreshCw size={14} />}
-            </IconButton>
-            <IconButton label="Close" shortcut="Esc" onClick={close}>
-              <X size={15} />
-            </IconButton>
-          </header>
+          <PullHeader
+            rootId={rootId}
+            number={number}
+            pr={pr ?? undefined}
+            pull={pull}
+            failed={details.error !== null}
+            options={options}
+            loading={loading}
+            busy={busy}
+            act={act}
+            reload={reload}
+            onRefresh={refresh}
+            onClose={close}
+          />
 
-          <div className="scope-toggle pull-tabs" role="tablist" aria-label="Pull request">
-            <span className="scope-indicator" aria-hidden />
-            {tabs.map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                id={`pull-tab-${id}`}
-                role="tab"
-                aria-selected={tab === id}
-                aria-controls={`pull-panel-${id}`}
-                className={`scope-btn${tab === id ? " is-on" : ""}`}
-                onClick={() => pick(id)}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="pull-bar">
+            <div className="scope-toggle pull-tabs" role="tablist" aria-label="Pull request">
+              <span className="scope-indicator" aria-hidden />
+              {tabs.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  id={`pull-tab-${id}`}
+                  role="tab"
+                  aria-selected={tab === id}
+                  aria-controls={`pull-panel-${id}`}
+                  className={`scope-btn${tab === id ? " is-on" : ""}`}
+                  onClick={() => pick(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {pull ? <PullSize pull={pull} /> : !details.error && <Skeleton width={150} />}
           </div>
 
           {panel(
@@ -185,13 +170,19 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
                 </div>
               )}
               {pull ? (
-                <DescriptionTab rootId={rootId} pull={pull} reload={reload} />
+                <DescriptionTab
+                  rootId={rootId}
+                  pull={pull}
+                  options={options}
+                  checks={checks}
+                  messages={messages}
+                  busy={busy}
+                  act={act}
+                  reload={reload}
+                  onTab={pick}
+                />
               ) : (
-                !details.error && (
-                  <div className="pull-note">
-                    <Spinner size={18} />
-                  </div>
-                )
+                !details.error && <DescriptionSkeleton />
               )}
             </>,
           )}
@@ -200,7 +191,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
             <MessagesTab
               rootId={rootId}
               number={number}
-              url={url}
+              url={pr?.url}
               branch={pull?.head}
               connected={pull?.canEdit ?? true}
               conversation={conversation}
@@ -208,37 +199,11 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
               reload={reloadMessages}
             />,
           )}
+          {panel("commits", <CommitsTab rootId={rootId} number={number} total={pull?.commits ?? null} refreshSeq={refreshSeq} />)}
           {panel("pipeline", <PipelineTab rootId={rootId} number={number} refreshSeq={refreshSeq} onReloaded={onPipelineRead} />)}
         </div>
       </div>
 
-      {menu.anchor && pr && (
-        <Menu anchor={menu.anchor} align="end" onClose={menu.close}>
-          <MenuItem
-            icon={<ExternalLink size={14} />}
-            label="Open on GitHub"
-            onSelect={() => {
-              menu.close();
-              void openLink(pr.url).catch(reportError);
-            }}
-          />
-          {pr.state !== "merged" && (
-            <>
-              <MenuSeparator />
-              <MenuItem
-                icon={<PullRequestIcon state={isOpen ? "closed" : "open"} />}
-                label={PULL_ACTIONS[isOpen ? "close" : "reopen"].label}
-                danger={isOpen}
-                disabled={busy !== null || !canEdit}
-                onSelect={() => {
-                  menu.close();
-                  act(isOpen ? "close" : "reopen");
-                }}
-              />
-            </>
-          )}
-        </Menu>
-      )}
       {dialogs}
     </>
   );
@@ -257,35 +222,20 @@ function MessagesLabel({ count }: { count: MessageCount | null }) {
   );
 }
 
-const CHECKS_LABEL: Record<ChecksState, string> = { failed: "Checks failed", running: "Checks running", passed: "Checks passed" };
+function CommitsLabel({ count }: { count: number }) {
+  return (
+    <>
+      Commits
+      {count > 0 && <span className="tab-count">{count}</span>}
+    </>
+  );
+}
 
 function PipelineLabel({ checks }: { checks: ChecksState | null }) {
   return (
     <>
       Pipeline
-      {checks && <span className={`tab-mark is-${checks}`} role="img" aria-label={CHECKS_LABEL[checks]} title={CHECKS_LABEL[checks]} />}
-    </>
-  );
-}
-
-/** Green once it can be merged; otherwise it is off and says why. */
-function MergeButton({ pr, disabled, onMerge }: { pr: PullRequest; disabled: boolean; onMerge: () => void }) {
-  const blocker = mergeBlocker(pr.merge);
-  const tip = useTooltip(blocker ?? "");
-  return (
-    <>
-      <button
-        type="button"
-        className={`btn btn-sm pull-merge${pr.merge?.state === "ready" ? " is-ready" : ""}`}
-        disabled={disabled && !blocker}
-        // A `disabled` button gets no pointer events, so it couldn't say why.
-        aria-disabled={blocker ? true : undefined}
-        onClick={() => !blocker && onMerge()}
-        {...(blocker ? tip.handlers : {})}
-      >
-        Merge
-      </button>
-      {blocker && tip.tooltip}
+      {checks && <StatusMark {...CHECKS[checks]} size={14} />}
     </>
   );
 }
