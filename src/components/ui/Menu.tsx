@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useEscape } from "../../lib/useEscape";
 import { useTooltip } from "./Tooltip";
 
 export type MenuAnchor = DOMRect | { x: number; y: number };
@@ -39,19 +40,19 @@ export function Menu({ anchor, align = "start", width = 220, className, onClose,
     setPos({ top, left });
   }, [anchor, align, width]);
 
+  useEscape(onClose);
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      const target = e.target as Element;
+      if (!ref.current || ref.current.contains(target)) return;
+      onClose();
+      // Pressing the backdrop of the dialog a menu opened from closes only the menu.
+      if (target.classList.contains("dialog-overlay")) e.stopPropagation();
     };
     window.addEventListener("mousedown", onDown, true);
-    window.addEventListener("keydown", onKey);
     window.addEventListener("blur", onClose);
     return () => {
       window.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", onClose);
     };
   }, [onClose]);

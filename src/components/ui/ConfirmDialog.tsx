@@ -1,11 +1,12 @@
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useEscape } from "../../lib/useEscape";
 
 interface ConfirmDialogProps {
   title: string;
   body?: ReactNode;
   confirmLabel: string;
-  /** Room for a form with more than a field or two. */
+  /** Room for a form with more than a field or two. It scrolls between the title and the buttons. */
   wide?: boolean;
   /** Styles the confirm button as destructive and focuses Cancel. */
   danger?: boolean;
@@ -14,6 +15,8 @@ interface ConfirmDialogProps {
   confirmDisabled?: boolean;
   /** A field between the text and the buttons. It takes focus, so the buttons do not. */
   children?: ReactNode;
+  /** A setting that changes what confirming does, at the other end of the buttons' row. */
+  footer?: ReactNode;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -28,27 +31,29 @@ export function ConfirmDialog({
   busy,
   confirmDisabled,
   children,
+  footer,
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   return createPortal(
     // On press, not on click: selecting text and letting go outside the dialog is a click on the overlay.
     <div
       className="dialog-overlay"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(e) => {
+        // A dialog opened from another one is its child in React, which would close too.
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose();
+      }}
       onClick={(e) => e.stopPropagation()}
     >
       <div className={`dialog${wide ? " is-wide" : ""}`} role="alertdialog" aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
         {body && <p className="dialog-body">{body}</p>}
-        {children}
+        {wide ? <div className="dialog-scroll">{children}</div> : children}
         <div className="dialog-actions">
+          {footer}
           <button type="button" className="btn" autoFocus={danger && !children} onClick={onClose}>
             Cancel
           </button>

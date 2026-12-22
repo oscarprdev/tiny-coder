@@ -3,8 +3,9 @@ use tauri::State;
 use super::blocking;
 use crate::error::AppResult;
 use crate::models::{
-    BranchChanges, GitOverview, GitSnapshot, MergeMethod, NewPullRequest, Pipeline, PullAction,
-    PullRequest, PullRequestPlan, RerunTarget,
+    BranchChanges, Conversation, GitOverview, GitSnapshot, MergeMethod, NewPullRequest, Pipeline,
+    PullAction, PullEdit, PullField, PullRequest, PullRequestDetails, PullRequestOptions,
+    PullRequestPlan, RerunTarget,
 };
 use crate::services::git;
 use crate::services::pulls::{self, Pulls};
@@ -145,7 +146,8 @@ pub async fn git_branch_changes(
     blocking(move || git::branch_changes(&root, &branch, &base)).await
 }
 
-/// Opens a pull request from the checked-out `branch`, pushing it first when needed.
+/// Opens a pull request from the checked-out `branch`, pushing it first when needed. Returns
+/// what couldn't be set once it was open.
 #[tauri::command]
 pub async fn git_create_pull_request(
     project_id: String,
@@ -153,10 +155,105 @@ pub async fn git_create_pull_request(
     pull: NewPullRequest,
     workspace: State<'_, WorkspaceState>,
     pulls: State<'_, Pulls>,
-) -> AppResult<()> {
+) -> AppResult<Option<String>> {
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
     blocking(move || pulls::open(provider.as_ref(), &root, &branch, pull)).await
+}
+
+/// Pull request `number` on its own, whatever branch is checked out.
+#[tauri::command]
+pub async fn git_pull_request_details(
+    project_id: String,
+    number: u64,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<PullRequestDetails> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.details(&root, number)).await
+}
+
+/// The people, labels and branches a pull request's fields can be set to.
+#[tauri::command]
+pub async fn git_pull_request_options(
+    project_id: String,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<PullRequestOptions> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.options(&root)).await
+}
+
+/// Changes the title, description or base; what `edit` leaves unset stays.
+#[tauri::command]
+pub async fn git_edit_pull_request(
+    project_id: String,
+    number: u64,
+    edit: PullEdit,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.edit(&root, number, edit)).await
+}
+
+/// Adds a reviewer, an assignee or a label, or takes it off.
+#[tauri::command]
+pub async fn git_set_pull_request_field(
+    project_id: String,
+    number: u64,
+    field: PullField,
+    name: String,
+    on: bool,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.set_field(&root, number, field, &name, on)).await
+}
+
+/// Everything written on a pull request.
+#[tauri::command]
+pub async fn git_conversation(
+    project_id: String,
+    number: u64,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<Conversation> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.conversation(&root, number)).await
+}
+
+/// Writes on a pull request: a reply in `thread`, else a comment of its own. Returns what the
+/// user has to know when nobody else can read it yet.
+#[tauri::command]
+pub async fn git_comment(
+    project_id: String,
+    number: u64,
+    body: String,
+    thread: Option<String>,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<Option<String>> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.comment(&root, number, &body, thread.as_deref())).await
+}
+
+/// Marks a thread of a pull request as resolved, or as open again.
+#[tauri::command]
+pub async fn git_resolve_thread(
+    thread: String,
+    resolved: bool,
+    pulls: State<'_, Pulls>,
+) -> AppResult<()> {
+    let provider = pulls.0.clone();
+    blocking(move || provider.resolve(&thread, resolved)).await
 }
 
 #[tauri::command]

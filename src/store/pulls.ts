@@ -16,6 +16,8 @@ interface PullsState {
    * With it, a new request starts and an older one still running is ignored.
    */
   load: (rootId: string, branch: string, force?: boolean) => Promise<void>;
+  /** Reads a folder's list again, after a change to one of them. */
+  reload: (rootId: string) => Promise<void>;
 }
 
 const FRESH_MS = 60_000;
@@ -39,5 +41,9 @@ export const usePulls = create<PullsState>((set, get) => ({
     } finally {
       if (inFlight.get(rootId) === request) inFlight.delete(rootId);
     }
+  },
+  reload: async (rootId) => {
+    const branch = get().byRoot[rootId]?.branch;
+    if (branch) await get().load(rootId, branch, true);
   },
 }));

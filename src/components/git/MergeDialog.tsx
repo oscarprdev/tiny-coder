@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { gitMergePullRequest } from "../../lib/commands";
 import type { Mergeability, MergeMethod, PullRequest } from "../../lib/types";
-import { useGitProject } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { placeLabel } from "../../store/workspace";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -14,18 +13,19 @@ const METHODS: Record<MergeMethod, { label: string; about: string }> = {
 };
 
 interface MergeDialogProps {
-  /** The project or worktree folder the pull request's branch is checked out in. */
+  /** A project or worktree folder of the pull request's repository. */
   rootId: string;
   pr: PullRequest;
   merge: Mergeability;
-  /** Runs once GitHub answered, also with a refusal: what the list says is old by then. */
-  onDone: () => void;
+  /** Commits of its branch that are only on this Mac. */
+  unpushed: number;
+  /** Runs once GitHub answered, also with a refusal: what the app shows is old by then. */
+  onDone: () => Promise<void>;
   onClose: () => void;
 }
 
 /** Asks how to merge a pull request, then merges it on GitHub. */
-export function MergeDialog({ rootId, pr, merge, onDone, onClose }: MergeDialogProps) {
-  const unpushed = useGitProject(rootId).overview?.ahead ?? 0;
+export function MergeDialog({ rootId, pr, merge, unpushed, onDone, onClose }: MergeDialogProps) {
   const [picked, setPicked] = useState<MergeMethod>(merge.methods[0] ?? "merge");
   const [busy, setBusy] = useState(false);
 
@@ -39,12 +39,14 @@ export function MergeDialog({ rootId, pr, merge, onDone, onClose }: MergeDialogP
     } catch (e) {
       reportError(e, `Merge failed · ${where}`);
     }
-    onDone();
+    await onDone();
     onClose();
   };
 
+  const unresolved = pr.messages?.unresolved ?? 0;
   const warnings = [
     merge.state === "unstable" && (pr.checks === "running" ? "Some checks are still running" : "Some checks didn't pass"),
+    unresolved > 0 && plural(unresolved, "unresolved conversation"),
     unpushed > 0 && `${plural(unpushed, "unpushed commit")} won't be included`,
   ].filter((w) => w !== false);
 

@@ -15,7 +15,7 @@ import { CopyButton } from "./CopyButton";
 import { ExpandableText } from "./ExpandableText";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
-import { ReferenceChip } from "./ReferenceChip";
+import { CommentChip, ReferenceChip } from "./ReferenceChip";
 import { Turn } from "./Turn";
 import { TurnActions } from "./TurnActions";
 
@@ -213,11 +213,15 @@ const MessageItem = memo(function MessageItem({ message }: { message: Message })
       </div>
     );
   }
+  const comments = message.comments ?? [];
   return (
     <div className="message message-user">
       <div className="bubble">
-        {message.references.length > 0 && (
+        {(message.references.length > 0 || comments.length > 0) && (
           <div className="bubble-refs">
+            {comments.map((c) => (
+              <CommentChip key={c.commentId} comment={c} />
+            ))}
             {message.references.map((r, i) => (
               <ReferenceChip key={i} reference={r} />
             ))}

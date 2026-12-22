@@ -71,6 +71,7 @@ fn message(role: MessageRole, text: String) -> Message {
         text,
         created_at: now_millis(),
         references: Vec::new(),
+        comments: Vec::new(),
         attachments: Vec::new(),
         step: None,
         duration_ms: None,

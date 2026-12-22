@@ -5,7 +5,7 @@ import type { AttachmentInfo } from "../../lib/types";
 import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
 import { reportError } from "../../store/toasts";
 import { useModelFor } from "../../store/models";
-import { useReferences, useThreadReferences } from "../../store/references";
+import { useReferences, useThreadComments, useThreadReferences } from "../../store/references";
 import { providerOf, slashToken, useRootSkills, useSkills } from "../../store/skills";
 import { flattenSections, slashSections, type CommandId, type SlashItem } from "../../lib/slash";
 import { useUi } from "../../store/ui";
@@ -15,7 +15,7 @@ import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
-import { ReferenceChip } from "./ReferenceChip";
+import { CommentChip, ReferenceChip } from "./ReferenceChip";
 import { SkillPopover } from "./SkillPopover";
 import { UsagePopover } from "./UsagePopover";
 import { useTooltip } from "../ui/Tooltip";
@@ -70,6 +70,9 @@ export function Composer() {
   const references = useThreadReferences(thread?.id);
   const setReferences = useReferences((s) => s.set);
   const removeReference = useReferences((s) => s.remove);
+  const comments = useThreadComments(thread?.id);
+  const setComments = useReferences((s) => s.setComments);
+  const removeComment = useReferences((s) => s.removeComment);
   const focusSeq = useReferences((s) => s.focusSeq);
   const setComposerMinWidth = useUi((s) => s.setComposerMinWidth);
   /** The text outgrew one line: stays set until the composer is empty, so the layout does not flip while typing. */
@@ -233,15 +236,22 @@ export function Composer() {
     const value = text;
     const files = attachments;
     const refs = references;
+    const linked = comments;
     const threadId = thread?.id;
     setText("");
     setAttachments([]);
-    if (threadId) setReferences(threadId, []);
-    const ok = await sendMessage(value, files, refs);
+    if (threadId) {
+      setReferences(threadId, []);
+      setComments(threadId, []);
+    }
+    const ok = await sendMessage(value, files, refs, linked);
     if (!ok) {
       setText(value);
       setAttachments(files);
-      if (threadId) setReferences(threadId, refs);
+      if (threadId) {
+        setReferences(threadId, refs);
+        setComments(threadId, linked);
+      }
     }
   };
 
@@ -276,8 +286,11 @@ export function Composer() {
           />
         )}
         {usageOpen && <UsagePopover onClose={closeUsage} />}
-        {(references.length > 0 || attachments.length > 0) && (
+        {(comments.length > 0 || references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
+            {comments.map((c) => (
+              <CommentChip key={c.commentId} comment={c} onRemove={() => thread && removeComment(thread.id, c.commentId)} />
+            ))}
             {references.map((r) => (
               <ReferenceChip key={r.id} reference={r} onRemove={() => thread && removeReference(thread.id, r.id)} />
             ))}

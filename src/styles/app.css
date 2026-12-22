@@ -1846,6 +1846,19 @@ body.is-reordering .hover-pill {
 .ref-chip.is-removable {
   padding-right: 2px;
 }
+/* A pull request comment: the chip opens it. */
+.ref-chip-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+  color: inherit;
+}
+.ref-chip-open:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 /* One row: the bar's children join the composer's row, around the text. */
 .composer-bar {
   display: contents;
@@ -2109,6 +2122,14 @@ body.is-reordering .hover-pill {
 .pr-row:focus-within .row-actions {
   opacity: 1;
   pointer-events: auto;
+}
+/* What was written on the pull request above it. */
+.pr-messages {
+  padding-left: 32px;
+  color: var(--text-2);
+}
+.pr-messages .tab-count {
+  margin-left: auto;
 }
 /* Ready to merge: the button sits before the slot, always in view. */
 .pr-row.is-ready .overview-row {
@@ -2964,11 +2985,24 @@ pre code.hljs {
   gap: 14px;
   max-width: 580px;
   max-height: calc(100vh - 80px);
+}
+/* A short window scrolls the form; the title and the buttons stay. */
+.dialog-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  /* Room for the focus rings the scroll area would cut. */
+  margin: 0 -20px;
+  padding: 2px 20px;
   overflow-y: auto;
 }
-/* A short window scrolls the form instead of squeezing it. */
-.dialog.is-wide > * {
+.dialog-scroll > * {
   flex: none;
+}
+/* A setting beside the buttons sits at the other end. */
+.dialog-actions > .dialog-toggle {
+  margin-right: auto;
 }
 
 /* A setting on one line: its name at the left, its switch at the right. */
@@ -3069,11 +3103,13 @@ pre code.hljs {
   -webkit-user-select: text;
   user-select: text;
 }
-.md-editor-preview .task-list-item {
+.md-editor-preview .task-list-item,
+.pull-text .task-list-item {
   list-style: none;
 }
 /* A task's checkbox hangs where the bullet would be; it is not one of the dialog's fields. */
-.dialog .md-editor-preview input {
+.dialog .md-editor-preview input,
+.dialog .pull-text input {
   width: 13px;
   height: 13px;
   margin: 0 6px 0 -19px;
@@ -3081,26 +3117,406 @@ pre code.hljs {
   vertical-align: -2px;
 }
 
-/* Pipeline: a column per stage, pill-shaped jobs, thin lines between the columns. */
-.dialog.pipeline-dialog {
-  max-width: min(960px, 100% - 48px);
+/* A pull request: the header and the tabs stay, the open tab scrolls. One height for every tab. */
+.dialog.pull-dialog {
+  gap: 12px;
   width: 100%;
-  max-height: calc(100vh - 80px);
+  max-width: min(960px, 100% - 48px);
+  height: min(760px, 100vh - 80px);
+  padding: 16px 0 0;
   outline: none;
 }
-.pipeline-head,
-.pipeline-group-head,
-.pipeline-note {
+.pull-head {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  padding: 0 14px 0 20px;
 }
-.pipeline-head h3 {
+.pull-head > svg {
+  flex: none;
+}
+.pull-head > svg:not(.pr-ready, .pr-merged) {
+  color: var(--text-2);
+}
+.pull-head h3 {
   min-width: 0;
 }
-.pipeline-group-head {
+.pull-head .dialog-toggle {
   flex: none;
+  gap: 8px;
+  margin-right: 4px;
+}
+.pull-merge {
+  flex: none;
+}
+.pull-head .pull-merge.is-ready {
+  background: var(--add-bg);
+  color: var(--green);
+}
+.pull-head .pull-merge.is-ready:hover:not(:disabled) {
+  background: var(--green);
+  color: var(--bg);
+}
+.pull-merge[aria-disabled="true"] {
+  opacity: 0.5;
+}
+.pull-tabs {
+  flex: none;
+  align-self: flex-start;
+  margin-left: 20px;
+}
+.pull-tabs .scope-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 12px;
+}
+.tab-count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-active);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tab-count.is-unresolved {
+  color: var(--amber);
+}
+.tab-mark {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.tab-mark.is-passed {
+  background: var(--green);
+}
+.tab-mark.is-failed {
+  background: var(--red);
+}
+.tab-mark.is-running {
+  background: var(--amber);
+}
+.pull-body {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 20px 20px;
+  overflow-y: auto;
+}
+.pull-body[hidden] {
+  display: none;
+}
+/* Its groups and the open job's details scroll on their own. */
+.pull-body.is-pipeline:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pull-note,
+.pull-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+}
+.pull-notice {
+  padding: 6px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+/* What people wrote on GitHub, as markdown. */
+.pull-text {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.pull-description {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 28px;
+  align-items: start;
+}
+.pull-main,
+.pull-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.pull-byline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  font-size: 12.5px;
+}
+.pull-form-base {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.pull-form-base .branch-btn {
+  color: var(--text);
+}
+.pull-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+/* The create form's lists: side by side while they fit. */
+.pull-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px 20px;
+}
+@media (max-width: 760px) {
+  .pull-description {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pull-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.pull-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 22px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.pull-field-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.pull-branches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pull-branches svg {
+  flex: none;
+  color: var(--text-2);
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+}
+.person-remove {
+  margin-left: auto;
+  opacity: 0;
+}
+.person:hover .person-remove,
+.person-remove:focus-visible {
+  opacity: 1;
+}
+.review-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+}
+.review-mark.is-approved {
+  color: var(--green);
+}
+.review-mark.is-changesRequested {
+  color: var(--red);
+}
+.review-mark.is-requested {
+  color: var(--amber);
+}
+/* A GitHub label. `--label` is its own colour, toned to read on any theme. */
+.label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 8px;
+  background: color-mix(in srgb, var(--label) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--label) 45%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--label) 45%, var(--text));
+  font-size: 11.5px;
+}
+.label-chip.is-removable {
+  padding-right: 4px;
+}
+.label-chip button {
+  display: inline-flex;
+  flex: none;
+  color: inherit;
+  opacity: 0.7;
+}
+.label-chip button:hover {
+  opacity: 1;
+}
+.label-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--label);
+}
+
+/* The messages of a pull request: a card for each conversation. */
+.pull-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pull-item {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  scroll-margin-top: 4px;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.pull-item.is-focused {
+  border-color: var(--link);
+}
+.pull-item.is-resolved:not(.is-focused) {
+  background: none;
+}
+.pull-code-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pull-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.pull-file svg {
+  flex: none;
+  color: var(--text-2);
+}
+.pull-file:hover:not(:disabled) {
+  color: var(--link);
+}
+.pull-code {
+  overflow: hidden;
+  background: var(--bg-card);
+  border-radius: var(--radius);
+}
+.pull-code-scroll {
+  overflow-x: auto;
+}
+.pull-folded {
+  color: var(--text-3);
+  font-size: 12.5px;
+  text-align: left;
+}
+.pull-message {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+.pull-message-main {
+  flex: 1;
+  min-width: 0;
+}
+.pull-message-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 22px;
+  margin-bottom: 3px;
+  font-size: 12.5px;
+}
+.pull-message-head b {
+  font-weight: 600;
+}
+.pull-message-head > :not(b) {
+  flex: none;
+}
+.pull-message-head > .flex-1 {
+  flex: 1;
+}
+.pull-message-link {
+  opacity: 0;
+}
+.pull-message:hover .pull-message-link,
+.pull-message-link:focus-visible {
+  opacity: 1;
+}
+.verdict {
+  color: var(--text-2);
+}
+.verdict.is-approved {
+  color: var(--green);
+}
+.verdict.is-changesRequested {
+  color: var(--red);
+}
+.pull-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pull-comment-form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.pull-comment-form .dialog-actions {
+  margin-top: 0;
+}
+.dialog .pull-comment-form textarea,
+.pull-comment-form .md-editor-preview {
+  min-height: 72px;
+}
+.pull-comment-form .btn kbd {
+  margin-left: 2px;
+}
+
+/* Pipeline: a column per stage, pill-shaped jobs, thin lines between the columns. */
+.pipeline-group-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   min-height: 24px;
 }
 .pipeline-body {
@@ -3322,7 +3738,8 @@ pre code.hljs {
 /* ---------- Menu ---------- */
 .menu {
   position: fixed;
-  z-index: 100;
+  /* Above the dialogs and overlays, which open menus of their own. */
+  z-index: 190;
   padding: 5px;
   background: var(--bg-pop);
   border: 1px solid var(--border-strong);

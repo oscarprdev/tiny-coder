@@ -4,30 +4,62 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::thread;
 
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    MergeMethod, MergeState, Mergeability, NewPullRequest, Pipeline, PullAction, PullRequest,
-    PullRequestPlan, RerunTarget,
+    ChecksState, Conversation, Label, MergeMethod, MergeState, Mergeability, NewPullRequest,
+    Pipeline, PullAction, PullEdit, PullField, PullRequest, PullRequestDetails,
+    PullRequestOptions, PullRequestPlan, RerunTarget, ReviewState, Reviewer,
 };
+use crate::services::conversation::{self, MAX_BODY};
+use crate::services::github_api::{graphql, send, Verb};
 use crate::services::link_info::{github_get, valid_name};
 use crate::services::{git, github, pipeline};
 
 /// Most pull requests the overview lists for one branch.
 const MAX_LISTED: usize = 5;
-const API: &str = "https://api.github.com";
-const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+/// GitHub's biggest page, and most of them read of one list.
+const PAGE_SIZE: usize = 100;
+const MAX_PAGES: usize = 10;
 /// GitHub's own limits, in characters.
 const MAX_TITLE: usize = 256;
-const MAX_BODY: usize = 65_536;
+const MAX_NAME: usize = 100;
 
 pub trait PullRequestProvider: Send + Sync {
     /// The pull requests opened from `branch` of the repo at `root`, newest first. Empty when
     /// the repo has no matching remote or the provider can't see it (private, offline).
     fn for_branch(&self, root: &Path, branch: &str) -> AppResult<Vec<PullRequest>>;
+    /// Pull request `number` on its own, whatever branch is checked out.
+    fn details(&self, root: &Path, number: u64) -> AppResult<PullRequestDetails>;
+    /// What the fields of the repo's pull requests can be set to.
+    fn options(&self, root: &Path) -> AppResult<PullRequestOptions>;
+    /// Changes its title, description or base.
+    fn edit(&self, root: &Path, number: u64, edit: PullEdit) -> AppResult<()>;
+    /// Adds `name` to one of its lists, or takes it off.
+    fn set_field(
+        &self,
+        root: &Path,
+        number: u64,
+        field: PullField,
+        name: &str,
+        on: bool,
+    ) -> AppResult<()>;
+    /// Everything written on it.
+    fn conversation(&self, root: &Path, number: u64) -> AppResult<Conversation>;
+    /// Writes on it: a reply in `thread`, else a comment of its own. Returns what the user has
+    /// to know when nobody else can read it yet.
+    fn comment(
+        &self,
+        root: &Path,
+        number: u64,
+        body: &str,
+        thread: Option<&str>,
+    ) -> AppResult<Option<String>>;
+    /// Marks a thread as resolved, or as open again.
+    fn resolve(&self, thread: &str, resolved: bool) -> AppResult<()>;
     /// Changes the state of pull request `number`.
     fn act(&self, root: &Path, number: u64, action: PullAction) -> AppResult<()>;
     /// Merges pull request `number`, unless its last commit is no longer `sha`.
@@ -39,18 +71,20 @@ pub trait PullRequestProvider: Send + Sync {
     /// What a pull request from the checked-out `branch` would start from, or why there can't
     /// be one. It only reads this machine.
     fn plan(&self, root: &Path, branch: &str) -> AppResult<PullRequestPlan>;
-    /// Opens a pull request from `branch`, which `origin` already has.
-    fn create(&self, root: &Path, branch: &str, pull: &NewPullRequest) -> AppResult<()>;
+    /// Opens a pull request from `branch`, which `origin` already has. Returns what couldn't be
+    /// set once it was open.
+    fn create(&self, root: &Path, branch: &str, pull: &NewPullRequest)
+        -> AppResult<Option<String>>;
 }
 
 /// Opens a pull request from `branch`, pushing it first when `origin` is behind. Nothing is
-/// pushed unless the request is valid and can be made.
+/// pushed unless the request is valid and can be made. Returns what couldn't be set.
 pub fn open(
     provider: &dyn PullRequestProvider,
     root: &Path,
     branch: &str,
     pull: NewPullRequest,
-) -> AppResult<()> {
+) -> AppResult<Option<String>> {
     let pull = validate_new_pull(branch, pull)?;
     git::validate_branch_name(root, &pull.base)?;
     let plan = provider.plan(root, branch)?;
@@ -64,28 +98,146 @@ pub fn open(
 }
 
 fn validate_new_pull(head: &str, pull: NewPullRequest) -> AppResult<NewPullRequest> {
-    let title = pull.title.trim();
-    let body = pull.body.trim();
-    let base = pull.base.trim();
-    let problem = if title.is_empty() {
-        "Write a title"
+    let base = check_base(&pull.base)?;
+    if base == head {
+        return Err(AppError::InvalidInput(
+            "The base must be another branch".into(),
+        ));
+    }
+    for (field, names) in lists(&pull) {
+        names.iter().try_for_each(|name| check_name(field, name))?;
+    }
+    Ok(NewPullRequest {
+        title: check_title(&pull.title)?,
+        body: check_description(&pull.body)?,
+        base,
+        ..pull
+    })
+}
+
+fn check_title(title: &str) -> AppResult<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        Err(AppError::InvalidInput("Write a title".into()))
     } else if title.chars().count() > MAX_TITLE {
-        "The title is too long"
-    } else if body.chars().count() > MAX_BODY {
-        "The description is too long"
-    } else if base.is_empty() {
-        "Choose a base branch"
-    } else if base == head {
-        "The base must be another branch"
+        Err(AppError::InvalidInput("The title is too long".into()))
     } else {
-        return Ok(NewPullRequest {
-            title: title.to_string(),
-            body: body.to_string(),
-            base: base.to_string(),
-            draft: pull.draft,
-        });
-    };
-    Err(AppError::InvalidInput(problem.into()))
+        Ok(title.to_string())
+    }
+}
+
+fn check_description(body: &str) -> AppResult<String> {
+    let body = body.trim();
+    if body.chars().count() > MAX_BODY {
+        Err(AppError::InvalidInput("The description is too long".into()))
+    } else {
+        Ok(body.to_string())
+    }
+}
+
+fn check_base(base: &str) -> AppResult<String> {
+    let base = base.trim();
+    if base.is_empty() {
+        Err(AppError::InvalidInput("Choose a base branch".into()))
+    } else {
+        Ok(base.to_string())
+    }
+}
+
+/// The lists a new pull request starts with.
+fn lists(pull: &NewPullRequest) -> [(PullField, &[String]); 3] {
+    [
+        (PullField::Reviewer, &pull.reviewers),
+        (PullField::Assignee, &pull.assignees),
+        (PullField::Label, &pull.labels),
+    ]
+}
+
+/// A username, or a label's name, which can be about anything.
+fn check_name(field: PullField, name: &str) -> AppResult<()> {
+    let user = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '[' | ']');
+    let fits = !name.is_empty()
+        && name.chars().count() <= MAX_NAME
+        && match field {
+            // A label goes in a URL, where dots alone would name another resource.
+            PullField::Label => !matches!(name, "." | "..") && !name.contains(char::is_control),
+            PullField::Reviewer | PullField::Assignee => name.chars().all(user),
+        };
+    if fits {
+        Ok(())
+    } else {
+        Err(AppError::InvalidInput("Invalid name".into()))
+    }
+}
+
+/// The request that adds `names` to a list or takes them off, with its path in the repo.
+/// Labels come off one at a time.
+fn field_request(number: u64, field: PullField, names: &[String], on: bool) -> (Verb, String, Value) {
+    let verb = if on { Verb::Post } else { Verb::Delete };
+    match field {
+        PullField::Reviewer => (
+            verb,
+            format!("pulls/{number}/requested_reviewers"),
+            json!({ "reviewers": names }),
+        ),
+        PullField::Assignee => (
+            verb,
+            format!("issues/{number}/assignees"),
+            json!({ "assignees": names }),
+        ),
+        PullField::Label if on => (
+            verb,
+            format!("issues/{number}/labels"),
+            json!({ "labels": names }),
+        ),
+        PullField::Label => {
+            let name = names.first().map(String::as_str).unwrap_or_default();
+            let name = encode_query(name).replace('/', "%2F");
+            (verb, format!("issues/{number}/labels/{name}"), json!({}))
+        }
+    }
+}
+
+fn change_field(
+    (owner, repo): (&str, &str),
+    number: u64,
+    field: PullField,
+    names: &[String],
+    on: bool,
+) -> AppResult<()> {
+    let (verb, tail, body) = field_request(number, field, names, on);
+    let answer = send(verb, &format!("/repos/{owner}/{repo}/{tail}"), &body)?;
+    // GitHub drops who can't be assigned without a word.
+    if on && field == PullField::Assignee && !assigned(&answer, names) {
+        return Err(AppError::Network(
+            "GitHub didn't assign everyone. They need access to the repository".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn assigned(issue: &Value, names: &[String]) -> bool {
+    let known = logins(&issue["assignees"]);
+    names
+        .iter()
+        .all(|name| known.iter().any(|k| k.eq_ignore_ascii_case(name)))
+}
+
+fn edit_payload(edit: &PullEdit) -> AppResult<Value> {
+    let mut payload = serde_json::Map::new();
+    if let Some(title) = &edit.title {
+        payload.insert("title".into(), json!(check_title(title)?));
+    }
+    if let Some(body) = &edit.body {
+        payload.insert("body".into(), json!(check_description(body)?));
+    }
+    if let Some(base) = &edit.base {
+        payload.insert("base".into(), json!(check_base(base)?));
+    }
+    if payload.is_empty() {
+        return Err(AppError::InvalidInput("Nothing to change".into()));
+    }
+    Ok(Value::Object(payload))
 }
 
 fn create_payload(head: &str, pull: &NewPullRequest) -> Value {
@@ -136,37 +288,130 @@ impl PullRequestProvider for GithubPullRequests {
             encode_query(&format!("{owner}:{branch}")),
         );
         let list = github_get(&path)?;
-        // Merging takes the token, and each answer is one more request.
+        let items = list.as_array().map(Vec::as_slice).unwrap_or_default();
+        // Merging and messages take the token, and each answer is one more request.
         let connected = github::read_token().is_some();
-        Ok(list
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|item| {
-                let mut pr = pull_request(item)?;
-                if matches!(pr.state.as_str(), "open" | "draft") {
-                    pr.checks = item["head"]["sha"]
-                        .as_str()
-                        .and_then(|sha| pipeline::checks_state(&owner, &repo, sha));
-                }
-                if connected && pr.state == "open" {
-                    pr.merge = read_mergeability(&owner, &repo, pr.number);
-                }
-                Some(pr)
-            })
-            .collect())
+        let (owner, repo) = (owner.as_str(), repo.as_str());
+        Ok(thread::scope(|scope| {
+            let counts = scope.spawn(move || {
+                let wanted = connected && !items.is_empty();
+                wanted.then(|| conversation::counts(owner, repo, branch).ok())?
+            });
+            let reads: Vec<_> = items
+                .iter()
+                .map(|item| scope.spawn(move || read_listed(owner, repo, item, connected)))
+                .collect();
+            let counts = counts.join().ok().flatten();
+            reads
+                .into_iter()
+                .filter_map(|read| read.join().ok().flatten())
+                .map(|pr| PullRequest {
+                    messages: counts.as_ref().and_then(|c| c.get(&pr.number).copied()),
+                    ..pr
+                })
+                .collect()
+        }))
+    }
+
+    fn details(&self, root: &Path, number: u64) -> AppResult<PullRequestDetails> {
+        let (owner, repo) = require_repo(root)?;
+        let (owner, repo) = (owner.as_str(), repo.as_str());
+        let path = format!("/repos/{owner}/{repo}/pulls/{number}");
+        let unreadable = || AppError::Network("Can't read that pull request".into());
+        let pull = github_get(&path).map_err(|_| unreadable())?;
+        let connected = github::read_token().is_some();
+        let (reviews, checks, merge) = thread::scope(|scope| {
+            let reviews = scope.spawn(|| get_all(&format!("{path}/reviews")));
+            let checks = scope.spawn(|| read_checks(owner, repo, &pull));
+            let merge = connected
+                .then(|| complete_mergeability(owner, repo, &pull))
+                .flatten();
+            (reviews.join(), checks.join(), merge)
+        });
+        let reviews = reviews.ok().and_then(Result::ok).ok_or_else(unreadable)?;
+        let read = PullRequest {
+            checks: checks.ok().flatten(),
+            merge,
+            ..pull_request(&pull).ok_or_else(unreadable)?
+        };
+        Ok(details(read, &pull, &reviews, connected))
+    }
+
+    fn options(&self, root: &Path) -> AppResult<PullRequestOptions> {
+        let (owner, repo) = require_repo(root)?;
+        let read = |what: &str| {
+            get_all(&format!("/repos/{owner}/{repo}/{what}")).map_err(|_| AppError::Network("Can't read the repository's options".into()))
+        };
+        let (people, labels, branches) = thread::scope(|scope| {
+            let people = scope.spawn(|| read("assignees"));
+            let labels = scope.spawn(|| read("labels"));
+            let branches = read("branches");
+            (people.join(), labels.join(), branches)
+        });
+        let crashed = |_| AppError::internal("a GitHub request crashed");
+        let names = |v: &Value| -> Vec<String> {
+            let list = v.as_array().into_iter().flatten();
+            list.filter_map(|b| b["name"].as_str().map(String::from))
+                .collect()
+        };
+        Ok(PullRequestOptions {
+            people: logins(&people.map_err(crashed)??),
+            labels: label_list(&labels.map_err(crashed)??),
+            branches: names(&branches?),
+        })
+    }
+
+    fn edit(&self, root: &Path, number: u64, edit: PullEdit) -> AppResult<()> {
+        let payload = edit_payload(&edit)?;
+        if let Some(base) = payload["base"].as_str() {
+            git::validate_branch_name(root, base)?;
+        }
+        let (owner, repo) = require_repo(root)?;
+        let path = format!("/repos/{owner}/{repo}/pulls/{number}");
+        send(Verb::Patch, &path, &payload).map(|_| ())
+    }
+
+    fn set_field(
+        &self,
+        root: &Path,
+        number: u64,
+        field: PullField,
+        name: &str,
+        on: bool,
+    ) -> AppResult<()> {
+        check_name(field, name)?;
+        let (owner, repo) = require_repo(root)?;
+        change_field((&owner, &repo), number, field, &[name.to_string()], on)
+    }
+
+    fn conversation(&self, root: &Path, number: u64) -> AppResult<Conversation> {
+        let (owner, repo) = require_repo(root)?;
+        conversation::fetch(&owner, &repo, number, &git::prefix(root))
+    }
+
+    fn comment(
+        &self,
+        root: &Path,
+        number: u64,
+        body: &str,
+        thread: Option<&str>,
+    ) -> AppResult<Option<String>> {
+        let (owner, repo) = require_repo(root)?;
+        conversation::comment(&owner, &repo, number, body, thread)
+    }
+
+    fn resolve(&self, thread: &str, resolved: bool) -> AppResult<()> {
+        conversation::resolve(thread, resolved)
     }
 
     fn act(&self, root: &Path, number: u64, action: PullAction) -> AppResult<()> {
         let (owner, repo) = require_repo(root)?;
         let path = format!("/repos/{owner}/{repo}/pulls/{number}");
+        let set_state =
+            |state: &str| send(Verb::Patch, &path, &json!({ "state": state })).map(|_| ());
         let mutation = match action {
-            PullAction::Close => {
-                return github_write(Verb::Patch, &path, &json!({ "state": "closed" }))
-            }
-            PullAction::Reopen => {
-                return github_write(Verb::Patch, &path, &json!({ "state": "open" }))
-            }
+            PullAction::Close => return set_state("closed"),
+            PullAction::Reopen => return set_state("open"),
             PullAction::Ready => "markPullRequestReadyForReview",
             PullAction::Draft => "convertPullRequestToDraft",
         };
@@ -178,15 +423,14 @@ impl PullRequestProvider for GithubPullRequests {
         let query = format!(
             "mutation($id: ID!) {{ {mutation}(input: {{ pullRequestId: $id }}) {{ clientMutationId }} }}"
         );
-        let body = json!({ "query": query, "variables": { "id": id } });
-        github_write(Verb::Post, "/graphql", &body)
+        graphql(&query, json!({ "id": id })).map(|_| ())
     }
 
     fn merge(&self, root: &Path, number: u64, method: MergeMethod, sha: &str) -> AppResult<()> {
         let body = merge_payload(method, sha)?;
         let (owner, repo) = require_repo(root)?;
         let path = format!("/repos/{owner}/{repo}/pulls/{number}/merge");
-        github_write(Verb::Put, &path, &body)
+        send(Verb::Put, &path, &body).map(|_| ())
     }
 
     fn pipeline(&self, root: &Path, number: u64) -> AppResult<Pipeline> {
@@ -202,7 +446,7 @@ impl PullRequestProvider for GithubPullRequests {
             RerunTarget::FailedJobs { id } => format!("runs/{id}/rerun-failed-jobs"),
         };
         let path = format!("/repos/{owner}/{repo}/actions/{tail}");
-        github_write(Verb::Post, &path, &json!({}))
+        send(Verb::Post, &path, &json!({})).map(|_| ())
     }
 
     fn plan(&self, root: &Path, branch: &str) -> AppResult<PullRequestPlan> {
@@ -221,11 +465,168 @@ impl PullRequestProvider for GithubPullRequests {
         })
     }
 
-    fn create(&self, root: &Path, branch: &str, pull: &NewPullRequest) -> AppResult<()> {
+    fn create(
+        &self,
+        root: &Path,
+        branch: &str,
+        pull: &NewPullRequest,
+    ) -> AppResult<Option<String>> {
         let (owner, repo) = require_repo(root)?;
         let path = format!("/repos/{owner}/{repo}/pulls");
-        github_write(Verb::Post, &path, &create_payload(branch, pull))
+        let opened = send(Verb::Post, &path, &create_payload(branch, pull))?;
+        // It is open by now, so what fails from here must not read as if it wasn't.
+        let number = opened["number"].as_u64();
+        let failed: Vec<&str> = lists(pull)
+            .into_iter()
+            .filter(|(_, names)| !names.is_empty())
+            .filter(|(field, names)| {
+                !number.is_some_and(|number| {
+                    change_field((&owner, &repo), number, *field, names, true).is_ok()
+                })
+            })
+            .map(|(field, _)| match field {
+                PullField::Reviewer => "reviewers",
+                PullField::Assignee => "assignees",
+                PullField::Label => "labels",
+            })
+            .collect();
+        Ok((!failed.is_empty()).then(|| format!("Couldn't add the {}", failed.join(" or "))))
     }
+}
+
+/// Every item of one of GitHub's lists, up to `MAX_PAGES`.
+fn get_all(path: &str) -> AppResult<Value> {
+    all_pages(|page| github_get(&format!("{path}?per_page={PAGE_SIZE}&page={page}")))
+}
+
+/// Reads pages, the first one being 1, until one isn't full.
+fn all_pages(read: impl Fn(usize) -> AppResult<Value>) -> AppResult<Value> {
+    let mut items = Vec::new();
+    for page in 1..=MAX_PAGES {
+        let Value::Array(mut part) = read(page)? else {
+            break;
+        };
+        let is_last = part.len() < PAGE_SIZE;
+        items.append(&mut part);
+        if is_last {
+            break;
+        }
+    }
+    Ok(Value::Array(items))
+}
+
+/// A pull request of the list, with what its own answers say.
+fn read_listed(owner: &str, repo: &str, item: &Value, connected: bool) -> Option<PullRequest> {
+    let pr = pull_request(item)?;
+    let ask_merge = connected && pr.state == "open";
+    Some(PullRequest {
+        checks: read_checks(owner, repo, item),
+        merge: ask_merge
+            .then(|| read_mergeability(owner, repo, pr.number))
+            .flatten(),
+        ..pr
+    })
+}
+
+/// The checks of an open pull request's last commit.
+fn read_checks(owner: &str, repo: &str, pull: &Value) -> Option<ChecksState> {
+    if pull["state"].as_str() != Some("open") {
+        return None;
+    }
+    pipeline::checks_state(owner, repo, pull["head"]["sha"].as_str()?)
+}
+
+/// `pull` is the pull request read on its own, `reviews` everything reviewers sent.
+fn details(
+    read: PullRequest,
+    pull: &Value,
+    reviews: &Value,
+    can_edit: bool,
+) -> PullRequestDetails {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let count = |key: &str| {
+        pull[key]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .unwrap_or_default()
+    };
+    PullRequestDetails {
+        pull: read,
+        // Written on the web it comes with Windows line ends.
+        body: text(&pull["body"]).replace("\r\n", "\n"),
+        author: pull["user"]["login"]
+            .as_str()
+            .unwrap_or("ghost")
+            .to_string(),
+        created_at: text(&pull["created_at"]),
+        head: text(&pull["head"]["ref"]),
+        base: text(&pull["base"]["ref"]),
+        commits: count("commits"),
+        files: count("changed_files"),
+        additions: count("additions"),
+        deletions: count("deletions"),
+        reviewers: reviewers(pull, reviews),
+        assignees: logins(&pull["assignees"]),
+        labels: label_list(&pull["labels"]),
+        can_edit,
+    }
+}
+
+/// Who reviewed a pull request, with their last word, and who is still asked to.
+fn reviewers(pull: &Value, reviews: &Value) -> Vec<Reviewer> {
+    let mut shown: Vec<Reviewer> = Vec::new();
+    let mut say = |name: &str, state: ReviewState| match shown.iter_mut().find(|r| r.name == name) {
+        // Only talking doesn't take back a verdict.
+        Some(_) if state == ReviewState::Commented => {}
+        Some(known) => known.state = state,
+        None => shown.push(Reviewer {
+            name: name.to_string(),
+            team: false,
+            state,
+        }),
+    };
+    let opener = pull["user"]["login"].as_str();
+    // Oldest first, so the last one stands.
+    for review in reviews.as_array().into_iter().flatten() {
+        let name = review["user"]["login"].as_str();
+        let state = conversation::review_state(&review["state"]);
+        if let (Some(name), Some(state)) = (name.filter(|n| Some(*n) != opener), state) {
+            say(name, state);
+        }
+    }
+    for name in logins(&pull["requested_reviewers"]) {
+        say(&name, ReviewState::Requested);
+    }
+    let teams = pull["requested_teams"].as_array().into_iter().flatten();
+    shown.extend(teams.filter_map(|t| {
+        Some(Reviewer {
+            name: t["name"].as_str()?.to_string(),
+            team: true,
+            state: ReviewState::Requested,
+        })
+    }));
+    shown
+}
+
+fn logins(users: &Value) -> Vec<String> {
+    let users = users.as_array().into_iter().flatten();
+    users
+        .filter_map(|u| u["login"].as_str().map(String::from))
+        .collect()
+}
+
+fn label_list(labels: &Value) -> Vec<Label> {
+    let hex = |color: &str| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit());
+    let labels = labels.as_array().into_iter().flatten();
+    labels
+        .filter_map(|l| {
+            let color = l["color"].as_str().filter(|c| hex(c)).unwrap_or("888888");
+            Some(Label {
+                name: l["name"].as_str()?.to_string(),
+                color: color.to_string(),
+            })
+        })
+        .collect()
 }
 
 /// The `owner/repo` of the folder's `origin`, when it is on github.com.
@@ -235,82 +636,6 @@ fn github_repo(root: &Path) -> Option<(String, String)> {
 
 fn require_repo(root: &Path) -> AppResult<(String, String)> {
     github_repo(root).ok_or_else(|| AppError::InvalidInput("No GitHub remote".into()))
-}
-
-#[derive(Clone, Copy)]
-enum Verb {
-    Post,
-    Patch,
-    Put,
-}
-
-/// A change through the GitHub API. It needs the token; a failure carries GitHub's message.
-fn github_write(verb: Verb, path: &str, body: &Value) -> AppResult<()> {
-    let token = github::read_token()
-        .ok_or_else(|| AppError::Network("Connect GitHub in Settings".into()))?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(WRITE_TIMEOUT))
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let url = format!("{API}{path}");
-    let req = match verb {
-        Verb::Post => agent.post(&url),
-        Verb::Patch => agent.patch(&url),
-        Verb::Put => agent.put(&url),
-    };
-    let mut resp = req
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .header("User-Agent", "tiny-coder")
-        .header("Authorization", &format!("Bearer {token}"))
-        .send_json(body)
-        .map_err(|e| {
-            log::warn!("github write failed: {e}");
-            AppError::Network("Can't reach GitHub".into())
-        })?;
-    let status = resp.status();
-    let can_write = resp
-        .headers()
-        .get("x-oauth-scopes")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|s| {
-            s.split(',')
-                .any(|s| matches!(s.trim(), "repo" | "public_repo"))
-        });
-    // A rerun answers with an empty body.
-    let answer: Value = resp.body_mut().read_json().unwrap_or_default();
-    match write_failure(status.as_u16(), &answer, can_write) {
-        Some(error) => Err(error),
-        None => Ok(()),
-    }
-}
-
-/// What went wrong with a write, `None` when it went through.
-fn write_failure(status: u16, answer: &Value, can_write: bool) -> Option<AppError> {
-    let first = &answer["errors"][0];
-    let detail = first["message"].as_str();
-    let succeeded = (200..300).contains(&status);
-    if succeeded && detail.is_none() {
-        return None;
-    }
-    // GraphQL reports its errors with a 200.
-    let refused = succeeded || matches!(status, 401 | 403 | 404);
-    // A rejected field comes without a message of its own.
-    let field = match (first["field"].as_str(), first["code"].as_str()) {
-        (Some("base"), Some("invalid")) => Some("The base branch isn't on GitHub"),
-        (Some("head"), Some("invalid")) => Some("The branch isn't on GitHub. Push it first"),
-        _ => None,
-    };
-    let message = if refused && !can_write {
-        "Reconnect GitHub in Settings to allow this"
-    } else {
-        detail
-            .or(field)
-            .or_else(|| answer["message"].as_str())
-            .unwrap_or("GitHub refused the change")
-    };
-    Some(AppError::Network(message.to_string()))
 }
 
 fn pull_request(v: &Value) -> Option<PullRequest> {
@@ -330,6 +655,7 @@ fn pull_request(v: &Value) -> Option<PullRequest> {
         state: state.to_string(),
         checks: None,
         merge: None,
+        messages: None,
     })
 }
 
@@ -371,8 +697,13 @@ fn merge_methods(repo: &Value) -> Vec<MergeMethod> {
 
 /// Asks GitHub whether an open pull request can be merged, and how.
 fn read_mergeability(owner: &str, repo: &str, number: u64) -> Option<Mergeability> {
-    let detail = github_get(&format!("/repos/{owner}/{repo}/pulls/{number}")).ok()?;
-    let mut merge = mergeability(&detail)?;
+    let pull = github_get(&format!("/repos/{owner}/{repo}/pulls/{number}")).ok()?;
+    complete_mergeability(owner, repo, &pull)
+}
+
+/// What `pull` says about merging it, with the ways the repository allows.
+fn complete_mergeability(owner: &str, repo: &str, pull: &Value) -> Option<Mergeability> {
+    let mut merge = mergeability(pull)?;
     if merge.methods.is_empty() {
         merge.methods = github_get(&format!("/repos/{owner}/{repo}"))
             .map(|repo| merge_methods(&repo))
@@ -440,6 +771,9 @@ mod tests {
             body: " why \n".to_string(),
             base: base.to_string(),
             draft: true,
+            reviewers: Vec::new(),
+            assignees: Vec::new(),
+            labels: Vec::new(),
         }
     }
 
@@ -452,6 +786,33 @@ mod tests {
 
     impl PullRequestProvider for Fake {
         fn for_branch(&self, _: &Path, _: &str) -> AppResult<Vec<PullRequest>> {
+            unimplemented!()
+        }
+        fn details(&self, _: &Path, _: u64) -> AppResult<PullRequestDetails> {
+            unimplemented!()
+        }
+        fn options(&self, _: &Path) -> AppResult<PullRequestOptions> {
+            unimplemented!()
+        }
+        fn edit(&self, _: &Path, _: u64, _: PullEdit) -> AppResult<()> {
+            unimplemented!()
+        }
+        fn set_field(&self, _: &Path, _: u64, _: PullField, _: &str, _: bool) -> AppResult<()> {
+            unimplemented!()
+        }
+        fn conversation(&self, _: &Path, _: u64) -> AppResult<Conversation> {
+            unimplemented!()
+        }
+        fn comment(
+            &self,
+            _: &Path,
+            _: u64,
+            _: &str,
+            _: Option<&str>,
+        ) -> AppResult<Option<String>> {
+            unimplemented!()
+        }
+        fn resolve(&self, _: &str, _: bool) -> AppResult<()> {
             unimplemented!()
         }
         fn act(&self, _: &Path, _: u64, _: PullAction) -> AppResult<()> {
@@ -475,12 +836,34 @@ mod tests {
                 needs_push: facts.needs_push,
             })
         }
-        fn create(&self, root: &Path, branch: &str, pull: &NewPullRequest) -> AppResult<()> {
+        fn create(
+            &self,
+            root: &Path,
+            branch: &str,
+            pull: &NewPullRequest,
+        ) -> AppResult<Option<String>> {
             let pushed = !git::branch_facts(root, branch)?.needs_push;
             let mut created = self.created.lock().expect("lock");
             created.push((pull.title.clone(), pushed));
-            Ok(())
+            Ok(None)
         }
+    }
+
+    #[test]
+    fn long_lists_are_read_to_their_end() {
+        let full = json!(vec![1; PAGE_SIZE]);
+        let len = |list: AppResult<Value>| list.expect("read").as_array().map(Vec::len);
+        let three = |page| Ok(if page < 3 { full.clone() } else { json!([1, 2]) });
+        assert_eq!(len(all_pages(three)), Some(2 * PAGE_SIZE + 2));
+        assert_eq!(len(all_pages(|_| Ok(json!([])))), Some(0));
+        // A list without end is left at some point.
+        assert_eq!(len(all_pages(|_| Ok(full.clone()))), Some(MAX_PAGES * PAGE_SIZE));
+        // Part of a list would pass for all of it.
+        let broken = |page| match page {
+            1 => Ok(full.clone()),
+            _ => Err(AppError::Network("offline".into())),
+        };
+        assert!(all_pages(broken).is_err());
     }
 
     fn feature_repo() -> Repo {
@@ -514,6 +897,13 @@ mod tests {
             (&blocked, new_pull("t", "main")),
             (&fine, new_pull("  ", "main")),
             (&fine, new_pull("t", "-x")),
+            (
+                &fine,
+                NewPullRequest {
+                    reviewers: vec!["a/b".to_string()],
+                    ..new_pull("t", "main")
+                },
+            ),
         ] {
             assert!(matches!(
                 open(fake, &root, "feat/x", pull),
@@ -575,38 +965,102 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_write_says_what_github_said() {
-        let failure = |status, answer: Value, can_write| {
-            write_failure(status, &answer, can_write).map(|e| e.to_string())
-        };
-        let some = |s: &str| Some(s.to_string());
-        let reconnect = some("Reconnect GitHub in Settings to allow this");
-        assert_eq!(failure(201, json!({ "number": 1 }), true), None);
-        assert_eq!(failure(404, json!({ "message": "Not Found" }), false), reconnect);
-        // GraphQL reports its errors with a 200.
-        let graphql = json!({ "errors": [{ "message": "Nope" }] });
-        assert_eq!(failure(200, graphql.clone(), false), reconnect);
-        assert_eq!(failure(200, graphql, true), some("Nope"));
-        let exists = json!({
-            "message": "Validation Failed",
-            "errors": [{ "message": "A pull request already exists for o:feat/x." }],
+    fn reviewers_show_their_last_word_until_asked_again() {
+        let review = |login: &str, state: &str| json!({ "user": { "login": login }, "state": state });
+        let pull = json!({
+            "user": { "login": "ana" },
+            "requested_reviewers": [{ "login": "eve" }, { "login": "Dan" }],
+            "requested_teams": [{ "name": "Core" }],
         });
+        let reviews = json!([
+            review("bob", "CHANGES_REQUESTED"),
+            review("cat", "COMMENTED"),
+            review("bob", "APPROVED"),
+            // Talking after an approval doesn't take it back.
+            review("bob", "COMMENTED"),
+            review("eve", "APPROVED"),
+            // Who opened it answers comments through reviews too.
+            review("ana", "COMMENTED"),
+            review("fay", "PENDING"),
+            json!({ "user": null, "state": "COMMENTED" }),
+        ]);
+        let shown: Vec<_> = reviewers(&pull, &reviews)
+            .into_iter()
+            .map(|r| (r.name, r.team, r.state))
+            .collect();
+        let person = |name: &str, state| (name.to_string(), false, state);
         assert_eq!(
-            failure(422, exists, false),
-            some("A pull request already exists for o:feat/x.")
+            shown,
+            [
+                person("bob", ReviewState::Approved),
+                person("cat", ReviewState::Commented),
+                person("eve", ReviewState::Requested),
+                person("Dan", ReviewState::Requested),
+                ("Core".to_string(), true, ReviewState::Requested),
+            ]
         );
-        let field = |name: &str| {
-            json!({ "message": "Validation Failed", "errors": [{ "field": name, "code": "invalid" }] })
+    }
+
+    #[test]
+    fn each_list_changes_through_its_own_request() {
+        let request = |field, name: &str, on| field_request(7, field, &[name.to_string()], on);
+        assert_eq!(
+            request(PullField::Reviewer, "bob", true),
+            (Verb::Post, "pulls/7/requested_reviewers".into(), json!({ "reviewers": ["bob"] }))
+        );
+        assert_eq!(
+            request(PullField::Assignee, "bob", false),
+            (Verb::Delete, "issues/7/assignees".into(), json!({ "assignees": ["bob"] }))
+        );
+        assert_eq!(
+            request(PullField::Label, "a/b c", true),
+            (Verb::Post, "issues/7/labels".into(), json!({ "labels": ["a/b c"] }))
+        );
+        assert_eq!(
+            request(PullField::Label, "a/b c", false),
+            (Verb::Delete, "issues/7/labels/a%2Fb%20c".into(), json!({}))
+        );
+        let issue = json!({ "assignees": [{ "login": "Bob" }] });
+        assert!(assigned(&issue, &["bob".to_string()]));
+        assert!(!assigned(&issue, &["eve".to_string()]));
+    }
+
+    #[test]
+    fn only_names_github_knows_are_sent() {
+        assert!(check_name(PullField::Reviewer, "ana-b_1").is_ok());
+        assert!(check_name(PullField::Assignee, "helper[bot]").is_ok());
+        assert!(check_name(PullField::Assignee, "a/b").is_err());
+        assert!(check_name(PullField::Reviewer, "").is_err());
+        assert!(check_name(PullField::Label, "good first issue 🎉").is_ok());
+        assert!(check_name(PullField::Label, "..").is_err());
+        assert!(check_name(PullField::Label, "a\nb").is_err());
+    }
+
+    #[test]
+    fn an_edit_only_sends_what_changed() {
+        let edit = |title: Option<&str>, body: Option<&str>, base: Option<&str>| {
+            edit_payload(&PullEdit {
+                title: title.map(String::from),
+                body: body.map(String::from),
+                base: base.map(String::from),
+            })
         };
+        assert_eq!(edit(Some(" T "), None, None).expect("valid"), json!({ "title": "T" }));
+        // A description can be emptied, a title or a base can't.
         assert_eq!(
-            failure(422, field("base"), true),
-            some("The base branch isn't on GitHub")
+            edit(None, Some(" "), Some("dev")).expect("valid"),
+            json!({ "body": "", "base": "dev" })
         );
-        assert_eq!(
-            failure(422, field("head"), true),
-            some("The branch isn't on GitHub. Push it first")
-        );
-        assert_eq!(failure(500, json!(null), true), some("GitHub refused the change"));
+        assert!(edit(Some(" "), None, None).is_err());
+        assert!(edit(None, None, Some("")).is_err());
+        assert!(edit(None, None, None).is_err());
+    }
+
+    #[test]
+    fn labels_come_with_a_color_that_is_one() {
+        let list = json!([{ "name": "bug", "color": "D73A4A" }, { "name": "odd", "color": "red;" }]);
+        let colors: Vec<_> = label_list(&list).into_iter().map(|l| l.color).collect();
+        assert_eq!(colors, ["D73A4A", "888888"]);
     }
 
     #[test]

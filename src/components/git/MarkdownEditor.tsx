@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Bold, Code, Heading, Italic, Link2, List, ListOrdered, ListTodo, TextQuote } from "lucide-react";
 import { insertLink, toggleCode, toggleLines, toggleWrap, type TextEdit, type TextSelection } from "../../lib/markdownEdit";
 import { Markdown } from "../chat/Markdown";
@@ -30,15 +30,35 @@ interface MarkdownEditorProps {
   value: string;
   placeholder?: string;
   disabled?: boolean;
+  /** The text's height in lines before it is resized. */
+  rows?: number;
+  /** Takes focus as it opens, with the caret after the text. */
+  autoFocus?: boolean;
   onChange: (value: string) => void;
   /** Gets the keys the toolbar's shortcuts do not take. */
   onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
 }
 
 /** A markdown text field with a formatting toolbar and a preview. */
-export function MarkdownEditor({ label, value, placeholder, disabled, onChange, onKeyDown }: MarkdownEditorProps) {
+export function MarkdownEditor({
+  label,
+  value,
+  placeholder,
+  disabled,
+  rows = 8,
+  autoFocus,
+  onChange,
+  onKeyDown,
+}: MarkdownEditorProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState(false);
+
+  useEffect(() => {
+    const el = field.current;
+    if (!autoFocus || !el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [autoFocus]);
 
   const run = (tool: Tool) => {
     const el = field.current;
@@ -103,7 +123,7 @@ export function MarkdownEditor({ label, value, placeholder, disabled, onChange, 
       <textarea
         ref={field}
         aria-label={label}
-        rows={8}
+        rows={rows}
         hidden={preview}
         value={value}
         placeholder={placeholder}

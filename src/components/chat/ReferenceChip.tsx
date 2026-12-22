@@ -1,5 +1,8 @@
-import { X } from "lucide-react";
-import type { CodeRef } from "../../lib/types";
+import { MessageSquare, X } from "lucide-react";
+import { splitPath } from "../../lib/path";
+import type { CodeRef, CommentRef } from "../../lib/types";
+import { usePullDialog } from "../../store/pullDialog";
+import { useActiveRoot } from "../../store/workspace";
 import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { IconButton } from "../ui/IconButton";
 
@@ -18,6 +21,37 @@ export function ReferenceChip({ reference, onRemove }: { reference: CodeRef; onR
       <span className="truncate">{label}</span>
       {onRemove && (
         <IconButton label="Remove reference" size="sm" onClick={onRemove}>
+          <X size={12} />
+        </IconButton>
+      )}
+    </span>
+  );
+}
+
+/** `octocat · app.ts:12`, or `octocat · #7` for a comment that is not on code. */
+function commentLabel({ author, number, path, line }: CommentRef) {
+  if (!path) return `${author} · #${number}`;
+  return `${author} · ${splitPath(path).name}${line ? `:${line}` : ""}`;
+}
+
+/** A pull request comment sent with a message. A click shows it in the pull request's dialog. */
+export function CommentChip({ comment, onRemove }: { comment: CommentRef; onRemove?: () => void }) {
+  const root = useActiveRoot();
+  const show = usePullDialog((s) => s.show);
+  return (
+    <span className={`ref-chip${onRemove ? " is-removable" : ""}`}>
+      <button
+        type="button"
+        className="ref-chip-open"
+        title={`Open comment${comment.path ? ` on ${comment.path}` : ""}`}
+        disabled={!root}
+        onClick={() => root && show(root.id, comment.number, "messages", comment.commentId)}
+      >
+        <MessageSquare size={12} />
+        <span className="truncate">{commentLabel(comment)}</span>
+      </button>
+      {onRemove && (
+        <IconButton label="Remove comment" size="sm" onClick={onRemove}>
           <X size={12} />
         </IconButton>
       )}

@@ -168,6 +168,22 @@ pub struct CodeRef {
     pub removed: bool,
 }
 
+/// A pull request comment sent with a message: enough to name it and find it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentRef {
+    /// The pull request's number.
+    pub number: u64,
+    /// GitHub's id of the comment.
+    pub comment_id: String,
+    pub author: String,
+    /// The file it was written on, unset for one about the whole pull request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
@@ -178,6 +194,9 @@ pub struct Message {
     /// Code sent with a user message; the agent got the code, the chat shows the spans.
     #[serde(default)]
     pub references: Vec<CodeRef>,
+    /// Pull request comments sent with a user message; the agent got what they say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<CommentRef>,
     /// Files sent with a user message; the copies stay in the attachments folder, so the chat
     /// can show their cards again after a restart.
     #[serde(default)]
@@ -392,6 +411,158 @@ pub struct PullRequest {
     /// Whether an open one can be merged. `None` for the other states, when signed out and
     /// when it can't be read.
     pub merge: Option<Mergeability>,
+    /// What was written on it. `None` when signed out and when it can't be read.
+    pub messages: Option<MessageCount>,
+}
+
+/// How many messages a pull request has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageCount {
+    pub total: u32,
+    /// Code conversations nobody resolved yet.
+    pub unresolved: u32,
+}
+
+/// A pull request read on its own: what the dialog shows and changes.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDetails {
+    #[serde(flatten)]
+    pub pull: PullRequest,
+    /// Markdown, empty without a description.
+    pub body: String,
+    pub author: String,
+    /// ISO 8601.
+    pub created_at: String,
+    pub head: String,
+    pub base: String,
+    pub commits: u32,
+    pub files: u32,
+    pub additions: u32,
+    pub deletions: u32,
+    pub reviewers: Vec<Reviewer>,
+    pub assignees: Vec<String>,
+    pub labels: Vec<Label>,
+    /// Signed in, so changes can be asked for. GitHub still decides.
+    pub can_edit: bool,
+}
+
+/// Someone who reviewed a pull request or was asked to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reviewer {
+    pub name: String,
+    pub team: bool,
+    pub state: ReviewState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewState {
+    /// Asked, and not answered yet.
+    Requested,
+    Approved,
+    ChangesRequested,
+    Commented,
+    Dismissed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Label {
+    pub name: String,
+    /// Six hex digits, as GitHub gives them.
+    pub color: String,
+}
+
+/// What a pull request's fields can be set to.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestOptions {
+    /// Who can review it or be assigned.
+    pub people: Vec<String>,
+    pub labels: Vec<Label>,
+    /// The branches it can merge into.
+    pub branches: Vec<String>,
+}
+
+/// New text for a pull request; what is unset stays as it is.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullEdit {
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub base: Option<String>,
+}
+
+/// A field that holds a list, changed one name at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PullField {
+    Reviewer,
+    Assignee,
+    Label,
+}
+
+/// Everything written on a pull request, oldest first.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    pub items: Vec<ConversationItem>,
+    /// There is more than what was read.
+    pub truncated: bool,
+}
+
+/// A comment, a review's summary, or a thread on a piece of code with its replies.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationItem {
+    /// GitHub's id: the thread's, else the comment's.
+    pub id: String,
+    /// What a review's summary came with.
+    pub verdict: Option<ReviewState>,
+    /// Set for a thread, the only kind that takes replies and can be resolved.
+    pub code: Option<CommentedCode>,
+    pub resolved: bool,
+    pub can_resolve: bool,
+    /// Never empty.
+    pub messages: Vec<PullMessage>,
+}
+
+/// The code a thread is about.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentedCode {
+    /// From the repository's root.
+    pub path: String,
+    /// The same file from the project's folder; `None` when it is outside.
+    pub local_path: Option<String>,
+    /// Both unset for a comment on a whole file.
+    pub start_line: Option<u32>,
+    pub end_line: Option<u32>,
+    /// The lines are old-file numbers of removed code.
+    pub removed: bool,
+    /// The code changed since.
+    pub outdated: bool,
+    /// The diff down to the commented lines, which are its last.
+    pub lines: Vec<DiffLine>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullMessage {
+    pub id: String,
+    pub author: String,
+    pub bot: bool,
+    /// Written by who opened the pull request.
+    pub by_author: bool,
+    /// ISO 8601.
+    pub created_at: String,
+    pub edited: bool,
+    /// Markdown.
+    pub body: String,
+    pub url: String,
 }
 
 /// What GitHub says about merging an open pull request.
@@ -462,6 +633,12 @@ pub struct NewPullRequest {
     pub body: String,
     pub base: String,
     pub draft: bool,
+    #[serde(default)]
+    pub reviewers: Vec<String>,
+    #[serde(default)]
+    pub assignees: Vec<String>,
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 /// A pull request's checks rolled up into one.

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   CircleCheck,
   CircleDashed,
@@ -8,14 +7,12 @@ import {
   CircleSlash,
   CircleX,
   ExternalLink,
-  RefreshCw,
   RotateCw,
-  X,
 } from "lucide-react";
 import { gitPipeline, gitRerun, openLink } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
 import { formatDuration } from "../../lib/turns";
-import type { JobStatus, Pipeline, PipelineGroup, PipelineJob, PullRequest, RerunTarget } from "../../lib/types";
+import type { JobStatus, Pipeline, PipelineGroup, PipelineJob, RerunTarget } from "../../lib/types";
 import { reportError, useToasts } from "../../store/toasts";
 import { placeLabel } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
@@ -86,23 +83,24 @@ interface Selection {
   name: string;
 }
 
-interface PipelineDialogProps {
+interface PipelineTabProps {
   rootId: string;
-  pr: PullRequest;
-  /** Called after each read, so the list's mark agrees. */
+  /** The pull request's number. */
+  number: number;
+  /** A new value reads the checks again. */
+  refreshSeq: number;
+  /** Called after each read, so the overview's mark agrees. */
   onReloaded: () => void;
-  onClose: () => void;
 }
 
-/** The checks of a pull request: a column per stage of each workflow, and a job's details. */
-export function PipelineDialog({ rootId, pr, onReloaded, onClose }: PipelineDialogProps) {
+/** The pull request dialog's Pipeline tab: a column per stage of each workflow, and a job's details. */
+export function PipelineTab({ rootId, number, refreshSeq, onReloaded }: PipelineTabProps) {
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Selection | null>(null);
   /** The groups with a rerun request running. */
   const [busy, setBusy] = useState<string[]>([]);
-  const dialog = useRef<HTMLDivElement>(null);
   /** The latest read; older answers are ignored. */
   const latest = useRef(0);
   const timer = useRef<number | undefined>(undefined);
@@ -112,7 +110,7 @@ export function PipelineDialog({ rootId, pr, onReloaded, onClose }: PipelineDial
     const mine = ++latest.current;
     setLoading(true);
     try {
-      const next = await gitPipeline(rootId, pr.number);
+      const next = await gitPipeline(rootId, number);
       if (latest.current !== mine) return;
       setPipeline(next);
       setError(null);
@@ -122,7 +120,7 @@ export function PipelineDialog({ rootId, pr, onReloaded, onClose }: PipelineDial
       setError(toAppError(e).message);
     }
     setLoading(false);
-  }, [rootId, pr.number, onReloaded]);
+  }, [rootId, number, onReloaded]);
 
   useEffect(() => {
     alive.current = true;
@@ -135,15 +133,7 @@ export function PipelineDialog({ rootId, pr, onReloaded, onClose }: PipelineDial
       window.clearTimeout(timer.current);
       window.removeEventListener("focus", onFocus);
     };
-  }, [load]);
-
-  useEffect(() => dialog.current?.focus(), []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [load, refreshSeq]);
 
   const rerun = async (group: PipelineGroup, target: RerunTarget, matches: (job: PipelineJob) => boolean) => {
     // A read already on its way would undo the queued mark.
@@ -151,7 +141,7 @@ export function PipelineDialog({ rootId, pr, onReloaded, onClose }: PipelineDial
     setLoading(false);
     setBusy((ids) => [...ids, group.id]);
     setPipeline((p) => p && { ...p, groups: p.groups.map((g) => (g.id === group.id ? queued(g, matches) : g)) });
-    const where = placeLabel(rootId, `#${pr.number}`);
+    const where = placeLabel(rootId, `#${number}`);
     try {
       await gitRerun(rootId, target);
       useToasts.getState().show("Rerun requested", where);
@@ -169,7 +159,6 @@ export function PipelineDialog({ rootId, pr, onReloaded, onClose }: PipelineDial
 
   const selectedJobs = pipeline?.groups.find((g) => g.id === selected?.group)?.stages.flat() ?? [];
   const job = selectedJobs.find((j) => j.id === selected?.id) ?? selectedJobs.find((j) => j.name === selected?.name);
-  const url = pipeline?.url ?? pr.url;
 
   const renderGroup = (group: PipelineGroup) => {
     const jobs = group.stages.flat();
@@ -250,52 +239,26 @@ export function PipelineDialog({ rootId, pr, onReloaded, onClose }: PipelineDial
     );
   };
 
-  return createPortal(
-    <div className="dialog-overlay" onClick={onClose}>
-      <div
-        ref={dialog}
-        className="dialog pipeline-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Pipeline of #${pr.number}`}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="pipeline-head">
-          <h3 className="truncate">{pr.title}</h3>
-          <span className="text-3">#{pr.number}</span>
-          <div className="flex-1" />
-          <IconButton label="Refresh" disabled={loading} onClick={() => void load()}>
-            {loading ? <Spinner size={14} /> : <RefreshCw size={14} />}
-          </IconButton>
-          <IconButton label={openLabel(url)} onClick={() => open(url)}>
-            <ExternalLink size={14} />
-          </IconButton>
-          <IconButton label="Close" onClick={onClose}>
-            <X size={15} />
-          </IconButton>
-        </header>
+  return (
+    <>
+      {error && (
+        <div className="pull-note" role="alert">
+          <span className="field-error">{error}</span>
+          <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void load()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!pipeline && !error && (
+        <div className="pull-note">
+          <Spinner size={18} />
+        </div>
+      )}
+      {pipeline && pipeline.groups.length === 0 && <div className="pull-note text-3">No checks yet</div>}
+      {pipeline && pipeline.groups.length > 0 && <div className="pipeline-body">{pipeline.groups.map(renderGroup)}</div>}
 
-        {error && (
-          <div className="pipeline-note" role="alert">
-            <span className="field-error">{error}</span>
-            <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void load()}>
-              Retry
-            </button>
-          </div>
-        )}
-        {!pipeline && !error && (
-          <div className="pipeline-note">
-            <Spinner size={18} />
-          </div>
-        )}
-        {pipeline && pipeline.groups.length === 0 && <div className="pipeline-note text-3">No checks yet</div>}
-        {pipeline && pipeline.groups.length > 0 && <div className="pipeline-body">{pipeline.groups.map(renderGroup)}</div>}
-
-        {job && <JobDetails job={job} />}
-      </div>
-    </div>,
-    document.body,
+      {job && <JobDetails job={job} />}
+    </>
   );
 }
 

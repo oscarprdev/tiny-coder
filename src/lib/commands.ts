@@ -7,9 +7,13 @@ import type {
   BranchChanges,
   CodeSelection,
   ClaudeStatus,
+  CommentSelection,
+  Conversation,
   Permission,
   Pipeline,
   PullAction,
+  PullEdit,
+  PullField,
   RerunTarget,
   GrokLoginResult,
   GrokStatus,
@@ -29,6 +33,8 @@ import type {
   Project,
   NewPullRequest,
   PullRequest,
+  PullRequestDetails,
+  PullRequestOptions,
   PullRequestPlan,
   SendMessageResult,
   Skill,
@@ -105,6 +111,7 @@ export const sendMessage = (
   permission: Permission,
   attachmentIds: string[],
   references: CodeSelection[],
+  comments: CommentSelection[],
   onEvent: (event: TurnEvent) => void,
 ) => {
   const events = new Channel<TurnEvent>();
@@ -118,6 +125,7 @@ export const sendMessage = (
       permission,
       attachmentIds,
       references: references.map(({ path, startLine, endLine, removed, text }) => ({ path, startLine, endLine, removed, text })),
+      comments,
     },
     onEvent: events,
   });
@@ -168,10 +176,29 @@ export const gitPullRequestPlan = (projectId: string, branch: string) =>
 /** What a pull request from the checked-out `branch` into `base` would carry; null when they can't be compared here. */
 export const gitBranchChanges = (projectId: string, branch: string, base: string) =>
   call<BranchChanges | null>("git_branch_changes", { projectId, branch, base });
-/** Opens a pull request from the checked-out `branch`, pushing it first when needed. */
+/** Opens a pull request from the checked-out `branch`, pushing it first when needed. Resolves to what couldn't be set once it was open. */
 export const gitCreatePullRequest = (projectId: string, branch: string, pull: NewPullRequest) =>
-  call<void>("git_create_pull_request", { projectId, branch, pull });
-export const gitPullRequestAction =(projectId: string, number: number, action: PullAction) =>
+  call<string | null>("git_create_pull_request", { projectId, branch, pull });
+/** A pull request on its own, whatever branch is checked out. */
+export const gitPullRequestDetails = (projectId: string, number: number) =>
+  call<PullRequestDetails>("git_pull_request_details", { projectId, number });
+/** The people, labels and branches a pull request's fields can be set to. */
+export const gitPullRequestOptions = (projectId: string) =>
+  call<PullRequestOptions>("git_pull_request_options", { projectId });
+export const gitEditPullRequest = (projectId: string, number: number, edit: PullEdit) =>
+  call<void>("git_edit_pull_request", { projectId, number, edit });
+/** Adds a reviewer, an assignee or a label, or takes it off. */
+export const gitSetPullRequestField = (projectId: string, number: number, field: PullField, name: string, on: boolean) =>
+  call<void>("git_set_pull_request_field", { projectId, number, field, name, on });
+/** Everything written on a pull request. Needs GitHub connected. */
+export const gitConversation = (projectId: string, number: number) =>
+  call<Conversation>("git_conversation", { projectId, number });
+/** Writes on a pull request: a reply in `thread`, else a comment of its own. Resolves to what to tell the user when nobody else can read it yet. */
+export const gitComment = (projectId: string, number: number, body: string, thread: string | null) =>
+  call<string | null>("git_comment", { projectId, number, body, thread });
+export const gitResolveThread = (thread: string, resolved: boolean) =>
+  call<void>("git_resolve_thread", { thread, resolved });
+export const gitPullRequestAction = (projectId: string, number: number, action: PullAction) =>
   call<void>("git_pull_request_action", { projectId, number, action });
 /** Merges a pull request, unless its last commit is no longer `sha`. */
 export const gitMergePullRequest = (projectId: string, number: number, method: MergeMethod, sha: string) =>

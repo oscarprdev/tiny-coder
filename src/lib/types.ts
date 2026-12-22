@@ -120,12 +120,40 @@ export interface CodeSelection extends CodeRef {
   text: string;
 }
 
+/** A pull request comment sent with a message: enough to name it and find it again. */
+export interface CommentRef {
+  /** The pull request's number. */
+  number: number;
+  /** GitHub's id of the comment. */
+  commentId: string;
+  author: string;
+  /** The file it was written on, unset for one about the whole pull request. */
+  path?: string | null;
+  line?: number | null;
+}
+
+/** A comment waiting in the composer: what is saved, plus what only the agent gets. */
+export interface CommentSelection extends CommentRef {
+  /** The pull request's branch. */
+  branch: string;
+  /** The code changed since it was written. */
+  outdated: boolean;
+  /** The line is an old-file number of removed code. */
+  removed: boolean;
+  /** The diff it was written on, down to the commented line. Empty without one. */
+  diff: string;
+  /** The whole conversation, oldest first. */
+  messages: { author: string; body: string }[];
+}
+
 export interface Message {
   id: string;
   role: MessageRole;
   text: string;
   createdAt: number;
   references: CodeRef[];
+  /** Pull request comments sent with a user message. Missing without any. */
+  comments?: CommentRef[];
   /** Files sent with a user message; their cards read the preview from disk by id. */
   attachments: AttachmentInfo[];
   /** The tool call of a `step` message. */
@@ -364,6 +392,122 @@ export interface PullRequest {
   checks: ChecksState | null;
   /** Whether an open one can be merged. Null for the other states, when signed out and when it can't be read. */
   merge: Mergeability | null;
+  /** What was written on it. Null when signed out and when it can't be read. */
+  messages: MessageCount | null;
+}
+
+/** How many messages a pull request has. */
+export interface MessageCount {
+  total: number;
+  /** Code conversations nobody resolved yet. */
+  unresolved: number;
+}
+
+/** A pull request read on its own: what the dialog shows and changes. */
+export interface PullRequestDetails extends PullRequest {
+  /** Markdown, empty without a description. */
+  body: string;
+  author: string;
+  /** ISO 8601. */
+  createdAt: string;
+  head: string;
+  base: string;
+  commits: number;
+  files: number;
+  additions: number;
+  deletions: number;
+  reviewers: Reviewer[];
+  assignees: string[];
+  labels: Label[];
+  /** Signed in, so changes can be asked for. GitHub still decides. */
+  canEdit: boolean;
+}
+
+/** `requested` was asked and has not answered yet. */
+export type ReviewState = "requested" | "approved" | "changesRequested" | "commented" | "dismissed";
+
+/** Someone who reviewed a pull request or was asked to. */
+export interface Reviewer {
+  name: string;
+  team: boolean;
+  state: ReviewState;
+}
+
+export interface Label {
+  name: string;
+  /** Six hex digits, as GitHub gives them. */
+  color: string;
+}
+
+/** What a pull request's fields can be set to. */
+export interface PullRequestOptions {
+  /** Who can review it or be assigned. */
+  people: string[];
+  labels: Label[];
+  /** The branches it can merge into. */
+  branches: string[];
+}
+
+/** New text for a pull request; what is missing stays as it is. */
+export interface PullEdit {
+  title?: string;
+  body?: string;
+  base?: string;
+}
+
+/** A field that holds a list, changed one name at a time. */
+export type PullField = "reviewer" | "assignee" | "label";
+
+/** Everything written on a pull request, oldest first. */
+export interface Conversation {
+  items: ConversationItem[];
+  /** There is more than what was read. */
+  truncated: boolean;
+}
+
+/** A comment, a review's summary, or a thread on a piece of code with its replies. */
+export interface ConversationItem {
+  /** GitHub's id: the thread's, else the comment's. */
+  id: string;
+  /** What a review's summary came with. */
+  verdict: ReviewState | null;
+  /** Set for a thread, the only kind that takes replies and can be resolved. */
+  code: CommentedCode | null;
+  resolved: boolean;
+  canResolve: boolean;
+  /** Never empty. */
+  messages: PullMessage[];
+}
+
+/** The code a thread is about. */
+export interface CommentedCode {
+  /** From the repository's root. */
+  path: string;
+  /** The same file from the project's folder; null when it is outside. */
+  localPath: string | null;
+  /** Both null for a comment on a whole file. */
+  startLine: number | null;
+  endLine: number | null;
+  /** The lines are old-file numbers of removed code. */
+  removed: boolean;
+  /** The code changed since. */
+  outdated: boolean;
+  /** The diff down to the commented lines, which are its last. */
+  lines: DiffLine[];
+}
+
+export interface PullMessage {
+  id: string;
+  author: string;
+  bot: boolean;
+  /** Written by who opened the pull request. */
+  byAuthor: boolean;
+  /** ISO 8601. */
+  createdAt: string;
+  edited: boolean;
+  /** Markdown. */
+  body: string;
+  url: string;
 }
 
 /** What GitHub says about merging an open pull request. */
@@ -406,6 +550,9 @@ export interface NewPullRequest {
   body: string;
   base: string;
   draft: boolean;
+  reviewers: string[];
+  assignees: string[];
+  labels: string[];
 }
 
 /** A pull request's checks rolled up into one. */
@@ -451,7 +598,7 @@ export interface PipelineGroup {
 /** The checks of a pull request's last commit. */
 export interface Pipeline {
   url: string;
-  groups:PipelineGroup[];
+  groups: PipelineGroup[];
 }
 
 // ---------- Files ----------

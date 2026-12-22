@@ -237,9 +237,10 @@ export const useUi = create<UiState>()(
           };
         }),
       clearFileLine: (projectId) => set((s) => ({ fileLine: { ...s.fileLine, [projectId]: null } })),
-      setSearchOpen: (open) => set({ searchOpen: open }),
+      // Search and Settings lie on the same layer, so opening one closes the other.
+      setSearchOpen: (open) => set(open ? { searchOpen: true, settings: null } : { searchOpen: false }),
       // Arriving on the Usage page starts on All.
-      openSettings: (section = "account") => set({ settings: section, usageTab: "all" }),
+      openSettings: (section = "account") => set({ settings: section, usageTab: "all", searchOpen: false }),
       closeSettings: () => set({ settings: null }),
       setSettingsSection: (section) => set((s) => (s.settings === section ? {} : { settings: section, usageTab: "all" })),
       setUsageTab: (usageTab) => set({ usageTab }),

@@ -1,7 +1,17 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
-import type { AttachmentInfo, CodeSelection, Message, Permission, Project, Root, ThreadSummary, Worktree } from "../lib/types";
+import type {
+  AttachmentInfo,
+  CodeSelection,
+  CommentSelection,
+  Message,
+  Permission,
+  Project,
+  Root,
+  ThreadSummary,
+  Worktree,
+} from "../lib/types";
 import { useAi } from "./ai";
 import { useGit } from "./git";
 import { beginTurn, endTurn, pushTurnEvent } from "./live";
@@ -52,7 +62,12 @@ interface WorkspaceState {
   setThreadPermission: (threadId: string, permission: Permission) => Promise<void>;
   /** Stops the thread's running turn. The reply so far stays in the chat. */
   stopTurn: (threadId: string) => Promise<void>;
-  sendMessage: (text: string, attachments?: AttachmentInfo[], references?: CodeSelection[]) => Promise<boolean>;
+  sendMessage: (
+    text: string,
+    attachments?: AttachmentInfo[],
+    references?: CodeSelection[],
+    comments?: CommentSelection[],
+  ) => Promise<boolean>;
   /** The `clean` command: stops the turn, then empties the thread and forgets its session. */
   cleanThread: (threadId: string) => Promise<void>;
   /** The `summarize` command: runs `/compact` in the thread's session. */
@@ -477,7 +492,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  sendMessage: async (text, attachments = [], references = []) => {
+  sendMessage: async (text, attachments = [], references = [], comments = []) => {
     let threadId = get().activeThreadId;
     if (!threadId) {
       const created = await get().createThread();
@@ -499,6 +514,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       text: text.trim(),
       createdAt: Date.now(),
       references: references.map(({ path, startLine, endLine, removed }) => ({ path, startLine, endLine, removed })),
+      comments: comments.map(({ number, commentId, author, path, line }) => ({ number, commentId, author, path, line })),
       attachments,
     };
     // A thread whose last turn ran with another model shows the divider at once, as Rust will save it.
@@ -526,7 +542,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const turn = new Promise<void>((resolve) => (turnDone = resolve));
     inflight.set(id, turn);
     try {
-      const result = await api.sendMessage(id, text, model, effort, permission, attachments.map((a) => a.id), references, (event) =>
+      const files = attachments.map((a) => a.id);
+      const result = await api.sendMessage(id, text, model, effort, permission, files, references, comments, (event) =>
         pushTurnEvent(id, event),
       );
       useUi.getState().touchModel(model);

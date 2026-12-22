@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
 import { ChatView } from "./components/chat/ChatView";
 import { RightPanel } from "./components/panel/RightPanel";
+import { PullRequestDialog } from "./components/pulls/PullRequestDialog";
 import { SearchDialog } from "./components/search/SearchDialog";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { Sidebar } from "./components/sidebar/Sidebar";
@@ -43,6 +44,7 @@ export function App() {
       </div>
       <ChatView />
       <RightPanel />
+      <PullRequestDialog />
       <SearchDialog />
       <SettingsDialog />
       <Toasts />

@@ -21,6 +21,8 @@ use crate::services::files::{is_binary, resolve_existing, validate_relative};
 /// Git's well-known empty tree, used as the base when a repo has no commits yet.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const MAX_LINES_PER_FILE: usize = 4000;
+/// Lines kept of the code a pull request comment is about.
+const MAX_HUNK_LINES: usize = 200;
 const MAX_UNTRACKED_FILES: usize = 300;
 const MAX_UNTRACKED_BYTES: u64 = 512 * 1024;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -110,6 +112,13 @@ pub fn origin_url(root: &Path) -> Option<String> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
+}
+
+/// Where the folder sits in its repository (`packages/app/`), empty at the root.
+pub fn prefix(root: &Path) -> String {
+    git(root, &["rev-parse", "--show-prefix"])
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
 }
 
 /// A workflow file as it was at `sha`, `None` when the commit or the file is not here.
@@ -851,6 +860,57 @@ struct OpenHunk {
     new_no: u32,
 }
 
+impl OpenHunk {
+    /// Numbers the hunk's next line and counts it off.
+    fn read(&mut self, line: &str) -> DiffLine {
+        let (kind, text) = match line.as_bytes().first() {
+            Some(b'+') => (DiffLineKind::Add, &line[1..]),
+            Some(b'-') => (DiffLineKind::Remove, &line[1..]),
+            Some(b' ') => (DiffLineKind::Context, &line[1..]),
+            None => (DiffLineKind::Context, ""),
+            _ => (DiffLineKind::Context, line),
+        };
+        let old_line = (kind != DiffLineKind::Add).then_some(self.old_no);
+        let new_line = (kind != DiffLineKind::Remove).then_some(self.new_no);
+        if old_line.is_some() {
+            self.old_left = self.old_left.saturating_sub(1);
+            self.old_no += 1;
+        }
+        if new_line.is_some() {
+            self.new_left = self.new_left.saturating_sub(1);
+            self.new_no += 1;
+        }
+        DiffLine {
+            kind,
+            old_line,
+            new_line,
+            text: text.to_string(),
+        }
+    }
+}
+
+/// The last lines of a hunk on its own (`@@ -1,2 +1,3 @@`, then its lines), which is how a pull
+/// request comment carries the code it is about: it ends at the commented line.
+pub fn hunk_lines(raw: &str) -> Vec<DiffLine> {
+    let mut rest = raw.lines();
+    let Some((old_start, old_lines, new_start, new_lines)) =
+        rest.next().and_then(parse_hunk_header)
+    else {
+        return Vec::new();
+    };
+    let mut open = OpenHunk {
+        old_left: old_lines,
+        new_left: new_lines,
+        old_no: old_start,
+        new_no: new_start,
+    };
+    let mut lines: Vec<DiffLine> = rest
+        .filter(|line| !line.starts_with('\\'))
+        .map(|line| open.read(line))
+        .collect();
+    lines.split_off(lines.len().saturating_sub(MAX_HUNK_LINES))
+}
+
 fn new_file_diff(path: String) -> FileDiff {
     FileDiff {
         path,
@@ -893,42 +953,15 @@ pub fn parse_unified_diff(raw: &str) -> Vec<FileDiff> {
                 if line.starts_with('\\') {
                     continue; // "\ No newline at end of file"
                 }
-                let (kind, text) = match line.as_bytes().first() {
-                    Some(b'+') => (DiffLineKind::Add, &line[1..]),
-                    Some(b'-') => (DiffLineKind::Remove, &line[1..]),
-                    Some(b' ') => (DiffLineKind::Context, &line[1..]),
-                    None => (DiffLineKind::Context, ""),
-                    _ => (DiffLineKind::Context, line),
-                };
-                let (old_line, new_line) = match kind {
-                    DiffLineKind::Add => {
-                        file.additions += 1;
-                        open.new_left = open.new_left.saturating_sub(1);
-                        open.new_no += 1;
-                        (None, Some(open.new_no - 1))
-                    }
-                    DiffLineKind::Remove => {
-                        file.deletions += 1;
-                        open.old_left = open.old_left.saturating_sub(1);
-                        open.old_no += 1;
-                        (Some(open.old_no - 1), None)
-                    }
-                    DiffLineKind::Context => {
-                        open.old_left = open.old_left.saturating_sub(1);
-                        open.new_left = open.new_left.saturating_sub(1);
-                        open.old_no += 1;
-                        open.new_no += 1;
-                        (Some(open.old_no - 1), Some(open.new_no - 1))
-                    }
-                };
+                let read = open.read(line);
+                match read.kind {
+                    DiffLineKind::Add => file.additions += 1,
+                    DiffLineKind::Remove => file.deletions += 1,
+                    DiffLineKind::Context => {}
+                }
                 if rendered_lines < MAX_LINES_PER_FILE {
                     if let Some(h) = file.hunks.last_mut() {
-                        h.lines.push(DiffLine {
-                            kind,
-                            old_line,
-                            new_line,
-                            text: text.to_string(),
-                        });
+                        h.lines.push(read);
                     }
                     rendered_lines += 1;
                 } else {
@@ -1086,6 +1119,25 @@ pub(crate) mod tests {
             Some(vec!["a.txt", "new.txt"])
         );
         assert!(snap.untracked.is_empty());
+    }
+
+    #[test]
+    fn a_folder_knows_where_it_sits_in_the_repository() {
+        let repo = Repo::new();
+        fs::create_dir_all(repo.root().join("packages/app")).expect("folder");
+        assert_eq!(prefix(&repo.root()), "");
+        assert_eq!(prefix(&repo.root().join("packages/app")), "packages/app/");
+    }
+
+    #[test]
+    fn a_long_hunk_keeps_its_last_lines() {
+        let body = "+x\n".repeat(MAX_HUNK_LINES + 10);
+        let lines = hunk_lines(&format!("@@ -0,0 +1,900 @@\n{body}-gone\n\\ No newline at end of file"));
+        assert_eq!(lines.len(), MAX_HUNK_LINES);
+        let last = lines.last().expect("lines");
+        assert_eq!((last.kind, last.old_line, last.new_line), (DiffLineKind::Remove, Some(0), None));
+        assert_eq!(lines[MAX_HUNK_LINES - 2].new_line, Some(MAX_HUNK_LINES as u32 + 10));
+        assert!(hunk_lines("not a hunk").is_empty());
     }
 
     #[test]

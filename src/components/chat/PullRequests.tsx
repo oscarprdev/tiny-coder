@@ -1,25 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Ellipsis, ExternalLink, GitMerge, Workflow } from "lucide-react";
-import { gitPullRequestAction, openLink } from "../../lib/commands";
-import type { Mergeability, PullAction, PullRequest } from "../../lib/types";
+import { useCallback, useEffect } from "react";
+import { Ellipsis, ExternalLink, FileText, GitMerge, MessageSquare, Workflow } from "lucide-react";
+import { openLink } from "../../lib/commands";
+import type { PullAction, PullRequest } from "../../lib/types";
+import { useWhileChecking } from "../../lib/useWhileChecking";
 import { useGitProject } from "../../store/git";
+import { usePullDialog, type PullTab } from "../../store/pullDialog";
 import { usePulls } from "../../store/pulls";
-import { reportError, useToasts } from "../../store/toasts";
-import { placeLabel } from "../../store/workspace";
-import { MergeDialog } from "../git/MergeDialog";
-import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { reportError } from "../../store/toasts";
+import { mergeBlocker, PULL_ACTIONS, usePullActions } from "../pulls/usePullActions";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { PullRequestIcon } from "../ui/PullRequestIcon";
-import { PipelineDialog } from "./PipelineDialog";
-
-const ACTIONS: Record<PullAction, { label: string; done: string; failed: string }> = {
-  ready: { label: "Ready for review", done: "Marked ready for review", failed: "Ready for review failed" },
-  draft: { label: "Convert to draft", done: "Converted to draft", failed: "Convert to draft failed" },
-  close: { label: "Close pull request", done: "Closed pull request", failed: "Close failed" },
-  reopen: { label: "Reopen pull request", done: "Reopened pull request", failed: "Reopen failed" },
-};
 
 /** The state changes offered for each state; a merged one has none. */
 const STATE_ACTIONS: Record<string, PullAction[]> = {
@@ -28,30 +20,7 @@ const STATE_ACTIONS: Record<string, PullAction[]> = {
   closed: ["reopen"],
 };
 
-/** GitHub works out whether a pull request can be merged after it is asked: ask again this soon, this often. */
-const CHECKING_DELAY = 3000;
-const CHECKING_TRIES = 3;
-
-/** Why an open pull request can't be merged now; undefined when it can. */
-function mergeBlocker(merge: Mergeability | null): string | undefined {
-  switch (merge?.state) {
-    case "ready":
-    case "unstable":
-      return undefined;
-    case "blocked":
-      return "Needs a review or a required check";
-    case "behind":
-      return `Behind ${merge.base}`;
-    case "conflicts":
-      return `Conflicts with ${merge.base}`;
-    case "checking":
-      return "GitHub is still checking";
-    default:
-      return "Couldn't read its merge status";
-  }
-}
-
-/** The overview's "Pull requests": the ones opened from the folder's branch. A click opens it on GitHub. */
+/** The overview's "Pull requests": the ones opened from the folder's branch. A click opens its dialog. */
 export function PullRequests({ rootId }: { rootId: string }) {
   const git = useGitProject(rootId);
   const load = usePulls((s) => s.load);
@@ -69,23 +38,16 @@ export function PullRequests({ rootId }: { rootId: string }) {
     if (branch) void load(rootId, branch);
   }, [rootId, branch, git.loadedAt, load]);
 
-  const reload = useCallback(() => {
-    if (branch) void load(rootId, branch, true);
+  const reload = useCallback(async () => {
+    if (branch) await load(rootId, branch, true);
   }, [rootId, branch, load]);
 
   const items = entry && entry.branch === branch ? entry.items : [];
-  const loadedAt = entry?.loadedAt ?? 0;
-  const checking = items.some((pr) => pr.merge?.state === "checking");
-  const tries = useRef(0);
-  useEffect(() => {
-    if (!checking) tries.current = 0;
-    if (!checking || tries.current >= CHECKING_TRIES) return;
-    const timer = window.setTimeout(() => {
-      tries.current += 1;
-      reload();
-    }, CHECKING_DELAY);
-    return () => window.clearTimeout(timer);
-  }, [checking, loadedAt, reload]);
+  useWhileChecking(
+    items.some((pr) => pr.merge?.state === "checking"),
+    entry?.loadedAt,
+    reload,
+  );
 
   if (items.length === 0) return null;
 
@@ -105,44 +67,40 @@ interface PullRequestRowProps {
   rootId: string;
   pr: PullRequest;
   /** Reads the list again. */
-  reload: () => void;
+  reload: () => Promise<void>;
 }
 
 function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
   const menu = useMenuAnchor();
-  const [confirmClose, setConfirmClose] = useState(false);
-  const [showPipeline, setShowPipeline] = useState(false);
-  const [showMerge, setShowMerge] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const showDialog = usePullDialog((s) => s.show);
+  const { busy, act, dialogs } = usePullActions(rootId, pr, reload);
   const ready = pr.merge?.state === "ready";
-
-  const open = () => void openLink(pr.url).catch(reportError);
-
-  const run = async (action: PullAction) => {
-    setBusy(true);
-    const where = placeLabel(rootId, `#${pr.number}`);
-    try {
-      await gitPullRequestAction(rootId, pr.number, action);
-      useToasts.getState().show(ACTIONS[action].done, where);
-    } catch (e) {
-      reportError(e, `${ACTIONS[action].failed} · ${where}`);
-    } finally {
-      setBusy(false);
-      reload();
-    }
-  };
-
   const actions = STATE_ACTIONS[pr.state] ?? [];
+  const total = pr.messages?.total ?? 0;
+  const unresolved = pr.messages?.unresolved ?? 0;
+
+  const show = (tab: PullTab) => showDialog(rootId, pr.number, tab);
+  /** A menu item's action: the menu closes first. */
+  const pick = (action: () => void) => () => {
+    menu.close();
+    action();
+  };
 
   return (
     <>
       <div className={`pr-row hover-item${ready ? " is-ready" : ""}`} onContextMenu={(e) => menu.openAt(e, "pointer")}>
-        <button type="button" className="overview-row" title={`#${pr.number} ${pr.title}`} onClick={open}>
+        <button type="button" className="overview-row" title={`#${pr.number} ${pr.title}`} onClick={() => show("description")}>
           <PullRequestIcon state={pr.state} size={15} checks={pr.checks} ready={ready} />
           <span className="truncate">{pr.title}</span>
         </button>
         {ready && (
-          <button type="button" className="pr-merge" aria-label={`Merge #${pr.number}`} disabled={busy} onClick={() => setShowMerge(true)}>
+          <button
+            type="button"
+            className="pr-merge"
+            aria-label={`Merge #${pr.number}`}
+            disabled={busy !== null}
+            onClick={() => act("merge")}
+          >
             Merge
           </button>
         )}
@@ -152,76 +110,53 @@ function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
           </IconButton>
         </div>
       </div>
+      {total > 0 && (
+        <button
+          type="button"
+          className="overview-row hover-item pr-messages"
+          aria-label={`See messages of #${pr.number}`}
+          title={unresolved > 0 ? `${unresolved} unresolved` : undefined}
+          onClick={() => show("messages")}
+        >
+          <MessageSquare size={14} />
+          <span>See messages</span>
+          <span className={`tab-count${unresolved > 0 ? " is-unresolved" : ""}`}>{total}</span>
+        </button>
+      )}
 
       {menu.anchor && (
         <Menu anchor={menu.anchor} onClose={menu.close}>
-          <MenuItem
-            icon={<Workflow size={14} />}
-            label="View pipeline"
-            onSelect={() => {
-              menu.close();
-              setShowPipeline(true);
-            }}
-          />
+          <MenuItem icon={<FileText size={14} />} label="View description" onSelect={pick(() => show("description"))} />
+          <MenuItem icon={<MessageSquare size={14} />} label="See messages" onSelect={pick(() => show("messages"))} />
+          <MenuItem icon={<Workflow size={14} />} label="View pipeline" onSelect={pick(() => show("pipeline"))} />
           <MenuItem
             icon={<ExternalLink size={14} />}
             label="Open on GitHub"
-            onSelect={() => {
-              menu.close();
-              open();
-            }}
+            onSelect={pick(() => void openLink(pr.url).catch(reportError))}
           />
           {actions.length > 0 && <MenuSeparator />}
           {pr.state === "open" && (
             <MenuItem
               icon={<GitMerge size={14} />}
               label="Merge pull request"
-              disabled={busy}
+              disabled={busy !== null}
               disabledReason={mergeBlocker(pr.merge)}
-              onSelect={() => {
-                menu.close();
-                setShowMerge(true);
-              }}
+              onSelect={pick(() => act("merge"))}
             />
           )}
           {actions.map((action) => (
             <MenuItem
               key={action}
               icon={<PullRequestIcon state={action === "close" ? "closed" : action === "draft" ? "draft" : "open"} />}
-              label={ACTIONS[action].label}
+              label={PULL_ACTIONS[action].label}
               danger={action === "close"}
-              disabled={busy}
-              onSelect={() => {
-                menu.close();
-                if (action === "close") setConfirmClose(true);
-                else void run(action);
-              }}
+              disabled={busy !== null}
+              onSelect={pick(() => act(action))}
             />
           ))}
         </Menu>
       )}
-
-      {confirmClose && (
-        <ConfirmDialog
-          title="Close pull request?"
-          body={`#${pr.number} ${pr.title}`}
-          confirmLabel="Close pull request"
-          danger
-          onConfirm={() => {
-            setConfirmClose(false);
-            void run("close");
-          }}
-          onClose={() => setConfirmClose(false)}
-        />
-      )}
-
-      {showMerge && pr.merge && (
-        <MergeDialog rootId={rootId} pr={pr} merge={pr.merge} onDone={reload} onClose={() => setShowMerge(false)} />
-      )}
-
-      {showPipeline && (
-        <PipelineDialog rootId={rootId} pr={pr} onReloaded={reload} onClose={() => setShowPipeline(false)} />
-      )}
+      {dialogs}
     </>
   );
 }

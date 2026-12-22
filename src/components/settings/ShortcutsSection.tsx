@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { COMMANDS, type CommandId, comboFromEvent, effectiveCombo, formatCombo } from "../../lib/shortcuts";
+import { useEscape } from "../../lib/useEscape";
 import { useShortcuts } from "../../store/shortcuts";
 import { IconButton } from "../ui/IconButton";
 
@@ -62,14 +63,14 @@ function ShortcutRow({ id, label, capturing, error, onCapture, onDone }: RowProp
   const combo = effectiveCombo(id, overrides);
   const changed = id in overrides;
 
-  // While capturing, this listener runs before every other and swallows the keys,
-  // so neither the global shortcuts nor Esc-to-close see them.
+  // Esc ends the capture instead of closing the settings.
+  useEscape(() => onDone(null), capturing);
+  // While capturing, this listener runs before the global shortcuts and swallows the keys.
   useEffect(() => {
     if (!capturing) return;
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === "Escape") return onDone(null);
       const next = comboFromEvent(e);
       if (next) onDone(save(id, next));
     };

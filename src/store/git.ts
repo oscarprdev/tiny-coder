@@ -73,11 +73,13 @@ export const useGit = create<GitState>((set, get) => {
   };
 
   /** Runs a git action, toasts the outcome and re-reads the checkout, which may have changed even on failure. */
-  const act = async (rootId: string, branch: string, work: () => Promise<void>, done: string, failed: string) => {
+  const act = async (rootId: string, branch: string, work: () => Promise<unknown>, done: string, failed: string) => {
     const where = placeLabel(rootId, branch);
     try {
-      await work();
+      const note = await work();
       useToasts.getState().show(done, where);
+      // What it could not do, though it went through.
+      if (typeof note === "string") useToasts.getState().show(note, where);
       return true;
     } catch (e) {
       reportError(e, `${failed} · ${where}`);
