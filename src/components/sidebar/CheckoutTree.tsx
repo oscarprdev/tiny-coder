@@ -33,8 +33,6 @@ interface CheckoutThreadsProps {
   threads: ThreadSummary[];
   /** Depth of the row this hangs under; thread labels line up with that row's label. */
   depth: number;
-  /** Rows of the same tree above these, for the staggered entrance. */
-  firstIndex?: number;
   /** Whether the threads can be dragged into another order (not while searching). */
   reorderable: boolean;
 }
@@ -43,7 +41,7 @@ interface CheckoutThreadsProps {
  * The threads of one folder (a project folder or a worktree), each in its own tree item, in the
  * order the user gave them, else newest first. They only move among themselves.
  */
-export function CheckoutThreads({ rootId, threads, depth, firstIndex = 0, reorderable }: CheckoutThreadsProps) {
+export function CheckoutThreads({ rootId, threads, depth, reorderable }: CheckoutThreadsProps) {
   const saved = useOrder((s) => s.threads[rootId]);
   const setThreadOrder = useOrder((s) => s.setThreads);
   const ordered = useMemo(() => sortBy(threads, saved, true), [threads, saved]);
@@ -60,7 +58,7 @@ export function CheckoutThreads({ rootId, threads, depth, firstIndex = 0, reorde
           key={thread.id}
           ref={reorder.register(thread.id)}
           className={`tree-item${reorder.classes(thread.id)}`}
-          style={indexStyle(firstIndex + i)}
+          style={indexStyle(i)}
           {...reorder.grab(thread.id)}
         >
           <ThreadRow thread={thread} depth={depth} />
@@ -97,7 +95,7 @@ interface WorktreeGroupProps {
   reorderable: boolean;
 }
 
-/** A worktree under its project, with its threads; the tree line stands in for an icon. */
+/** A worktree under its project and its threads, with threads of its own; the tree line stands in for an icon. */
 export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, reorderable }: WorktreeGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[worktree.id] ?? true);
   const isActive = useWorkspace((s) => s.activeWorktreeId === worktree.id && s.activeThreadId === null);

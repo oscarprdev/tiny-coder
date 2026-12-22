@@ -199,7 +199,7 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
       ),
     [allWorktrees, project.id, forceOpen, visible, query],
   );
-  // A project's worktrees move among themselves, before its own threads, never between them.
+  // A project's worktrees move among themselves, after its own threads, never between them.
   const savedWorktrees = useOrder((s) => s.worktrees[project.id]);
   const setWorktreeOrder = useOrder((s) => s.setWorktrees);
   const orderedWorktrees = useMemo(() => sortBy(worktrees, savedWorktrees, false), [worktrees, savedWorktrees]);
@@ -252,6 +252,7 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
 
       <TreeCollapse open={open}>
         <div className="tree">
+          <CheckoutThreads rootId={project.id} threads={ownThreads} depth={0} reorderable={query.length === 0} />
           {orderedWorktrees.map((worktree, i) => (
             <WorktreeGroup
               key={worktree.id}
@@ -259,17 +260,10 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
               threads={visible.get(worktree.id) ?? []}
               forceOpen={forceOpen}
               reorder={worktreeReorder}
-              index={i}
+              index={ownThreads.length + i}
               reorderable={query.length === 0}
             />
           ))}
-          <CheckoutThreads
-            rootId={project.id}
-            threads={ownThreads}
-            depth={0}
-            firstIndex={orderedWorktrees.length}
-            reorderable={query.length === 0}
-          />
         </div>
       </TreeCollapse>
 

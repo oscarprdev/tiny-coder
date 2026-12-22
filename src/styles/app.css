@@ -643,12 +643,12 @@ body.is-resizing .sidebar-slot {
 .tree:not(:empty) {
   padding-top: var(--list-gap);
 }
-/* Tree lines only tie a project to its worktrees: a guide down from the folder with an elbow into
-   each worktree, and none on the threads. Worktrees come first so the guide has no thread of the
-   project to run past. */
+/* Tree lines only tie a project to its worktrees: a guide down from the folder, past the project's
+   own threads, with an elbow into each worktree. Without worktrees there is no line. */
 .tree-item {
   position: relative;
 }
+.tree-item:has(~ .is-worktree)::before,
 .tree-item.is-worktree::before,
 .tree-item.is-worktree::after {
   content: "";
@@ -657,6 +657,7 @@ body.is-resizing .sidebar-slot {
   background: var(--border-strong);
   pointer-events: none;
 }
+.tree-item:has(~ .is-worktree)::before,
 .tree-item.is-worktree::before {
   top: calc(-1 * var(--list-gap));
   bottom: 0;
