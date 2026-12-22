@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { revealInFinder } from "../../lib/commands";
+import { prepareWorktree, revealInFinder } from "../../lib/commands";
 import type { Project, ThreadSummary } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
 import { useGit } from "../../store/git";
@@ -315,7 +315,11 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
                 label="New worktree"
                 hint={noGit ? "Needs git" : undefined}
                 disabled={noGit}
-                onSelect={() => setNaming(true)}
+                onSelect={() => {
+                  setNaming(true);
+                  // Only a head start: creating it fetches again if this one failed.
+                  prepareWorktree(project.id).catch(() => {});
+                }}
               />
               <MenuItem
                 icon={<FolderOpen size={14} />}

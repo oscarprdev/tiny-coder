@@ -37,6 +37,8 @@ export const openProject = () => call<Project | null>("open_project");
 export const removeProject = (projectId: string) => call<void>("remove_project", { projectId });
 
 // Worktrees
+/** Fetches what a new worktree starts from, so creating it right after does not wait for the network. */
+export const prepareWorktree = (projectId: string) => call<void>("prepare_worktree", { projectId });
 export const createWorktree = (projectId: string, name: string) =>
   call<Worktree>("create_worktree", { projectId, name });
 /** Rejects with kind `needsForce` when the worktree has uncommitted work and `force` is off. */

@@ -6,6 +6,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,7 +21,13 @@ const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const MAX_LINES_PER_FILE: usize = 4000;
 const MAX_UNTRACKED_FILES: usize = 300;
 const MAX_UNTRACKED_BYTES: u64 = 512 * 1024;
-const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
+const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+/// A fetch this recent is good enough to start a worktree from.
+const FETCH_FRESH: Duration = Duration::from_secs(5 * 60);
+/// Names the folder of a removed worktree while it waits to be deleted.
+const REMOVED_PREFIX: &str = ".removed-";
+/// Writes a checkout's files on every core; git uses one by default.
+const FAST_CHECKOUT: [&str; 2] = ["-c", "checkout.workers=0"];
 
 fn command(root: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
@@ -254,7 +261,7 @@ fn validate_branch_name(root: &Path, name: &str) -> AppResult<String> {
 pub fn switch_branch(root: &Path, name: &str) -> AppResult<()> {
     ensure_repo(root)?;
     let name = validate_branch_name(root, name)?;
-    git(root, &["switch", &name]).map(|_| ())
+    git(root, &fast_checkout(&["switch", &name])).map(|_| ())
 }
 
 pub fn create_branch(root: &Path, name: &str) -> AppResult<()> {
@@ -376,26 +383,6 @@ pub fn delete_branch(root: &Path, branch: &str, force: bool) -> AppResult<()> {
 
 // ---------- Thread branches and worktrees ----------
 
-/// Origin's default branch, else `main`, else `master`.
-fn default_branch(root: &Path) -> Option<String> {
-    let from_origin = git(
-        root,
-        &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"],
-    )
-    .ok()
-    .and_then(|s| s.trim().strip_prefix("origin/").map(str::to_string))
-    .filter(|s| !s.is_empty());
-    from_origin.or_else(|| {
-        ["main", "master"]
-            .into_iter()
-            .find(|b| {
-                ref_exists(root, &format!("refs/heads/{b}"))
-                    || ref_exists(root, &format!("refs/remotes/origin/{b}"))
-            })
-            .map(str::to_string)
-    })
-}
-
 /// Best-effort `git fetch origin <branch>`: never prompts, gives up after a few seconds.
 fn fetch_branch(root: &Path, branch: &str) -> bool {
     if git(root, &["remote", "get-url", "origin"]).is_err() {
@@ -422,22 +409,54 @@ fn fetch_branch(root: &Path, branch: &str) -> bool {
 
 /// What a new worktree branch starts from: `origin/<default>` once refreshed, else the
 /// local default branch, else the current commit when the repo has no main or master.
-fn base_ref(root: &Path) -> String {
-    let Some(default) = default_branch(root) else {
-        return "HEAD".to_string();
+fn base_ref(root: &Path) -> AppResult<String> {
+    let Some(default) = read_checkout(root)?.default else {
+        return Ok("HEAD".to_string());
     };
-    let remote = format!("origin/{default}");
-    let remote_ref = format!("refs/remotes/{remote}");
-    if fetch_branch(root, &default) && ref_exists(root, &remote_ref) {
-        return remote;
+    let remote = format!("origin/{}", default.name);
+    if refresh_default(root, &default.name)
+        && ref_exists(root, &format!("refs/remotes/{remote}"))
+    {
+        return Ok(remote);
     }
-    if ref_exists(root, &format!("refs/heads/{default}")) {
-        return default;
+    Ok(if default.local { default.name } else { remote })
+}
+
+/// Only one refresh at a time: a worktree created while `prepare_worktree` still fetches waits
+/// for that fetch instead of starting its own.
+static REFRESHING: Mutex<()> = Mutex::new(());
+
+/// Fetches origin's default branch, unless it was just fetched. False when it could not.
+fn refresh_default(root: &Path, default: &str) -> bool {
+    // Nothing is guarded but the order, so a poisoned lock is still usable.
+    let _one_at_a_time = REFRESHING.lock().unwrap_or_else(|e| e.into_inner());
+    fetched_recently(root, default) || fetch_branch(root, default)
+}
+
+/// Whether the last fetch, whoever ran it, brought this branch less than `FETCH_FRESH` ago.
+fn fetched_recently(root: &Path, branch: &str) -> bool {
+    let Ok(path) = git(root, &["rev-parse", "--git-path", "FETCH_HEAD"]) else {
+        return false;
+    };
+    let path = root.join(path.trim());
+    let fresh = fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < FETCH_FRESH));
+    fresh
+        && fs::read_to_string(&path)
+            .is_ok_and(|heads| heads.contains(&format!("branch '{branch}' of ")))
+}
+
+/// Refreshes what a new worktree starts from ahead of time, while the user types its name.
+pub fn prepare_worktree(root: &Path) -> AppResult<()> {
+    if let Some(default) = read_checkout(root)?.default {
+        refresh_default(root, &default.name);
     }
-    if ref_exists(root, &remote_ref) {
-        return remote;
-    }
-    "HEAD".to_string()
+    Ok(())
+}
+
+fn fast_checkout<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    [&FAST_CHECKOUT[..], args].concat()
 }
 
 /// Folder name for a branch: `feat/login` becomes `feat-login`.
@@ -467,29 +486,54 @@ pub fn add_worktree(root: &Path, dir: &Path, branch: &str) -> AppResult<PathBuf>
     fs::create_dir_all(dir)?;
     let path = folder.to_string_lossy().to_string();
     if ref_exists(root, &format!("refs/heads/{branch}")) {
-        git(root, &["worktree", "add", &path, &branch])?;
+        git(root, &fast_checkout(&["worktree", "add", &path, &branch]))?;
     } else {
         if !has_head(root) {
             return Err(AppError::InvalidInput(
                 "Make a first commit before adding a worktree".into(),
             ));
         }
-        let base = base_ref(root);
-        git(
-            root,
-            &["worktree", "add", "--no-track", "-b", &branch, &path, &base],
-        )?;
+        let base = base_ref(root)?;
+        let args = ["worktree", "add", "--no-track", "-b", &branch, &path, &base];
+        git(root, &fast_checkout(&args))?;
     }
     Ok(folder.canonicalize()?)
 }
 
 /// Removes a worktree. Without `force`, git refuses when it has uncommitted or
 /// untracked files, which comes back as `NeedsForce`.
+///
+/// Deleting a big folder (`node_modules`) takes a while, so it is only moved aside here and
+/// deleted in the background; `sweep_removed` finishes the job if the app quits before.
 pub fn remove_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
     ensure_repo(root)?;
     if !path.exists() {
         return git(root, &["worktree", "prune"]).map(|_| ());
     }
+    // Git checks for submodules itself, but only while the folder is where it expects it.
+    if !force && path.join(".gitmodules").exists() {
+        return forget_worktree(root, path, force);
+    }
+    if !force && !git(path, &["status", "--porcelain"])?.trim().is_empty() {
+        return Err(AppError::NeedsForce(
+            "This worktree has changes that are not committed".into(),
+        ));
+    }
+    let aside = path.with_file_name(format!("{REMOVED_PREFIX}{}", uuid::Uuid::new_v4()));
+    if fs::rename(path, &aside).is_err() {
+        return forget_worktree(root, path, force);
+    }
+    if let Err(e) = forget_worktree(root, path, force) {
+        // Git kept it (it is locked, say): put it back as it was.
+        fs::rename(&aside, path)?;
+        return Err(e);
+    }
+    thread::spawn(move || fs::remove_dir_all(aside));
+    Ok(())
+}
+
+/// `git worktree remove`, which also deletes the folder when it is still there.
+fn forget_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
     let path = path.to_string_lossy();
     let mut args = vec!["worktree", "remove"];
     if force {
@@ -500,6 +544,19 @@ pub fn remove_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
         AppError::Git(m) if !force && m.contains("--force") => AppError::NeedsForce(m),
         other => other,
     })
+}
+
+/// Deletes the folders of removed worktrees that were left behind under `dir`
+/// (`<dir>/<project>/<folder>`).
+pub fn sweep_removed(dir: &Path) {
+    let folders = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten();
+    for project in folders(dir) {
+        for folder in folders(&project.path()) {
+            if folder.file_name().to_string_lossy().starts_with(REMOVED_PREFIX) {
+                let _ = fs::remove_dir_all(folder.path());
+            }
+        }
+    }
 }
 
 /// The commit the Changes view compares against: where HEAD left the default branch

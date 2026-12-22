@@ -142,6 +142,16 @@ pub async fn create_worktree(
     workspace.lock()?.add_worktree(&project_id, &name, &path)
 }
 
+/// Refreshes what a new worktree starts from, so creating it does not wait for the network.
+#[tauri::command]
+pub async fn prepare_worktree(
+    project_id: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::prepare_worktree(&root)).await
+}
+
 /// Fails with `needsForce` when the worktree has uncommitted work and `force` is off.
 #[tauri::command]
 pub async fn remove_worktree(

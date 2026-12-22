@@ -11,6 +11,7 @@ use tauri::{Manager, RunEvent};
 use services::agent::{Agent, ClaudeCodeAgent, GrokAgent};
 use services::attachments::AttachmentStore;
 use services::claude::ClaudeCli;
+use services::git;
 use services::github::GithubAuth;
 use services::grok::{GrokAuth, GrokCli};
 use services::link_info::{GithubLinkInfo, Links};
@@ -37,7 +38,9 @@ pub fn run() {
             let store = WorkspaceStore::load(data_dir.join("workspace.json"))?;
             app.manage(WorkspaceState(Mutex::new(store)));
             let home = app.path().home_dir()?;
-            app.manage(WorktreesDir(home.join(".tiny-coder").join("worktrees")));
+            let worktrees = home.join(".tiny-coder").join("worktrees");
+            app.manage(WorktreesDir(worktrees.clone()));
+            std::thread::spawn(move || git::sweep_removed(&worktrees));
             let profile = ProfileStore::load(data_dir.join("profile.json"))?;
             app.manage(ProfileState(Mutex::new(profile)));
             app.manage(Arc::new(AttachmentStore::new(data_dir.join("attachments"))));
@@ -62,6 +65,7 @@ pub fn run() {
             commands::workspace::open_project,
             commands::workspace::remove_project,
             commands::workspace::create_thread,
+            commands::workspace::prepare_worktree,
             commands::workspace::create_worktree,
             commands::workspace::remove_worktree,
             commands::workspace::rename_branch,
