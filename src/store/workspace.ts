@@ -335,8 +335,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     rememberSelection(thread.projectId, thread.worktreeId, threadId);
     if (get().messages[threadId]) return;
     try {
-      const messages = await api.getThreadMessages(threadId);
-      set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
+      const saved = await api.getThreadMessages(threadId);
+      set((s) => {
+        // A message sent while this loaded is there already: what was saved before it goes above.
+        const sent = s.messages[threadId] ?? [];
+        const before = saved.filter((m) => !sent[0] || m.createdAt < sent[0].createdAt);
+        return { messages: { ...s.messages, [threadId]: [...before, ...sent] } };
+      });
     } catch (e) {
       reportError(e);
     }
