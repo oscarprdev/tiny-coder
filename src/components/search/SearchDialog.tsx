@@ -3,6 +3,7 @@ import { ChevronDown, FileText, Folder, FolderOpen, MessageSquare, Search, TextS
 import { searchFiles, searchText } from "../../lib/commands";
 import type { FileMatch, Project, TextMatch, ThreadSummary } from "../../lib/types";
 import { useEscape } from "../../lib/useEscape";
+import { useLeave } from "../../lib/useLeave";
 import { usePullDialog } from "../../store/pullDialog";
 import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
@@ -57,6 +58,8 @@ function Dialog() {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const requestSeq = useRef(0);
+  const overlay = useRef<HTMLDivElement>(null);
+  useLeave(overlay);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
   const textProject = projects.find((p) => p.id === textProjectId) ?? activeProject;
@@ -201,7 +204,7 @@ function Dialog() {
       : "No matches.";
 
   return (
-    <div className="search-overlay" onMouseDown={() => close(false)}>
+    <div ref={overlay} className="search-overlay" onMouseDown={() => close(false)}>
       <div className="search" role="dialog" aria-label="Search" onMouseDown={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
         <div className="search-input">
           <Search size={16} className="text-3" />

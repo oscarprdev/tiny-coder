@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useLeave } from "../../lib/useLeave";
 
 const SHOW_DELAY = 420;
 
@@ -70,6 +71,8 @@ function Tooltip({ anchor, label, shortcut, wide }: TooltipProps) {
     const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - w / 2, window.innerWidth - w - 8));
     setPos({ top, left });
   }, [anchor, wide]);
+
+  useLeave(ref);
 
   return createPortal(
     <div

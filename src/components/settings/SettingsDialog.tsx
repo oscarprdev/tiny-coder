@@ -1,6 +1,7 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useRef, type ReactNode } from "react";
 import { ChartPie, GitBranch, Keyboard, Palette, UserRound, X } from "lucide-react";
 import { useEscape } from "../../lib/useEscape";
+import { useLeave } from "../../lib/useLeave";
 import { type SettingsSection, useUi } from "../../store/ui";
 import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { GrokIcon } from "../ui/GrokIcon";
@@ -61,9 +62,11 @@ function Dialog({ section }: { section: SettingsSection }) {
   const select = useUi((s) => s.setSettingsSection);
 
   useEscape(close);
+  const overlay = useRef<HTMLDivElement>(null);
+  useLeave(overlay);
 
   return (
-    <div className="settings-overlay" onMouseDown={close}>
+    <div ref={overlay} className="settings-overlay" onMouseDown={close}>
       <div className="settings" role="dialog" aria-label="Settings" onMouseDown={(e) => e.stopPropagation()}>
         <nav className="settings-nav">
           <div className="settings-title">Settings</div>

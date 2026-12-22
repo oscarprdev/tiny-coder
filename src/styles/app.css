@@ -111,12 +111,15 @@
   --overview-w: 230px;
   --tree-w: 240px;
 
-  /* Motion: one curve and two speeds for the whole app. */
+  /* Motion: one curve and two speeds for the whole app, plus the time for what floats. */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* Slow at both ends: for what is watched being drawn, the usage ring and bars. */
   --ease-draw: cubic-bezier(0.45, 0.05, 0.25, 1);
   --t-fast: 150ms;
   --t-move: 240ms;
+  /* Dialogs, popovers, menus and tooltips, coming and going, with `ease-out`: `--ease` is so
+     steep at the start that the fade would hardly be seen. */
+  --t-overlay: 0.2s;
 
   color-scheme: dark;
 }
@@ -1684,7 +1687,7 @@ button.status-chip:hover:not(:disabled) {
   font-size: 13px;
   line-height: 1.45;
   pointer-events: none;
-  animation: tip-in var(--t-fast) var(--ease);
+  animation: tip-in var(--t-overlay) ease-out;
 }
 .link-card-title {
   font-weight: 600;
@@ -1984,7 +1987,7 @@ button.status-chip:hover:not(:disabled) {
   background: color-mix(in srgb, var(--bg) 50%, transparent);
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--t-move) var(--ease);
+  transition: opacity var(--t-overlay) ease-out;
 }
 .agent-backdrop.is-open {
   opacity: 1;
@@ -2005,7 +2008,7 @@ button.status-chip:hover:not(:disabled) {
   border: 1px solid var(--border-strong);
   border-radius: 14px;
   box-shadow: 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
-  animation: menu-in var(--t-fast) var(--ease);
+  animation: menu-in var(--t-overlay) ease-out;
 }
 .agent-window-head {
   flex: none;
@@ -3190,8 +3193,8 @@ pre code.hljs {
 }
 
 /* ---------- Coming and going ----------
-   What floats fades in with the rule of its own class, and out with the ones here: `useLeave`
-   leaves it on the page for that long with `is-leaving`. Out is shorter than in. */
+   What floats comes in with the rule of its own class and goes out with the ones here, both in
+   `--t-overlay`: `useLeave` leaves it on the page for that long with `is-leaving`. */
 .is-leaving {
   pointer-events: none;
 }
@@ -3199,20 +3202,37 @@ pre code.hljs {
 .is-leaving * {
   animation: none !important;
 }
-.menu.is-leaving {
-  animation: menu-out 120ms ease-out forwards;
+.menu.is-leaving,
+.skill-popover.is-leaving,
+.agent-window.is-leaving {
+  animation: menu-out var(--t-overlay) ease-out forwards;
 }
-.dialog-overlay.is-leaving {
-  animation: fade-out 120ms ease-out forwards;
+.tooltip.is-leaving,
+.hover-card.is-leaving {
+  animation: tip-out var(--t-overlay) ease-out forwards;
+}
+.dialog-overlay.is-leaving,
+.settings-overlay.is-leaving,
+.search-overlay.is-leaving,
+.agent-backdrop.is-leaving {
+  animation: fade-out var(--t-overlay) ease-out forwards;
 }
 /* The overlay fades both; the dialog only moves. */
 .dialog-overlay.is-leaving > .dialog {
-  animation: dialog-out 120ms ease-out forwards !important;
+  animation: dialog-out var(--t-overlay) ease-out forwards !important;
+}
+.settings-overlay.is-leaving > .settings,
+.search-overlay.is-leaving > .search {
+  animation: pop-out var(--t-overlay) ease-out forwards !important;
+}
+/* A sheet keeps its own times: these when the dialog under it goes and takes it along... */
+.dialog-overlay.sheet-overlay.is-leaving {
+  animation: fade-out 120ms ease-out forwards;
 }
 .dialog-overlay.is-leaving > .sheet-dialog {
-  animation-name: sheet-out !important;
+  animation: sheet-out 120ms ease-out forwards !important;
 }
-/* A sheet fades while still mounted (`Sheet`). It is large, so a bit slower. */
+/* ...and these when it closes: it fades while still mounted (`Sheet`). */
 .dialog-overlay.sheet-overlay.is-closing {
   animation: fade-out 180ms ease-out forwards;
 }
@@ -3228,6 +3248,17 @@ pre code.hljs {
   to {
     opacity: 0;
     transform: translateY(-2px);
+  }
+}
+@keyframes tip-out {
+  to {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@keyframes pop-out {
+  to {
+    transform: translateY(-4px) scale(0.99);
   }
 }
 @keyframes dialog-in {
@@ -3290,11 +3321,11 @@ pre code.hljs {
   align-items: center;
   justify-content: center;
   z-index: 150;
-  animation: fade-in var(--t-fast) var(--ease);
+  animation: fade-in var(--t-overlay) ease-out;
 }
 
 .dialog {
-  animation: dialog-in var(--t-move) var(--ease);
+  animation: dialog-in var(--t-overlay) ease-out;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -4189,6 +4220,8 @@ pre code.hljs {
   --left: calc((100vw - var(--below-w)) / 2 + 24px);
   display: block;
   background: var(--scrim);
+  /* Its own time, not the dialogs'. */
+  animation: fade-in var(--t-fast) var(--ease);
 }
 .dialog.sheet-dialog {
   position: absolute;
@@ -4835,7 +4868,7 @@ button.stage-bubble:hover {
     0 2px 6px var(--shadow);
   --hover-radius: var(--radius-sm);
   --hover-bg: var(--bg-active);
-  animation: menu-in var(--t-fast) var(--ease);
+  animation: menu-in var(--t-overlay) ease-out;
 }
 /* The selection tooltip: two actions side by side, above the pointer. */
 .selection-tip {
@@ -4945,7 +4978,7 @@ button.stage-bubble:hover {
   box-shadow:
     0 12px 32px var(--shadow),
     0 2px 6px var(--shadow);
-  animation: menu-in var(--t-fast) var(--ease);
+  animation: menu-in var(--t-overlay) ease-out;
 }
 .skill-list {
   --hover-bg: var(--bg-active);
@@ -5090,7 +5123,7 @@ button.stage-bubble:hover {
   box-shadow: 0 6px 18px var(--shadow);
   pointer-events: none;
   white-space: nowrap;
-  animation: tip-in var(--t-fast) var(--ease);
+  animation: tip-in var(--t-overlay) ease-out;
 }
 .tooltip.is-wide {
   justify-content: center;
@@ -5117,7 +5150,7 @@ button.stage-bubble:hover {
   justify-content: center;
   padding-top: 12vh;
   background: var(--scrim);
-  animation: fade-in var(--t-fast) var(--ease);
+  animation: fade-in var(--t-overlay) ease-out;
 }
 .search {
   display: flex;
@@ -5131,7 +5164,7 @@ button.stage-bubble:hover {
   box-shadow:
     0 24px 60px var(--shadow),
     0 0 0 1px var(--ov-3);
-  animation: pop-in var(--t-fast) var(--ease);
+  animation: pop-in var(--t-overlay) ease-out;
 }
 .search-input {
   display: flex;
@@ -5353,7 +5386,7 @@ button.stage-bubble:hover {
   align-items: center;
   justify-content: center;
   background: var(--scrim);
-  animation: fade-in var(--t-fast) var(--ease);
+  animation: fade-in var(--t-overlay) ease-out;
 }
 .settings {
   display: flex;
@@ -5368,7 +5401,7 @@ button.stage-bubble:hover {
   box-shadow:
     0 24px 60px var(--shadow),
     0 0 0 1px var(--ov-3);
-  animation: pop-in var(--t-fast) var(--ease);
+  animation: pop-in var(--t-overlay) ease-out;
 }
 .settings-nav {
   flex: none;

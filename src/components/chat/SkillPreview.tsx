@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { readSkill } from "../../lib/commands";
 import { useEscape } from "../../lib/useEscape";
 import { useFitAbove } from "../../lib/useFitAbove";
+import { useLeave } from "../../lib/useLeave";
 import { useRemote } from "../../lib/useRemote";
 import { Loading, SkeletonText } from "../ui/Skeleton";
 import { Markdown } from "./Markdown";
@@ -21,6 +22,7 @@ export function SkillPreview({ rootId, model, name, onClose }: SkillPreviewProps
 
   useEscape(onClose);
   useFitAbove(ref);
+  useLeave(ref);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {

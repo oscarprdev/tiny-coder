@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useLeave } from "../../lib/useLeave";
 
 const SHOW_DELAY = 420;
 const WIDTH = 360;
@@ -59,6 +60,8 @@ function HoverCardView({ anchor, children }: { anchor: DOMRect; children: ReactN
     observer.observe(el);
     return () => observer.disconnect();
   }, [anchor]);
+
+  useLeave(ref);
 
   return createPortal(
     <div ref={ref} role="tooltip" className="hover-card" style={{ ...pos, width: WIDTH }}>

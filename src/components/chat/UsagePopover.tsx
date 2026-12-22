@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useFitAbove } from "../../lib/useFitAbove";
+import { useLeave } from "../../lib/useLeave";
 import { planLabel } from "../../store/ai";
 import { usePlanUsage } from "../../store/planUsage";
 import { useUi } from "../../store/ui";
@@ -37,6 +38,7 @@ export function UsagePopover({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   useFitAbove(ref);
+  useLeave(ref);
 
   return (
     // Clicks must not move focus out of the composer's field.

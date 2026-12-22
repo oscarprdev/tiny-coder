@@ -21,6 +21,7 @@ import { createFile, createFolder, deletePath, listDir, readFile, renamePath, re
 import { sameJson } from "../../lib/equal";
 import { toAppError } from "../../lib/ipc";
 import type { DirEntry, FileContent, Root } from "../../lib/types";
+import { useLeave } from "../../lib/useLeave";
 import { scheduleGitRefresh } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
@@ -618,13 +619,15 @@ interface CreateDialogProps {
 function CreateDialog({ type, onClose, onConfirm }: CreateDialogProps) {
   const [name, setName] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  useLeave(overlay);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
   return (
-    <div className="dialog-overlay" onClick={onClose}>
+    <div ref={overlay} className="dialog-overlay" onClick={onClose}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <h3>Create {type}</h3>
         <input
@@ -660,13 +663,15 @@ interface RenameDialogProps {
 function RenameDialog({ currentName, onClose, onConfirm }: RenameDialogProps) {
   const [name, setName] = useState(currentName);
   const inputRef = useRef<HTMLInputElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  useLeave(overlay);
 
   useEffect(() => {
     inputRef.current?.select();
   }, []);
 
   return (
-    <div className="dialog-overlay" onClick={onClose}>
+    <div ref={overlay} className="dialog-overlay" onClick={onClose}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <h3>Rename</h3>
         <input

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { MessageSquarePlus, SquarePen } from "lucide-react";
 import { addReference, type ReferenceTarget } from "../../lib/references";
 import type { CodeSelection } from "../../lib/types";
+import { useLeave } from "../../lib/useLeave";
 
 type Draft = Omit<CodeSelection, "id">;
 
@@ -64,6 +65,8 @@ function SelectionTooltip({ x, y, onPick, onClose }: SelectionTooltipProps) {
     const top = y - h - 12 < 8 ? y + 16 : y - h - 12;
     setPos({ top, left: Math.max(8, Math.min(x - w / 2, window.innerWidth - w - 8)) });
   }, [x, y]);
+
+  useLeave(ref);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { stickToBottom } from "../../lib/stickToBottom";
 import { buildWork, subAgents, type ChatItem, type StepNode } from "../../lib/turns";
+import { useLeave } from "../../lib/useLeave";
 import { useAgentWindow } from "../../store/agentWindow";
 import { useLive } from "../../store/live";
 import { IconButton } from "../ui/IconButton";
@@ -40,11 +41,14 @@ export function AgentDock({ threadId, items, live }: AgentDockProps) {
 
   // Changing thread closes the window.
   useEffect(() => close, [close]);
+  // For when the dock itself goes, with the thread, while the window is open.
+  const backdrop = useRef<HTMLDivElement>(null);
+  useLeave(backdrop);
 
   return (
     <>
       {/* Always mounted, to fade both ways. */}
-      <div className={`agent-backdrop${open ? " is-open" : ""}`} aria-hidden onClick={close} />
+      <div ref={backdrop} className={`agent-backdrop${open ? " is-open" : ""}`} aria-hidden onClick={close} />
       {open && <AgentWindow key={open.node.step.id} node={open.node} live={open.live} onClose={close} />}
       {running.length > 0 && (
         <div className="agent-dock">
@@ -60,6 +64,8 @@ function AgentWindow({ node, live, onClose }: { node: StepNode; live: boolean; o
   const [stick] = useState(stickToBottom);
   const { step, startedAt } = node;
   const running = live && step.output == null;
+  const section = useRef<HTMLElement>(null);
+  useLeave(section);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -76,7 +82,7 @@ function AgentWindow({ node, live, onClose }: { node: StepNode; live: boolean; o
   }, [onClose]);
 
   return (
-    <section className="agent-window" role="dialog" aria-label={step.target || "Sub-agent"}>
+    <section ref={section} className="agent-window" role="dialog" aria-label={step.target || "Sub-agent"}>
       <header className="agent-window-head">
         <AgentIcon node={node} live={live} />
         <span className="agent-card-title">{step.target || "Sub-agent"}</span>

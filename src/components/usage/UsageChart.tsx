@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { Zap } from "lucide-react";
 import type { Provider } from "../../lib/types";
 import { CHART, CORNER, GAP, halfRing, REVEAL } from "../../lib/usage";
+import { useLeave } from "../../lib/useLeave";
 import { ProviderIcon } from "../ui/ProviderIcon";
 
 /** How much of its provider's colour each of its models keeps, biggest first; the rest is white. */
@@ -150,6 +151,8 @@ function PartTooltip({ part, x, y }: { part: Part; x: number; y: number }) {
     el.style.left = `${left}px`;
     el.style.top = `${above < TIP_MARGIN ? y + TIP_OFFSET * 2 : above}px`;
   }, [x, y, name, value]);
+
+  useLeave(ref);
 
   return createPortal(
     <div ref={ref} className="tooltip usage-tip" data-provider={provider} aria-hidden>
