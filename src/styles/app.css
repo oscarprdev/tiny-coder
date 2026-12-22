@@ -4119,42 +4119,55 @@ pre code.hljs {
 }
 
 /* ---------- Toasts ---------- */
+/* The height is set inline to cover the whole stack, gaps included, so hover does not flicker. */
 .toasts {
   position: fixed;
   right: 16px;
   bottom: 16px;
   z-index: 200;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: 380px;
+  width: min(360px, calc(100vw - 32px));
 }
+/* Gentler than --ease, so rising and restacking can be followed. Toasts rise from below and
+   leave the same way on `translate`, which adds to the `transform` that stacks them. */
 .toast {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 10px 10px 14px;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
   background: var(--bg-pop);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   box-shadow: 0 10px 28px var(--shadow);
-  white-space: pre-wrap;
-  word-break: break-word;
+  transform-origin: top center;
+  animation: toast-in 400ms ease;
+  transition: transform 400ms ease, translate 400ms ease, opacity 400ms ease, height 400ms ease;
 }
-.toast {
-  animation: toast-in var(--t-move) var(--ease);
-  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
-}
+/* EXIT_MS in store/toasts.ts matches this duration. */
 .toast.is-closing {
+  translate: 0 calc(100% + 16px);
   opacity: 0;
-  transform: translateY(6px) scale(0.98);
+  transition-duration: 300ms;
   pointer-events: none;
 }
 @keyframes toast-in {
   from {
+    translate: 0 calc(100% + 16px);
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
   }
+}
+.toast-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  transition: opacity 400ms ease, visibility 400ms;
+}
+.toast.is-tucked .toast-body {
+  opacity: 0;
+  visibility: hidden;
 }
 .toast span {
   flex: 1;

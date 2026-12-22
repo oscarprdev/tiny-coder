@@ -1,18 +1,17 @@
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
-import { X } from "lucide-react";
 import { ChatView } from "./components/chat/ChatView";
 import { RightPanel } from "./components/panel/RightPanel";
 import { SearchDialog } from "./components/search/SearchDialog";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { SidebarResize } from "./components/sidebar/SidebarResize";
+import { Toasts } from "./components/ui/Toasts";
 import { type CommandId, commandFor, comboFromEvent } from "./lib/shortcuts";
 import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
 import { useGit } from "./store/git";
 import { useProfile } from "./store/profile";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
-import { useToasts } from "./store/toasts";
 import { useUi } from "./store/ui";
 import { useWorkspace } from "./store/workspace";
 
@@ -113,22 +112,4 @@ function useRefreshOnFocus() {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
-}
-
-function Toasts() {
-  const toasts = useToasts((s) => s.toasts);
-  const dismiss = useToasts((s) => s.dismiss);
-  if (toasts.length === 0) return null;
-  return (
-    <div className="toasts" role="status" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={`toast${t.closing ? " is-closing" : ""}`}>
-          <span>{t.message}</span>
-          <button type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
-            <X size={13} />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
 }
