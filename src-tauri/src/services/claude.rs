@@ -33,6 +33,9 @@ const TURN_SILENCE: Duration = Duration::from_secs(15 * 60);
 /// How long a stopped process gets to end by itself, so it can stop its own commands.
 const STOP_GRACE: Duration = Duration::from_secs(2);
 
+/// How often a run looks at its deadline and whether it was stopped.
+const TICK: Duration = Duration::from_millis(100);
+
 pub fn models() -> Vec<ModelInfo> {
     MODELS
         .iter()
@@ -393,7 +396,7 @@ pub(crate) fn run_streaming(
     }
     let (lines, incoming) = mpsc::channel::<String>();
     let stdout_pipe = child.stdout.take();
-    let out = thread::spawn(move || {
+    thread::spawn(move || {
         let Some(pipe) = stdout_pipe else { return };
         let mut reader = BufReader::new(pipe);
         let mut buf = Vec::new();
@@ -413,12 +416,13 @@ pub(crate) fn run_streaming(
         }
     });
     let stderr_pipe = child.stderr.take();
-    let err = thread::spawn(move || {
+    let (errors, stderr) = mpsc::channel::<String>();
+    thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut pipe) = stderr_pipe {
             let _ = pipe.read_to_end(&mut buf);
         }
-        String::from_utf8_lossy(&buf).into_owned()
+        let _ = errors.send(String::from_utf8_lossy(&buf).into_owned());
     });
 
     // The clock restarts with each line when only silence counts.
@@ -427,8 +431,10 @@ pub(crate) fn run_streaming(
         Deadline::Total(limit) => (limit, false),
         Deadline::Silence(limit) => (limit, true),
     };
+    let mut open = true;
+    let mut exited = None;
     // The deadline is checked between lines, so a silent process still times out.
-    loop {
+    let status = loop {
         if cancel.load(Ordering::SeqCst) {
             stop(&mut child);
             return Err(RunError::Cancelled);
@@ -437,33 +443,32 @@ pub(crate) fn run_streaming(
             stop(&mut child);
             return Err(RunError::TimedOut);
         }
-        match incoming.recv_timeout(Duration::from_millis(100)) {
-            Ok(line) => {
-                on_line(&line);
-                if restarts {
-                    since = Instant::now();
+        if open {
+            match incoming.recv_timeout(TICK) {
+                Ok(line) => {
+                    on_line(&line);
+                    if restarts {
+                        since = Instant::now();
+                    }
+                    continue;
                 }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => open = false,
             }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
         }
-    }
-    // Stdout is closed; the process is exiting.
-    let success = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.success(),
-            Ok(None) if since.elapsed() > limit => {
-                stop(&mut child);
-                return Err(RunError::TimedOut);
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(10)),
-            Err(e) => return Err(RunError::Spawn(e)),
+        // It is over once it exited and has nothing more to say. A command it left running can
+        // hold its pipes open for as long as it likes, so a quiet tick after the exit counts too.
+        match exited {
+            Some(status) => break status,
+            None => exited = child.try_wait().map_err(RunError::Spawn)?,
+        }
+        if !open && exited.is_none() {
+            thread::sleep(Duration::from_millis(10));
         }
     };
-    let _ = out.join();
     Ok(Finished {
-        stderr: err.join().unwrap_or_default(),
-        success,
+        stderr: stderr.recv_timeout(TICK).unwrap_or_default(),
+        success: status.success(),
     })
 }
 
@@ -543,6 +548,17 @@ mod tests {
             .expect("sh runs");
         assert_eq!(lines, ["one\n", "two\n"]);
         assert!(end.success);
+    }
+
+    #[test]
+    fn a_command_left_running_does_not_hold_the_run() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 5 & echo done"]);
+        let started = Instant::now();
+        let limit = Duration::from_secs(20);
+        let out = run_with_timeout(cmd, None, limit).ok();
+        assert_eq!(out.as_deref(), Some("done\n"));
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 
     #[test]
