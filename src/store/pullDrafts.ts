@@ -25,5 +25,11 @@ export function useDraft(key: string, saved = ""): [text: string, set: (text: st
   return [text ?? saved, set];
 }
 
+/** Drops what was typed in removed folders: their keys read `kind:rootId:…`. */
+export const forgetDrafts = (rootIds: string[]) =>
+  usePullDrafts.setState((s) => ({
+    text: Object.fromEntries(Object.entries(s.text).filter(([key]) => !rootIds.includes(key.split(":")[1] ?? ""))),
+  }));
+
 /** Whether something was typed under any of these keys. Read once, when a form opens. */
 export const hasDraft = (...keys: string[]) => keys.some((key) => usePullDrafts.getState().text[key] !== undefined);

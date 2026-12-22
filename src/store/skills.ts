@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { listSkills } from "../lib/commands";
+import { omit } from "../lib/omit";
 import type { Provider, Skill } from "../lib/types";
 import { reportError } from "./toasts";
 
@@ -15,12 +16,18 @@ interface SkillsState {
   byKey: Record<string, Skill[]>;
   /** Reads the skills from disk, called when the popover opens (no polling). */
   load: (rootId: string, model: string) => Promise<void>;
+  /** Drops removed folders. */
+  forget: (rootIds: string[]) => void;
 }
 
 const loading = new Set<string>();
 
 export const useSkills = create<SkillsState>((set) => ({
   byKey: {},
+  forget: (rootIds) => {
+    const keys = rootIds.flatMap((id) => [key(id, "claude"), key(id, "grok")]);
+    set((s) => ({ byKey: omit(s.byKey, keys) }));
+  },
   load: async (rootId, model) => {
     const k = key(rootId, providerOf(model));
     if (loading.has(k)) return;

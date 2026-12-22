@@ -13,6 +13,7 @@ export type UsageTab = "all" | "current";
 
 import { DEFAULT_EFFORT } from "../lib/effort";
 import { DEFAULT_MODEL } from "../lib/models";
+import { omit } from "../lib/omit";
 import { DEFAULT_PERMISSION } from "../lib/permission";
 import type { Permission } from "../lib/types";
 
@@ -81,6 +82,8 @@ interface UiState {
   /** Opens a shell for the folder only when it has none. */
   ensureTerminal: (projectId: string) => void;
   closeTerminal: (key: string) => void;
+  /** Closes the terminals of removed folders and drops what was kept about them. */
+  forgetFolders: (rootIds: string[]) => void;
   selectTerminal: (projectId: string, key: string) => void;
   selectFile: (projectId: string, path: string | null, line?: number) => void;
   clearFileLine: (projectId: string) => void;
@@ -222,6 +225,15 @@ export const useUi = create<UiState>()(
             },
           };
         }),
+      forgetFolders: (rootIds) =>
+        set((s) => ({
+          terminals: s.terminals.filter((t) => !rootIds.includes(t.projectId)),
+          activeTerminal: omit(s.activeTerminal, rootIds),
+          selectedFile: omit(s.selectedFile, rootIds),
+          recentFiles: omit(s.recentFiles, rootIds),
+          fileLine: omit(s.fileLine, rootIds),
+          diffFocus: s.diffFocus && rootIds.includes(s.diffFocus.projectId) ? null : s.diffFocus,
+        })),
       selectTerminal: (projectId, key) => set((s) => ({ activeTerminal: { ...s.activeTerminal, [projectId]: key } })),
 
       selectFile: (projectId, path, line) =>

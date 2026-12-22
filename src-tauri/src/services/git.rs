@@ -73,7 +73,7 @@ fn run(mut cmd: Command, args: &[&str]) -> AppResult<String> {
             }
         })?;
     if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        return Ok(into_text(output.stdout));
     }
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     if stderr.contains("not a git repository") {
@@ -84,6 +84,11 @@ fn run(mut cmd: Command, args: &[&str]) -> AppResult<String> {
     } else {
         stderr
     }))
+}
+
+/// The bytes as text, without copying them unless some are not UTF-8.
+fn into_text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
 fn ensure_repo(root: &Path) -> AppResult<()> {
@@ -1119,6 +1124,15 @@ pub fn parse_unified_diff(raw: &str) -> Vec<FileDiff> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn output_text_is_not_copied_and_bad_bytes_are_replaced() {
+        let bytes = b"diff".to_vec();
+        let start = bytes.as_ptr();
+        let text = into_text(bytes);
+        assert_eq!((text.as_str(), text.as_ptr()), ("diff", start));
+        assert_eq!(into_text(b"a\xffb".to_vec()), "a\u{fffd}b");
+    }
 
     /// A repository with one commit on `main`, in a folder of its own that goes with it.
     pub(crate) struct Repo {
