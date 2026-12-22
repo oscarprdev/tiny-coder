@@ -161,13 +161,18 @@ export function Composer() {
   // One line by default; grow with the content up to a cap, then scroll.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    const form = formRef.current;
+    if (!el || !form) return;
+    // Measuring collapses the textarea for a moment. The composer keeps its height meanwhile,
+    // or the chat above would grow for that moment and lose its place at the end.
+    form.style.height = `${form.offsetHeight}px`;
     el.style.height = "auto";
     if (!text) setTextStacked(false);
     else if (!stacked && el.scrollHeight > ONE_LINE_HEIGHT) setTextStacked(true);
     const next = Math.min(el.scrollHeight, MAX_HEIGHT);
     el.style.height = `${next}px`;
     el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
+    form.style.height = "";
   }, [text, stacked]);
 
   // The sidebars and the panel resize the composer; the pickers resize with the model's name.
