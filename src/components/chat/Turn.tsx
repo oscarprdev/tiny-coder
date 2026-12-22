@@ -10,8 +10,8 @@ import { WorkBlocks } from "./Steps";
 import { TaskList } from "./TaskList";
 
 /**
- * One finished turn of the agent: its work folded under "Worked for 57s", its answer, its
- * skills, its sub-agents and when it finished. The turn that is still running is `LiveTurn`.
+ * One finished turn of the agent: its skills, its work folded under "Worked for 57s", its
+ * answer, its sub-agents and when it finished. The turn that is still running is `LiveTurn`.
  */
 export const Turn = memo(function Turn({ item, after }: { item: TurnItem; after?: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -20,6 +20,7 @@ export const Turn = memo(function Turn({ item, after }: { item: TurnItem; after?
   const skills = useMemo(() => skillsUsed(item.work), [item.work]);
   return (
     <div className="turn">
+      {skills.length > 0 && <SkillCards skills={skills} live={false} />}
       {(blocks.length > 0 || tasks.length > 0) && (
         <div className="work-log">
           <button type="button" className="fold-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -44,7 +45,6 @@ export const Turn = memo(function Turn({ item, after }: { item: TurnItem; after?
           {note.text}
         </div>
       ))}
-      {skills.length > 0 && <SkillCards skills={skills} live={false} />}
       {agents.length > 0 && <AgentCards agents={agents} live={false} />}
       {after}
       {item.final && <TurnFooter text={item.final.text} time={item.endedAt} />}

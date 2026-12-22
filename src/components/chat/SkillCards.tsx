@@ -1,3 +1,4 @@
+import { CircleCheck } from "lucide-react";
 import type { SkillUse } from "../../lib/turns";
 import { Spinner } from "../ui/Spinner";
 import { StatusMark } from "../ui/StatusMark";
@@ -8,17 +9,16 @@ export function SkillCards({ skills, live }: { skills: SkillUse[]; live: boolean
     <div className={`agent-cards skill-cards${live ? " is-live" : ""}`} role="group" aria-label="Skills">
       {skills.map(({ name, state }) => (
         <div key={name} className="agent-card skill-card" title={`/${name}`}>
-          <span className="agent-icon">
-            {state === "loaded" ? (
-              <StatusMark tone="good" />
-            ) : state === "failed" ? (
-              <StatusMark tone="bad" />
-            ) : live ? (
-              <Spinner size={16} />
-            ) : (
-              <StatusMark tone="none" />
-            )}
-          </span>
+          {state === "loaded" ? (
+            // The same tick as a sub-agent that succeeded (`AgentIcon`).
+            <span className="agent-icon is-done">
+              <CircleCheck size={16} />
+            </span>
+          ) : (
+            <span className="agent-icon">
+              {state === "failed" ? <StatusMark tone="bad" /> : live ? <Spinner size={16} /> : <StatusMark tone="none" />}
+            </span>
+          )}
           <span className="agent-card-title">/{name}</span>
           <span className="agent-card-status">{statusText(state, live)}</span>
         </div>

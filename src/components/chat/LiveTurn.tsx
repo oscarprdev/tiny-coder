@@ -24,9 +24,9 @@ export function LiveTurn({ threadId }: { threadId: string }) {
   if (!turn) return null;
   return (
     <div className="turn">
+      {skills.length > 0 && <SkillCards skills={skills} live />}
       {work.blocks.length > 0 && <WorkBlocks blocks={work.blocks} live />}
       {work.tasks.length > 0 && <TaskList tasks={work.tasks} live />}
-      {skills.length > 0 && <SkillCards skills={skills} live />}
       {turn.draft ? (
         <div className="message message-assistant">
           <StreamingMarkdown text={turn.draft} />
