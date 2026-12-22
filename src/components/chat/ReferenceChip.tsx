@@ -53,7 +53,7 @@ export function SkillChip({ name, open, onToggle, onRemove }: SkillChipProps) {
         <Sparkles size={12} />
         <span className="truncate">/{name}</span>
       </button>
-      <IconButton label="Remove skill" size="sm" onClick={onRemove}>
+      <IconButton label="Remove skill" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={onRemove}>
         <X size={12} />
       </IconButton>
     </span>

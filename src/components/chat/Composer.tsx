@@ -8,23 +8,21 @@ import { useModelFor } from "../../store/models";
 import { useReferences, useThreadComments, useThreadReferences } from "../../store/references";
 import { providerOf, slashToken, useRootSkills, useSkills } from "../../store/skills";
 import { flattenSections, slashSections, type CommandId, type SlashItem } from "../../lib/slash";
-import { removeSkill, skillNames } from "../../lib/skillTokens";
+import { removeChip, segmentText, typingAfterEdit, type Chip } from "../../lib/composerText";
 import { useUi } from "../../store/ui";
 import { useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
+import { ComposerField, type ComposerFieldHandle } from "./ComposerField";
 import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
-import { CommentChip, ReferenceChip, SkillChip } from "./ReferenceChip";
+import { CommentChip, ReferenceChip } from "./ReferenceChip";
 import { SkillPopover } from "./SkillPopover";
 import { SkillPreview } from "./SkillPreview";
 import { UsagePopover } from "./UsagePopover";
 import { useTooltip } from "../ui/Tooltip";
 
-const MAX_HEIGHT = 240;
-/** Height of the textarea with one line of text; taller content means the text outgrew its row. */
-const ONE_LINE_HEIGHT = 30;
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
 /** Gap between the controls (see `.composer-bar` in app.css). */
@@ -84,7 +82,7 @@ export function Composer() {
   // The controls are beside the text or below it, never anything in between.
   const stacked = textStacked || narrow;
   const menu = useMenuAnchor();
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const ref = useRef<ComposerFieldHandle>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const sendTip = useTooltip(sending ? "Stop" : "Send", sending ? undefined : "↩");
 
@@ -93,24 +91,28 @@ export function Composer() {
   const model = useModelFor(thread);
   const loadSkills = useSkills((s) => s.load);
   const skills = useRootSkills(root?.id, model);
-  /** The caret in the text; null (the end) until the textarea reports it. */
+  /** The caret in the text; null (the end) until the field reports it. */
   const [caret, setCaret] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   /** Start of the token Esc closed; the list stays closed until that token is gone. */
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [active, setActive] = useState(0);
-  /** Where the caret goes once the text a skill was inserted into is rendered. */
-  const pendingCaret = useRef<number | null>(null);
   /** The `/usage` popover. */
   const [usageOpen, setUsageOpen] = useState(false);
   const closeUsage = useCallback(() => setUsageOpen(false), []);
-  // A chip per known skill written in the text, and the content of the one that is open.
+  /** Where typing left the caret; it only counts while the draft is still the text typed. */
+  const [typing, setTyping] = useState<{ key: string; text: string; at: number } | null>(null);
+  const typingAt = typing && typing.key === draftKey && typing.text === text ? typing.at : null;
+  // A chip per finished skill token in the text, and the content of the one that is open.
   const hasSlash = text.includes("/");
-  const chips = useMemo(() => (hasSlash ? skillNames(text, skills ?? []) : []), [hasSlash, text, skills]);
+  const known = useMemo(() => new Set((skills ?? []).map((s) => s.name)), [skills]);
+  const segments = useMemo(() => segmentText(text, known, typingAt), [text, known, typingAt]);
   const [preview, setPreview] = useState<string | null>(null);
   const closePreview = useCallback(() => setPreview(null), []);
-  const previewName = preview !== null && chips.includes(preview) ? preview : null;
-  const token = focused ? slashToken(text, Math.min(caret ?? text.length, text.length)) : null;
+  const previewName = segments.some((s) => s.kind === "chip" && s.name === preview) ? preview : null;
+  const atCaret = focused ? slashToken(text, Math.min(caret ?? text.length, text.length)) : null;
+  // A chip is finished: the caret right after it opens no list.
+  const token = segments.some((s) => s.kind === "chip" && s.start === atCaret?.start) ? null : atCaret;
   const wantsList = token !== null && token.start !== dismissed;
   const listOpen = wantsList && skills !== undefined;
   // All but `usage` run on a thread with Claude Code; the list says why when they cannot.
@@ -143,6 +145,7 @@ export function Composer() {
   // Another thread has another text: its caret is not known yet.
   useEffect(() => {
     setCaret(null);
+    setTyping(null);
     closeUsage();
     closePreview();
   }, [draftKey, closeUsage, closePreview]);
@@ -162,28 +165,35 @@ export function Composer() {
     setPreview(name);
   };
 
-  const dropSkill = (name: string) => {
-    const next = removeSkill(text, name);
-    // The caret goes to the end, maybe right after another token: that must not open its list.
-    setDismissed(slashToken(next, next.length)?.start ?? null);
-    pendingCaret.current = next.length;
-    setText(next);
-    setCaret(next.length);
+  const edit = (value: string, at: number, byTyping: boolean) => {
+    const open = typingAfterEdit(text, segments, value, at, byTyping);
+    setTyping(open === null ? null : { key: draftKey, text: value, at: open });
+    setText(value);
+    setCaret(at);
+    setActive(0);
     closePreview();
-    ref.current?.focus();
   };
 
-  const syncCaret = (el: HTMLTextAreaElement) => setCaret(el.selectionStart);
+  const dropSkill = (chip: Chip) => {
+    const next = removeChip(text, chip);
+    // The caret may end up right after another token: that must not open its list.
+    setDismissed(slashToken(next.text, next.caret)?.start ?? null);
+    ref.current?.focus();
+    ref.current?.placeCaret(next.caret);
+    setText(next.text);
+    setCaret(next.caret);
+    closePreview();
+  };
 
   /** A command runs at once and leaves no text behind: only its `/token` is removed. */
   const runCommand = (id: CommandId) => {
     if (!token) return;
     const pos = Math.min(caret ?? text.length, text.length);
-    pendingCaret.current = token.start;
+    ref.current?.focus();
+    ref.current?.placeCaret(token.start);
     setText(text.slice(0, token.start) + text.slice(pos));
     setCaret(token.start);
     setActive(0);
-    ref.current?.focus();
     if (id === "usage") setUsageOpen(true);
     else if (thread) void (id === "clean" ? cleanThread(thread.id) : summarizeThread(thread.id));
   };
@@ -204,29 +214,19 @@ export function Composer() {
     const inserted = `/${name}${gap}`;
     const next = text.slice(0, token.start) + inserted + after;
     // Past the space that was already there, when there was one.
-    pendingCaret.current = token.start + inserted.length + (gap ? 0 : 1);
-    setText(next);
-    setCaret(pendingCaret.current);
-    setActive(0);
+    const at = token.start + inserted.length + (gap ? 0 : 1);
     ref.current?.focus();
+    ref.current?.placeCaret(at);
+    setTyping(null);
+    setText(next);
+    setCaret(at);
+    setActive(0);
   };
 
-  // One line by default; grow with the content up to a cap, then scroll.
+  // The field grows by itself; an empty one goes back to one row.
   useLayoutEffect(() => {
-    const el = ref.current;
-    const form = formRef.current;
-    if (!el || !form) return;
-    // Measuring collapses the textarea for a moment. The composer keeps its height meanwhile,
-    // or the chat above would grow for that moment and lose its place at the end.
-    form.style.height = `${form.offsetHeight}px`;
-    el.style.height = "auto";
     if (!text) setTextStacked(false);
-    else if (!stacked && el.scrollHeight > ONE_LINE_HEIGHT) setTextStacked(true);
-    const next = Math.min(el.scrollHeight, MAX_HEIGHT);
-    el.style.height = `${next}px`;
-    el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
-    form.style.height = "";
-  }, [text, stacked]);
+  }, [text]);
 
   // The sidebars and the panel resize the composer; the pickers resize with the model's name.
   useLayoutEffect(() => {
@@ -254,14 +254,6 @@ export function Composer() {
     ref.current?.focus();
   }, [thread?.id, focusSeq]);
 
-  // The caret follows an inserted skill once the new text is in the textarea.
-  useLayoutEffect(() => {
-    const pos = pendingCaret.current;
-    if (pos === null) return;
-    pendingCaret.current = null;
-    ref.current?.setSelectionRange(pos, pos);
-  }, [text]);
-
   // A message sent while the agent answers stops that answer first.
   const canSend = text.trim().length > 0;
 
@@ -274,6 +266,7 @@ export function Composer() {
     const refs = references;
     const linked = comments;
     const threadId = thread?.id;
+    setTyping(null);
     setText("");
     setAttachments([]);
     if (threadId) {
@@ -325,17 +318,8 @@ export function Composer() {
         {previewName !== null && root && (
           <SkillPreview key={previewName} rootId={root.id} model={model} name={previewName} onClose={closePreview} />
         )}
-        {(chips.length > 0 || comments.length > 0 || references.length > 0 || attachments.length > 0) && (
+        {(comments.length > 0 || references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
-            {chips.map((name) => (
-              <SkillChip
-                key={name}
-                name={name}
-                open={name === previewName}
-                onToggle={() => togglePreview(name)}
-                onRemove={() => dropSkill(name)}
-              />
-            ))}
             {comments.map((c) => (
               <CommentChip key={c.commentId} comment={c} onRemove={() => thread && removeComment(thread.id, c.commentId)} />
             ))}
@@ -356,22 +340,22 @@ export function Composer() {
             ))}
           </div>
         )}
-        <textarea
+        {/* One per thread, so no caret or undo history crosses over. */}
+        <ComposerField
+          key={draftKey}
           ref={ref}
-          rows={1}
-          value={text}
+          segments={segments}
           placeholder="Ask anything, @ tools, / commands"
-          onChange={(e) => {
-            setText(e.target.value);
-            syncCaret(e.target);
-            setActive(0);
-            closePreview();
-          }}
-          onSelect={(e) => syncCaret(e.currentTarget)}
+          listOpen={listOpen}
+          openSkill={previewName}
+          stacked={stacked}
+          onEdit={edit}
+          onCaret={setCaret}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          aria-expanded={listOpen}
-          aria-haspopup="listbox"
+          onToggleSkill={togglePreview}
+          onRemoveSkill={dropSkill}
+          onOutgrow={() => setTextStacked(true)}
           onKeyDown={(e) => {
             if (listOpen && token && !e.nativeEvent.isComposing) {
               if (e.key === "Escape") {

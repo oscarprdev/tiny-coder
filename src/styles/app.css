@@ -2134,31 +2134,58 @@ button.status-chip:hover:not(:disabled) {
 .composer:focus-within {
   border-color: var(--border-strong);
 }
-.composer textarea {
+/* A `contenteditable`, so a skill token can be a chip in the text. It grows with its content. */
+.composer-field {
+  position: relative;
   order: 1;
   flex: 1;
   min-width: 0;
-  resize: none;
-  border: 0;
   outline: none;
-  background: none;
   padding: 5px 0;
-  height: 28px;
+  min-height: 28px;
+  max-height: 240px;
+  overflow-y: auto;
   font-size: 14px;
   line-height: 18px;
-  max-height: 240px;
-  overflow-y: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  cursor: text;
   -webkit-user-select: text;
   user-select: text;
 }
-.composer.is-stacked textarea {
+.composer.is-stacked .composer-field {
   order: 0;
   flex: none;
   width: 100%;
   padding-right: 8px;
 }
-.composer textarea::placeholder {
+.composer-field[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-3);
+  pointer-events: none;
+}
+/* A chip in the text is as tall as its line, so the field keeps its height. */
+.composer-field .ref-chip {
+  height: 18px;
+  max-width: min(300px, 100%);
+  gap: 4px;
+  padding: 0 1px 0 7px;
+  vertical-align: top;
+  cursor: default;
+}
+.composer-field .ref-chip-open {
+  gap: 4px;
+}
+.composer-field .icon-btn {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
 }
 /* The pickers never shrink or truncate: the layout makes room for their full width. */
 .composer-meta {

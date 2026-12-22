@@ -21,7 +21,7 @@ interface SkillPopoverProps {
   commandOff: (id: CommandId) => string | null;
 }
 
-/** The commands and skills list above the composer, as wide as the composer. The textarea keeps focus and drives it. */
+/** The commands and skills list above the composer, as wide as the composer. The composer's field keeps focus and drives it. */
 export function SkillPopover({ sections, active, onActive, onSelect, commandOff }: SkillPopoverProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -31,7 +31,7 @@ export function SkillPopover({ sections, active, onActive, onSelect, commandOff 
 
   let index = 0;
   return (
-    // Clicks must not move focus out of the textarea.
+    // Clicks must not move focus out of the composer's field.
     <div className="skill-popover chat-menu" onMouseDown={(e) => e.preventDefault()}>
       {sections.length === 0 ? (
         <div className="skill-empty">No commands or skills found</div>

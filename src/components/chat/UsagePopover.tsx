@@ -5,7 +5,7 @@ import { usePlanUsage } from "../../store/planUsage";
 import { useUi } from "../../store/ui";
 import { PlanView } from "../usage/PlanView";
 
-/** `/usage`: the plan's limits above the composer. The textarea keeps focus. */
+/** `/usage`: the plan's limits above the composer. The composer's field keeps focus. */
 export function UsagePopover({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const plan = usePlanUsage((s) => planLabel(s.usage?.plan ?? null));
@@ -39,7 +39,7 @@ export function UsagePopover({ onClose }: { onClose: () => void }) {
   useFitAbove(ref);
 
   return (
-    // Clicks must not move focus out of the textarea.
+    // Clicks must not move focus out of the composer's field.
     <div
       ref={ref}
       className="skill-popover chat-menu usage-popover"
