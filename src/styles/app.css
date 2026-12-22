@@ -4965,7 +4965,7 @@ button.stage-bubble:hover {
   width: 16px;
   display: inline-flex;
   justify-content: center;
-  color: var(--text-2);
+  color: var(--text-3);
 }
 .skill-section {
   padding: 8px 10px 4px;
