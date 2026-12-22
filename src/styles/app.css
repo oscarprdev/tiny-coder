@@ -2127,6 +2127,15 @@ body.is-resizing .panel-resize::after {
   font-size: 12.5px;
 }
 
+/* Only shows when it takes a while, so quick loads do not flash it. */
+.panel-empty.is-late {
+  animation: late-in var(--t-fast) var(--ease) 250ms both;
+}
+@keyframes late-in {
+  from {
+    opacity: 0;
+  }
+}
 .changes-scroll {
   flex: 1;
   min-height: 0;
@@ -2195,6 +2204,7 @@ body.is-resizing .panel-resize::after {
 
 .diff-body {
   overflow-x: auto;
+  content-visibility: auto;
 }
 .diff-table {
   border-collapse: collapse;

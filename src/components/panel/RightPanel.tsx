@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { CodeXml, FolderTree, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal } from "lucide-react";
 import { isNotRepo, useGit, useGitProject } from "../../store/git";
 import { useUi, type PanelTab } from "../../store/ui";
@@ -8,9 +8,12 @@ import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { IconButton } from "../ui/IconButton";
 import { ChangesView } from "./ChangesView";
 
-// xterm and the file tree load on first use to keep startup light.
-const FilesView = lazy(() => import("./FilesView").then((m) => ({ default: m.FilesView })));
-const TerminalView = lazy(() => import("./TerminalView").then((m) => ({ default: m.TerminalView })));
+// xterm and the file tree stay out of startup and load right after it, so their first use does not wait.
+const loadFiles = () => import("./FilesView").then((m) => ({ default: m.FilesView }));
+const loadTerminal = () => import("./TerminalView").then((m) => ({ default: m.TerminalView }));
+const FilesView = lazy(loadFiles);
+const TerminalView = lazy(loadTerminal);
+const PRELOAD_MS = 1500;
 
 const TABS: { id: PanelTab; label: string; icon: React.ReactNode }[] = [
   { id: "changes", label: "Changes", icon: <CodeXml size={15} /> },
@@ -24,7 +27,8 @@ const TABS: { id: PanelTab; label: string; icon: React.ReactNode }[] = [
  */
 export function RightPanel() {
   const project = useActiveRoot();
-  const noGit = isNotRepo(useGitProject(project?.id));
+  const git = useGitProject(project?.id);
+  const noGit = isNotRepo(git);
   const panelOpen = useUi((s) => s.panelOpen);
   const expanded = useUi((s) => s.panelExpanded);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -37,6 +41,12 @@ export function RightPanel() {
   const addTerminal = useUi((s) => s.addTerminal);
   const refresh = useGit((s) => s.refresh);
   const hasTerminals = useUi((s) => s.terminals.length > 0);
+
+  useEffect(() => {
+    // A failed preload is no problem: opening the tab tries again and reports it.
+    const timer = window.setTimeout(() => void Promise.allSettled([loadFiles(), loadTerminal()]), PRELOAD_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Fresh git state when the project changes or the Changes tab is shown.
   useEffect(() => {
@@ -61,6 +71,10 @@ export function RightPanel() {
   }, [tab]);
 
   const visible = panelOpen && project !== null;
+  // The diffs mount the first time they are asked for.
+  const showsChanges = visible && tab === "changes";
+  const [changesSeen, setChangesSeen] = useState(showsChanges);
+  if (showsChanges && !changesSeen) setChangesSeen(true);
   const style = { "--panel-w": `${width}px` } as CSSProperties;
 
   return (
@@ -113,7 +127,7 @@ export function RightPanel() {
           {project && (
             <>
               <div className="panel-view" hidden={tab !== "changes"}>
-                <ChangesView project={project} />
+                {changesSeen && <ChangesView project={project} git={git} visible={showsChanges} />}
               </div>
               <div className="panel-view" hidden={tab !== "files"}>
                 {tab === "files" && (

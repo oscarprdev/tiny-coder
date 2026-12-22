@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, type PersistStorage } from "zustand/middleware";
 
 export type PanelTab = "changes" | "files" | "terminal";
 
@@ -103,6 +103,24 @@ export const SIDEBAR_MAX = 480;
 export const PANEL_MIN = 380;
 export const PANEL_MAX = 1100;
 const RECENT_MAX = 12;
+
+const SAVE_MS = 250;
+
+/**
+ * localStorage, written once things settle: dragging an edge changes the state for every pixel,
+ * and each write blocks the page.
+ */
+function settledStorage<T>(): PersistStorage<T> {
+  let timer = 0;
+  return {
+    getItem: (name) => JSON.parse(localStorage.getItem(name) ?? "null"),
+    setItem: (name, value) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => localStorage.setItem(name, JSON.stringify(value)), SAVE_MS);
+    },
+    removeItem: (name) => localStorage.removeItem(name),
+  };
+}
 
 export const useUi = create<UiState>()(
   persist(
@@ -233,6 +251,7 @@ export const useUi = create<UiState>()(
     {
       name: "tiny-coder:ui",
       version: 3,
+      storage: settledStorage(),
       // Terminals are live processes and the side panel starts closed; never restore them.
       partialize: (s) => ({
         sidebarOpen: s.sidebarOpen,

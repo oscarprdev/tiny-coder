@@ -19,7 +19,6 @@ import { useWorkspace } from "./store/workspace";
 export function App() {
   const load = useWorkspace((s) => s.load);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
-  const sidebarWidth = useUi((s) => s.sidebarWidth);
   const panelExpanded = useUi((s) => s.panelExpanded && s.panelOpen);
   const overviewOpen = useUi((s) => s.overviewOpen);
   const composerMinWidth = useUi((s) => s.composerMinWidth);
@@ -30,14 +29,8 @@ export function App() {
     void useAi.getState().load();
   }, [load]);
 
-  // On <html>, so the stylesheet and the window's minimum width read the same value.
-  useLayoutEffect(() => {
-    document.documentElement.style.setProperty("--sidebar-w", `${sidebarWidth}px`);
-  }, [sidebarWidth]);
-
   useShortcuts();
   useRefreshOnFocus();
-  useWindowMinWidth();
 
   return (
     <div
@@ -54,8 +47,20 @@ export function App() {
       <SearchDialog />
       <SettingsDialog />
       <Toasts />
+      <SidebarWidth />
     </div>
   );
+}
+
+/** Puts the sidebar's width on the page. A component of its own, so dragging the edge does not render the app. */
+function SidebarWidth() {
+  const sidebarWidth = useUi((s) => s.sidebarWidth);
+  // On <html>, so the stylesheet and the window's minimum width read the same value.
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty("--sidebar-w", `${sidebarWidth}px`);
+  }, [sidebarWidth]);
+  useWindowMinWidth();
+  return null;
 }
 
 function useShortcuts() {

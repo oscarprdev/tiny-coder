@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
   Clock,
@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
 import { createFile, createFolder, deletePath, listDir, readFile, renamePath, revealInFinder, writeFile } from "../../lib/commands";
+import { sameJson } from "../../lib/equal";
 import { toAppError } from "../../lib/ipc";
 import type { DirEntry, FileContent, Root } from "../../lib/types";
 import { scheduleGitRefresh } from "../../store/git";
@@ -41,15 +42,24 @@ function parentOf(path: string): string {
 // A stable fallback: a selector that returns a fresh `[]` re-renders forever.
 const NO_RECENTS: string[] = [];
 
-export function FilesView({ project }: { project: Root }) {
+interface TreeState {
+  dirs: Record<string, DirEntry[]>;
+  open: Record<string, boolean>;
+}
+
+/** Each folder's tree as it was left. Coming back shows it at once and reads it again behind. */
+const trees = new Map<string, TreeState>();
+
+/** Mounted anew for each project or worktree (its key in `RightPanel`). */
+export const FilesView = memo(function FilesView({ project }: { project: Root }) {
   const selected = useUi((s) => s.selectedFile[project.id] ?? null);
   const selectFile = useUi((s) => s.selectFile);
   const forgetFile = useUi((s) => s.forgetFile);
   const renameRecent = useUi((s) => s.renameFile);
   const treeOpen = useUi((s) => s.filesTreeOpen);
   const toggleTree = useUi((s) => s.toggleFilesTree);
-  const [dirs, setDirs] = useState<Record<string, DirEntry[]>>({});
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [dirs, setDirs] = useState<TreeState["dirs"]>(() => trees.get(project.id)?.dirs ?? {});
+  const [open, setOpen] = useState<TreeState["open"]>(() => trees.get(project.id)?.open ?? {});
   const [createDialog, setCreateDialog] = useState<{ parent: string; type: "file" | "folder"; name: string } | null>(null);
   const [renameDialog, setRenameDialog] = useState<{ path: string; name: string } | null>(null);
 
@@ -57,20 +67,27 @@ export function FilesView({ project }: { project: Root }) {
     async (path: string) => {
       try {
         const entries = await listDir(project.id, path);
-        setDirs((d) => ({ ...d, [path]: entries }));
+        setDirs((d) => (sameJson(d[path], entries) ? d : { ...d, [path]: entries }));
       } catch (e) {
-        reportError(e);
+        // An open folder that was removed outside the app just leaves the tree.
+        if (path && toAppError(e).kind === "notFound") setOpen((o) => ({ ...o, [path]: false }));
+        else reportError(e);
       }
     },
     [project.id],
   );
 
-  // Reset the tree when the project changes.
   useEffect(() => {
-    setDirs({});
-    setOpen({});
-    void loadDir("");
-  }, [loadDir]);
+    trees.set(project.id, { dirs, open });
+  }, [project.id, dirs, open]);
+
+  const reload = () => {
+    const openDirs = ["", ...Object.keys(open).filter((p) => open[p])];
+    for (const p of openDirs) void loadDir(p);
+  };
+
+  // The remembered tree may be out of date by now.
+  useEffect(reload, [loadDir]);
 
   // Reveal a file selected from elsewhere (e.g. the Changes tab or the recents list).
   useEffect(() => {
@@ -91,11 +108,6 @@ export function FilesView({ project }: { project: Root }) {
     const chain = [...ancestors(path), path].filter(Boolean);
     setOpen((o) => ({ ...o, ...Object.fromEntries(chain.map((p) => [p, true])) }));
     for (const p of chain) if (!dirs[p]) void loadDir(p);
-  };
-
-  const reload = () => {
-    const openDirs = ["", ...Object.keys(open).filter((p) => open[p])];
-    for (const p of openDirs) void loadDir(p);
   };
 
   const doCreate = async (parent: string, type: "file" | "folder", name: string) => {
@@ -132,6 +144,7 @@ export function FilesView({ project }: { project: Root }) {
     const parent = parentOf(path);
     try {
       await deletePath(project.id, path);
+      openFiles.delete(`${project.id}:${path}`);
       forgetFile(project.id, path);
       if (selected === path || selected?.startsWith(`${path}/`)) selectFile(project.id, null);
       void loadDir(parent);
@@ -140,6 +153,27 @@ export function FilesView({ project }: { project: Root }) {
       reportError(e);
     }
   };
+
+  // Rows get the same object for as long as the tree is mounted, so opening a folder or
+  // picking a file only renders the rows it changes.
+  const handlers: TreeActions = {
+    toggle: toggleDir,
+    select: (path) => selectFile(project.id, path),
+    create: (parent, type) => setCreateDialog({ parent, type, name: "" }),
+    rename: (path, name) => setRenameDialog({ path, name }),
+    remove: (path) => void doDelete(path),
+  };
+  const latest = useRef(handlers);
+  useEffect(() => {
+    latest.current = handlers;
+  });
+  const [actions] = useState<TreeActions>(() => ({
+    toggle: (path) => latest.current.toggle(path),
+    select: (path) => latest.current.select(path),
+    create: (parent, type) => latest.current.create(parent, type),
+    rename: (path, name) => latest.current.rename(path, name),
+    remove: (path) => latest.current.remove(path),
+  }));
 
   return (
     <div className="files">
@@ -165,19 +199,7 @@ export function FilesView({ project }: { project: Root }) {
             </div>
           </div>
           <HoverList className="files-tree-scroll">
-            <TreeLevel
-              projectId={project.id}
-              path=""
-              depth={0}
-              dirs={dirs}
-              open={open}
-              selected={selected}
-              onToggle={toggleDir}
-              onSelect={(p) => selectFile(project.id, p)}
-              onCreateDialog={setCreateDialog}
-              onRenameDialog={setRenameDialog}
-              onDelete={doDelete}
-            />
+            <TreeLevel path="" depth={0} dirs={dirs} open={open} selected={selected} actions={actions} />
           </HoverList>
         </div>
       </div>
@@ -204,35 +226,25 @@ export function FilesView({ project }: { project: Root }) {
       )}
     </div>
   );
+});
+
+/** What a row can ask the tree to do. */
+interface TreeActions {
+  toggle: (path: string) => void;
+  select: (path: string) => void;
+  create: (parent: string, type: "file" | "folder") => void;
+  rename: (path: string, name: string) => void;
+  remove: (path: string) => void;
 }
 
-interface TreeLevelProps {
-  projectId: string;
+interface TreeLevelProps extends TreeState {
   path: string;
   depth: number;
-  dirs: Record<string, DirEntry[]>;
-  open: Record<string, boolean>;
   selected: string | null;
-  onToggle: (path: string) => void;
-  onSelect: (path: string) => void;
-  onCreateDialog: (state: { parent: string; type: "file" | "folder"; name: string }) => void;
-  onRenameDialog: (state: { path: string; name: string }) => void;
-  onDelete: (path: string) => Promise<void>;
+  actions: TreeActions;
 }
 
-function TreeLevel({
-  projectId,
-  path,
-  depth,
-  dirs,
-  open,
-  selected,
-  onToggle,
-  onSelect,
-  onCreateDialog,
-  onRenameDialog,
-  onDelete,
-}: TreeLevelProps) {
+function TreeLevel({ path, depth, dirs, open, selected, actions }: TreeLevelProps) {
   const entries = dirs[path];
   if (!entries) return <div className="tree-loading" style={{ paddingLeft: 12 + depth * 14 }}>…</div>;
   return (
@@ -244,28 +256,10 @@ function TreeLevel({
             depth={depth}
             isOpen={open[entry.path] ?? false}
             isSelected={selected === entry.path}
-            onToggle={() => onToggle(entry.path)}
-            onSelect={() => onSelect(entry.path)}
-            onCreateDialog={onCreateDialog}
-            onRenameDialog={onRenameDialog}
-            onDelete={onDelete}
+            actions={actions}
           />
           {entry.isDir && open[entry.path] && (
-            <TreeLevel
-              {...{
-                dirs,
-                open,
-                selected,
-                onToggle,
-                onSelect,
-                onCreateDialog,
-                onRenameDialog,
-                onDelete,
-              }}
-              projectId={projectId}
-              path={entry.path}
-              depth={depth + 1}
-            />
+            <TreeLevel path={entry.path} depth={depth + 1} dirs={dirs} open={open} selected={selected} actions={actions} />
           )}
         </div>
       ))}
@@ -278,24 +272,10 @@ interface TreeRowProps {
   depth: number;
   isOpen: boolean;
   isSelected: boolean;
-  onToggle: () => void;
-  onSelect: () => void;
-  onCreateDialog: (state: { parent: string; type: "file" | "folder"; name: string }) => void;
-  onRenameDialog: (state: { path: string; name: string }) => void;
-  onDelete: (path: string) => Promise<void>;
+  actions: TreeActions;
 }
 
-function TreeRow({
-  entry,
-  depth,
-  isOpen,
-  isSelected,
-  onToggle,
-  onSelect,
-  onCreateDialog,
-  onRenameDialog,
-  onDelete,
-}: TreeRowProps) {
+const TreeRow = memo(function TreeRow({ entry, depth, isOpen, isSelected, actions }: TreeRowProps) {
   const menu = useMenuAnchor();
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -312,7 +292,7 @@ function TreeRow({
       <div
         className={`tree-row hover-item${isSelected ? " is-selected" : ""}`}
         style={{ paddingLeft: 8 + depth * 14 }}
-        onClick={() => (entry.isDir ? onToggle() : onSelect())}
+        onClick={() => (entry.isDir ? actions.toggle(entry.path) : actions.select(entry.path))}
         onContextMenu={(e) => menu.openAt(e, "pointer")}
         title={entry.path}
       >
@@ -337,7 +317,7 @@ function TreeRow({
             label="New file"
             onSelect={() => {
               closeMenu();
-              onCreateDialog({ parent: createParent, type: "file", name: "" });
+              actions.create(createParent, "file");
             }}
           />
           <MenuItem
@@ -345,7 +325,7 @@ function TreeRow({
             label="New folder"
             onSelect={() => {
               closeMenu();
-              onCreateDialog({ parent: createParent, type: "folder", name: "" });
+              actions.create(createParent, "folder");
             }}
           />
           <MenuSeparator />
@@ -354,7 +334,7 @@ function TreeRow({
             label="Rename"
             onSelect={() => {
               closeMenu();
-              onRenameDialog({ path: entry.path, name: entry.name });
+              actions.rename(entry.path, entry.name);
             }}
           />
           <MenuItem
@@ -363,7 +343,7 @@ function TreeRow({
             danger
             onSelect={() => {
               if (!confirmDelete) return setConfirmDelete(true);
-              void onDelete(entry.path);
+              actions.remove(entry.path);
               closeMenu();
             }}
           />
@@ -371,7 +351,7 @@ function TreeRow({
       )}
     </>
   );
-}
+});
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -381,6 +361,17 @@ function formatSize(bytes: number) {
 
 /** Unsaved edits survive switching files; keyed by project and path. */
 const drafts = new Map<string, string>();
+
+/** The last files read, by the same key: going back to one shows it at once, then reads it again. */
+const openFiles = new Map<string, FileContent>();
+const OPEN_FILES_MAX = 8;
+
+function rememberFile(key: string, file: FileContent) {
+  openFiles.delete(key);
+  openFiles.set(key, file);
+  // A Map keeps insertion order, so the first key is the one read longest ago.
+  if (openFiles.size > OPEN_FILES_MAX) openFiles.delete(openFiles.keys().next().value!);
+}
 
 interface FileViewerProps {
   project: Root;
@@ -403,20 +394,24 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
   const draftKey = path ? `${projectId}:${path}` : null;
 
   useEffect(() => {
-    setFile(null);
+    const known = draftKey ? openFiles.get(draftKey) : undefined;
+    setFile(known ?? null);
     setError(null);
-    setContent("");
+    setContent(known && draftKey ? (drafts.get(draftKey) ?? known.content) : "");
     if (!path || !draftKey) return;
     let cancelled = false;
     readFile(projectId, path)
       .then((f) => {
         if (cancelled) return;
+        rememberFile(draftKey, f);
         setFile(f);
         setContent(drafts.get(draftKey) ?? f.content);
       })
       .catch((e) => {
         if (cancelled) return;
         const err = toAppError(e);
+        openFiles.delete(draftKey);
+        setFile(null);
         setError(err.message);
         // A recent file that was removed outside the app shouldn't linger in the list.
         if (err.kind === "notFound") forgetFile(projectId, path);
@@ -454,7 +449,9 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
     try {
       await writeFile(projectId, path, text);
       drafts.delete(draftKey);
-      setFile({ ...file, content: text, size: new TextEncoder().encode(text).length });
+      const next = { ...file, content: text, size: new TextEncoder().encode(text).length };
+      rememberFile(draftKey, next);
+      setFile(next);
       scheduleGitRefresh(projectId, 400);
     } catch (e) {
       reportError(e);
@@ -512,7 +509,7 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
       {error ? (
         <div className="panel-empty">{error}</div>
       ) : !file ? (
-        <div className="panel-empty">Loading…</div>
+        <div className="panel-empty is-late">Loading…</div>
       ) : file.binary ? (
         <div className="panel-empty">Binary file</div>
       ) : (

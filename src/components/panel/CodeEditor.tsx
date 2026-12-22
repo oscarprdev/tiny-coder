@@ -1,9 +1,12 @@
 import { useDeferredValue, useEffect, useMemo, useRef } from "react";
-import { highlightToHtml } from "../../lib/highlight";
+import { escapeHtml, highlightToHtml } from "../../lib/highlight";
 import { selectedLines } from "../../lib/selection";
 import { onSelectionEnd, useSelectionTooltip } from "../chat/SelectionTooltip";
 
 const LINE_HEIGHT = 20;
+
+/** A longer file opens as plain text first and gets its colours right after. */
+const PLAIN_FIRST_CHARS = 30_000;
 
 interface CodeEditorProps {
   path: string;
@@ -27,9 +30,10 @@ export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange
   const tip = useSelectionTooltip();
 
   // Highlighting can lag a frame behind typing on big files; the textarea never does.
-  const deferred = useDeferredValue(value);
+  const deferred = useDeferredValue(value, value.length > PLAIN_FIRST_CHARS ? null : value);
+  // Null only on the first render, so `value` is what it stands for.
   // A trailing newline keeps the last (possibly empty) line the same height in both layers.
-  const html = useMemo(() => highlightToHtml(deferred, path) + "\n", [deferred, path]);
+  const html = useMemo(() => (deferred === null ? escapeHtml(value) : highlightToHtml(deferred, path)) + "\n", [deferred, path]);
   const gutter = useMemo(() => {
     const count = value.split("\n").length;
     let text = "1";

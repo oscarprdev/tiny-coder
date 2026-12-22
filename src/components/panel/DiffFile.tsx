@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useRef, useState } from "react";
 import { ChevronRight, Circle, CircleCheck, Copy, Ellipsis, File, FileText, FolderOpen, Undo2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import { splitPath } from "../../lib/path";
@@ -12,6 +12,10 @@ import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 
 const LARGE_DIFF_LINES = 800;
+
+/** Row heights of `.diff-table` in app.css. */
+const LINE_HEIGHT = 20;
+const GAP_HEIGHT = 24;
 
 const STATUS_LABEL: Record<FileDiff["status"], string> = {
   modified: "M",
@@ -34,12 +38,11 @@ interface DiffFileProps {
   projectId: string;
   file: FileDiff;
   viewed: boolean;
-  onToggleViewed: () => void;
-  /** Called when the file is jumped to (from the chat), so it can leave the viewed state. */
-  onReveal: () => void;
+  onViewed: (file: FileDiff, viewed: boolean) => void;
 }
 
-export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: DiffFileProps) {
+/** One file's diff. The store keeps unchanged files as they were, so only the ones that changed render again. */
+export const DiffFile = memo(function DiffFile({ projectId, file, viewed, onViewed }: DiffFileProps) {
   const lineCount = file.hunks.reduce((n, h) => n + h.lines.length, 0);
   const [open, setOpen] = useState(lineCount <= LARGE_DIFF_LINES);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -55,7 +58,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
   useEffect(() => {
     if (!focus) return;
     setOpen(true);
-    onReveal();
+    onViewed(file, false);
     // Scroll only the list: scrollIntoView could also shift the panel while it slides open.
     const el = rootRef.current;
     const list = el?.closest<HTMLElement>(".changes-scroll");
@@ -67,6 +70,8 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
   }, [focus]);
   const { name, dir } = splitPath(file.path);
   const expanded = open && !viewed;
+  // Rows far from view are not laid out; their exact height keeps the scrollbar honest.
+  const bodyHeight = lineCount * LINE_HEIGHT + file.hunks.filter((_, i) => gapBefore(file.hunks, i) > 0).length * GAP_HEIGHT;
 
   const closeMenu = () => {
     menu.close();
@@ -95,7 +100,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
           size="sm"
           onClick={(e) => {
             e.stopPropagation();
-            onToggleViewed();
+            onViewed(file, !viewed);
           }}
         >
           {viewed ? <CircleCheck size={14} className="add" /> : <Circle size={14} />}
@@ -109,6 +114,7 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
         <div
           ref={bodyRef}
           className="diff-body"
+          style={{ containIntrinsicSize: `auto ${bodyHeight}px` }}
           onMouseDown={(e) =>
             onSelectionEnd(e, (x, y) => {
               const lines = bodyRef.current && diffSelection(file, bodyRef.current);
@@ -203,4 +209,4 @@ export function DiffFile({ projectId, file, viewed, onToggleViewed, onReveal }: 
       )}
     </div>
   );
-}
+});

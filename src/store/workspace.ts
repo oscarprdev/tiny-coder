@@ -72,6 +72,16 @@ function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
   return exists ? threads.map((t) => (t.id === thread.id ? thread : t)) : [...threads, thread];
 }
 
+/** Threads whose messages stay loaded, last opened first. Rust has them all, and opening one is quick. */
+let recentThreads: string[] = [];
+const KEEP_THREADS = 6;
+
+/** The loaded messages without those of threads opened long ago. A thread with a turn running keeps its own. */
+function trimMessages(s: WorkspaceState, opened: string) {
+  recentThreads = [opened, ...recentThreads.filter((id) => id !== opened)].slice(0, KEEP_THREADS);
+  return Object.fromEntries(Object.entries(s.messages).filter(([id]) => recentThreads.includes(id) || s.sending[id]));
+}
+
 /** State without the given threads and their messages; clears the selection if it was one of them. */
 function withoutThreads(s: WorkspaceState, gone: Set<string>) {
   return {
@@ -304,6 +314,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       activeProjectId: thread.projectId,
       activeWorktreeId: thread.worktreeId,
       finished: { ...s.finished, [threadId]: false },
+      messages: trimMessages(s, threadId),
     }));
     rememberSelection(thread.projectId, thread.worktreeId, threadId);
     if (get().messages[threadId]) return;

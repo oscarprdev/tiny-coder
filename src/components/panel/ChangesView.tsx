@@ -1,17 +1,30 @@
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { GitCompareArrows, RefreshCw } from "lucide-react";
-import type { Root } from "../../lib/types";
-import { useGit, useGitProject } from "../../store/git";
+import type { FileDiff, Root } from "../../lib/types";
+import { useGit, type GitProjectState } from "../../store/git";
 import { useUi, type ChangesScope } from "../../store/ui";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
 import { BranchMenu } from "./BranchMenu";
 import { DiffFile } from "./DiffFile";
 
-export function ChangesView({ project }: { project: Root }) {
-  const git = useGitProject(project.id);
+/** A file counts as viewed until its diff changes. */
+const viewedKey = (file: FileDiff) => `${file.path}:${file.additions}:${file.deletions}`;
+
+interface ChangesViewProps {
+  project: Root;
+  git: GitProjectState;
+  visible: boolean;
+}
+
+/** The changed files with their diffs. It holds still while it is out of view: long diffs are costly to redraw. */
+export const ChangesView = memo(function ChangesView({ project, git }: ChangesViewProps) {
   const refresh = useGit((s) => s.refresh);
   const [viewed, setViewed] = useState<Record<string, boolean>>({});
+  const onViewed = useCallback((file: FileDiff, value: boolean) => {
+    const key = viewedKey(file);
+    setViewed((v) => ((v[key] ?? false) === value ? v : { ...v, [key]: value }));
+  }, []);
   const scope = useUi((s) => s.changesScope);
   const setScope = useUi((s) => s.setChangesScope);
   const uncommitted = scope === "uncommitted";
@@ -43,7 +56,7 @@ export function ChangesView({ project }: { project: Root }) {
 
       <div className="changes-scroll">
         {firstLoad ? (
-          <div className="panel-empty">Loading…</div>
+          <div className="panel-empty is-late">Loading…</div>
         ) : git.error?.kind === "notGitRepo" ? (
           <div className="panel-empty">
             <GitCompareArrows size={20} />
@@ -67,24 +80,14 @@ export function ChangesView({ project }: { project: Root }) {
             </span>
           </div>
         ) : (
-          files.map((file) => {
-            const key = `${file.path}:${file.additions}:${file.deletions}`;
-            return (
-              <DiffFile
-                key={file.path}
-                projectId={project.id}
-                file={file}
-                viewed={viewed[key] ?? false}
-                onToggleViewed={() => setViewed((v) => ({ ...v, [key]: !v[key] }))}
-                onReveal={() => setViewed((v) => (v[key] ? { ...v, [key]: false } : v))}
-              />
-            );
-          })
+          files.map((file) => (
+            <DiffFile key={file.path} projectId={project.id} file={file} viewed={viewed[viewedKey(file)] ?? false} onViewed={onViewed} />
+          ))
         )}
       </div>
     </div>
   );
-}
+}, (prev, next) => !next.visible || (prev.visible && prev.project === next.project && prev.git === next.git));
 
 const SCOPES: { id: ChangesScope; label: string }[] = [
   { id: "branch", label: "Branch" },
