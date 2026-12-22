@@ -107,17 +107,29 @@ const RECENT_MAX = 12;
 const SAVE_MS = 250;
 
 /**
- * localStorage, written once things settle: dragging an edge changes the state for every pixel,
- * and each write blocks the page.
+ * localStorage, written at most every `SAVE_MS`: dragging an edge changes the state for every
+ * pixel, and each write blocks the page. A single change is saved at once, so quitting keeps it.
  */
-function settledStorage<T>(): PersistStorage<T> {
-  let timer = 0;
+function throttledStorage<T>(): PersistStorage<T> {
+  let busy = false;
+  let waiting: (() => void) | null = null;
+  const save = (write: () => void) => {
+    if (busy) {
+      waiting = write;
+      return;
+    }
+    write();
+    busy = true;
+    window.setTimeout(() => {
+      busy = false;
+      const next = waiting;
+      waiting = null;
+      if (next) save(next);
+    }, SAVE_MS);
+  };
   return {
     getItem: (name) => JSON.parse(localStorage.getItem(name) ?? "null"),
-    setItem: (name, value) => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => localStorage.setItem(name, JSON.stringify(value)), SAVE_MS);
-    },
+    setItem: (name, value) => save(() => localStorage.setItem(name, JSON.stringify(value))),
     removeItem: (name) => localStorage.removeItem(name),
   };
 }
@@ -251,7 +263,7 @@ export const useUi = create<UiState>()(
     {
       name: "tiny-coder:ui",
       version: 3,
-      storage: settledStorage(),
+      storage: throttledStorage(),
       // Terminals are live processes and the side panel starts closed; never restore them.
       partialize: (s) => ({
         sidebarOpen: s.sidebarOpen,
