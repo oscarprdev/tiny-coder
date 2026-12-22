@@ -108,6 +108,7 @@ function useRefreshOnFocus() {
       const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
       const rootId = activeWorktreeId ?? activeProjectId;
       if (rootId) void useGit.getState().refresh(rootId);
+      void useAi.getState().refreshModels();
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);

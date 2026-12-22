@@ -4,6 +4,7 @@ import { pickAttachments } from "../../lib/commands";
 import type { AttachmentInfo } from "../../lib/types";
 import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
 import { reportError } from "../../store/toasts";
+import { useModelFor } from "../../store/models";
 import { useReferences, useThreadReferences } from "../../store/references";
 import { providerOf, slashToken, useRootSkills, useSkills } from "../../store/skills";
 import { flattenSections, slashSections, type CommandId, type SlashItem } from "../../lib/slash";
@@ -83,8 +84,7 @@ export function Composer() {
 
   // Skills: a `/` token at the caret opens the list above the composer.
   const root = useActiveRoot();
-  const lastModel = useUi((s) => s.lastModel);
-  const model = thread?.model ?? lastModel;
+  const model = useModelFor(thread);
   const loadSkills = useSkills((s) => s.load);
   const skills = useRootSkills(root?.id, model);
   /** The caret in the text; null (the end) until the textarea reports it. */

@@ -32,6 +32,8 @@ pub fn models() -> Vec<ModelInfo> {
             id: (*id).to_string(),
             name: (*name).to_string(),
             provider: Provider::Grok,
+            efforts: Some(Vec::new()),
+            overflow: false,
         })
         .collect()
 }

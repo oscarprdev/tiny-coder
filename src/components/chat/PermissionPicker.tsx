@@ -2,6 +2,7 @@ import { useState } from "react";
 import { PERMISSIONS, permissionName } from "../../lib/permission";
 import type { Permission } from "../../lib/types";
 import { useAi } from "../../store/ai";
+import { useModelFor } from "../../store/models";
 import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -12,7 +13,6 @@ import { useTooltip } from "../ui/Tooltip";
 export function PermissionPicker() {
   const thread = useActiveThread();
   const lastPermission = useUi((s) => s.lastPermission);
-  const lastModel = useUi((s) => s.lastModel);
   const touchPermission = useUi((s) => s.touchPermission);
   const fullAccessAck = useUi((s) => s.fullAccessAck);
   const acknowledgeFullAccess = useUi((s) => s.acknowledgeFullAccess);
@@ -21,7 +21,7 @@ export function PermissionPicker() {
   const [confirming, setConfirming] = useState(false);
 
   const current = thread?.permission ?? lastPermission;
-  const model = thread?.model ?? lastModel;
+  const model = useModelFor(thread);
   // Grok has its own allow/deny flags and ignores this setting.
   const disabled = useAi((s) => s.models.find((m) => m.id === model)?.provider === "grok");
   const tip = useTooltip("Grok ignores permissions");

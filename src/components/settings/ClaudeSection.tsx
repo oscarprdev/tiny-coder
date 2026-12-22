@@ -5,6 +5,7 @@ import { Spinner } from "../ui/Spinner";
 import type { ClaudeStatus } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
 import { IconButton } from "../ui/IconButton";
+import { ModelSwitches } from "./ModelSwitches";
 
 export function ClaudeSection() {
   const status = useAi((s) => s.status);
@@ -35,6 +36,8 @@ export function ClaudeSection() {
           <span className="text-3">{view.detail}</span>
         </div>
       </div>
+
+      <ModelSwitches provider="claude" />
     </section>
   );
 }

@@ -13,6 +13,7 @@ use crate::models::{
     Message, MessageRole, Project, Provider, StepKind, SubTask, Thread, ToolStep, TurnEvent,
 };
 use crate::services::claude::{ClaudeCli, Permission, TurnConfig, TurnEnd, TurnError};
+use crate::services::claude_models::ModelCatalog;
 use crate::services::grok::GrokCli;
 use crate::services::workspace::{new_id, now_millis};
 
@@ -181,11 +182,12 @@ impl AgentProvider for OfflineAgent {
 /// Runs each turn through the user's local Claude Code (their own subscription).
 pub struct ClaudeCodeAgent {
     cli: Arc<ClaudeCli>,
+    catalog: Arc<ModelCatalog>,
 }
 
 impl ClaudeCodeAgent {
-    pub fn new(cli: Arc<ClaudeCli>) -> Self {
-        Self { cli }
+    pub fn new(cli: Arc<ClaudeCli>, catalog: Arc<ModelCatalog>) -> Self {
+        Self { cli, catalog }
     }
 }
 
@@ -201,7 +203,7 @@ impl AgentProvider for ClaudeCodeAgent {
             request.cwd,
             TurnConfig {
                 model: request.model,
-                effort: request.effort,
+                effort: self.catalog.effort(request.model, request.effort),
                 permission: request.permission,
                 extra_dirs: request.extra_dirs,
                 session_id: request.thread.session_id.as_deref(),
@@ -240,7 +242,7 @@ impl AgentProvider for GrokAgent {
             request.cwd,
             TurnConfig {
                 model: request.model,
-                effort: request.effort,
+                effort: Some(request.effort),
                 permission: request.permission,
                 extra_dirs: request.extra_dirs,
                 session_id: request.thread.session_id.as_deref(),

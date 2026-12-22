@@ -424,6 +424,10 @@ pub struct ModelInfo {
     pub id: String,
     pub name: String,
     pub provider: Provider,
+    /// The effort levels it takes: `None` when unknown, empty when it takes none.
+    pub efforts: Option<Vec<String>>,
+    /// An older model: off until switched on in Settings.
+    pub overflow: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

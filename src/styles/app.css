@@ -1738,9 +1738,43 @@ body.is-reordering .hover-pill {
   gap: 4px;
   color: var(--text-2);
 }
+/* A fixed height: the menu is placed once, so opening a section scrolls instead of growing it. */
 .model-scroll {
-  height: 244px;
+  height: min(320px, 50vh);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+}
+/* A subscription's header, and its rows fading in one after another and out in reverse. */
+.chat-menu .menu-item.model-heading {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.model-caret {
+  flex: none;
+  transition: transform var(--t-move) var(--ease);
+}
+.model-heading[aria-expanded="false"] .model-caret {
+  transform: rotate(-90deg);
+}
+/* Inside the clipped part, so a closed section leaves no gap. */
+.model-fold-list {
+  padding-top: var(--list-gap);
+}
+.model-fold .model-item {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease);
+  transition-delay: calc(var(--r, 0) * 16ms), calc(var(--r, 0) * 16ms), 0ms;
+}
+.model-fold.is-open .model-item {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--t-move), var(--t-move), var(--t-fast);
+  transition-delay: calc(var(--i, 0) * 24ms), calc(var(--i, 0) * 24ms), 0ms;
 }
 .model-item.is-cursor {
   background: var(--bg-active);
@@ -3400,6 +3434,47 @@ pre code.hljs {
 .settings-card-text {
   flex: 1;
 }
+/* A provider's models, one switch a row. */
+.settings-card.model-settings {
+  gap: var(--list-gap);
+  padding: 6px;
+}
+.model-setting {
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.model-setting:hover {
+  background: var(--bg-hover);
+}
+.switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.switch[aria-checked="true"] {
+  background: var(--text);
+}
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform var(--t-move) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.switch[aria-checked="true"] .switch-thumb {
+  background: var(--bg);
+  transform: translateX(12px);
+}
 .settings-card .btn:disabled {
   opacity: 0.5;
 }
@@ -3608,6 +3683,16 @@ pre code.hljs {
   .tree-collapse,
   .tree-collapse > .tree-collapse-inner > .tree > .tree-item {
     transition: none !important;
+  }
+  /* Not 0: `transitionend` must still fire, it scrolls the opened section into view. */
+  .model-fold {
+    transition-duration: 1ms !important;
+  }
+  .model-fold .model-item {
+    transition-delay: 0ms !important;
+  }
+  .model-scroll {
+    scroll-behavior: auto;
   }
   .spinner > i {
     animation: none;

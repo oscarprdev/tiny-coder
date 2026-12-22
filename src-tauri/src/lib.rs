@@ -12,6 +12,7 @@ use tauri::{Manager, RunEvent};
 use services::agent::{Agent, ClaudeCodeAgent, GrokAgent};
 use services::attachments::AttachmentStore;
 use services::claude::ClaudeCli;
+use services::claude_models::ModelCatalog;
 use services::git;
 use services::github::GithubAuth;
 use services::grok::{GrokAuth, GrokCli};
@@ -55,11 +56,13 @@ pub fn run() {
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
             app.manage(claude.clone());
+            let catalog = Arc::new(ModelCatalog::load(data_dir.join("models.json")));
+            app.manage(catalog.clone());
             let grok = Arc::new(GrokCli);
             app.manage(grok.clone());
             app.manage(Arc::new(GrokAuth::default()));
             app.manage(Agent::new(
-                Arc::new(ClaudeCodeAgent::new(claude)),
+                Arc::new(ClaudeCodeAgent::new(claude, catalog)),
                 Arc::new(GrokAgent::new(grok)),
             ));
             Ok(())
@@ -87,6 +90,7 @@ pub fn run() {
             commands::workspace::stop_turn,
             commands::workspace::send_message,
             commands::ai::list_models,
+            commands::ai::refresh_models,
             commands::ai::get_claude_status,
             commands::ai::get_grok_status,
             commands::ai::grok_login,

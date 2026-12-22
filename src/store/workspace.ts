@@ -5,6 +5,7 @@ import type { AttachmentInfo, CodeSelection, Message, Permission, Project, Root,
 import { useAi } from "./ai";
 import { useGit } from "./git";
 import { beginTurn, endTurn, pushTurnEvent } from "./live";
+import { modelFor } from "./models";
 import { reportError, useToasts } from "./toasts";
 import { providerOf } from "./skills";
 import { useUi } from "./ui";
@@ -425,7 +426,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   summarizeThread: async (threadId) => {
     const thread = get().threads.find((t) => t.id === threadId);
-    const model = thread?.model ?? useUi.getState().lastModel;
+    const model = modelFor(thread);
     if (providerOf(model) === "grok") {
       useToasts.getState().show("Commands need Claude Code");
       return;
@@ -487,7 +488,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // A turn still running is stopped first; its saved messages must land before this one.
     await settleTurns([id]);
     const thread = get().threads.find((t) => t.id === id);
-    const model = thread?.model ?? useUi.getState().lastModel;
+    const model = modelFor(thread);
     const effort = thread?.effort ?? useUi.getState().lastEffort;
     const permission = thread?.permission ?? useUi.getState().lastPermission;
     // Show the message at once; the saved copy replaces it when the turn ends.

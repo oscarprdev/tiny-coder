@@ -11,20 +11,16 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ClaudeStatus, ModelInfo, Provider, ProviderState, TurnEvent};
+use crate::models::{ClaudeStatus, ProviderState, TurnEvent};
+use crate::services::claude_models::{parse_models, ClaudeModel};
 use crate::services::claude_stream::StreamParser;
 
-/// Model aliases the `claude` CLI accepts, with the names the picker shows.
-const MODELS: &[(&str, &str)] = &[
-    ("sonnet", "Claude Sonnet 5.5"),
-    ("opus", "Claude Opus 5.5"),
-    ("haiku", "Claude Haiku 4.5"),
-];
-
 /// Effort levels `claude --effort` accepts, lowest first.
-const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+pub(crate) const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
+
+const MODELS_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How long a turn may stay silent. Not a limit on the turn: a long one keeps writing lines.
 /// Above the 10 minutes Claude Code itself waits for background work before it gives up.
@@ -36,27 +32,29 @@ const STOP_GRACE: Duration = Duration::from_secs(2);
 /// How often a run looks at its deadline and whether it was stopped.
 const TICK: Duration = Duration::from_millis(100);
 
-pub fn models() -> Vec<ModelInfo> {
-    MODELS
-        .iter()
-        .map(|(id, name)| ModelInfo {
-            id: (*id).to_string(),
-            name: (*name).to_string(),
-            provider: Provider::Claude,
-        })
-        .collect()
-}
+/// Asks the CLI what it offers, without sending a prompt.
+const INITIALIZE: &str =
+    "{\"type\":\"control_request\",\"request_id\":\"1\",\"request\":{\"subtype\":\"initialize\"}}\n";
 
-/// The name the picker shows for a model alias; the alias itself when it is unknown.
-pub fn model_name(id: &str) -> String {
-    MODELS
-        .iter()
-        .find(|(alias, _)| *alias == id)
-        .map_or_else(|| id.to_string(), |(_, name)| (*name).to_string())
-}
-
-pub fn is_known_model(id: &str) -> bool {
-    MODELS.iter().any(|(known, _)| *known == id)
+/// Runs `cmd`, sends it `initialize` and returns the models it answers with, ending the
+/// process as soon as they are read.
+fn read_models(cmd: Command, timeout: Duration) -> Option<Vec<ClaudeModel>> {
+    let read = AtomicBool::new(false);
+    let mut models = None;
+    // Stopping a run is how it is ended early, so its result is not an error here.
+    let _ = run_streaming(
+        cmd,
+        Some(INITIALIZE),
+        Deadline::Total(timeout),
+        &read,
+        |line| {
+            if let Some(list) = parse_models(line) {
+                models = Some(list);
+                read.store(true, Ordering::SeqCst);
+            }
+        },
+    );
+    models
 }
 
 /// What the agent may do on a turn. Only Claude takes one; Grok has its own flags.
@@ -142,8 +140,8 @@ pub enum TurnError {
 #[derive(Debug, Clone, Copy)]
 pub struct TurnConfig<'a> {
     pub model: &'a str,
-    /// Reasoning effort; only Claude takes one.
-    pub effort: &'a str,
+    /// Reasoning effort, `None` to leave the CLI's own; only Claude takes one.
+    pub effort: Option<&'a str>,
     /// What the agent may do; only Claude takes one.
     pub permission: Permission,
     /// Folders outside the working one the agent may read.
@@ -187,6 +185,23 @@ impl ClaudeCli {
             Err(RunError::Spawn(_)) => status_only(ProviderState::NotInstalled),
             Err(RunError::TimedOut | RunError::Cancelled) => status_only(ProviderState::LoggedOut),
         }
+    }
+
+    /// The models this account can use, or `None` when the CLI can't say. Safe mode keeps
+    /// the user's hooks, plugins and MCP servers out of a run that only reads a list.
+    pub fn models(&self, cwd: &Path) -> Option<Vec<ClaudeModel>> {
+        let mut cmd = command(&self.locate()?);
+        cmd.current_dir(cwd).args([
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--no-session-persistence",
+            "--safe-mode",
+        ]);
+        read_models(cmd, MODELS_TIMEOUT)
     }
 
     /// Runs one prompt in `cwd` and returns the final answer, reporting the reply
@@ -237,9 +252,10 @@ impl ClaudeCli {
             "--include-partial-messages",
             "--model",
             config.model,
-            "--effort",
-            config.effort,
         ]);
+        if let Some(effort) = config.effort {
+            cmd.args(["--effort", effort]);
+        }
         cmd.args(config.permission.args());
         if let Some(id) = config.session_id {
             cmd.args(["--resume", id]);
@@ -535,6 +551,30 @@ mod tests {
             ProviderState::LoggedOut
         );
         assert_eq!(parse_status("garbage").state, ProviderState::LoggedOut);
+    }
+
+    #[test]
+    fn models_are_read_without_waiting_for_the_process_to_end() {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            r#"read request
+            case "$request" in *initialize*) ;; *) exit 1 ;; esac
+            echo '{"type":"system","subtype":"hook_started"}'
+            echo '{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"opus","displayName":"Opus"}]}}}'
+            exec sleep 30"#,
+        ]);
+        let started = Instant::now();
+        let models = read_models(cmd, Duration::from_secs(20)).expect("a list");
+        assert_eq!(models[0].id, "opus");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_cli_that_never_answers_gives_no_models() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "exec sleep 30"]);
+        assert_eq!(read_models(cmd, Duration::from_millis(300)), None);
     }
 
     #[test]

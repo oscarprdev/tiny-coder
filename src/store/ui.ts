@@ -9,10 +9,10 @@ export type ChangesScope = "branch" | "uncommitted";
 export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "claude" | "grok";
 
 import { DEFAULT_EFFORT } from "../lib/effort";
+import { DEFAULT_MODEL } from "../lib/models";
 import { DEFAULT_PERMISSION } from "../lib/permission";
 import type { Permission } from "../lib/types";
 
-export const DEFAULT_MODEL = "sonnet";
 const RECENT_MODELS_MAX = 3;
 
 export interface TerminalTab {

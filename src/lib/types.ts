@@ -223,6 +223,10 @@ export interface ModelInfo {
   id: string;
   name: string;
   provider: Provider;
+  /** The effort levels it takes: `null` when unknown, empty when it takes none. */
+  efforts: string[] | null;
+  /** An older model: off until switched on in Settings. */
+  overflow: boolean;
 }
 
 export type ProviderState = "connected" | "loggedOut" | "notInstalled";
