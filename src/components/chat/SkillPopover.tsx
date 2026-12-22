@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef } from "react";
-import { BrushCleaning, ChartPie, FoldVertical, Sparkles } from "lucide-react";
+import { BookOpen, BrushCleaning, ChartPie, FoldVertical, type LucideIcon } from "lucide-react";
 import type { CommandId, SlashItem, SlashSection } from "../../lib/slash";
 import { HoverList } from "../ui/HoverList";
 import { useTooltip } from "../ui/Tooltip";
 
 /** `summarize` folds the thread up; `clean` wipes it. */
-const COMMAND_ICONS: Record<CommandId, typeof Sparkles> = {
+const COMMAND_ICONS: Record<CommandId, LucideIcon> = {
   summarize: FoldVertical,
   clean: BrushCleaning,
   usage: ChartPie,
@@ -75,7 +75,7 @@ interface SlashRowProps {
 
 function SlashRow({ item, index, active, disabledReason, onActive, onSelect }: SlashRowProps) {
   const tip = useTooltip(disabledReason ?? "");
-  const Icon = item.kind === "command" ? COMMAND_ICONS[item.id] : Sparkles;
+  const Icon = item.kind === "command" ? COMMAND_ICONS[item.id] : BookOpen;
   return (
     <>
       <button
@@ -90,7 +90,8 @@ function SlashRow({ item, index, active, disabledReason, onActive, onSelect }: S
         {...(disabledReason ? tip.handlers : {})}
       >
         <span className="skill-icon">
-          <Icon size={15} />
+          {/* A skill's book is the one on its card in the history, gray included. */}
+          {item.kind === "command" ? <Icon size={15} /> : <Icon size={14} className="skill-card-icon" />}
         </span>
         <span className="skill-name">/{item.name}</span>
         {item.description && <span className="skill-desc">{item.description}</span>}
