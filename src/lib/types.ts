@@ -79,6 +79,10 @@ export interface ToolStep {
   detail?: string | null;
   /** How much a sub-agent has done, updated while it works. */
   progress?: StepProgress | null;
+  /** What a sub-agent was asked to do. */
+  prompt?: string | null;
+  /** Something a sub-agent said. Such a step has no tool call. */
+  text?: string | null;
   /** The agent's checklist. Set only on the turn's one checklist step, which has no tool call. */
   tasks?: SubTask[] | null;
 }

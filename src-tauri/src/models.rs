@@ -93,6 +93,12 @@ pub struct ToolStep {
     /// How much a sub-agent has done, updated while it works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<StepProgress>,
+    /// What a sub-agent was asked to do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// Something a sub-agent said. Such a step has no tool call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     /// The agent's checklist. Set only on the turn's one checklist step, which has no tool call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tasks: Option<Vec<SubTask>>,
@@ -114,6 +120,8 @@ impl ToolStep {
             parent_id: None,
             detail: None,
             progress: None,
+            prompt: None,
+            text: None,
             tasks: None,
         }
     }

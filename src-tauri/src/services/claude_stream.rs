@@ -65,6 +65,8 @@ struct Call {
 pub struct StreamParser {
     thinking_since: Option<Instant>,
     thoughts: usize,
+    /// How many texts of sub-agents were shown, to number them.
+    nested_texts: usize,
     calls: HashMap<String, Call>,
     background: HashMap<String, String>,
     tasks: TaskList,
@@ -74,8 +76,8 @@ pub struct StreamParser {
 
 impl StreamParser {
     /// The events one line carries, in order. A sub-agent's line (it names the call that
-    /// launched it) only yields its tool calls and their results: its thoughts are not shown
-    /// and its text is its report, not the reply. Everything else is ignored.
+    /// launched it) yields steps under that call: its tool calls, their results and what it
+    /// says, which is not the reply. Its thoughts are not shown. Everything else is ignored.
     pub fn feed(&mut self, line: &str) -> Vec<TurnEvent> {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             return Vec::new();
@@ -196,7 +198,9 @@ impl StreamParser {
         else {
             return Vec::new();
         };
-        let failed = v["status"] == "failed";
+        // A sub-agent that was stopped did not finish either.
+        let failed =
+            v["status"] == "failed" || (v["status"] == "stopped" && call.kind == StepKind::Agent);
         if call.kind != StepKind::Agent && !failed {
             return Vec::new();
         }
@@ -218,7 +222,7 @@ impl StreamParser {
     }
 
     /// A finished block of the agent's message: text, a thought or a tool call.
-    /// Under `parent` (a sub-agent's line) only the tool calls become rows.
+    /// Under `parent` (a sub-agent's line) thoughts are left out.
     fn assistant(&mut self, message: &Value, parent: Option<&str>) -> Vec<TurnEvent> {
         let Some(blocks) = message["content"].as_array() else {
             return Vec::new();
@@ -235,7 +239,7 @@ impl StreamParser {
                         None => events.push(TurnEvent::Text {
                             text: text.to_string(),
                         }),
-                        Some(parent) => self.report(parent, text, false),
+                        Some(parent) => events.extend(self.nested_text(parent, text)),
                     }
                 }
                 Some("thinking") if parent.is_none() => {
@@ -261,13 +265,31 @@ impl StreamParser {
         events
     }
 
-    /// Keeps what a sub-agent said as its report, unless it already handed one over.
+    /// Something a sub-agent said, as a step under its row. The last one is also its report,
+    /// unless it handed one over: what follows that is only a remark.
+    fn nested_text(&mut self, parent: &str, text: &str) -> Option<TurnEvent> {
+        if self.calls.get(parent)?.handed_back {
+            return None;
+        }
+        self.report(parent, text, false);
+        self.nested_texts += 1;
+        let id = format!("text-{}", self.nested_texts);
+        Some(TurnEvent::Step {
+            step: ToolStep {
+                // Clipped like the report, so the chat can tell the two are the same.
+                text: Some(clip_at(text, REPORT_CLIP)),
+                output: Some(String::new()),
+                parent_id: Some(parent.to_string()),
+                ..ToolStep::new(id, StepKind::Other, "Text".into(), String::new())
+            },
+        })
+    }
+
+    /// Keeps `text` as a sub-agent's report.
     fn report(&mut self, call_id: &str, text: &str, handed_back: bool) {
         if let Some(call) = self.calls.get_mut(call_id) {
-            if handed_back || !call.handed_back {
-                call.report = Some(text.to_string());
-                call.handed_back = handed_back;
-            }
+            call.report = Some(text.to_string());
+            call.handed_back = handed_back;
         }
     }
 
@@ -461,6 +483,7 @@ fn tool_step(id: String, name: &str, input: &Value, max: usize) -> ToolStep {
         "Task" | "Agent" => (StepKind::Agent, text("description"), None, None),
         _ => (StepKind::Other, input_target(input), None, None),
     };
+    let prompt = (kind == StepKind::Agent).then(|| clip(&text("prompt")));
     let detail = match name {
         "Task" | "Agent" => text("subagent_type"),
         "Bash" => text("description"),
@@ -474,6 +497,7 @@ fn tool_step(id: String, name: &str, input: &Value, max: usize) -> ToolStep {
         old_text,
         new_text,
         detail: Some(detail).filter(|d| !d.is_empty()),
+        prompt: prompt.filter(|p| !p.is_empty()),
         ..ToolStep::new(id, kind, name.to_string(), target)
     }
 }
@@ -643,9 +667,11 @@ mod tests {
         let mut p = with_sub_agent();
         let read = r#"{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"content":[{"type":"text","text":"Looking."},{"type":"tool_use","id":"toolu_b","name":"Read","input":{"file_path":"/a.ts"}}]}}"#;
         let events = feed(&mut p, read);
-        let [TurnEvent::Step { step }] = events.as_slice() else {
+        let [TurnEvent::Step { step: said }, TurnEvent::Step { step }] = events.as_slice() else {
             panic!("its text is not the reply, got {events:?}");
         };
+        assert_eq!(said.text.as_deref(), Some("Looking."));
+        assert_eq!(said.parent_id.as_deref(), Some("toolu_a"));
         assert_eq!(step.parent_id.as_deref(), Some("toolu_a"));
 
         let progress = r#"{"type":"system","subtype":"task_progress","task_id":"task_1","usage":{"total_tokens":1200,"tool_uses":3,"duration_ms":10}}"#;
@@ -661,7 +687,7 @@ mod tests {
         );
 
         let answer = r#"{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"content":[{"type":"text","text":"The store has three slices."}]}}"#;
-        assert!(feed(&mut p, answer).is_empty());
+        feed(&mut p, answer);
         let over = r#"{"type":"system","subtype":"task_notification","task_id":"task_1","status":"completed","summary":"Agent completed"}"#;
         assert_eq!(
             results(&feed(&mut p, over)),
