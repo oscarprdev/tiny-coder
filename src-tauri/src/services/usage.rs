@@ -76,3 +76,34 @@ fn save(file: &Path, stats: &UsageStats) -> AppResult<()> {
     fs::rename(&tmp, file)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::Provider;
+
+    fn used(model: &str, tokens: u64) -> ModelUsage {
+        ModelUsage {
+            model: model.into(),
+            provider: Provider::Claude,
+            tokens,
+        }
+    }
+
+    #[test]
+    fn turns_add_up_per_model_and_survive_a_restart() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-usage-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("usage.json");
+        let store = UsageStore::load(file.clone()).expect("an empty store");
+        store.record(&[used("<synthetic>", 0)], 1).expect("saved");
+        store.record(&[used("opus", 10)], 2).expect("saved");
+        store
+            .record(&[used("opus", 5), used("haiku", 3)], 3)
+            .expect("saved");
+
+        let stats = UsageStore::load(file).expect("the saved store").get();
+        assert_eq!((stats.since, stats.until), (2, 3));
+        assert_eq!(stats.models, [used("opus", 15), used("haiku", 3)]);
+        let _ = fs::remove_dir_all(dir);
+    }
+}

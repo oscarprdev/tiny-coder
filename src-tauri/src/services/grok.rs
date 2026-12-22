@@ -341,6 +341,16 @@ mod tests {
     }
 
     #[test]
+    fn the_last_line_carries_the_tokens_per_model() {
+        let end = parse_line(
+            r#"{"type":"end","sessionId":"abc","modelUsage":{"grok-4.6":{"inputTokens":7210,"outputTokens":1893,"cacheReadInputTokens":41000,"modelCalls":7,"costUSD":0.01}}}"#,
+        );
+        assert_eq!(end.usage.len(), 1);
+        assert_eq!(end.usage[0].model, "grok-4.6");
+        assert_eq!(end.usage[0].tokens, 50_103);
+    }
+
+    #[test]
     fn a_new_login_stops_the_one_still_waiting() {
         let auth = GrokAuth::default();
         let first = Arc::new(AtomicBool::new(false));

@@ -99,3 +99,30 @@ impl UsageCounter {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_response_counts_once_with_its_final_output() {
+        let mut counter = UsageCounter::default();
+        for line in [
+            r#"{"type":"stream_event","event":{"type":"message_start","message":{"id":"a","model":"claude-opus-5-6","usage":{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":5,"output_tokens":1}}}}"#,
+            // One line per block, both with the usage the response started with.
+            r#"{"type":"assistant","message":{"id":"a","model":"claude-opus-5-6","usage":{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":5,"output_tokens":1}}}"#,
+            r#"{"type":"assistant","message":{"id":"a","model":"claude-opus-5-6","usage":{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":5,"output_tokens":1}}}"#,
+            // A sub-agent on another model answers before the first one ends.
+            r#"{"type":"assistant","parent_tool_use_id":"t1","message":{"id":"b","model":"claude-haiku-5-5","usage":{"input_tokens":7,"output_tokens":2}}}"#,
+            r#"{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":40}}}"#,
+            // The session's running total, which includes earlier turns.
+            r#"{"type":"result","modelUsage":{"claude-opus-5-6":{"inputTokens":9000,"outputTokens":900}}}"#,
+        ] {
+            counter.feed(&serde_json::from_str(line).expect("valid json"));
+        }
+        let mut totals = counter.totals();
+        totals.sort_by_key(|m| m.tokens);
+        let totals: Vec<(&str, u64)> = totals.iter().map(|m| (&*m.model, m.tokens)).collect();
+        assert_eq!(totals, [("claude-haiku-5-5", 9), ("claude-opus-5-6", 155)]);
+    }
+}
