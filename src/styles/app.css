@@ -906,15 +906,18 @@ body.is-reordering .hover-pill {
   display: flex;
 }
 
+/* The messages take what the sub-agent cards and the composer leave. A sub-agent's window lies
+   over the messages, in the same row. */
 .chat-column {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
 }
 
 .chat-scroll {
-  flex: 1;
+  grid-area: 1 / 1;
   overflow-y: auto;
   padding: 16px 40px 24px;
 }
@@ -1558,9 +1561,114 @@ body.is-reordering .hover-pill {
   text-wrap: pretty;
 }
 
+/* The sub-agents of the last turn: a card each above the composer, and the window a card opens. */
+.agent-dock {
+  grid-row: 2;
+  padding: 0 40px 8px;
+}
+.agent-cards {
+  max-width: 780px;
+  /* Three rows; more than that scrolls. */
+  max-height: 172px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 6px;
+  overflow-y: auto;
+}
+.agent-card {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  height: 52px;
+  padding: 0 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  text-align: left;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease);
+  animation: menu-in var(--t-move) var(--ease);
+}
+.agent-card:hover,
+.agent-card.is-active {
+  border-color: var(--border-hover);
+}
+.agent-card:focus-visible {
+  outline-offset: -2px;
+}
+.agent-card .agent-icon {
+  grid-row: 1 / 3;
+}
+.agent-card-title,
+.agent-card-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-card-title {
+  align-self: end;
+  font-weight: 500;
+}
+.agent-card-status {
+  align-self: start;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.agent-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-2);
+}
+.agent-icon.is-done {
+  color: var(--done);
+}
+.agent-icon.is-failed {
+  color: var(--amber);
+}
+.agent-window {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: center;
+  z-index: 10;
+  width: min(780px, 100% - 80px);
+  height: min(560px, 100% - 16px);
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
+  animation: menu-in var(--t-fast) var(--ease);
+}
+.agent-window-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.agent-window-head .agent-card-title {
+  align-self: auto;
+}
+.agent-window-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 16px 24px;
+  outline-offset: -2px;
+}
+
 /* Composer */
 .composer-wrap {
-  flex: none;
+  grid-row: 3;
   padding: 0 40px 16px;
 }
 .branch-banner {

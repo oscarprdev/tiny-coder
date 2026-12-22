@@ -9,6 +9,7 @@ import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
+import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
 import { CopyButton } from "./CopyButton";
 import { LiveTurn } from "./LiveTurn";
@@ -164,6 +165,9 @@ export function ChatView() {
               </div>
             )}
           </div>
+          {thread && (
+            <AgentDock key={thread.id} threadId={thread.id} saved={lastItem?.kind === "turn" ? lastItem.work : null} live={sending} />
+          )}
           {project && <Composer />}
         </div>
         {project && (
