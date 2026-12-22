@@ -7,7 +7,7 @@ import { SquareTerminal, X } from "lucide-react";
 import * as api from "../../lib/commands";
 import { scheduleGitRefresh } from "../../store/git";
 import { reportError } from "../../store/toasts";
-import { useTheme, type Theme } from "../../store/theme";
+import { type Palette, type Theme, useTheme } from "../../store/theme";
 import { useUi, type TerminalTab } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
@@ -119,21 +119,57 @@ const LIGHT = {
 
 const TERMINAL_THEMES: Record<Theme, typeof DARK> = { dark: DARK, light: LIGHT };
 
+/** The default theme has its own shell colours; the others take them from their CSS tokens. */
+function terminalTheme(theme: Theme, palette: Palette): typeof DARK {
+  if (palette === "default") return TERMINAL_THEMES[theme];
+  const css = getComputedStyle(document.documentElement);
+  // Only tokens that are plain hex values, not the mixed ones: xterm has to parse them.
+  const token = (name: string) => css.getPropertyValue(`--${name}`).trim();
+  const [bg, text, muted, faint] = [token("bg"), token("text"), token("text-2"), token("text-3")];
+  const [red, green, yellow] = [token("red"), token("green"), token("amber")];
+  const [blue, magenta, cyan] = [token("blue"), token("magenta"), token("cyan")];
+  return {
+    background: bg,
+    foreground: text,
+    cursor: text,
+    cursorAccent: bg,
+    selectionBackground: token("border"),
+    black: theme === "dark" ? token("bg-raised") : text,
+    red,
+    green,
+    yellow,
+    blue,
+    magenta,
+    cyan,
+    white: muted,
+    brightBlack: faint,
+    brightRed: red,
+    brightGreen: green,
+    brightYellow: yellow,
+    brightBlue: blue,
+    brightMagenta: magenta,
+    brightCyan: cyan,
+    brightWhite: theme === "dark" ? text : faint,
+  };
+}
+
 /** One xterm bound to one shell. Mounted for the tab's whole life, hidden when inactive. */
 function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const theme = useTheme((s) => s.theme);
+  const palette = useTheme((s) => s.palette);
 
   // An open shell follows the theme live.
   useEffect(() => {
-    if (termRef.current) termRef.current.options.theme = TERMINAL_THEMES[theme];
-  }, [theme]);
+    if (termRef.current) termRef.current.options.theme = terminalTheme(theme, palette);
+  }, [theme, palette]);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    const applied = useTheme.getState();
     let disposed = false;
     // This run's shell. Local, so a shell that was closed by an earlier run (StrictMode
     // mounts twice) cannot clear the id of the live one when its exit arrives late.
@@ -147,7 +183,7 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
       allowProposedApi: false,
       scrollback: 5000,
       macOptionIsMeta: true,
-      theme: TERMINAL_THEMES[useTheme.getState().theme],
+      theme: terminalTheme(applied.theme, applied.palette),
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
