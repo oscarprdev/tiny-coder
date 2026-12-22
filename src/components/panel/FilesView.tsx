@@ -100,14 +100,15 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
   const toggleDir = (path: string) => {
     const next = !open[path];
     setOpen((o) => ({ ...o, [path]: next }));
-    if (next && !dirs[path]) void loadDir(path);
+    // Known ones too: they show at once and may have changed while closed.
+    if (next) void loadDir(path);
   };
 
   /** Opens a folder and everything above it in the tree (breadcrumb clicks). */
   const openDir = (path: string) => {
     const chain = [...ancestors(path), path].filter(Boolean);
     setOpen((o) => ({ ...o, ...Object.fromEntries(chain.map((p) => [p, true])) }));
-    for (const p of chain) if (!dirs[p]) void loadDir(p);
+    for (const p of chain) void loadDir(p);
   };
 
   const doCreate = async (parent: string, type: "file" | "folder", name: string) => {
@@ -390,6 +391,8 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
   const [file, setFile] = useState<FileContent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [content, setContent] = useState("");
+  /** The file (its `draftKey`) that was read since it opened: until then the text may be an old one. */
+  const [readKey, setReadKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const draftKey = path ? `${projectId}:${path}` : null;
 
@@ -397,6 +400,7 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
     const known = draftKey ? openFiles.get(draftKey) : undefined;
     setFile(known ?? null);
     setError(null);
+    setReadKey(null);
     setContent(known && draftKey ? (drafts.get(draftKey) ?? known.content) : "");
     if (!path || !draftKey) return;
     let cancelled = false;
@@ -406,6 +410,7 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
         rememberFile(draftKey, f);
         setFile(f);
         setContent(drafts.get(draftKey) ?? f.content);
+        setReadKey(draftKey);
       })
       .catch((e) => {
         if (cancelled) return;
@@ -518,7 +523,7 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
             path={path}
             value={content}
             readOnly={readOnlyReason !== null}
-            jumpLine={jumpLine}
+            jumpLine={readKey === draftKey ? jumpLine : null}
             onJumped={onJumped}
             onChange={change}
             onSave={() => void save()}
