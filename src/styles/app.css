@@ -1,5 +1,8 @@
-/* ---------- Tokens ---------- */
-:root {
+/* ---------- Tokens ----------
+   The default theme. The others are in `themes.css`. The selectors are attributes, not only
+   `:root`, so a preview in Settings can carry a theme that is not the one applied. */
+:root,
+[data-palette="default"] {
   --bg: #161616;
   --bg-sidebar: #1c1c1c;
   --bg-panel: #181818;
@@ -90,8 +93,8 @@
   color-scheme: dark;
 }
 
-/* Light theme: the same tokens, sampled from the light mock-up. */
-:root[data-theme="light"] {
+/* Light: the same tokens, sampled from the light mock-up. */
+[data-theme="light"] {
   --bg: #ffffff;
   --bg-sidebar: #fafaf9;
   --bg-panel: #ffffff;
@@ -3699,30 +3702,28 @@ pre code.hljs {
   padding: 0 4px 2px;
   font-weight: 500;
 }
-/* A fixed miniature of each theme, so the choice shows what it does. */
+/* The themes, four a row and smaller than the two modes above them. */
+.theme-options.is-palettes {
+  grid-template-columns: repeat(4, minmax(0, 160px));
+}
+.theme-options.is-palettes .theme-preview {
+  height: 56px;
+}
+/* A miniature drawn with the tokens of the theme it carries, so the choice shows what it does. */
 .theme-preview {
   display: flex;
   gap: 4px;
   height: 72px;
   padding: 6px;
   border-radius: var(--radius);
+  background: var(--bg);
   overflow: hidden;
-}
-.theme-preview.is-dark {
-  background: #161616;
-  --preview-side: #1c1c1c;
-  --preview-line: #2f2f2f;
-}
-.theme-preview.is-light {
-  background: #ffffff;
-  --preview-side: #f2f2f1;
-  --preview-line: #e1e1e1;
 }
 .theme-preview-sidebar {
   flex: none;
   width: 28%;
   border-radius: 4px;
-  background: var(--preview-side);
+  background: var(--bg-raised);
 }
 .theme-preview-chat {
   display: flex;
@@ -3734,10 +3735,28 @@ pre code.hljs {
 .theme-preview-line {
   height: 6px;
   border-radius: 3px;
-  background: var(--preview-line);
+  background: var(--border-strong);
 }
 .theme-preview-line.is-short {
   width: 60%;
+}
+/* Three of the colours it gives code. */
+.theme-preview-code {
+  display: flex;
+  gap: 4px;
+  margin-top: auto;
+}
+.theme-preview-code > i {
+  width: 14px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--hl-keyword);
+}
+.theme-preview-code > i:nth-child(2) {
+  background: var(--hl-title);
+}
+.theme-preview-code > i:nth-child(3) {
+  background: var(--hl-string);
 }
 
 /* ---------- Toasts ---------- */
