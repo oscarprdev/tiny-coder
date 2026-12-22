@@ -1,17 +1,15 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
+import { preloadable } from "../lib/preloadable";
 import { usePullDialog } from "../store/pullDialog";
 import { useUi } from "../store/ui";
 
 // Dialogs stay out of startup and load right after it, so opening one does not wait.
-const loadPullRequest = () => import("./pulls/PullRequestDialog").then((m) => ({ default: m.PullRequestDialog }));
-const loadSearch = () => import("./search/SearchDialog").then((m) => ({ default: m.SearchDialog }));
-const loadSettings = () => import("./settings/SettingsDialog").then((m) => ({ default: m.SettingsDialog }));
-const loadCreatePullRequest = () =>
-  import("./git/CreatePullRequestDialog").then((m) => ({ default: m.CreatePullRequestDialog }));
-const PullRequestDialog = lazy(loadPullRequest);
-const SearchDialog = lazy(loadSearch);
-const SettingsDialog = lazy(loadSettings);
-export const CreatePullRequestDialog = lazy(loadCreatePullRequest);
+const PullRequestDialog = preloadable(() => import("./pulls/PullRequestDialog").then((m) => m.PullRequestDialog));
+const SearchDialog = preloadable(() => import("./search/SearchDialog").then((m) => m.SearchDialog));
+const SettingsDialog = preloadable(() => import("./settings/SettingsDialog").then((m) => m.SettingsDialog));
+export const CreatePullRequestDialog = preloadable(() =>
+  import("./git/CreatePullRequestDialog").then((m) => m.CreatePullRequestDialog),
+);
 const PRELOAD_MS = 1500;
 
 /** The dialogs opened from anywhere. Each is asked for only while open, behind its own boundary. */
@@ -23,7 +21,10 @@ export function Dialogs() {
   useEffect(() => {
     // A failed preload is no problem: opening the dialog tries again.
     const timer = window.setTimeout(
-      () => void Promise.allSettled([loadPullRequest(), loadSearch(), loadSettings(), loadCreatePullRequest()]),
+      () =>
+        void Promise.allSettled(
+          [PullRequestDialog, SearchDialog, SettingsDialog, CreatePullRequestDialog].map((dialog) => dialog.preload()),
+        ),
       PRELOAD_MS,
     );
     return () => window.clearTimeout(timer);
