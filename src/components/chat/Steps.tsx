@@ -42,7 +42,7 @@ export const Turn = memo(function Turn({ item, after }: { item: TurnItem; after?
           </button>
           <Collapse open={open}>
             <div className="work-blocks">
-              <WorkBlocks blocks={blocks} live={false} />
+              {blocks.length > 0 && <WorkBlocks blocks={blocks} live={false} />}
               {tasks.length > 0 && <TaskList tasks={tasks} live={false} />}
             </div>
           </Collapse>

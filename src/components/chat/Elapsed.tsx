@@ -9,5 +9,10 @@ export function Elapsed({ since, after = 0 }: { since: number; after?: number })
     return () => window.clearInterval(timer);
   }, []);
   const ms = now - since;
-  return ms < after ? null : <span className="elapsed">{formatDuration(ms)}</span>;
+  // Hidden from screen readers, which would read out every second.
+  return ms < after ? null : (
+    <span className="elapsed" aria-hidden>
+      {formatDuration(ms)}
+    </span>
+  );
 }
