@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { ChevronDown, GitPullRequest, Zap } from "lucide-react";
 import { gitPullRequestPlan } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
 import type { PullRequestPlan } from "../../lib/types";
 import { isNotRepo, useGitProject } from "../../store/git";
 import { usePulls } from "../../store/pulls";
-import { CreatePullRequestDialog } from "../git/CreatePullRequestDialog";
+import { CreatePullRequestDialog } from "../Dialogs";
 import { GitActionDialog, GitActionMenuItems, type GitActionKind } from "../git/GitActionDialog";
 import { Menu, MenuItem, useMenuAnchor, type MenuAnchor } from "../ui/Menu";
 
@@ -91,7 +91,11 @@ export function QuickActions({ projectId, worktreeId }: { projectId: string; wor
       {action && branch && (
         <GitActionDialog kind={action} target={{ projectId, worktreeId, branch }} onClose={() => setAction(null)} />
       )}
-      {creating && <CreatePullRequestDialog {...creating} onClose={() => setCreating(null)} />}
+      {creating && (
+        <Suspense fallback={null}>
+          <CreatePullRequestDialog {...creating} onClose={() => setCreating(null)} />
+        </Suspense>
+      )}
     </>
   );
 }
