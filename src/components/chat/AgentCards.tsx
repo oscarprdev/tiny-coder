@@ -51,5 +51,5 @@ function statusText(node: StepNode, live: boolean): string {
   const { output, isError, durationMs } = node.step;
   if (output == null) return live ? agentNow(node) : "Not finished";
   if (isError) return output.trim() || "Failed";
-  return durationMs != null ? `Completed in ${formatDuration(durationMs)}` : "Completed";
+  return durationMs != null ? `Sub-agent · ${formatDuration(durationMs)}` : "Sub-agent";
 }

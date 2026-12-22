@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check, Ellipsis, Pencil, Trash2 } from "lucide-react";
+import { CircleCheck, Ellipsis, Pencil, Trash2 } from "lucide-react";
 import type { ThreadSummary } from "../../lib/types";
 import { useComposerDrafts } from "../../store/composerDrafts";
 import { useWorkspace } from "../../store/workspace";
@@ -78,7 +78,7 @@ export function ThreadRow({ thread, depth }: ThreadRowProps) {
         )}
         {!editing && !sending && finished && (
           <span className="row-status is-done" role="img" aria-label="Finished">
-            <Check size={11} strokeWidth={2.5} />
+            <CircleCheck size={16} />
           </span>
         )}
         {!editing && (

@@ -23,6 +23,8 @@
   --text: #ececec;
   --text-2: #a3a3a3;
   --text-3: #6f6f6f;
+  /* The book on a loaded skill's card. */
+  --skill-icon: #2a2a2a;
   /* The label of the selected sidebar row. */
   --text-selected: #fff;
 
@@ -877,20 +879,17 @@ body.is-reordering .hover-pill {
   color: var(--text-2);
   pointer-events: none;
 }
-/* A finished thread and a merged folder: a ring in the icon's colour, centred in the slot. */
-.row-status.is-done,
-.row-status.is-merged {
-  width: 18px;
-  height: 18px;
-  right: 10px;
-  margin-top: -9px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-}
+/* A finished thread has the sub-agent cards' tick; a merged folder a ring of that same size. */
 .row-status.is-done {
   color: var(--done);
 }
 .row-status.is-merged {
+  width: 15px;
+  height: 15px;
+  right: 11.5px;
+  margin-top: -7.5px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
   color: var(--merged);
 }
 .row-actions {
@@ -1932,9 +1931,33 @@ button.status-chip:hover:not(:disabled) {
 .agent-icon.is-merged {
   color: var(--merged);
 }
-/* A skill's card only reports: nothing to hover or click. */
-.skill-card:hover {
-  border-color: var(--border);
+/* Small, since a turn can load several; it only reports, so nothing to hover or click. */
+.skill-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.skill-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.skill-card > * {
+  flex-shrink: 0;
+}
+.skill-card > .truncate {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.skill-card-icon {
+  color: var(--skill-icon);
 }
 /* The same card with a button of its own, as wide as the composer: a new thread once the branch is merged. */
 .fresh-card {

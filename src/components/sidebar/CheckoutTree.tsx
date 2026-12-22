@@ -100,7 +100,7 @@ export function MergedMark({ rootId }: { rootId: string }) {
   if (merged === null) return null;
   return (
     <span className="row-status is-merged" role="img" aria-label={`Merged in #${merged}`}>
-      <GitMerge size={10} />
+      <GitMerge size={9} />
     </span>
   );
 }
