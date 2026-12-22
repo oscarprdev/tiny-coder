@@ -361,11 +361,16 @@ impl StreamParser {
                 _ if call.nested => clip_at(&result_text(&block["content"]), NESTED_CLIP),
                 _ => clip_at(&result_text(&block["content"]), CLIP),
             };
+            let duration_ms = Some(call.started.elapsed().as_millis() as u64);
+            // That was its report: a notification that still follows only has a summary.
+            if call.kind == StepKind::Agent && !is_error {
+                self.report(id, &output, true);
+            }
             events.push(TurnEvent::StepResult {
                 id: id.to_string(),
                 output,
                 is_error,
-                duration_ms: Some(call.started.elapsed().as_millis() as u64),
+                duration_ms,
             });
         }
         events
@@ -680,6 +685,21 @@ mod tests {
             results(&feed(&mut p, over)),
             [("toolu_a".to_string(), "Full report".to_string(), false)]
         );
+    }
+
+    #[test]
+    fn a_sub_agent_waited_for_keeps_its_result() {
+        let mut p = StreamParser::default();
+        let call = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"Map the store"}}]}}"#;
+        feed(&mut p, call);
+        let done = r#"{"type":"user","message":{"content":[{"tool_use_id":"toolu_a","type":"tool_result","content":"Three slices."}]}}"#;
+        let over = r#"{"type":"system","subtype":"task_notification","tool_use_id":"toolu_a","status":"completed","summary":"Agent completed"}"#;
+        for line in [done, over] {
+            assert_eq!(
+                results(&feed(&mut p, line)),
+                [("toolu_a".to_string(), "Three slices.".to_string(), false)]
+            );
+        }
     }
 
     #[test]
