@@ -4,6 +4,7 @@ import { hunkRows } from "../../lib/hunkRows";
 import type { DiffHunk, FileDiff } from "../../lib/types";
 import { CopyButton } from "../chat/CopyButton";
 import { plural } from "../git/GitActionDialog";
+import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { DiffStat } from "./DiffStat";
 
 export const linesOf = (file: FileDiff) => file.hunks.reduce((n, hunk) => n + hunk.lines.length, 0);
@@ -24,6 +25,7 @@ export const CommitFile = memo(function CommitFile({ file, open, tooLong, onTogg
       <header className="pull-card-head">
         <button type="button" className="pull-file" aria-expanded={open} title={path} onClick={() => onToggle(path, !open)}>
           <ChevronRight size={14} className={`chevron${open ? " is-open" : ""}`} />
+          <FileTypeIcon name={path} size={14} />
           <span className="pull-file-name truncate">{oldPath ? `${oldPath} → ${path}` : path}</span>
         </button>
         <CopyButton text={path} label="Copy path" />

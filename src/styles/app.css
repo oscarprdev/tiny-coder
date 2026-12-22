@@ -3287,6 +3287,46 @@ pre code.hljs {
   color: var(--text) !important;
 }
 
+/* ---------- File type icons ---------- */
+/* One tint per kind (`ui/FileTypeIcon.tsx`), from the syntax colours so it follows the palette.
+   The shape tells the kinds apart; the tint only helps. */
+.file-icon {
+  flex: none;
+  color: var(--text-3);
+}
+.file-icon:is([data-kind="ts"], [data-kind="python"], [data-kind="docker"]) {
+  color: var(--hl-title);
+}
+.file-icon:is([data-kind="tsx"], [data-kind="go"]) {
+  color: var(--hl-literal);
+}
+.file-icon:is([data-kind="js"], [data-kind="jsx"], [data-kind="json"], [data-kind="env"]) {
+  color: var(--hl-builtin);
+}
+.file-icon:is([data-kind="rust"], [data-kind="html"], [data-kind="svg"], [data-kind="git"]) {
+  color: var(--hl-attr);
+}
+.file-icon:is([data-kind="css"], [data-kind="image"], [data-kind="database"]) {
+  color: var(--hl-keyword);
+}
+.file-icon:is([data-kind="config"], [data-kind="package"]) {
+  color: var(--hl-name);
+}
+.file-icon[data-kind="shell"] {
+  color: var(--hl-string);
+}
+.file-icon[data-kind="lock"] {
+  color: var(--hl-comment);
+}
+.file-icon:is([data-kind="markdown"], [data-kind="code"]) {
+  color: var(--text-2);
+}
+/* A blue chip or link is one colour: there only the shape speaks. Last, to win over the tints. */
+.ref-chip .file-icon,
+.file-link .file-icon {
+  color: inherit;
+}
+
 /* ---------- Coming and going ----------
    What floats comes in with the rule of its own class and goes out with the ones here, both in
    `--t-overlay`: `useLeave` leaves it on the page for that long with `is-leaving`. */
@@ -4416,6 +4456,10 @@ pre code.hljs {
   border-radius: 4px;
   background: color-mix(in srgb, var(--tone) 14%, transparent);
   line-height: 18px;
+}
+/* A second sign besides the colour, as the icon says the kind of file, not what happened. */
+.commit-tree .is-deleted .tree-name {
+  text-decoration: line-through;
 }
 .commit-tree .is-selected {
   font-weight: 500;

@@ -4,7 +4,6 @@ import {
   Copy,
   Edit2,
   FilePlus,
-  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -379,7 +378,7 @@ const TreeRow = memo(function TreeRow({ entry, depth, isOpen, isSelected, action
         ) : (
           <>
             <span className="chevron-space" />
-            <FileText size={14} className="text-3" />
+            <FileTypeIcon name={entry.name} size={14} />
           </>
         )}
         <span className="truncate">{entry.name}</span>
@@ -626,7 +625,7 @@ function Breadcrumb({ path, onOpenDir }: { path: string; onOpenDir: (path: strin
         );
       })}
       <span className="crumb is-current">
-        <FileText size={13} className="text-2" />
+        <FileTypeIcon name={name} size={13} />
         {name}
       </span>
     </nav>
@@ -674,7 +673,7 @@ function NoFile({ project, trailing, onNewFile }: NoFileProps) {
                 return (
                   <div key={p} className="no-file-row is-recent hover-item">
                     <button type="button" className="no-file-open" title={p} onClick={() => selectFile(project.id, p)}>
-                      <FileTypeIcon name={name} size={15} className="text-2" />
+                      <FileTypeIcon name={name} size={15} />
                       <span className="no-file-name truncate">{name}</span>
                       <span className="no-file-dir truncate">{parentOf(p)}</span>
                     </button>

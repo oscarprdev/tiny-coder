@@ -3,9 +3,6 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
-  FileDiff as FileDiffIcon,
-  FileMinus,
-  FilePlus,
   Folder,
   FolderOpen,
   GitCommitHorizontal,
@@ -21,6 +18,7 @@ import { reportError } from "../../store/toasts";
 import { CopyButton } from "../chat/CopyButton";
 import { plural } from "../git/GitActionDialog";
 import { Avatar } from "../ui/Avatar";
+import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
@@ -230,10 +228,11 @@ function rowTone(status: FileDiff["status"]): "is-added" | "is-deleted" | null {
   return status === "deleted" ? "is-deleted" : null;
 }
 
-function StatusIcon({ status }: { status: FileDiff["status"] }) {
-  if (status === "added") return <FilePlus size={14} aria-label="Added" />;
-  if (status === "deleted") return <FileMinus size={14} aria-label="Deleted" />;
-  return <FileDiffIcon size={14} className="text-2" aria-label={status === "renamed" ? "Renamed" : "Modified"} />;
+/** The row's tooltip: its path, and what happened to the file when it is more than a change. */
+function rowTitle(path: string, status: FileDiff["status"]) {
+  if (status === "added" || status === "untracked") return `${path} (added)`;
+  if (status === "deleted") return `${path} (deleted)`;
+  return status === "renamed" ? `${path} (renamed)` : path;
 }
 
 interface FileTreeProps {
@@ -271,7 +270,7 @@ function FileTree({ files, picked, onPick }: FileTreeProps) {
               type="button"
               className={`tree-row hover-item${tone ? ` ${tone}` : ""}${row.path === picked ? " is-selected" : ""}`}
               style={{ paddingLeft: 6 + row.depth * 12 }}
-              title={row.path}
+              title={row.kind === "file" ? rowTitle(row.path, row.file.status) : row.path}
               aria-expanded={row.kind === "folder" ? isOpen : undefined}
               onClick={() => (row.kind === "folder" ? setClosed((all) => ({ ...all, [row.path]: isOpen })) : onPick(row.path))}
             >
@@ -283,7 +282,7 @@ function FileTree({ files, picked, onPick }: FileTreeProps) {
               ) : (
                 <>
                   <span className="chevron-space" />
-                  <StatusIcon status={row.file.status} />
+                  <FileTypeIcon name={row.name} size={14} />
                 </>
               )}
               <span className={`truncate${tone ? " tree-name" : ""}`}>{row.name}</span>
