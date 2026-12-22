@@ -1,16 +1,29 @@
 import { BookOpen, CircleSlash, TriangleAlert } from "lucide-react";
 import type { SkillUse } from "../../lib/turns";
+import { useSkillPreview } from "../../store/skillPreview";
 import { Spinner } from "../ui/Spinner";
 
-/** A small card per skill the agent used on a request. `live`: the turn is running. */
+/** A small card per skill the agent used on a request; a click shows what is in it. `live`: the turn is running. */
 export function SkillCards({ skills, live }: { skills: SkillUse[]; live: boolean }) {
+  // Only the action: what is open is the composer's to render, so no turn renders again for it.
+  const toggle = useSkillPreview((s) => s.toggle);
   return (
     <div className={`skill-cards${live ? " is-live" : ""}`} role="group" aria-label="Skills">
       {skills.map(({ name, state }) => {
         // Only the icon tells the state, so it is also said in words.
         const label = `/${name}: ${statusText(state, live)}`;
         return (
-          <span key={name} className="skill-card" role="img" aria-label={label} title={label}>
+          <button
+            key={name}
+            type="button"
+            className="skill-card"
+            aria-haspopup="dialog"
+            aria-label={label}
+            title={label}
+            // The composer keeps the focus.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => toggle(name, "card")}
+          >
             {state === "loaded" ? (
               <BookOpen size={14} className="skill-card-icon" />
             ) : state === "failed" ? (
@@ -23,7 +36,7 @@ export function SkillCards({ skills, live }: { skills: SkillUse[]; live: boolean
               <CircleSlash size={14} className="text-3" />
             )}
             <span className="truncate">/{name}</span>
-          </span>
+          </button>
         );
       })}
     </div>

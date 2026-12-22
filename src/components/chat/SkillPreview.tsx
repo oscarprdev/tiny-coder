@@ -25,8 +25,8 @@ export function SkillPreview({ rootId, model, name, onClose }: SkillPreviewProps
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Element;
-      // A skill chip toggles by itself: closed on pointer down, its click would open it again.
-      if (!ref.current?.contains(target) && !target.closest(".skill-chip-open")) onClose();
+      // A skill chip or card toggles by itself: closed on pointer down, its click would open it again.
+      if (!ref.current?.contains(target) && !target.closest(".skill-chip-open, .skill-card")) onClose();
     };
     window.addEventListener("pointerdown", onPointerDown, true);
     return () => window.removeEventListener("pointerdown", onPointerDown, true);

@@ -1929,7 +1929,7 @@ button.status-chip:hover:not(:disabled) {
 .agent-icon.is-merged {
   color: var(--merged);
 }
-/* Small, since a turn can load several; it only reports, so nothing to hover or click. */
+/* Small, since a turn can load several; a click shows the skill above the composer. */
 .skill-cards {
   display: flex;
   flex-wrap: wrap;
@@ -1946,6 +1946,10 @@ button.status-chip:hover:not(:disabled) {
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 12px;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.skill-card:hover {
+  border-color: var(--border-hover);
 }
 .skill-card > * {
   flex-shrink: 0;

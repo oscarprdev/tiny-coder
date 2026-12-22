@@ -6,6 +6,7 @@ import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
 import { reportError } from "../../store/toasts";
 import { useModelFor } from "../../store/models";
 import { useReferences, useThreadComments, useThreadReferences } from "../../store/references";
+import { useSkillPreview } from "../../store/skillPreview";
 import { providerOf, slashToken, useRootSkills, useSkills } from "../../store/skills";
 import { flattenSections, slashSections, type CommandId, type SlashItem } from "../../lib/slash";
 import { removeChip, segmentText, typingAfterEdit, type Chip } from "../../lib/composerText";
@@ -23,6 +24,8 @@ import { SkillPreview } from "./SkillPreview";
 import { UsagePopover } from "./UsagePopover";
 import { useTooltip } from "../ui/Tooltip";
 
+/** Any Claude model: skill cards are Claude's, whichever model the composer is on. */
+const CARD_SKILL_MODEL = "sonnet";
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
 /** Gap between the controls (see `.composer-bar` in app.css). */
@@ -103,13 +106,18 @@ export function Composer() {
   /** Where typing left the caret; it only counts while the draft is still the text typed. */
   const [typing, setTyping] = useState<{ key: string; text: string; at: number } | null>(null);
   const typingAt = typing && typing.key === draftKey && typing.text === text ? typing.at : null;
-  // A chip per finished skill token in the text, and the content of the one that is open.
+  // A chip per finished skill token in the text, and the skill content that is open: a chip's or a card's.
   const hasSlash = text.includes("/");
   const known = useMemo(() => new Set((skills ?? []).map((s) => s.name)), [skills]);
   const segments = useMemo(() => segmentText(text, known, typingAt), [text, known, typingAt]);
-  const [preview, setPreview] = useState<string | null>(null);
-  const closePreview = useCallback(() => setPreview(null), []);
-  const previewName = segments.some((s) => s.kind === "chip" && s.name === preview) ? preview : null;
+  const preview = useSkillPreview((s) => s.open);
+  const togglePreview = useSkillPreview((s) => s.toggle);
+  const closePreview = useSkillPreview((s) => s.close);
+  // A chip's content goes with its chip; a card's needs none.
+  const previewShown =
+    preview && (preview.from === "card" || segments.some((s) => s.kind === "chip" && s.name === preview.name))
+      ? preview
+      : null;
   const atCaret = focused ? slashToken(text, Math.min(caret ?? text.length, text.length)) : null;
   // A chip is finished: the caret right after it opens no list.
   const token = segments.some((s) => s.kind === "chip" && s.start === atCaret?.start) ? null : atCaret;
@@ -157,13 +165,13 @@ export function Composer() {
     closePreview();
   }, [wantsList, closeUsage, closePreview]);
 
-  const togglePreview = (name: string) => {
-    if (previewName === name) return closePreview();
-    // The list of a token still being typed would be in the way.
-    if (token) setDismissed(token.start);
+  // And the other way round: a skill's content takes that place from the usage popover and from
+  // the list of a token still being typed.
+  useEffect(() => {
+    if (!preview) return;
     closeUsage();
-    setPreview(name);
-  };
+    if (token) setDismissed(token.start);
+  }, [preview]);
 
   const edit = (value: string, at: number, byTyping: boolean) => {
     const open = typingAfterEdit(text, segments, value, at, byTyping);
@@ -315,8 +323,14 @@ export function Composer() {
           />
         )}
         {usageOpen && <UsagePopover onClose={closeUsage} />}
-        {previewName !== null && root && (
-          <SkillPreview key={previewName} rootId={root.id} model={model} name={previewName} onClose={closePreview} />
+        {previewShown && root && (
+          <SkillPreview
+            key={`${previewShown.from}:${previewShown.name}`}
+            rootId={root.id}
+            model={previewShown.from === "card" ? CARD_SKILL_MODEL : model}
+            name={previewShown.name}
+            onClose={closePreview}
+          />
         )}
         {(comments.length > 0 || references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
@@ -347,13 +361,13 @@ export function Composer() {
           segments={segments}
           placeholder="Ask anything, @ tools, / commands"
           listOpen={listOpen}
-          openSkill={previewName}
+          openSkill={previewShown?.from === "chip" ? previewShown.name : null}
           stacked={stacked}
           onEdit={edit}
           onCaret={setCaret}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          onToggleSkill={togglePreview}
+          onToggleSkill={(name) => togglePreview(name, "chip")}
           onRemoveSkill={dropSkill}
           onOutgrow={() => setTextStacked(true)}
           onKeyDown={(e) => {

@@ -157,20 +157,27 @@ pub fn requested(
         .collect()
 }
 
-/// The markdown of the skill `name`, without its frontmatter. The name is only compared with
-/// the listed ones, never made into a path.
+/// The markdown of the skill `name`, without its frontmatter. It may be its listed name or its
+/// folder's, which is what the `Skill` tool is called with; the listed name goes first. It is
+/// only compared with those, never made into a path.
 pub fn read_body(
     provider: Provider,
     project_root: &Path,
     home: Option<&Path>,
     name: &str,
 ) -> AppResult<String> {
-    find_all(provider, project_root, home)
-        .into_iter()
+    let skills = find_all(provider, project_root, home);
+    skills
+        .iter()
         .find(|f| f.skill.name == name)
+        .or_else(|| {
+            skills
+                .iter()
+                .find(|f| f.dir.file_name().is_some_and(|folder| folder == name))
+        })
         .and_then(|f| read_file(&f.dir))
         .map(|(body, _)| body)
-        .ok_or_else(|| AppError::NotFound("That skill is gone".into()))
+        .ok_or_else(|| AppError::NotFound("No file found for this skill".into()))
 }
 
 /// The prompt that gets the skills a message mentions to the agent, leaving to the message what
@@ -552,6 +559,24 @@ mod tests {
         for unknown in ["nope", "../doc", "doc/SKILL.md", ""] {
             assert!(matches!(read(unknown), Err(AppError::NotFound(_))), "{unknown}");
         }
+    }
+
+    #[test]
+    fn a_body_is_also_read_by_folder_name_after_the_listed_names() {
+        let project = TempDir::new();
+        let home = TempDir::new();
+        write_skill(&project.0, ".claude", "write-prd", "---\nname: write-a-prd\n---\nPRD body");
+        write_skill(&home.0, ".claude", "ship", "---\nname: release\n---\nfolder body");
+        write_skill(&project.0, ".claude", "other", "---\nname: ship\n---\nname body");
+        let read = |name: &str| read_body(Provider::Claude, &project.0, Some(&home.0), name);
+        assert_eq!(read("write-prd").expect("by folder"), "PRD body");
+        assert_eq!(read("write-a-prd").expect("by name"), "PRD body");
+        // A name wins over another skill's folder, even one of an earlier scope.
+        assert_eq!(read("ship").expect("name first"), "name body");
+        assert!(matches!(
+            read("plugin:skill"),
+            Err(AppError::NotFound(why)) if why == "No file found for this skill"
+        ));
     }
 
     fn asked(name: &str, dir: &str, inline: Option<&str>) -> Requested {
