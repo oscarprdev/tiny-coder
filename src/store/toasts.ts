@@ -4,13 +4,15 @@ import { toAppError } from "../lib/ipc";
 export interface Toast {
   id: number;
   message: string;
+  /** A second, quieter line: where it happened. */
+  detail?: string;
   /** Fading out; it leaves the list once the exit animation is done. */
   closing?: boolean;
 }
 
 interface ToastState {
   toasts: Toast[];
-  show: (message: string) => void;
+  show: (message: string, detail?: string) => void;
   dismiss: (id: number) => void;
   /** Holds every auto-dismiss, while the pointer is over the stack. */
   pause: () => void;
@@ -39,9 +41,9 @@ export const useToasts = create<ToastState>((set, get) => {
 
   return {
     toasts: [],
-    show: (message) => {
+    show: (message, detail) => {
       const id = nextId++;
-      set((s) => ({ toasts: [...s.toasts, { id, message }] }));
+      set((s) => ({ toasts: [...s.toasts, { id, message, detail }] }));
       clocks.set(id, { left: DURATION_MS, startedAt: 0 });
       if (!paused) start(id);
       const open = get().toasts.filter((t) => !t.closing);
@@ -77,6 +79,6 @@ export const useToasts = create<ToastState>((set, get) => {
 });
 
 /** Shows any thrown value as a toast. */
-export function reportError(e: unknown) {
-  useToasts.getState().show(toAppError(e).message);
+export function reportError(e: unknown, detail?: string) {
+  useToasts.getState().show(toAppError(e).message, detail);
 }

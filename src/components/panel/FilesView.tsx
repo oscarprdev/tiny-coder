@@ -24,6 +24,7 @@ import type { DirEntry, FileContent, Root } from "../../lib/types";
 import { scheduleGitRefresh } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
+import { placeLabel } from "../../store/workspace";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
@@ -119,7 +120,7 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
       if (parent) setOpen((o) => ({ ...o, [parent]: true }));
       void loadDir(parent);
       if (type === "file") selectFile(project.id, path);
-      useToasts.getState().show(`Created ${type}`);
+      useToasts.getState().show(`Created ${type}`, placeLabel(project.id, path));
     } catch (e) {
       reportError(e);
     }
@@ -135,7 +136,7 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
       if (selected === oldPath) selectFile(project.id, newPath);
       else if (selected?.startsWith(`${oldPath}/`)) selectFile(project.id, newPath + selected.slice(oldPath.length));
       void loadDir(parent);
-      useToasts.getState().show("Renamed");
+      useToasts.getState().show("Renamed", placeLabel(project.id, `${oldPath} → ${newPath}`));
     } catch (e) {
       reportError(e);
     }
@@ -149,7 +150,7 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
       forgetFile(project.id, path);
       if (selected === path || selected?.startsWith(`${path}/`)) selectFile(project.id, null);
       void loadDir(parent);
-      useToasts.getState().show("Deleted");
+      useToasts.getState().show("Deleted", placeLabel(project.id, path));
     } catch (e) {
       reportError(e);
     }
@@ -469,7 +470,7 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
     if (!path) return;
     try {
       await copyText(`${project.path}/${path}`);
-      useToasts.getState().show("Path copied");
+      useToasts.getState().show("Path copied", path);
     } catch (e) {
       reportError(e);
     }

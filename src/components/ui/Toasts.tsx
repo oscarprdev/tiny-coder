@@ -104,7 +104,10 @@ function ToastItem({ toast, tucked, height, transform, layer, onMeasure }: Toast
       style={{ height, transform, zIndex: layer }}
     >
       <div ref={body} className="toast-body">
-        <span>{toast.message}</span>
+        <div className="toast-text">
+          {toast.message}
+          {toast.detail && <span className="toast-detail">{toast.detail}</span>}
+        </div>
         <button type="button" aria-label="Dismiss" onClick={() => dismiss(toast.id)}>
           <X size={13} />
         </button>

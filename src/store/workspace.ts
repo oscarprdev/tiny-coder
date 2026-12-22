@@ -290,7 +290,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   renameBranch: async (projectId, from, to) => {
     try {
       const name = await api.renameBranch(projectId, from, to);
-      useToasts.getState().show(`Renamed to ${name}`);
+      useToasts.getState().show("Renamed branch", placeLabel(projectId, `${from} → ${name}`));
       refreshProjectGit(projectId);
       return true;
     } catch (e) {
@@ -567,6 +567,14 @@ export function useActiveWorktree() {
 }
 
 /** The folder git, files and terminals act on: the active worktree, else the active project. */
+/** "repo · what", so a toast says where something happened. A worktree's repo is its project. */
+export function placeLabel(rootId: string, what: string): string {
+  const { projects, worktrees } = useWorkspace.getState();
+  const projectId = worktrees.find((w) => w.id === rootId)?.projectId ?? rootId;
+  const repo = projects.find((p) => p.id === projectId)?.name;
+  return repo ? `${repo} · ${what}` : what;
+}
+
 export function useActiveRoot(): Root | null {
   const project = useActiveProject();
   const worktree = useActiveWorktree();
