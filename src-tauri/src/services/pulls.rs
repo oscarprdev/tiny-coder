@@ -32,6 +32,9 @@ pub trait PullRequestProvider: Send + Sync {
     /// The pull requests opened from `branch` of the repo at `root`, newest first. Empty when
     /// the repo has no matching remote or the provider can't see it (private, offline).
     fn for_branch(&self, root: &Path, branch: &str) -> AppResult<Vec<PullRequest>>;
+    /// The merged pull request that has everything on the checked-out `branch`. `None` when the
+    /// branch has newer commits or a pull request still open.
+    fn merged(&self, root: &Path, branch: &str) -> AppResult<Option<u64>>;
     /// Pull request `number` on its own, whatever branch is checked out.
     fn details(&self, root: &Path, number: u64) -> AppResult<PullRequestDetails>;
     /// Its commits, oldest first. GitHub lists 250 at most.
@@ -287,11 +290,7 @@ impl PullRequestProvider for GithubPullRequests {
         let Some((owner, repo)) = github_repo(root) else {
             return Ok(Vec::new());
         };
-        let path = format!(
-            "/repos/{owner}/{repo}/pulls?head={}&state=all&sort=updated&direction=desc&per_page={MAX_LISTED}",
-            encode_query(&format!("{owner}:{branch}")),
-        );
-        let list = github_get(&path)?;
+        let list = github_get(&branch_pulls_path(&owner, &repo, branch))?;
         let items = list.as_array().map(Vec::as_slice).unwrap_or_default();
         // Merging and messages take the token, and each answer is one more request.
         let connected = github::read_token().is_some();
@@ -314,6 +313,21 @@ impl PullRequestProvider for GithubPullRequests {
                     ..pr
                 })
                 .collect()
+        }))
+    }
+
+    fn merged(&self, root: &Path, branch: &str) -> AppResult<Option<u64>> {
+        let (Some((owner, repo)), Some(head)) = (github_repo(root), git::head_sha(root)) else {
+            return Ok(None);
+        };
+        let list = github_get(&branch_pulls_path(&owner, &repo, branch))?;
+        let items = list.as_array().map(Vec::as_slice).unwrap_or_default();
+        Ok(merged_pull(items, |number, sha| {
+            // GitHub can have merged commits this machine never fetched: then its list tells.
+            git::head_is_within(root, sha).unwrap_or_else(|| {
+                self.commits(root, number)
+                    .is_ok_and(|commits| commits.iter().any(|c| c.sha == head))
+            })
         }))
     }
 
@@ -596,7 +610,7 @@ fn details(
     }
 }
 
-fn pull_commit(v: &Value) -> Option<PullCommit> {
+pub fn pull_commit(v: &Value) -> Option<PullCommit> {
     let text = |v: &Value| v.as_str().map(String::from);
     let written = &v["commit"];
     let message = written["message"].as_str().unwrap_or_default();
@@ -677,6 +691,28 @@ fn github_repo(root: &Path) -> Option<(String, String)> {
 
 fn require_repo(root: &Path) -> AppResult<(String, String)> {
     github_repo(root).ok_or_else(|| AppError::InvalidInput("No GitHub remote".into()))
+}
+
+fn branch_pulls_path(owner: &str, repo: &str, branch: &str) -> String {
+    format!(
+        "/repos/{owner}/{repo}/pulls?head={}&state=all&sort=updated&direction=desc&per_page={MAX_LISTED}",
+        encode_query(&format!("{owner}:{branch}")),
+    )
+}
+
+/// The merged one of a branch's pull requests that `has_head`, given its number and last commit.
+/// `None` while another is open.
+fn merged_pull(items: &[Value], has_head: impl Fn(u64, &str) -> bool) -> Option<u64> {
+    if items.iter().any(|v| v["state"].as_str() == Some("open")) {
+        return None;
+    }
+    items
+        .iter()
+        .filter(|v| v["merged_at"].is_string())
+        .find_map(|v| {
+            let number = v["number"].as_u64()?;
+            has_head(number, v["head"]["sha"].as_str()?).then_some(number)
+        })
 }
 
 fn pull_request(v: &Value) -> Option<PullRequest> {
@@ -829,6 +865,9 @@ mod tests {
         fn for_branch(&self, _: &Path, _: &str) -> AppResult<Vec<PullRequest>> {
             unimplemented!()
         }
+        fn merged(&self, _: &Path, _: &str) -> AppResult<Option<u64>> {
+            unimplemented!()
+        }
         fn details(&self, _: &Path, _: u64) -> AppResult<PullRequestDetails> {
             unimplemented!()
         }
@@ -920,6 +959,18 @@ mod tests {
         repo.write("a.txt", "two\n");
         repo.commit("second");
         repo
+    }
+
+    #[test]
+    fn a_branch_is_merged_until_it_has_something_new() {
+        let merged = json!({ "number": 7, "state": "closed", "merged_at": "2026-12-22T10:00:00Z", "head": { "sha": "a" } });
+        let closed = json!({ "number": 6, "state": "closed", "merged_at": null, "head": { "sha": "a" } });
+        let open = json!({ "number": 8, "state": "open", "merged_at": null, "head": { "sha": "b" } });
+        let at_a = |_: u64, sha: &str| sha == "a";
+        assert_eq!(merged_pull(&[closed.clone(), merged.clone()], at_a), Some(7));
+        assert_eq!(merged_pull(std::slice::from_ref(&merged), |_, _| false), None);
+        assert_eq!(merged_pull(&[open, merged], at_a), None);
+        assert_eq!(merged_pull(&[closed], at_a), None);
     }
 
     #[test]

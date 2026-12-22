@@ -75,6 +75,16 @@ pub async fn git_pull(
     blocking(move || git::pull(&root, &branch)).await
 }
 
+/// Checks out the default branch, up to date with `origin`.
+#[tauri::command]
+pub async fn git_sync_default(
+    project_id: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::sync_default(&root)).await
+}
+
 #[tauri::command]
 pub async fn git_push(
     project_id: String,
@@ -118,6 +128,19 @@ pub async fn git_pull_requests(
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
     blocking(move || provider.for_branch(&root, &branch)).await
+}
+
+/// The pull request that merged the checked-out `branch`, `None` when it has work that is not merged.
+#[tauri::command]
+pub async fn git_merged_pull(
+    project_id: String,
+    branch: String,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<Option<u64>> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.merged(&root, &branch)).await
 }
 
 /// What a pull request from the checked-out `branch` would start from, or why there can't be one.

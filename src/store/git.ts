@@ -29,10 +29,12 @@ interface GitState {
   /** `needsForce` means git refused an unmerged branch; ask, then call again with `force`. */
   deleteBranch: (projectId: string, branch: string, force: boolean) => Promise<"deleted" | "needsForce" | "failed">;
   discardFile: (projectId: string, path: string) => Promise<void>;
-  /** These five act on the checked-out `branch` of a checkout. They report their own errors and a success toast. */
+  /** These act on a checkout, all but `syncDefault` on its checked-out `branch`. They report their own errors and a success toast. */
   commit: (rootId: string, branch: string, message: string) => Promise<boolean>;
   pull: (rootId: string, branch: string) => Promise<boolean>;
   push: (rootId: string, branch: string) => Promise<boolean>;
+  /** Checks out the default `branch`, up to date with origin. */
+  syncDefault: (rootId: string, branch: string) => Promise<boolean>;
   rebase: (rootId: string, branch: string, onto: string) => Promise<boolean>;
   createPullRequest: (rootId: string, branch: string, pull: NewPullRequest) => Promise<boolean>;
 }
@@ -177,6 +179,8 @@ export const useGit = create<GitState>((set, get) => {
       act(rootId, branch, () => api.gitCommit(rootId, branch, message), "Committed", "Commit failed"),
     pull: (rootId, branch) => act(rootId, branch, () => api.gitPull(rootId, branch), "Pulled", "Pull failed"),
     push: (rootId, branch) => act(rootId, branch, () => api.gitPush(rootId, branch), "Pushed", "Push failed"),
+    syncDefault: (rootId, branch) =>
+      act(rootId, branch, () => api.gitSyncDefault(rootId), "Synced with origin", "Sync failed"),
     rebase: (rootId, branch, onto) =>
       act(rootId, branch, () => api.gitRebase(rootId, branch, onto), `Rebased onto ${onto}`, "Rebase failed"),
     createPullRequest: (rootId, branch, pull) =>

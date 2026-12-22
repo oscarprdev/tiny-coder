@@ -27,7 +27,7 @@ import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/M
 import { useTooltip } from "../ui/Tooltip";
 import { type Reorder, useReorder } from "../../lib/useReorder";
 import { sortBy, useOrder } from "../../store/order";
-import { CheckoutThreads, TreeCollapse, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
+import { CheckoutThreads, MergedMark, TreeCollapse, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
 
 export function Sidebar() {
   const projects = useWorkspace((s) => s.projects);
@@ -243,6 +243,7 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
         <span className="row-label">{project.name}</span>
         {branch ? <span className="row-branch">{branch}</span> : null}
         {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
+        <MergedMark rootId={project.id} />
         <div className="row-actions">
           <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
             <Ellipsis size={14} />

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Calendar, GitCommitHorizontal, Timer } from "lucide-react";
+import { Calendar, Timer } from "lucide-react";
 import { timeAgo } from "../../lib/links";
 import { groupLabel, jobsOf, overall, workTime } from "../../lib/pipeline";
 import { formatDuration } from "../../lib/turns";
@@ -11,7 +11,8 @@ import { HoverList } from "../ui/HoverList";
 import { Loading, Skeleton } from "../ui/Skeleton";
 import type { MenuAnchor } from "../ui/Menu";
 import { StatusMark } from "../ui/StatusMark";
-import { shortSha } from "./CommitDialog";
+import { CommitDialog, shortSha } from "./CommitDialog";
+import { CommitSha } from "./CommitSha";
 import { JOB_STATUS, PipelineDialog } from "./PipelineDialog";
 import { StageBubble, StageMenu } from "./StageMenu";
 import { useRunActions } from "./useRunActions";
@@ -40,6 +41,9 @@ export function PipelinesTab({ rootId, number, connected, runs, onChanged }: Pip
   const { data, error, loading, reload } = runs;
   const [openSha, setOpenSha] = useState<string | null>(null);
   const opened = data?.find((run) => run.sha === openSha);
+  /** The commit whose changes show. */
+  const [diffSha, setDiffSha] = useState<string | null>(null);
+  const diffed = data?.find((run) => run.sha === diffSha);
   const [stage, setStage] = useState<OpenStage | null>(null);
   const actions = useRunActions(rootId, number, onChanged);
   // Closing one with a new function each time would set its listeners again on every render.
@@ -70,6 +74,7 @@ export function PipelinesTab({ rootId, number, connected, runs, onChanged }: Pip
               key={run.sha}
               run={run}
               onOpen={() => setOpenSha(run.sha)}
+              onCommit={() => setDiffSha(run.sha)}
               onStage={(group, index, anchor) => setStage({ sha: run.sha, group, index, anchor })}
             />
           ))}
@@ -89,6 +94,16 @@ export function PipelinesTab({ rootId, number, connected, runs, onChanged }: Pip
           onClose={() => setOpenSha(null)}
         />
       )}
+      {data && diffed && (
+        <CommitDialog
+          rootId={rootId}
+          number={number}
+          commits={data}
+          commit={diffed}
+          onPick={setDiffSha}
+          onClose={() => setDiffSha(null)}
+        />
+      )}
     </>
   );
 }
@@ -97,7 +112,7 @@ function Head() {
   return (
     <div className="run-head" aria-hidden>
       <span>Status</span>
-      <span>Pipeline</span>
+      <span>Commit</span>
       <span>Stages</span>
     </div>
   );
@@ -106,17 +121,20 @@ function Head() {
 interface RowProps {
   run: PipelineRun;
   onOpen: () => void;
+  /** Shows what the commit changed. */
+  onCommit: () => void;
   onStage: (group: string, index: number, anchor: MenuAnchor) => void;
 }
 
-/** The whole row opens the run, but for its stages, which show their jobs. */
-function Row({ run, onOpen, onStage }: RowProps) {
+/** The whole row opens the run, but for its commit, which shows its changes, and its stages, their jobs. */
+function Row({ run, onOpen, onCommit, onStage }: RowProps) {
   const { sha, title, author, avatar, createdAt, latest, groups } = run;
   const jobs = jobsOf(groups);
   const { label, ...mark } = JOB_STATUS[overall(jobs)];
   const duration = workTime(jobs);
   return (
     <div className="run-row hover-item">
+      <button type="button" className="run-open" aria-label={`Open the pipeline of ${shortSha(sha)}`} onClick={onOpen} />
       <div className="run-state">
         <span className={`status-chip is-${mark.tone}`}>
           <StatusMark {...mark} />
@@ -136,12 +154,11 @@ function Row({ run, onOpen, onStage }: RowProps) {
         )}
       </div>
       <div className="run-about">
-        <button type="button" className="run-open" title={title} onClick={onOpen}>
+        <button type="button" className="run-commit" title={title} onClick={onCommit}>
           <span className="truncate">{title}</span>
         </button>
         <span className="run-fact">
-          <GitCommitHorizontal size={14} />
-          <code>{shortSha(sha)}</code>
+          <CommitSha sha={sha} />
           <Avatar name={author} url={avatar} />
           <span className="truncate">{author}</span>
         </span>

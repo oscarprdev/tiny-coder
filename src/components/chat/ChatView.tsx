@@ -13,6 +13,7 @@ import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
 import { CopyButton } from "./CopyButton";
 import { ExpandableText } from "./ExpandableText";
+import { FreshThreadCard } from "./FreshThreadCard";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
 import { CommentChip, ReferenceChip } from "./ReferenceChip";
@@ -168,6 +169,10 @@ export function ChatView() {
           </div>
           {thread && (
             <AgentDock key={thread.id} threadId={thread.id} items={items} live={sending} />
+          )}
+          {/* The sub-agents of a running turn have this place while it runs. */}
+          {thread && root && !sending && (
+            <FreshThreadCard key={`fresh-${thread.id}`} rootId={root.id} projectId={thread.projectId} />
           )}
           {project && <Composer />}
         </div>

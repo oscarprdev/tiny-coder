@@ -1,47 +1,27 @@
 import { useState } from "react";
-import { gitMergePullRequest } from "../../lib/commands";
 import type { Mergeability, MergeMethod, PullRequest } from "../../lib/types";
-import { reportError, useToasts } from "../../store/toasts";
-import { placeLabel } from "../../store/workspace";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { plural } from "./GitActionDialog";
 
-const METHODS: Record<MergeMethod, { label: string; about: string }> = {
-  merge: { label: "Merge commit", about: "Keeps every commit and adds a merge commit." },
-  squash: { label: "Squash", about: "Combines every commit into one." },
-  rebase: { label: "Rebase", about: "Adds every commit to the base, without a merge commit." },
+export const MERGE_METHODS: Record<MergeMethod, { label: string; action: string; about: string }> = {
+  merge: { label: "Merge commit", action: "Merge pull request", about: "Keeps every commit and adds a merge commit." },
+  squash: { label: "Squash", action: "Squash and merge", about: "Combines every commit into one." },
+  rebase: { label: "Rebase", action: "Rebase and merge", about: "Adds every commit to the base, without a merge commit." },
 };
 
 interface MergeDialogProps {
-  /** A project or worktree folder of the pull request's repository. */
-  rootId: string;
   pr: PullRequest;
   merge: Mergeability;
   /** Commits of its branch that are only on this Mac. */
   unpushed: number;
-  /** Runs once GitHub answered, also with a refusal: what the app shows is old by then. */
-  onDone: () => Promise<void>;
+  busy: boolean;
+  onMerge: (method: MergeMethod) => void;
   onClose: () => void;
 }
 
-/** Asks how to merge a pull request, then merges it on GitHub. */
-export function MergeDialog({ rootId, pr, merge, unpushed, onDone, onClose }: MergeDialogProps) {
+/** Asks how to merge a pull request from its row in the overview. In its own dialog the button has the choice (`MergeBox`). */
+export function MergeDialog({ pr, merge, unpushed, busy, onMerge, onClose }: MergeDialogProps) {
   const [picked, setPicked] = useState<MergeMethod>(merge.methods[0] ?? "merge");
-  const [busy, setBusy] = useState(false);
-
-  const submit = async () => {
-    if (busy) return;
-    setBusy(true);
-    const where = placeLabel(rootId, `#${pr.number}`);
-    try {
-      await gitMergePullRequest(rootId, pr.number, picked, merge.headSha);
-      useToasts.getState().show("Merged pull request", where);
-    } catch (e) {
-      reportError(e, `Merge failed · ${where}`);
-    }
-    await onDone();
-    onClose();
-  };
 
   const unresolved = pr.messages?.unresolved ?? 0;
   const warnings = [
@@ -56,7 +36,7 @@ export function MergeDialog({ rootId, pr, merge, unpushed, onDone, onClose }: Me
       title={`Merge into ${merge.base}?`}
       body={`#${pr.number} ${pr.title}`}
       confirmLabel="Merge"
-      onConfirm={() => void submit()}
+      onConfirm={() => onMerge(picked)}
       onClose={onClose}
     >
       {merge.methods.length > 1 && (
@@ -73,12 +53,12 @@ export function MergeDialog({ rootId, pr, merge, unpushed, onDone, onClose }: Me
               disabled={busy}
               onClick={() => setPicked(method)}
             >
-              {METHODS[method].label}
+              {MERGE_METHODS[method].label}
             </button>
           ))}
         </div>
       )}
-      <p className="merge-note text-3">{METHODS[picked].about}</p>
+      <p className="merge-note text-3">{MERGE_METHODS[picked].about}</p>
       {warnings.map((warning) => (
         <p key={warning} className="merge-note is-warning">
           {warning}

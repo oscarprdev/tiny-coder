@@ -78,7 +78,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
     await Promise.all([reloadRuns(), reload()]);
   }, [reloadRuns, reload]);
 
-  const { busy, act, dialogs } = usePullActions(rootId, pr, reload);
+  const { busy, act, merge, unpushed, dialogs } = usePullActions(rootId, pr, reload);
   useWhileChecking(pull?.merge?.state === "checking", pull, reload);
   useLeave(overlay);
   useEscape(close);
@@ -182,6 +182,8 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
                   messages={messages}
                   busy={busy}
                   act={act}
+                  merge={merge}
+                  unpushed={unpushed}
                   reload={reload}
                   onTab={pick}
                 />

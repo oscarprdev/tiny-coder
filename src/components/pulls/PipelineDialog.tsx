@@ -8,7 +8,6 @@ import { groupLabel, isActive, jobsOf, overall, workTime } from "../../lib/pipel
 import { formatDuration } from "../../lib/turns";
 import type { JobStatus, PipelineGroup, PipelineJob, PipelineRun, RunAction } from "../../lib/types";
 import { reportError } from "../../store/toasts";
-import { CopyButton } from "../chat/CopyButton";
 import { Markdown } from "../chat/Markdown";
 import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
@@ -17,6 +16,7 @@ import { Loading, SkeletonText } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
 import { StatusMark, type Status } from "../ui/StatusMark";
 import { shortSha } from "./CommitDialog";
+import { CommitSha } from "./CommitSha";
 import { Sheet } from "./Sheet";
 import { useRunActions } from "./useRunActions";
 
@@ -203,7 +203,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
                 {title}
               </h3>
               <div className="flex-1" />
-              <IconButton label="Open on GitHub" onClick={() => openUrl(url)}>
+              <IconButton label="Open on GitHub" onClick={() => openUrl(`${url}/checks`)}>
                 <ExternalLink size={14} />
               </IconButton>
               <IconButton label="Refresh" disabled={loading} onClick={() => void load()}>
@@ -218,10 +218,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
                 <StatusMark {...mark} />
                 {label}
               </span>
-              <span className="run-fact">
-                <code>{shortSha(sha)}</code>
-                <CopyButton text={sha} label="Copy commit SHA" />
-              </span>
+              <CommitSha sha={sha} />
               <span className="pull-opened text-2">
                 <Avatar name={by} url={byAvatar} />
                 <span className="truncate">

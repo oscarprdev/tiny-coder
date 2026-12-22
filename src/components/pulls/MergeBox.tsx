@@ -1,11 +1,14 @@
+import { useState } from "react";
 import { GitPullRequestClosed, GitPullRequestDraft, TriangleAlert, type LucideIcon } from "lucide-react";
-import type { ChecksState, MessageCount, PullAction, PullRequestDetails, Reviewer } from "../../lib/types";
+import type { ChecksState, MergeMethod, MessageCount, PullAction, PullRequestDetails, Reviewer } from "../../lib/types";
 import type { PullTab } from "../../store/pullDialog";
 import { plural } from "../git/GitActionDialog";
+import { MERGE_METHODS } from "../git/MergeDialog";
 import { Button } from "../ui/Button";
 import { Loading, Skeleton } from "../ui/Skeleton";
+import { SplitButton } from "../ui/SplitButton";
 import { StatusMark, type Status, type Tone } from "../ui/StatusMark";
-import { mergeBlocker, PULL_ACTIONS } from "./usePullActions";
+import { mergeBlocker, PULL_ACTIONS, type BusyAction } from "./usePullActions";
 
 interface MergeStatus {
   tone: Tone;
@@ -73,18 +76,22 @@ interface MergeBoxProps {
   pull: PullRequestDetails;
   checks: ChecksState | null;
   messages: MessageCount | null;
-  busy: PullAction | null;
-  act: (action: PullAction | "merge") => void;
+  busy: BusyAction | null;
+  act: (action: PullAction) => void;
+  merge: (method: MergeMethod) => Promise<void>;
+  /** Commits of its branch that are only on this Mac. */
+  unpushed: number;
   onTab: (tab: PullTab) => void;
 }
 
 /** Whether it can be merged, the button to do it, and what that depends on. */
-export function MergeBox({ pull, checks, messages, busy, act, onTab }: MergeBoxProps) {
+export function MergeBox({ pull, checks, messages, busy, act, merge, unpushed, onTab }: MergeBoxProps) {
   const { tone, icon, running, title, detail, action } = statusOf(pull);
   const isMerge = action === "merge";
   const isOff = busy !== null || !pull.canEdit || (isMerge && mergeBlocker(pull.merge) !== undefined);
   // Filled only when it is what to do next.
   const isNext = action === "ready" || (isMerge && pull.merge?.state === "ready");
+  const className = `btn${isNext ? " btn-primary" : ""}`;
 
   return (
     <section className="pull-card merge-box" aria-label="Merge">
@@ -93,20 +100,61 @@ export function MergeBox({ pull, checks, messages, busy, act, onTab }: MergeBoxP
         <b>{title}</b>
         <span className="text-2">{detail}</span>
       </div>
-      {action && (
-        <span className={isMerge ? "merge-glow" : undefined}>
-          <Button className={`btn${isNext ? " btn-primary" : ""}`} busy={busy === action} disabled={isOff} onClick={() => act(action)}>
-            {isMerge ? "Merge pull request" : PULL_ACTIONS[action].label}
+      {action === "merge" ? (
+        <MergeButton methods={pull.merge?.methods ?? []} className={className} busy={busy === "merge"} disabled={isOff} merge={merge} />
+      ) : (
+        action && (
+          <Button className={className} busy={busy === action} disabled={isOff} onClick={() => act(action)}>
+            {PULL_ACTIONS[action].label}
           </Button>
-        </span>
+        )
       )}
       <div className="merge-chips">
         <Chip status={checks ? CHECKS[checks] : { tone: "none", label: "No checks" }} opens="Pipelines" onOpen={() => onTab("pipeline")} />
         <Chip status={reviewsOf(pull.reviewers)} />
         {/* Unknown until GitHub is connected. */}
         {messages && <Chip status={commentsOf(messages)} opens="Messages" onOpen={() => onTab("messages")} />}
+        {isMerge && unpushed > 0 && (
+          <Chip status={{ tone: "wait", icon: TriangleAlert, label: `${plural(unpushed, "unpushed commit")} won't be included` }} />
+        )}
       </div>
     </section>
+  );
+}
+
+interface MergeButtonProps {
+  /** The ones the repository allows. */
+  methods: MergeMethod[];
+  className: string;
+  busy: boolean;
+  disabled: boolean;
+  merge: (method: MergeMethod) => Promise<void>;
+}
+
+/** Merges at once, the way its caret picked: the button itself says which. */
+function MergeButton({ methods, className, busy, disabled, merge }: MergeButtonProps) {
+  const [picked, setPicked] = useState<MergeMethod | null>(null);
+  const method = picked && methods.includes(picked) ? picked : (methods[0] ?? "merge");
+  const onClick = () => void merge(method);
+  return (
+    <span className="merge-glow">
+      {methods.length > 1 ? (
+        <SplitButton
+          options={methods.map((id) => ({ id, label: MERGE_METHODS[id].action, about: MERGE_METHODS[id].about }))}
+          value={method}
+          onPick={setPicked}
+          menuLabel="Merge method"
+          className={className}
+          busy={busy}
+          disabled={disabled}
+          onClick={onClick}
+        />
+      ) : (
+        <Button className={className} busy={busy} disabled={disabled} onClick={onClick}>
+          {MERGE_METHODS[method].action}
+        </Button>
+      )}
+    </span>
   );
 }
 
@@ -146,7 +194,7 @@ export function MergeBoxSkeleton() {
           <Skeleton width={190} />
         </span>
       </div>
-      <Skeleton width={140} height={30} />
+      <Skeleton width={172} height={30} />
       <div className="merge-chips">
         <Skeleton width={124} height={26} round />
         <Skeleton width={102} height={26} round />

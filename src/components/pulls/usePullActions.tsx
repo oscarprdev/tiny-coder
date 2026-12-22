@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { gitPullRequestAction } from "../../lib/commands";
-import type { Mergeability, PullAction, PullRequest } from "../../lib/types";
+import { gitMergePullRequest, gitPullRequestAction } from "../../lib/commands";
+import type { Mergeability, MergeMethod, PullAction, PullRequest } from "../../lib/types";
 import { useGitProject } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { placeLabel } from "../../store/workspace";
@@ -33,11 +33,18 @@ export function mergeBlocker(merge: Mergeability | null): string | undefined {
   }
 }
 
+/** A change GitHub can be making. */
+export type BusyAction = PullAction | "merge";
+
 interface PullActions {
   /** The change GitHub is making now. It lasts until the new state is read. */
-  busy: PullAction | null;
+  busy: BusyAction | null;
   /** Merge and close ask first. */
-  act: (action: PullAction | "merge") => void;
+  act: (action: BusyAction) => void;
+  /** Merges at once. */
+  merge: (method: MergeMethod) => Promise<void>;
+  /** Commits of its branch that are only on this Mac, which a merge leaves out. */
+  unpushed: number;
   /** What asks. Render it. */
   dialogs: ReactNode;
 }
@@ -50,7 +57,7 @@ export function usePullActions(
   reload: () => Promise<void>,
 ): PullActions {
   const overview = useGitProject(rootId).overview;
-  const [busy, setBusy] = useState<PullAction | null>(null);
+  const [busy, setBusy] = useState<BusyAction | null>(null);
   const [asking, setAsking] = useState<"close" | "merge" | null>(null);
 
   const run = async (action: PullAction) => {
@@ -67,12 +74,28 @@ export function usePullActions(
     setBusy(null);
   };
 
-  const act = (action: PullAction | "merge") => {
+  const merge = async (method: MergeMethod) => {
+    if (!pr?.merge || busy) return;
+    setBusy("merge");
+    const where = placeLabel(rootId, `#${pr.number}`);
+    try {
+      await gitMergePullRequest(rootId, pr.number, method, pr.merge.headSha);
+      useToasts.getState().show("Merged pull request", where);
+    } catch (e) {
+      reportError(e, `Merge failed · ${where}`);
+    }
+    // Also after a refusal: what the app shows is old by then.
+    await reload();
+    setBusy(null);
+  };
+
+  const act = (action: BusyAction) => {
     if (action === "merge" || action === "close") setAsking(action);
     else void run(action);
   };
 
   const isOwnBranch = !pr?.head || overview?.branch === pr.head;
+  const unpushed = isOwnBranch ? (overview?.ahead ?? 0) : 0;
   const dialogs = pr && (
     <>
       {asking === "close" && (
@@ -90,16 +113,16 @@ export function usePullActions(
       )}
       {asking === "merge" && pr.merge && (
         <MergeDialog
-          rootId={rootId}
           pr={pr}
           merge={pr.merge}
-          unpushed={isOwnBranch ? (overview?.ahead ?? 0) : 0}
-          onDone={reload}
+          unpushed={unpushed}
+          busy={busy === "merge"}
+          onMerge={(method) => void merge(method).then(() => setAsking(null))}
           onClose={() => setAsking(null)}
         />
       )}
     </>
   );
 
-  return { busy, act, dialogs };
+  return { busy, act, merge, unpushed, dialogs };
 }

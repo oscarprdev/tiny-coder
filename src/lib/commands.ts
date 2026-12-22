@@ -173,6 +173,9 @@ export const gitSnapshot = (projectId: string) => call<GitSnapshot>("git_snapsho
 /** The pull requests opened from `branch`; empty without a GitHub remote. Rejects when GitHub can't be read. */
 export const gitPullRequests = (projectId: string, branch: string) =>
   call<PullRequest[]>("git_pull_requests", { projectId, branch });
+/** The pull request that merged the checked-out `branch`; null when it has work that is not merged. */
+export const gitMergedPull = (projectId: string, branch: string) =>
+  call<number | null>("git_merged_pull", { projectId, branch });
 /** What a pull request from the checked-out `branch` would start from, or why there can't be one. */
 export const gitPullRequestPlan = (projectId: string, branch: string) =>
   call<PullRequestPlan>("git_pull_request_plan", { projectId, branch });
@@ -227,6 +230,8 @@ export const gitCreateBranch = (projectId: string, name: string) =>
 export const gitCommit = (projectId: string, branch: string, message: string) =>
   call<void>("git_commit", { projectId, branch, message });
 export const gitPull = (projectId: string, branch: string) => call<void>("git_pull", { projectId, branch });
+/** Checks out the default branch, up to date with `origin`. */
+export const gitSyncDefault = (projectId: string) => call<void>("git_sync_default", { projectId });
 export const gitPush = (projectId: string, branch: string) => call<void>("git_push", { projectId, branch });
 export const gitRebase = (projectId: string, branch: string, onto: string) =>
   call<void>("git_rebase", { projectId, branch, onto });

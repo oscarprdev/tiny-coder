@@ -333,6 +333,62 @@ pub fn pull(root: &Path, branch: &str) -> AppResult<()> {
     git_remote(root, &["pull", "--ff-only"]).map(|_| ())
 }
 
+/// Whether everything on `name` is also on `other`; `None` when one of them is not here.
+fn is_within(root: &Path, name: &str, other: &str) -> Option<bool> {
+    if !ref_exists(root, &format!("{name}^{{commit}}"))
+        || !ref_exists(root, &format!("{other}^{{commit}}"))
+    {
+        return None;
+    }
+    Some(git(root, &["merge-base", "--is-ancestor", name, other]).is_ok())
+}
+
+/// Whether the checkout has no commits past `sha`; `None` when that commit is not on this machine.
+pub fn head_is_within(root: &Path, sha: &str) -> Option<bool> {
+    is_sha(sha).then(|| is_within(root, "HEAD", sha)).flatten()
+}
+
+/// The full id of HEAD, `None` before the first commit.
+pub fn head_sha(root: &Path) -> Option<String> {
+    git(root, &["rev-parse", "--verify", "--quiet", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+}
+
+/// Checks out the default branch, brought up to date with `origin`. It only fast-forwards, and
+/// the folder's files move last and once: when git refuses (uncommitted changes in the way, the
+/// branch in use by another worktree) the folder keeps the branch it had.
+pub fn sync_default(root: &Path) -> AppResult<()> {
+    ensure_repo(root)?;
+    let checkout = read_checkout(root)?;
+    let Some(default) = checkout.default else {
+        return Err(AppError::InvalidInput("This repo has no main branch".into()));
+    };
+    let name = default.name.as_str();
+    git_remote(root, &["fetch", "origin", name])?;
+    let local = format!("refs/heads/{name}");
+    let remote = format!("refs/remotes/origin/{name}");
+    if !default.local {
+        let track = format!("origin/{name}");
+        return git(root, &fast_checkout(&["switch", "-c", name, "--track", &track])).map(|_| ());
+    }
+    // Commits of its own that are not pushed are fine, as long as origin has nothing new.
+    let behind = is_within(root, &remote, &local) == Some(false);
+    if behind && is_within(root, &local, &remote) == Some(false) {
+        return Err(AppError::Git(format!(
+            "“{name}” has commits that are not on origin, so it can't be fast-forwarded"
+        )));
+    }
+    if checkout.branch.as_deref() == Some(name) {
+        return git(root, &["merge", "--ff-only", &remote]).map(|_| ());
+    }
+    if behind {
+        // Moves the branch without checking it out. Without a `+`, git only fast-forwards it.
+        git(root, &["fetch", "--quiet", ".", &format!("{remote}:{local}")])?;
+    }
+    git(root, &fast_checkout(&["switch", name])).map(|_| ())
+}
+
 /// Pushes to the branch's upstream, or to `origin/<branch>` when it has none yet.
 pub fn push(root: &Path, branch: &str) -> AppResult<()> {
     ensure_repo(root)?;

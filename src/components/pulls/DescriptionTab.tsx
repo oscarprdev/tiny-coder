@@ -5,6 +5,7 @@ import { plainMarkdown } from "../../lib/githubMarkdown";
 import type {
   AuthorRole,
   ChecksState,
+  MergeMethod,
   MessageCount,
   PullAction,
   PullField as FieldName,
@@ -26,6 +27,7 @@ import { Loading, Skeleton, SkeletonText } from "../ui/Skeleton";
 import { StatusMark, type Status } from "../ui/StatusMark";
 import { MergeBox, MergeBoxSkeleton } from "./MergeBox";
 import { LabelChip, peopleOptions, Person, PullField } from "./PullFields";
+import type { BusyAction } from "./usePullActions";
 import { usePullEdit } from "./usePullEdit";
 
 /** What an author is to the repository, as a badge says it. */
@@ -50,19 +52,31 @@ interface DescriptionTabProps {
   options: Remote<PullRequestOptions>;
   checks: ChecksState | null;
   messages: MessageCount | null;
-  busy: PullAction | null;
-  act: (action: PullAction | "merge") => void;
+  busy: BusyAction | null;
+  act: (action: PullAction) => void;
+  merge: (method: MergeMethod) => Promise<void>;
+  /** Commits of its branch that are only on this Mac. */
+  unpushed: number;
   /** Reads the pull request again, here and in the overview. */
   reload: () => Promise<void>;
   onTab: (tab: PullTab) => void;
 }
 
 /** Whether a pull request can be merged, what it says and who is on it. */
-export function DescriptionTab({ rootId, pull, options, checks, messages, busy, act, reload, onTab }: DescriptionTabProps) {
+export function DescriptionTab({ rootId, pull, options, checks, messages, busy, act, merge, unpushed, reload, onTab }: DescriptionTabProps) {
   return (
     <div className="pull-description">
       <div className="pull-main fade-list">
-        <MergeBox pull={pull} checks={checks} messages={messages} busy={busy} act={act} onTab={onTab} />
+        <MergeBox
+          pull={pull}
+          checks={checks}
+          messages={messages}
+          busy={busy}
+          act={act}
+          merge={merge}
+          unpushed={unpushed}
+          onTab={onTab}
+        />
         <Body rootId={rootId} pull={pull} reload={reload} />
       </div>
       <Side rootId={rootId} pull={pull} options={options} reload={reload} />

@@ -756,14 +756,8 @@ pub struct PipelineGroup {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PipelineRun {
-    pub sha: String,
-    /// The first line of the commit's message.
-    pub title: String,
-    /// The page of its checks.
-    pub url: String,
-    /// Who wrote the commit.
-    pub author: String,
-    pub avatar: Option<String>,
+    #[serde(flatten)]
+    pub commit: PullCommit,
     /// Who set it off.
     pub by: String,
     pub by_avatar: Option<String>,

@@ -12,6 +12,7 @@ import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
 import { useGit } from "./store/git";
 import { useProfile } from "./store/profile";
+import { usePulls } from "./store/pulls";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
 import { useUi } from "./store/ui";
 import { useWorkspace } from "./store/workspace";
@@ -109,6 +110,7 @@ function useRefreshOnFocus() {
       const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
       const rootId = activeWorktreeId ?? activeProjectId;
       if (rootId) void useGit.getState().refresh(rootId);
+      usePulls.getState().recheckMerged();
       void useAi.getState().refreshModels();
     };
     window.addEventListener("focus", onFocus);

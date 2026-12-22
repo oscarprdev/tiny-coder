@@ -31,7 +31,7 @@ import { StatusMark, type Status } from "../ui/StatusMark";
 import { DiffStat } from "./DiffStat";
 import { ROLE } from "./DescriptionTab";
 import { BasePicker } from "./PullFields";
-import { PULL_ACTIONS } from "./usePullActions";
+import { PULL_ACTIONS, type BusyAction } from "./usePullActions";
 import { usePullEdit } from "./usePullEdit";
 
 interface PullHeaderProps {
@@ -46,7 +46,7 @@ interface PullHeaderProps {
   options: Remote<PullRequestOptions>;
   /** Something the dialog shows is being read. */
   loading: boolean;
-  busy: PullAction | null;
+  busy: BusyAction | null;
   act: (action: PullAction) => void;
   reload: () => Promise<void>;
   onRefresh: () => void;
@@ -185,7 +185,7 @@ const LEADS_TO: Record<PullAction, string> = { ready: "open", draft: "draft", cl
 interface StateButtonProps {
   state: string;
   canEdit: boolean;
-  busy: PullAction | null;
+  busy: BusyAction | null;
   act: (action: PullAction) => void;
 }
 

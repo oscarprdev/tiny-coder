@@ -10,10 +10,11 @@ use serde_json::{json, Value};
 use crate::error::{AppError, AppResult};
 use crate::models::{
     ChecksState, JobStatus, PipelineGroup, PipelineJob, PipelineRun, PipelineStep,
+    PullCommit,
 };
 use crate::services::github_api::graphql;
 use crate::services::link_info::github_get;
-use crate::services::{git, github};
+use crate::services::{git, github, pulls};
 
 const SUMMARY_MAX: usize = 2000;
 
@@ -233,6 +234,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
 fragment Checks on Commit {
   oid
   messageHeadline
+  committedDate
   url
   author { name avatarUrl(size: 48) user { login } }
   checkSuites(first: 20) {
@@ -298,29 +300,17 @@ fn last_run(root: &Path, owner: &str, repo: &str, number: u64) -> AppResult<Opti
     if groups.is_empty() {
         return Ok(None);
     }
-    let commit = read(&format!("{base}/commits/{sha}"))?;
-    let message = commit["commit"]["message"].as_str().unwrap_or_default();
-    let author = string(&commit["author"]["login"])
-        .or_else(|| string(&commit["commit"]["author"]["name"]))
-        .unwrap_or_else(|| "ghost".into());
-    let avatar = string(&commit["author"]["avatar_url"]);
+    let commit = pulls::pull_commit(&read(&format!("{base}/commits/{sha}"))?)
+        .ok_or_else(|| AppError::Network("Can't read the pipeline".into()))?;
     let jobs = groups.iter().flat_map(|g| g.stages.iter().flatten());
     Ok(Some(PipelineRun {
-        title: message.lines().next().unwrap_or_default().trim().into(),
-        url: checks_page(&commit["html_url"]),
-        by: author.clone(),
-        by_avatar: avatar.clone(),
-        author,
-        avatar,
+        by: commit.author.clone(),
+        by_avatar: commit.avatar.clone(),
         created_at: jobs.filter_map(|j| j.started_at.clone()).min(),
         latest: true,
-        sha,
+        commit,
         groups,
     }))
-}
-
-fn checks_page(commit_url: &Value) -> String {
-    format!("{}/checks", commit_url.as_str().unwrap_or_default())
 }
 
 fn nodes(connection: &Value) -> impl Iterator<Item = &Value> {
@@ -407,15 +397,18 @@ fn commit_run(
         .map(|s| &s["creator"])
         .find(|c| c["login"].is_string());
     Some(PipelineRun {
-        sha: string(&commit["oid"])?,
-        title: string(&commit["messageHeadline"]).unwrap_or_default(),
-        url: checks_page(&commit["url"]),
         by: creator
             .and_then(|c| string(&c["login"]))
             .unwrap_or_else(|| author.clone()),
         by_avatar: creator.map_or_else(|| avatar.clone(), |c| string(&c["avatarUrl"])),
-        author,
-        avatar,
+        commit: PullCommit {
+            sha: string(&commit["oid"])?,
+            title: string(&commit["messageHeadline"]).unwrap_or_default(),
+            author,
+            avatar,
+            committed_at: string(&commit["committedDate"]).unwrap_or_default(),
+            url: string(&commit["url"]).unwrap_or_default(),
+        },
         created_at: suites
             .iter()
             .copied()
@@ -738,14 +731,14 @@ mod tests {
         });
 
         let runs = parse_runs(Path::new("/nowhere"), &pull);
-        let shas: Vec<_> = runs.iter().map(|r| (r.sha.as_str(), r.latest)).collect();
+        let shas: Vec<_> = runs.iter().map(|r| (r.commit.sha.as_str(), r.latest)).collect();
         assert_eq!(shas, [("head", true), ("old", false)]);
         let groups: Vec<_> = runs[0].groups.iter().map(|g| (g.name.as_str(), g.number)).collect();
         assert_eq!(groups, [("CI", Some(3)), ("Other checks", None)]);
         // The newest run has no job of its own yet.
         assert_eq!(names(&runs[0].groups[0].stages), [vec!["No jobs"]]);
         assert_eq!(runs[1].groups[0].stages[0][0].status, JobStatus::Failed);
-        assert_eq!((runs[1].by.as_str(), runs[1].author.as_str()), ("ana", "Bo"));
+        assert_eq!((runs[1].by.as_str(), runs[1].commit.author.as_str()), ("ana", "Bo"));
     }
 
     #[test]

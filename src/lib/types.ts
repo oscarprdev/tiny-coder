@@ -621,15 +621,7 @@ export interface PipelineGroup {
 }
 
 /** Everything that ran for one commit of a pull request. */
-export interface PipelineRun {
-  sha: string;
-  /** The first line of the commit's message. */
-  title: string;
-  /** The page of its checks. */
-  url: string;
-  /** Who wrote the commit. */
-  author: string;
-  avatar: string | null;
+export interface PipelineRun extends PullCommit {
   /** Who set it off. */
   by: string;
   byAvatar: string | null;
