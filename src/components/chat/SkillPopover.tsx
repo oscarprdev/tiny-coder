@@ -90,8 +90,7 @@ function SlashRow({ item, index, active, disabledReason, onActive, onSelect }: S
         {...(disabledReason ? tip.handlers : {})}
       >
         <span className="skill-icon">
-          {/* A skill's book is the one on its card in the history, gray included. */}
-          {item.kind === "command" ? <Icon size={15} /> : <Icon size={14} className="skill-card-icon" />}
+          <Icon size={14} />
         </span>
         <span className="skill-name">/{item.name}</span>
         {item.description && <span className="skill-desc">{item.description}</span>}
