@@ -42,7 +42,7 @@ src/
   components/sidebar  Projects + threads, search
   components/chat     ChatView, Composer, Overview ("On <project>" column)
   components/panel    RightPanel tabs: ChangesView/DiffFile/BranchMenu, FilesView, TerminalView
-  components/settings ⌘, dialog: Account, Appearance, Shortcuts, then Integrations: GitHub (Git connector), Claude Code and Grok (AI providers)
+  components/settings ⌘, dialog: Account, Appearance, Shortcuts, then Integrations: GitHub (Git connector), Usage, Claude Code and Grok (AI providers)
   components/ui       Menu (portal popover), IconButton
 src-tauri/src/
   lib.rs              Builder, plugins, managed state, the single generate_handler! list
@@ -50,7 +50,7 @@ src-tauri/src/
   models.rs           Serde types (camelCase) shared with the frontend
   state.rs            WorkspaceState (Mutex<WorkspaceStore>)
   commands/           Thin #[tauri::command]s: workspace, profile, github, ai, git, files, terminal
-  services/           Plain Rust, no Tauri types: workspace store, git, files, terminal, agent, claude (+ claude_models: the synced model list, claude_stream: the stream-json parser, claude_tasks: the agent's checklist), grok
+  services/           Plain Rust, no Tauri types: workspace store, git, files, terminal, agent, claude (+ claude_models: the synced model list, claude_stream: the stream-json parser, claude_tasks: the agent's checklist, claude_usage: the tokens of a turn), usage, grok
 ```
 
 ## Rules
@@ -116,14 +116,16 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 
 ## Settings, theme and shortcuts
 
-- The settings nav is fixed and only the page scrolls; the dialog is at least 75% of the window high and 50% wide. Order: Account, Appearance, Shortcuts, then Integrations > Git connector (GitHub) and AI providers (Claude Code, Grok).
-- Theme: Dark or Light (`store/theme.ts`, `localStorage` `tiny-coder:theme`), applied as `<html data-theme>` by an inline script in `index.html` before first paint. All colors are tokens in `app.css` (`:root[data-theme="light"]` overrides them); never add a hex or `rgba` literal in a component rule. xterm and highlight.js colors follow the theme too (`TerminalView`, `--hl-*`).
+- The settings nav is fixed and only the page scrolls; the dialog is at least 75% of the window high and 50% wide. Order: Account, Appearance, Shortcuts, then Integrations > Git connector (GitHub) and AI providers (Usage, Claude Code, Grok).
+- Theme: a mode, Dark or Light (`tiny-coder:theme`), and a palette (`tiny-coder:palette`: Default, One, GitHub, Dracula, Tokyo Night, Catppuccin, Gruvbox, Solarized), both in `store/theme.ts` and applied as `<html data-theme data-palette>` by an inline script in `index.html` before first paint. All colors are tokens; never add a hex or `rgba` literal in a component rule. The Default tokens are in `app.css`; the others are in `styles/themes.css`, where each palette gives only its own colors for both modes and one shared rule mixes the rest. The selectors are attributes, so a preview in Settings carries another theme's tokens (`Preview` in `AppearanceSection.tsx`). New palette: its two blocks there plus an entry in `PALETTES`. xterm and highlight.js colors follow it too (`terminalTheme` in `TerminalView`, `--hl-*`).
+- Usage (`UsageSection.tsx`, `lib/usage.ts`): the tokens of every turn in the app since counting began, cached ones included, as a half ring and a row per model (the five biggest, the rest as "Other models"). `agent::MeteredAgent` wraps each provider and adds `AgentReply.usage` to `services::usage::UsageStore`, so stopped and failed turns count and deleting a thread changes nothing. Claude's tokens are summed per API response from the stream (`claude_usage`), never from `result.modelUsage`: that is the session's running total, restored on `--resume`. A sub-agent's output tokens are only what the stream says when each response starts, so they come out low. Grok reports `modelUsage` per prompt on its `end` line.
 - Shortcuts: `lib/shortcuts.ts` lists the 7 commands and their defaults, `store/shortcuts.ts` keeps only the user's overrides (`tiny-coder:shortcuts`), `App.tsx` runs them. A combo needs ⌘, ⌃ or ⌥, cannot repeat and cannot be a reserved one (⌘Q, ⌘W, ⌘C, ⌘V, ⌘X, ⌘A, ⌘Z, ⌘S, ⌘M, ⌘H). Tooltips read `useShortcutLabel(id)`, never a hardcoded combo.
 - Grok (`services::grok`): turns run `grok -p <prompt> --output-format streaming-json --allow 'Edit(**)' --deny 'Bash(*)'` (edits yes, shell no), no effort, model `grok:default` runs without `--model`. `grok` has no status command: connected means its sign-in file (`~/.grok/auth.json`) or `XAI_API_KEY` exists, the file is never read. "Connect Grok" runs `grok login` from Rust, which opens the browser; Rust waits for the process (no polling), so a cancel or denial in the browser comes back as `denied`. The page also looks again when the window regains focus.
 
 ## Persistence
 
 - Profile (name, email, GitHub login): `profile.json` next to `workspace.json`.
+- Tokens used per model: `usage.json` next to it.
 - Projects, worktrees, threads and messages: `workspace.json` in the app data dir (`~/Library/Application Support/dev.oscarperez.tinycoder/`).
 - Worktree folders: `~/.tiny-coder/worktrees/<projectId>/<branch>`, created on first use. Removing one asks twice: plain `git worktree remove`, then `--force` only after the user confirms. The folder is moved aside (`.removed-<id>`) and deleted in the background; leftovers are swept at launch.
 - Layout preferences: `localStorage` (`tiny-coder:ui`), last selection: `tiny-coder:selection`.

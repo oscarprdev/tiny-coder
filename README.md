@@ -10,7 +10,8 @@ A lightweight agentic coding desktop application built with Tauri 2, React 19, a
 - 🧵 **Thread-Based Chat** – Organize conversations by project and feature
 - 📝 **Code Editing** – View, search, and edit files with syntax highlighting
 - 🔧 **Terminal Integration** – Built-in terminal for running commands
-- 🌓 **Dark/Light Theme** – Choose your preferred appearance
+- 🌓 **Themes** – Eight themes, each in dark and light
+- 📊 **Usage** – Tokens used per model, across every thread
 - ⌨️ **Customizable Shortcuts** – Tailor keyboard shortcuts to your workflow
 
 ## System Requirements
