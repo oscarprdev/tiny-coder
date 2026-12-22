@@ -1,5 +1,6 @@
 //! GitHub sign-in with the OAuth Device Flow: no redirect and no client secret.
-//! The token lives in the macOS Keychain. Plain Rust, no Tauri types.
+//! Its token lives in the macOS Keychain. Without a client ID, `github_cli` gives the token
+//! instead and the Keychain is never opened. Plain Rust, no Tauri types.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
+use crate::services::github_cli;
 
 const KEYCHAIN_SERVICE: &str = "dev.oscarperez.tinycoder";
 const KEYCHAIN_USER: &str = "github";
@@ -20,7 +22,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const TICK: Duration = Duration::from_millis(250);
 
 /// The OAuth App's client ID: set at runtime or baked in at build time through
-/// `TINY_CODER_GITHUB_CLIENT_ID`. `None` disables sign-in.
+/// `TINY_CODER_GITHUB_CLIENT_ID`. Without it, sign-in goes through `services::github_cli`.
 pub fn client_id() -> Option<String> {
     std::env::var("TINY_CODER_GITHUB_CLIENT_ID")
         .ok()
@@ -71,7 +73,11 @@ enum Poll {
 
 impl GithubAuth {
     pub fn start(&self, client_id: &str) -> AppResult<DeviceFlowInfo> {
-        let v = post_form(DEVICE_CODE_URL, &[("client_id", client_id), ("scope", "read:user")])?;
+        // `repo` is what changing pull requests and rerunning checks takes.
+        let v = post_form(
+            DEVICE_CODE_URL,
+            &[("client_id", client_id), ("scope", "read:user repo")],
+        )?;
         let text = |key: &str| v[key].as_str().map(String::from);
         let (Some(device_code), Some(user_code), Some(verification_uri)) = (
             text("device_code"),
@@ -189,14 +195,20 @@ fn poll_once(client_id: &str, device_code: &str) -> AppResult<Poll> {
     }
 }
 
-fn fetch_login(token: &str) -> AppResult<String> {
+/// The username `token` belongs to, which also proves GitHub still takes it.
+pub fn fetch_login(token: &str) -> AppResult<String> {
     let mut resp = http()
         .get(USER_URL)
         .header("Authorization", &format!("Bearer {token}"))
         .header("Accept", "application/vnd.github+json")
         .header("User-Agent", "tiny-coder")
         .call()
-        .map_err(network_error)?;
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(401) => {
+                AppError::Network("GitHub refused this sign-in. Sign in again.".into())
+            }
+            e => network_error(e),
+        })?;
     let v: serde_json::Value = resp.body_mut().read_json().map_err(network_error)?;
     v["login"]
         .as_str()
@@ -234,12 +246,20 @@ pub fn store_token(token: &str) -> AppResult<()> {
     entry()?.set_password(token).map_err(AppError::internal)
 }
 
-/// The saved GitHub token, `None` when signed out or the Keychain can't be read.
+/// The GitHub token, `None` when signed out or it can't be read. A build that signs in through
+/// `gh` never opens the Keychain, which would ask for the user's password.
 pub fn read_token() -> Option<String> {
+    if client_id().is_none() {
+        return github_cli::session_token();
+    }
     entry().ok()?.get_password().ok()
 }
 
-pub fn clear_token() -> AppResult<()> {
+pub fn sign_out() -> AppResult<()> {
+    if client_id().is_none() {
+        github_cli::disconnect();
+        return Ok(());
+    }
     match entry()?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(AppError::internal(e)),

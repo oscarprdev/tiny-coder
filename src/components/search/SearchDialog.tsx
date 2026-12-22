@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ChevronDown, FileText, Folder, FolderOpen, MessageSquare, Search, TextSearch } from "lucide-react";
 import { searchFiles, searchText } from "../../lib/commands";
 import type { FileMatch, Project, TextMatch, ThreadSummary } from "../../lib/types";
+import { useEscape } from "../../lib/useEscape";
+import { usePullDialog } from "../../store/pullDialog";
 import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
@@ -43,6 +45,7 @@ function Dialog() {
   const threads = useWorkspace((s) => s.threads);
   const activeProjectId = useWorkspace((s) => s.activeProjectId);
   const recentFiles = useUi((s) => s.recentFiles);
+  useEscape(() => close(false));
 
   const [tab, setTab] = useState<Tab>("files");
   const [scope, setScope] = useState<Scope>("project");
@@ -153,6 +156,8 @@ function Dialog() {
         ui.openPanel("files");
       }
       close(false);
+      // It would cover what was just opened. What is typed in it is kept.
+      usePullDialog.getState().close();
     },
     [close],
   );
@@ -163,10 +168,7 @@ function Dialog() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      close(false);
-    } else if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       setCursor((c) => Math.min(results.length - 1, c + 1));
     } else if (e.key === "ArrowUp") {

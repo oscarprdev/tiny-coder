@@ -4,9 +4,11 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
+use super::blocking;
 use crate::commands::profile::{view, ProfileView};
 use crate::error::{AppError, AppResult};
 use crate::services::github::{self, DeviceFlowInfo, GithubAuth, WaitOutcome};
+use crate::services::github_cli::{self, GithubCli};
 use crate::state::ProfileState;
 
 #[derive(Serialize)]
@@ -80,6 +82,20 @@ pub async fn github_wait(
     Ok(GithubResult { status, profile })
 }
 
+/// Connects with the account the local GitHub CLI is signed in to. The token is not saved.
+#[tauri::command]
+pub async fn github_connect_cli(profile: State<'_, ProfileState>) -> AppResult<ProfileView> {
+    let (token, login) = blocking(|| {
+        let token = GithubCli.token()?;
+        let login = github::fetch_login(&token)?;
+        Ok((token, login))
+    })
+    .await?;
+    let updated = profile.lock()?.set_github_login(Some(login))?;
+    github_cli::connect(Some(token));
+    Ok(view(updated))
+}
+
 #[tauri::command]
 pub async fn github_cancel(auth: State<'_, Arc<GithubAuth>>) -> AppResult<()> {
     auth.cancel();
@@ -88,7 +104,7 @@ pub async fn github_cancel(auth: State<'_, Arc<GithubAuth>>) -> AppResult<()> {
 
 #[tauri::command]
 pub async fn github_disconnect(profile: State<'_, ProfileState>) -> AppResult<ProfileView> {
-    tauri::async_runtime::spawn_blocking(github::clear_token)
+    tauri::async_runtime::spawn_blocking(github::sign_out)
         .await
         .map_err(AppError::internal)??;
     let updated = profile.lock()?.set_github_login(None)?;

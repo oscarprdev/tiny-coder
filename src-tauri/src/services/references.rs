@@ -77,7 +77,7 @@ pub fn prompt_suffix(refs: &[CodeRef], inputs: &[ReferenceInput]) -> String {
 }
 
 /// A backtick fence longer than any run of backticks in the code.
-fn fence_for(code: &str) -> String {
+pub fn fence_for(code: &str) -> String {
     let mut longest = 0;
     let mut run = 0;
     for c in code.chars() {

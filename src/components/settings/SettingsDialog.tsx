@@ -1,5 +1,6 @@
-import { Fragment, useEffect, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ChartPie, GitBranch, Keyboard, Palette, UserRound, X } from "lucide-react";
+import { useEscape } from "../../lib/useEscape";
 import { type SettingsSection, useUi } from "../../store/ui";
 import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { GrokIcon } from "../ui/GrokIcon";
@@ -59,13 +60,7 @@ function Dialog({ section }: { section: SettingsSection }) {
   const close = useUi((s) => s.closeSettings);
   const select = useUi((s) => s.setSettingsSection);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [close]);
+  useEscape(close);
 
   return (
     <div className="settings-overlay" onMouseDown={close}>

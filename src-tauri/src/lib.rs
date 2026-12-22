@@ -48,6 +48,10 @@ pub fn run() {
             app.manage(WorktreesDir(worktrees.clone()));
             std::thread::spawn(move || git::sweep_removed(&worktrees));
             let profile = ProfileStore::load(data_dir.join("profile.json"))?;
+            if profile.get().github_login.is_some() {
+                // `gh` is only asked when something needs the token.
+                services::github_cli::connect(None);
+            }
             app.manage(ProfileState(Mutex::new(profile)));
             app.manage(Arc::new(AttachmentStore::new(data_dir.join("attachments"))));
             app.manage(Links(Arc::new(GithubLinkInfo::default())));
@@ -110,15 +114,35 @@ pub fn run() {
             commands::github::github_start,
             commands::github::github_open_verification,
             commands::github::github_wait,
+            commands::github::github_connect_cli,
             commands::github::github_cancel,
             commands::github::github_disconnect,
             commands::git::git_overview,
             commands::git::git_snapshot,
             commands::git::git_pull_requests,
+            commands::git::git_merged_pull,
+            commands::git::git_pull_request_plan,
+            commands::git::git_branch_changes,
+            commands::git::git_create_pull_request,
+            commands::git::git_pull_request_details,
+            commands::git::git_pull_request_commits,
+            commands::git::git_commit_diff,
+            commands::git::git_pull_request_options,
+            commands::git::git_edit_pull_request,
+            commands::git::git_set_pull_request_field,
+            commands::git::git_conversation,
+            commands::git::git_comment,
+            commands::git::git_resolve_thread,
+            commands::git::git_pull_request_action,
+            commands::git::git_merge_pull_request,
+            commands::git::git_pipelines,
+            commands::git::git_pipeline,
+            commands::git::git_run_action,
             commands::git::git_switch_branch,
             commands::git::git_create_branch,
             commands::git::git_commit,
             commands::git::git_pull,
+            commands::git::git_sync_default,
             commands::git::git_push,
             commands::git::git_rebase,
             commands::git::git_discard_file,

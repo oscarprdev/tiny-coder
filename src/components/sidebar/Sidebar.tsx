@@ -20,14 +20,14 @@ import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useWorkspace } from "../../store/workspace";
+import { Button } from "../ui/Button";
 import { HoverList } from "../ui/HoverList";
-import { Spinner } from "../ui/Spinner";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { useTooltip } from "../ui/Tooltip";
 import { type Reorder, useReorder } from "../../lib/useReorder";
 import { sortBy, useOrder } from "../../store/order";
-import { CheckoutThreads, TreeCollapse, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
+import { CheckoutThreads, MergedMark, TreeCollapse, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
 
 export function Sidebar() {
   const projects = useWorkspace((s) => s.projects);
@@ -243,6 +243,7 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
         <span className="row-label">{project.name}</span>
         {branch ? <span className="row-branch">{branch}</span> : null}
         {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
+        <MergedMark rootId={project.id} />
         <div className="row-actions">
           <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
             <Ellipsis size={14} />
@@ -283,15 +284,9 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
                 />
               </div>
               <div className="menu-actions">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  disabled={!name.trim() || busy}
-                  onClick={() => void submitWorktree()}
-                >
-                  {busy && <Spinner size={12} />}
+                <Button className="btn btn-sm btn-primary" busy={busy} disabled={!name.trim()} onClick={() => void submitWorktree()}>
                   Create
-                </button>
+                </Button>
               </div>
             </>
           ) : (

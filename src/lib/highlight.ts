@@ -122,3 +122,39 @@ function highlightLanguage(code: string, language: string | null): string {
     return escapeHtml(code);
   }
 }
+
+/** A piece of a line and the class that colours it, empty for plain text. */
+export interface CodeSpan {
+  text: string;
+  className: string;
+}
+
+const HTML_PARTS = /<span class="([^"]*)">|<\/span>|&(amp|lt|gt|quot|#x27);|[^<&]+/g;
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#x27": "'" };
+
+/**
+ * Colours lines that follow each other, so a comment or a string over several of them is
+ * known as one. Each line comes as spans, not HTML, so parts of it can also be marked.
+ */
+export function highlightLines(lines: string[], path: string): CodeSpan[][] {
+  const result: CodeSpan[][] = [[]];
+  /** The classes of the open tags; the innermost one colours. */
+  const open: string[] = [];
+  const add = (text: string) => {
+    const className = open[open.length - 1] ?? "";
+    text.split("\n").forEach((part, i) => {
+      if (i > 0) result.push([]);
+      if (!part) return;
+      const line = result[result.length - 1]!;
+      const last = line[line.length - 1];
+      if (last?.className === className) last.text += part;
+      else line.push({ text: part, className });
+    });
+  };
+  for (const [whole, className, entity] of highlightToHtml(lines.join("\n"), path).matchAll(HTML_PARTS)) {
+    if (className !== undefined) open.push(className);
+    else if (whole === "</span>") open.pop();
+    else add(entity ? ENTITIES[entity]! : whole);
+  }
+  return result;
+}

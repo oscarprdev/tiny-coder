@@ -25,6 +25,7 @@ import { scheduleGitRefresh } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { placeLabel } from "../../store/workspace";
+import { Button } from "../ui/Button";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
@@ -496,11 +497,10 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
             <IconButton label="Discard" size="sm" onClick={revert} disabled={saving}>
               <RotateCcw size={13} />
             </IconButton>
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => void save()} disabled={saving}>
-              <Save size={12} />
+            <Button className="btn btn-sm btn-primary" busy={saving} icon={<Save size={12} />} onClick={() => void save()}>
               Save
               <kbd>⌘S</kbd>
-            </button>
+            </Button>
           </>
         )}
         <IconButton label="Copy path" size="sm" onClick={() => void copyPath()}>

@@ -4,25 +4,41 @@ import { call } from "./ipc";
 import type {
   AttachmentInfo,
   AttachmentPreview,
+  BranchChanges,
   CodeSelection,
   ClaudeStatus,
+  CommentSelection,
+  Conversation,
   Permission,
+  PipelineGroup,
+  PipelineRun,
+  PullAction,
+  PullEdit,
+  PullField,
+  RunAction,
   GrokLoginResult,
   GrokStatus,
   DeviceFlowInfo,
   DirEntry,
+  FileDiff,
   FileContent,
   FileMatch,
   GitOverview,
   GitSnapshot,
   GithubResult,
   LinkInfo,
+  MergeMethod,
   Message,
   ModelInfo,
   PlanUsage,
   Profile,
   Project,
+  NewPullRequest,
+  PullCommit,
   PullRequest,
+  PullRequestDetails,
+  PullRequestOptions,
+  PullRequestPlan,
   SendMessageResult,
   Skill,
   TextMatch,
@@ -98,6 +114,7 @@ export const sendMessage = (
   permission: Permission,
   attachmentIds: string[],
   references: CodeSelection[],
+  comments: CommentSelection[],
   onEvent: (event: TurnEvent) => void,
 ) => {
   const events = new Channel<TurnEvent>();
@@ -111,6 +128,7 @@ export const sendMessage = (
       permission,
       attachmentIds,
       references: references.map(({ path, startLine, endLine, removed, text }) => ({ path, startLine, endLine, removed, text })),
+      comments,
     },
     onEvent: events,
   });
@@ -124,6 +142,8 @@ export const updateProfile = (name: string, email: string) => call<Profile>("upd
 export const githubStart = () => call<DeviceFlowInfo>("github_start");
 export const githubOpenVerification = () => call<void>("github_open_verification");
 export const githubWait = () => call<GithubResult>("github_wait");
+/** Connects with the account the local GitHub CLI is signed in to. */
+export const githubConnectCli = () => call<Profile>("github_connect_cli");
 export const githubCancel = () => call<void>("github_cancel");
 export const githubDisconnect = () => call<Profile>("github_disconnect");
 
@@ -150,9 +170,58 @@ export const linkInfo = (url: string) => call<LinkInfo | null>("link_info", { ur
 /** The branch and its state only; `gitSnapshot` also reads the changes. */
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });
 export const gitSnapshot = (projectId: string) => call<GitSnapshot>("git_snapshot", { projectId });
-/** The pull requests opened from `branch`; empty without a GitHub remote or when GitHub can't be read. */
+/** The pull requests opened from `branch`; empty without a GitHub remote. Rejects when GitHub can't be read. */
 export const gitPullRequests = (projectId: string, branch: string) =>
   call<PullRequest[]>("git_pull_requests", { projectId, branch });
+/** The pull request that merged the checked-out `branch`; null when it has work that is not merged. */
+export const gitMergedPull = (projectId: string, branch: string) =>
+  call<number | null>("git_merged_pull", { projectId, branch });
+/** What a pull request from the checked-out `branch` would start from, or why there can't be one. */
+export const gitPullRequestPlan = (projectId: string, branch: string) =>
+  call<PullRequestPlan>("git_pull_request_plan", { projectId, branch });
+/** What a pull request from the checked-out `branch` into `base` would carry; null when they can't be compared here. */
+export const gitBranchChanges = (projectId: string, branch: string, base: string) =>
+  call<BranchChanges | null>("git_branch_changes", { projectId, branch, base });
+/** Opens a pull request from the checked-out `branch`, pushing it first when needed. Resolves to what couldn't be set once it was open. */
+export const gitCreatePullRequest = (projectId: string, branch: string, pull: NewPullRequest) =>
+  call<string | null>("git_create_pull_request", { projectId, branch, pull });
+/** A pull request on its own, whatever branch is checked out. */
+export const gitPullRequestDetails = (projectId: string, number: number) =>
+  call<PullRequestDetails>("git_pull_request_details", { projectId, number });
+/** The commits of a pull request, oldest first. GitHub lists 250 at most. */
+export const gitPullRequestCommits = (projectId: string, number: number) =>
+  call<PullCommit[]>("git_pull_request_commits", { projectId, number });
+/** What one commit of a pull request changed. */
+export const gitCommitDiff = (projectId: string, number: number, sha: string) =>
+  call<FileDiff[]>("git_commit_diff", { projectId, number, sha });
+/** The people, labels and branches a pull request's fields can be set to. */
+export const gitPullRequestOptions = (projectId: string) =>
+  call<PullRequestOptions>("git_pull_request_options", { projectId });
+export const gitEditPullRequest = (projectId: string, number: number, edit: PullEdit) =>
+  call<void>("git_edit_pull_request", { projectId, number, edit });
+/** Adds a reviewer, an assignee or a label, or takes it off. */
+export const gitSetPullRequestField = (projectId: string, number: number, field: PullField, name: string, on: boolean) =>
+  call<void>("git_set_pull_request_field", { projectId, number, field, name, on });
+/** Everything written on a pull request. Needs GitHub connected. */
+export const gitConversation = (projectId: string, number: number) =>
+  call<Conversation>("git_conversation", { projectId, number });
+/** Writes on a pull request: a reply in `thread`, else a comment of its own. Resolves to what to tell the user when nobody else can read it yet. */
+export const gitComment = (projectId: string, number: number, body: string, thread: string | null) =>
+  call<string | null>("git_comment", { projectId, number, body, thread });
+export const gitResolveThread = (thread: string, resolved: boolean) =>
+  call<void>("git_resolve_thread", { thread, resolved });
+export const gitPullRequestAction = (projectId: string, number: number, action: PullAction) =>
+  call<void>("git_pull_request_action", { projectId, number, action });
+/** Merges a pull request, unless its last commit is no longer `sha`. */
+export const gitMergePullRequest = (projectId: string, number: number, method: MergeMethod, sha: string) =>
+  call<void>("git_merge_pull_request", { projectId, number, method, sha });
+/** The checks of a pull request's last commit. */
+/** What ran for each commit of a pull request, newest first. */
+export const gitPipelines = (projectId: string, number: number) => call<PipelineRun[]>("git_pipelines", { projectId, number });
+
+/** The checks of one commit, with the steps of their jobs. */
+export const gitPipeline = (projectId: string, sha: string) => call<PipelineGroup[]>("git_pipeline", { projectId, sha });
+export const gitRunAction = (projectId: string, action: RunAction) => call<void>("git_run_action", { projectId, action });
 export const gitSwitchBranch = (projectId: string, branch: string) =>
   call<void>("git_switch_branch", { projectId, branch });
 export const gitCreateBranch = (projectId: string, name: string) =>
@@ -161,6 +230,8 @@ export const gitCreateBranch = (projectId: string, name: string) =>
 export const gitCommit = (projectId: string, branch: string, message: string) =>
   call<void>("git_commit", { projectId, branch, message });
 export const gitPull = (projectId: string, branch: string) => call<void>("git_pull", { projectId, branch });
+/** Checks out the default branch, up to date with `origin`. */
+export const gitSyncDefault = (projectId: string) => call<void>("git_sync_default", { projectId });
 export const gitPush = (projectId: string, branch: string) => call<void>("git_push", { projectId, branch });
 export const gitRebase = (projectId: string, branch: string, onto: string) =>
   call<void>("git_rebase", { projectId, branch, onto });

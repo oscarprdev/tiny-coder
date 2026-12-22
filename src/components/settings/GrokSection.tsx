@@ -6,6 +6,7 @@ import { toAppError } from "../../lib/ipc";
 import type { GrokLoginOutcome, GrokStatus } from "../../lib/types";
 import { useAi } from "../../store/ai";
 import { reportError, useToasts } from "../../store/toasts";
+import { Button } from "../ui/Button";
 import { GrokIcon } from "../ui/GrokIcon";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
@@ -91,9 +92,9 @@ export function GrokSection() {
             {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
           </IconButton>
           {status?.state === "connected" && (
-            <button type="button" className="btn btn-sm" disabled={disconnecting} onClick={() => void disconnect()}>
+            <Button className="btn btn-sm" busy={disconnecting} onClick={() => void disconnect()}>
               Disconnect
-            </button>
+            </Button>
           )}
           {status?.state === "loggedOut" &&
             (waiting ? (

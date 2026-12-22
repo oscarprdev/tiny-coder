@@ -168,6 +168,22 @@ pub struct CodeRef {
     pub removed: bool,
 }
 
+/// A pull request comment sent with a message: enough to name it and find it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentRef {
+    /// The pull request's number.
+    pub number: u64,
+    /// GitHub's id of the comment.
+    pub comment_id: String,
+    pub author: String,
+    /// The file it was written on, unset for one about the whole pull request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
@@ -178,6 +194,9 @@ pub struct Message {
     /// Code sent with a user message; the agent got the code, the chat shows the spans.
     #[serde(default)]
     pub references: Vec<CodeRef>,
+    /// Pull request comments sent with a user message; the agent got what they say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<CommentRef>,
     /// Files sent with a user message; the copies stay in the attachments folder, so the chat
     /// can show their cards again after a restart.
     #[serde(default)]
@@ -387,6 +406,367 @@ pub struct PullRequest {
     pub url: String,
     /// `open`, `closed`, `merged` or `draft`.
     pub state: String,
+    /// The checks of its last commit. `None` when there are none or they can't be read.
+    pub checks: Option<ChecksState>,
+    /// Whether an open one can be merged. `None` for the other states, when signed out and
+    /// when it can't be read.
+    pub merge: Option<Mergeability>,
+    /// What was written on it. `None` when signed out and when it can't be read.
+    pub messages: Option<MessageCount>,
+}
+
+/// How many messages a pull request has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageCount {
+    pub total: u32,
+    /// Code conversations nobody resolved yet.
+    pub unresolved: u32,
+}
+
+/// A pull request read on its own: what the dialog shows and changes.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDetails {
+    #[serde(flatten)]
+    pub pull: PullRequest,
+    /// Markdown, empty without a description.
+    pub body: String,
+    pub author: String,
+    pub author_avatar: Option<String>,
+    pub author_role: Option<AuthorRole>,
+    /// ISO 8601.
+    pub created_at: String,
+    pub head: String,
+    pub base: String,
+    pub commits: u32,
+    pub files: u32,
+    pub additions: u32,
+    pub deletions: u32,
+    pub reviewers: Vec<Reviewer>,
+    pub assignees: Vec<String>,
+    pub labels: Vec<Label>,
+    /// Signed in, so changes can be asked for. GitHub still decides.
+    pub can_edit: bool,
+}
+
+/// A commit of a pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullCommit {
+    pub sha: String,
+    /// The first line of its message.
+    pub title: String,
+    pub author: String,
+    /// `None` when its author has no GitHub account.
+    pub avatar: Option<String>,
+    /// ISO 8601.
+    pub committed_at: String,
+    pub url: String,
+}
+
+/// What someone is to the repository they write on; nothing for everyone else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AuthorRole {
+    Owner,
+    Member,
+    Collaborator,
+    Contributor,
+}
+
+/// Someone who reviewed a pull request or was asked to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reviewer {
+    pub name: String,
+    pub team: bool,
+    pub state: ReviewState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewState {
+    /// Asked, and not answered yet.
+    Requested,
+    Approved,
+    ChangesRequested,
+    Commented,
+    Dismissed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Label {
+    pub name: String,
+    /// Six hex digits, as GitHub gives them.
+    pub color: String,
+}
+
+/// What a pull request's fields can be set to.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestOptions {
+    /// Who can review it or be assigned.
+    pub people: Vec<String>,
+    pub labels: Vec<Label>,
+    /// The branches it can merge into.
+    pub branches: Vec<String>,
+}
+
+/// New text for a pull request; what is unset stays as it is.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullEdit {
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub base: Option<String>,
+}
+
+/// A field that holds a list, changed one name at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PullField {
+    Reviewer,
+    Assignee,
+    Label,
+}
+
+/// Everything written on a pull request, oldest first.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    pub items: Vec<ConversationItem>,
+    /// There is more than what was read.
+    pub truncated: bool,
+}
+
+/// A comment, a review's summary, or a thread on a piece of code with its replies.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationItem {
+    /// GitHub's id: the thread's, else the comment's.
+    pub id: String,
+    /// What a review's summary came with.
+    pub verdict: Option<ReviewState>,
+    /// Set for a thread, the only kind that takes replies and can be resolved.
+    pub code: Option<CommentedCode>,
+    pub resolved: bool,
+    pub can_resolve: bool,
+    /// Never empty.
+    pub messages: Vec<PullMessage>,
+}
+
+/// The code a thread is about.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentedCode {
+    /// From the repository's root.
+    pub path: String,
+    /// The same file from the project's folder; `None` when it is outside.
+    pub local_path: Option<String>,
+    /// Both unset for a comment on a whole file.
+    pub start_line: Option<u32>,
+    pub end_line: Option<u32>,
+    /// The lines are old-file numbers of removed code.
+    pub removed: bool,
+    /// The code changed since.
+    pub outdated: bool,
+    /// The diff down to the commented lines, which are its last.
+    pub lines: Vec<DiffLine>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullMessage {
+    pub id: String,
+    pub author: String,
+    pub avatar: Option<String>,
+    pub role: Option<AuthorRole>,
+    pub bot: bool,
+    /// Written by who opened the pull request.
+    pub by_author: bool,
+    /// ISO 8601.
+    pub created_at: String,
+    pub edited: bool,
+    /// Markdown.
+    pub body: String,
+    pub url: String,
+}
+
+/// What GitHub says about merging an open pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mergeability {
+    pub state: MergeState,
+    /// The ways the repository allows, never empty.
+    pub methods: Vec<MergeMethod>,
+    pub base: String,
+    /// The commit this was said about; merging asks for it, so nothing newer slips in.
+    pub head_sha: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeState {
+    Ready,
+    /// It can be merged, but checks that aren't required failed or still run.
+    Unstable,
+    /// A required review or check is missing.
+    Blocked,
+    /// The base has to be merged into the branch first.
+    Behind,
+    Conflicts,
+    /// GitHub is still working it out.
+    Checking,
+}
+
+/// Named as GitHub's API does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeMethod {
+    Merge,
+    Squash,
+    Rebase,
+}
+
+/// What a pull request from a branch would start from.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestPlan {
+    /// Why one can't be opened; `None` when it can.
+    pub blocker: Option<String>,
+    /// The last commit's subject.
+    pub title: String,
+    /// The default branch.
+    pub base: String,
+    /// The branch has to be pushed first.
+    pub needs_push: bool,
+}
+
+/// What a pull request would carry. Only commits count, not uncommitted work.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchChanges {
+    pub commits: u32,
+    pub files: u32,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+/// What the user wrote for a new pull request.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewPullRequest {
+    pub title: String,
+    pub body: String,
+    pub base: String,
+    pub draft: bool,
+    #[serde(default)]
+    pub reviewers: Vec<String>,
+    #[serde(default)]
+    pub assignees: Vec<String>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+}
+
+/// A pull request's checks rolled up into one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChecksState {
+    Failed,
+    Running,
+    Passed,
+}
+
+/// A change of a pull request's state.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PullAction {
+    Ready,
+    Draft,
+    Close,
+    Reopen,
+}
+
+/// What can be done to a workflow run. The ids are the run's, but for the one job run again.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RunAction {
+    Rerun { id: u64 },
+    RerunFailed { id: u64 },
+    RerunJob { id: u64 },
+    /// GitHub can't pause one, nor stop only one of its jobs.
+    Stop { id: u64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JobStatus {
+    Queued,
+    Running,
+    Passed,
+    Failed,
+    Cancelled,
+    Skipped,
+    /// Waits for someone to act on it.
+    Manual,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineStep {
+    pub name: String,
+    pub status: JobStatus,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineJob {
+    pub id: String,
+    pub name: String,
+    pub status: JobStatus,
+    /// The job's page at whoever ran it.
+    pub url: Option<String>,
+    pub started_at: Option<String>,
+    pub completed_at: Option<String>,
+    pub steps: Vec<PipelineStep>,
+    /// What a third-party check says about itself, in markdown.
+    pub summary: Option<String>,
+    /// Set when this job can run again.
+    pub rerun_id: Option<u64>,
+}
+
+/// One workflow run, or the third-party checks.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineGroup {
+    pub id: String,
+    pub name: String,
+    /// Which run of its workflow it is, as GitHub counts them.
+    pub number: Option<u64>,
+    pub url: Option<String>,
+    pub run_id: Option<u64>,
+    pub can_rerun: bool,
+    /// Columns of jobs; a job only needs jobs of earlier columns.
+    pub stages: Vec<Vec<PipelineJob>>,
+}
+
+/// Everything that ran for one commit of a pull request.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineRun {
+    #[serde(flatten)]
+    pub commit: PullCommit,
+    /// Who set it off.
+    pub by: String,
+    pub by_avatar: Option<String>,
+    /// ISO 8601.
+    pub created_at: Option<String>,
+    /// It ran on the pull request's last commit.
+    pub latest: bool,
+    /// Its jobs, without their steps and summaries.
+    pub groups: Vec<PipelineGroup>,
 }
 
 /// Which agent CLI runs a model.
@@ -600,6 +980,8 @@ pub struct DiffHunk {
     pub old_lines: u32,
     pub new_start: u32,
     pub new_lines: u32,
+    /// What git says the lines are in, such as a function's first line. Often empty.
+    pub section: String,
     pub lines: Vec<DiffLine>,
 }
 

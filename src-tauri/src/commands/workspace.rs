@@ -16,6 +16,7 @@ use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
 use crate::services::claude::{is_known_effort, Permission};
 use crate::services::claude_models::ModelCatalog;
+use crate::services::comments::{self, CommentInput};
 use crate::services::git;
 use crate::services::grok;
 use crate::services::references::{self, ReferenceInput};
@@ -38,6 +39,8 @@ pub struct SendRequest {
     pub attachment_ids: Vec<String>,
     #[serde(default)]
     pub references: Vec<ReferenceInput>,
+    #[serde(default)]
+    pub comments: Vec<CommentInput>,
 }
 
 #[derive(Serialize)]
@@ -303,6 +306,7 @@ pub async fn send_message(
         permission,
         attachment_ids,
         references: reference_inputs,
+        comments: comment_inputs,
     } = request;
     check_model(&catalog, &model, workspace.lock()?.thread(&thread_id)?)?;
     check_effort(&effort)?;
@@ -315,6 +319,7 @@ pub async fn send_message(
     }
 
     let code_refs = references::check(&reference_inputs)?;
+    let comment_refs = comments::check(&comment_inputs)?;
     let files = attachments.resolve(&attachment_ids)?;
     let extra_dirs = if files.is_empty() {
         Vec::new()
@@ -347,6 +352,7 @@ pub async fn send_message(
         text: text.clone(),
         created_at: now_millis(),
         references: code_refs.clone(),
+        comments: comment_refs,
         attachments: infos(&files),
         step: None,
         duration_ms: None,
@@ -367,6 +373,7 @@ pub async fn send_message(
             text: model_name(&catalog, &model),
             created_at: now_millis(),
             references: Vec::new(),
+            comments: Vec::new(),
             attachments: Vec::new(),
             step: None,
             duration_ms: None,
@@ -379,8 +386,9 @@ pub async fn send_message(
     // The agent can run for minutes; keep it off the async runtime.
     let provider = agent.for_model(&model);
     let prompt = format!(
-        "{text}{}{}",
+        "{text}{}{}{}",
         references::prompt_suffix(&code_refs, &reference_inputs),
+        comments::prompt_suffix(&comment_inputs),
         prompt_suffix(&files)
     );
     let turn_model = model.clone();
@@ -479,6 +487,7 @@ pub async fn summarize_thread(
         text: SUMMARIZING.into(),
         created_at: now_millis(),
         references: Vec::new(),
+        comments: Vec::new(),
         attachments: Vec::new(),
         step: None,
         duration_ms: None,

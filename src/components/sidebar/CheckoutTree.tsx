@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { Ellipsis, FolderOpen, SquarePen, Trash2 } from "lucide-react";
+import { Ellipsis, FolderOpen, GitMerge, SquarePen, Trash2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
 import { type Reorder, useReorder } from "../../lib/useReorder";
 import { useGit } from "../../store/git";
 import { sortBy, useOrder } from "../../store/order";
+import { useMergedPull, usePulls } from "../../store/pulls";
 import { reportError } from "../../store/toasts";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
@@ -84,6 +85,26 @@ export function useFolderBranch(rootId: string): string | null {
   return branch;
 }
 
+/** In the slot of a folder's row whose branch is already merged; the 3 dots take its place on hover. */
+export function MergedMark({ rootId }: { rootId: string }) {
+  const branch = useGit((s) => s.byProject[rootId]?.overview?.branch);
+  const head = useGit((s) => s.byProject[rootId]?.overview?.headShort);
+  const checkMerged = usePulls((s) => s.checkMerged);
+  const merged = useMergedPull(rootId);
+
+  // Another branch or a new commit asks again.
+  useEffect(() => {
+    if (branch) void checkMerged(rootId);
+  }, [rootId, branch, head, checkMerged]);
+
+  if (merged === null) return null;
+  return (
+    <span className="row-status is-merged" role="img" aria-label={`Merged in #${merged}`}>
+      <GitMerge size={10} />
+    </span>
+  );
+}
+
 interface WorktreeGroupProps {
   worktree: Worktree;
   threads: ThreadSummary[];
@@ -129,6 +150,7 @@ export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, re
           <span className="row-label">{worktree.name}</span>
           {branch ? <span className="row-branch">{branch}</span> : null}
           {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
+          <MergedMark rootId={worktree.id} />
           <div className="row-actions">
             <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
               <Ellipsis size={14} />

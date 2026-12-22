@@ -39,10 +39,25 @@
   --amber: #d29922;
   /* A thread whose agent finished. */
   --done: #59d499;
+  /* A merged pull request: GitHub's purple, the same in every palette. */
+  --merged: #a371f7;
+  /* The light behind the Merge button, in the order it passes. */
+  --glow-cool: #8b6cff;
+  --glow-warm: #ff6a3d;
+  --glow-soft: #ffc078;
   /* The "Draft:" tag of a thread with unsent text in its composer. */
   --draft: #ff6363;
+  /* What is still going, orange in every palette. */
+  --wait: #f0883e;
   --add-ln: #8ddb9d;
   --del-ln: #f3a19c;
+  /* In a commit's diff: the cell of a line's number, and the words that changed. */
+  --add-num: color-mix(in srgb, var(--add-bar) 22%, transparent);
+  --add-word: color-mix(in srgb, var(--add-bar) 50%, transparent);
+  --del-num: color-mix(in srgb, var(--del-bar) 22%, transparent);
+  --del-word: color-mix(in srgb, var(--del-bar) 50%, transparent);
+  /* The icon on the filled circle of a status. */
+  --on-solid: var(--bg);
   --mark: #79c0ff;
   --on-accent: #111;
   --on-accent-dim: #555;
@@ -131,21 +146,31 @@
   /* White would vanish on a light row. */
   --text-selected: var(--text);
 
-  --green: #316951;
-  --red: #9d3228;
-  --add-bg: #d1e1dc;
-  --add-bar: #316951;
-  --del-bg: #ead4d4;
-  --del-bar: #9f3329;
+  --green: #1a7f37;
+  --red: #cf222e;
+  --add-bg: #d2f9db;
+  --add-bar: #1f883d;
+  --del-bg: #ffe0dd;
+  --del-bar: #cf222e;
   --accent: #222222;
   --link: #0a69c7;
   --link-hover-bg: #dbeafb;
-  --red-text: #b3261e;
+  --red-text: #cf222e;
   --amber: #9a6700;
   --done: #2fa070;
+  --merged: #8250df;
+  --glow-cool: #6a3df5;
+  --glow-warm: #ff4f1a;
+  --glow-soft: #ffae4a;
   --draft: #9d3127;
-  --add-ln: #316951;
-  --del-ln: #9f3329;
+  --wait: #c2560c;
+  --add-ln: #116329;
+  --del-ln: #a40e26;
+  --add-num: #b1f0c1;
+  --add-word: #8ce5a5;
+  --del-num: #ffc8c4;
+  --del-word: #ffb0ab;
+  --on-solid: #ffffff;
   --mark: #0a69c7;
   --on-accent: #ffffff;
   --on-accent-dim: #cfcfcf;
@@ -304,6 +329,30 @@ kbd {
   }
 }
 
+/* Where something will show once it is read (see `ui/Skeleton.tsx`). */
+.skeleton {
+  display: block;
+  flex: none;
+  max-width: 100%;
+  border-radius: 5px;
+  background: var(--ov-4);
+  animation: skeleton-pulse 900ms ease-in-out infinite alternate;
+}
+.skeleton.is-round {
+  border-radius: 999px;
+}
+/* As tall as the line of text it stands for. */
+.skeleton-line {
+  display: flex;
+  align-items: center;
+  height: 20px;
+}
+@keyframes skeleton-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
 /* ---------- Layout ---------- */
 .app {
   --sidebar-slot: calc(var(--sidebar-w) + var(--sidebar-inset));
@@ -374,7 +423,8 @@ body.is-resizing .sidebar-slot {
 .overview-list,
 .changes-card-list,
 .recent-list,
-.search-results {
+.search-results,
+.commit-tree {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
@@ -538,6 +588,43 @@ body.is-resizing .sidebar-slot {
 }
 .btn-primary kbd {
   color: var(--on-accent-dim);
+}
+/* One button in two parts (`ui/SplitButton.tsx`): what it does, and the caret that picks it. */
+.split-btn {
+  display: inline-flex;
+}
+.split-btn > .btn:active:not(:disabled) {
+  transform: none;
+}
+.split-btn > .btn:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.split-btn > .split-caret {
+  padding: 0 7px;
+  border-left: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+/* At work the two stay one button. */
+.split-btn > .btn[aria-busy="true"] + .split-caret:disabled {
+  opacity: 0.85;
+}
+.split-menu .menu-item {
+  align-items: flex-start;
+  height: auto;
+  padding: 6px 8px;
+  line-height: 18px;
+}
+.split-menu .menu-item-icon {
+  height: 18px;
+  align-items: center;
+}
+.split-menu .menu-item-label > span {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: normal;
 }
 .btn-primary.btn-danger {
   background: var(--del-bar);
@@ -790,8 +877,21 @@ body.is-reordering .hover-pill {
   color: var(--text-2);
   pointer-events: none;
 }
+/* A finished thread and a merged folder: a ring in the icon's colour, centred in the slot. */
+.row-status.is-done,
+.row-status.is-merged {
+  width: 18px;
+  height: 18px;
+  right: 10px;
+  margin-top: -9px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
 .row-status.is-done {
   color: var(--done);
+}
+.row-status.is-merged {
+  color: var(--merged);
 }
 .row-actions {
   flex: none;
@@ -858,6 +958,12 @@ body.is-reordering .hover-pill {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  overflow: hidden;
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .avatar-lg {
   width: 44px;
@@ -872,6 +978,87 @@ body.is-reordering .hover-pill {
   color: var(--text-2);
   font-size: 11px;
   font-weight: 500;
+}
+.badge.is-outline {
+  padding: 0 6px;
+  background: none;
+  border: 1px solid var(--border-strong);
+}
+
+/* A status: a filled circle in its colour (`ui/StatusMark.tsx`), and a pill that puts it beside
+   its text. Green, red, orange and purple are only for these; links and branches are blue, actions the accent. */
+.status-mark,
+.status-chip,
+.stage-bubble,
+.stage-job-status {
+  --tone: var(--text-3);
+}
+.status-mark.is-good,
+.status-chip.is-good,
+.stage-bubble.is-good,
+.stage-job-status.is-good {
+  --tone: var(--green);
+}
+.status-mark.is-bad,
+.status-chip.is-bad,
+.stage-bubble.is-bad,
+.stage-job-status.is-bad {
+  --tone: var(--red);
+}
+.status-mark.is-wait,
+.status-chip.is-wait,
+.stage-bubble.is-wait,
+.stage-job-status.is-wait {
+  --tone: var(--wait);
+}
+.status-mark.is-merged,
+.status-chip.is-merged,
+.stage-bubble.is-merged,
+.stage-job-status.is-merged {
+  --tone: var(--merged);
+}
+.status-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--tone);
+  color: var(--on-solid);
+}
+.status-mark.is-none {
+  background: var(--ov-4);
+  color: var(--text-2);
+}
+.status-mark.is-running {
+  background: none;
+  color: var(--tone);
+}
+.status-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px 0 5px;
+  /* The text and the border: its colour, darker on light and lighter on dark, so it can be read. */
+  --ink: color-mix(in srgb, var(--tone) 80%, var(--text));
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease);
+}
+.status-chip.is-none {
+  --ink: var(--text-2);
+}
+button.status-chip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
 }
 
 /* ---------- Chat ---------- */
@@ -1471,6 +1658,14 @@ body.is-reordering .hover-pill {
 .md-link:focus-visible {
   background: var(--link-hover-bg);
 }
+/* A link that stands alone, with the arrow that says it opens elsewhere. */
+.out-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
 .link-chip {
   padding: 1px 5px;
 }
@@ -1559,22 +1754,42 @@ body.is-reordering .hover-pill {
   line-height: 1.5;
   white-space: pre;
 }
+/* As wide as what it says, and it scrolls when that doesn't fit. Its lines are the cells', so the
+   corners can be round. */
 .md table {
   display: block;
+  width: fit-content;
   max-width: 100%;
   overflow-x: auto;
-  border-collapse: collapse;
-  font-size: 13.5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.96em;
 }
 .md th,
 .md td {
-  padding: 5px 10px;
-  border: 1px solid var(--border);
+  padding: 6px 12px;
+  border: 0 solid var(--border);
   text-align: left;
+  /* Between words only: a cell must not be squeezed to a few letters. */
+  overflow-wrap: normal;
 }
 .md th {
-  background: var(--bg-raised);
+  background: var(--ov-2);
+  border-bottom-width: 1px;
   font-weight: 600;
+  white-space: nowrap;
+}
+.md :is(th, td) + :is(th, td) {
+  border-left-width: 1px;
+}
+.md tr + tr > td {
+  border-top-width: 1px;
+}
+/* The room around a link would push it off its column's edge. */
+.md td > .md-link:first-child {
+  margin-left: -3px;
 }
 
 /* A highlight sweeping across muted text while the agent has nothing to show yet. */
@@ -1713,6 +1928,24 @@ body.is-reordering .hover-pill {
 .agent-icon.is-failed {
   color: var(--amber);
 }
+.agent-icon.is-merged {
+  color: var(--merged);
+}
+/* The same card with a button of its own, as wide as the composer: a new thread once the branch is merged. */
+.fresh-card {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  max-width: 780px;
+  margin: 0 auto;
+}
+.fresh-card:hover {
+  border-color: var(--border);
+}
+.fresh-card .agent-card-status {
+  grid-area: 2 / 2;
+}
+.fresh-card .btn {
+  grid-area: 1 / 3 / 3 / 4;
+}
 /* Fades the history back while a window is open. A veil of the background, so it has no visible
    edge next to the composer. */
 .agent-backdrop {
@@ -1842,6 +2075,19 @@ body.is-reordering .hover-pill {
 }
 .ref-chip.is-removable {
   padding-right: 2px;
+}
+/* A pull request comment: the chip opens it. */
+.ref-chip-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+  color: inherit;
+}
+.ref-chip-open:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 /* One row: the bar's children join the composer's row, around the text. */
 .composer-bar {
@@ -2088,6 +2334,99 @@ body.is-reordering .hover-pill {
 .overview-stat {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
+}
+
+/* A pull request: the row and, in the slot at its right edge, the 3 dots. */
+.pr-row {
+  position: relative;
+}
+.pr-row .overview-row {
+  padding-right: 34px;
+}
+.pr-row .row-actions {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+}
+.pr-row:hover .row-actions,
+.pr-row:focus-within .row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* What was written on the pull request above it. */
+.pr-messages {
+  padding-left: 32px;
+  color: var(--text-2);
+}
+.pr-messages .tab-count {
+  margin-left: auto;
+}
+/* Ready to merge: the button sits before the slot, always in view. */
+.pr-row.is-ready .overview-row {
+  padding-right: 88px;
+}
+.pr-merge {
+  position: absolute;
+  top: 5px;
+  right: 32px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.pr-merge:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.pr-merge:disabled {
+  opacity: 0.5;
+}
+svg.pr-ready,
+.overview-row svg.pr-ready {
+  color: var(--green);
+}
+svg.pr-merged,
+.overview-row svg.pr-merged {
+  color: var(--merged);
+}
+.merge-methods {
+  align-self: flex-start;
+}
+.merge-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.merge-note.is-warning {
+  color: var(--amber);
+}
+.pr-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.pr-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bg);
+}
+.pr-mark.is-failed {
+  background: var(--red);
+}
+.pr-mark.is-running {
+  width: 6px;
+  height: 6px;
+  right: -2px;
+  bottom: -1px;
+  border: 0;
+  background: var(--amber);
 }
 
 /* ---------- Right panel ---------- */
@@ -2482,6 +2821,8 @@ body.is-resizing .panel-resize::after {
   user-select: text;
 }
 .diff-line.add {
+  /* Not the green of `.add`: the row already says it. */
+  color: var(--text);
   background: var(--add-bg);
 }
 .diff-line.add .ln {
@@ -2791,6 +3132,98 @@ pre code.hljs {
   color: var(--text) !important;
 }
 
+/* ---------- Coming and going ----------
+   What floats fades in with the rule of its own class, and out with the ones here: `useLeave`
+   leaves it on the page for that long with `is-leaving`. Out is shorter than in. */
+.is-leaving {
+  pointer-events: none;
+}
+/* Back on the page, what is inside would play its own entrance again. */
+.is-leaving * {
+  animation: none !important;
+}
+.menu.is-leaving {
+  animation: menu-out 120ms ease-out forwards;
+}
+.dialog-overlay.is-leaving {
+  animation: fade-out 120ms ease-out forwards;
+}
+/* The overlay fades both; the dialog only moves. */
+.dialog-overlay.is-leaving > .dialog {
+  animation: dialog-out 120ms ease-out forwards !important;
+}
+.dialog-overlay.is-leaving > .sheet-dialog {
+  animation-name: sheet-out !important;
+}
+/* A sheet fades while still mounted (`Sheet`). It is large, so a bit slower. */
+.dialog-overlay.sheet-overlay.is-closing {
+  animation: fade-out 180ms ease-out forwards;
+}
+.sheet-overlay.is-closing > .dialog.sheet-dialog {
+  animation: sheet-out 180ms ease-out forwards;
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+@keyframes dialog-in {
+  from {
+    transform: translateY(6px) scale(0.99);
+  }
+}
+@keyframes dialog-out {
+  to {
+    transform: translateY(3px) scale(0.995);
+  }
+}
+
+/* The items of a list, one just after the other, and what opens in place. Barely there: it only
+   takes the edge off things popping up. A tab shown again plays it again. */
+.fade-list > :not(.hover-pill),
+.pull-meta > :not(.skeleton),
+.pull-title-form,
+.pull-card-form,
+.pull-comment-form,
+.pull-folded,
+.commit-lines,
+.commit-tree > .tree-row,
+.pipeline-details,
+.pull-dialog .md-editor-preview {
+  animation: item-in 200ms var(--ease) backwards;
+}
+.fade-list > :nth-child(2) {
+  animation-delay: 18ms;
+}
+.fade-list > :nth-child(3) {
+  animation-delay: 36ms;
+}
+.fade-list > :nth-child(4) {
+  animation-delay: 54ms;
+}
+.fade-list > :nth-child(5) {
+  animation-delay: 72ms;
+}
+.fade-list > :nth-child(6) {
+  animation-delay: 90ms;
+}
+/* The rest come together, so a long list is not waited for. */
+.fade-list > :nth-child(n + 7) {
+  animation-delay: 108ms;
+}
+@keyframes item-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
 /* Dialogs */
 .dialog-overlay {
   position: fixed;
@@ -2800,9 +3233,11 @@ pre code.hljs {
   align-items: center;
   justify-content: center;
   z-index: 150;
+  animation: fade-in var(--t-fast) var(--ease);
 }
 
 .dialog {
+  animation: dialog-in var(--t-move) var(--ease);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2871,6 +3306,1403 @@ pre code.hljs {
   opacity: 0.5;
 }
 
+.dialog.is-wide {
+  gap: 14px;
+  max-width: 580px;
+  max-height: calc(100vh - 80px);
+}
+/* A short window scrolls the form; the title and the buttons stay. */
+.dialog-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  /* Room for the focus rings the scroll area would cut. */
+  margin: 0 -20px;
+  padding: 2px 20px;
+  overflow-y: auto;
+}
+.dialog-scroll > * {
+  flex: none;
+}
+/* A setting beside the buttons sits at the other end. */
+.dialog-actions > .dialog-toggle {
+  margin-right: auto;
+}
+
+/* A setting on one line: its name at the left, its switch at the right. */
+.dialog-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.dialog-toggle .switch:disabled {
+  opacity: 0.5;
+}
+
+/* What a pull request carries, above what it says. */
+.pr-summary {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.pr-summary-row {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  min-height: 18px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.pr-summary-row:first-child {
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.pr-summary-row > svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+/* A markdown field: the toolbar and the text share one box. */
+.md-editor {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color var(--t-fast) var(--ease);
+}
+.md-editor:focus-within {
+  border-color: var(--border-strong);
+}
+.md-editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.md-editor-tools {
+  display: flex;
+  gap: var(--list-gap);
+}
+.md-editor .icon-btn:focus-visible,
+.md-editor .scope-btn:focus-visible {
+  outline-offset: -2px;
+}
+.dialog .md-editor textarea {
+  min-height: 140px;
+  padding: 9px 11px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dialog .md-editor textarea[hidden] {
+  display: none;
+}
+.md-editor-preview {
+  min-height: 140px;
+  max-height: 320px;
+  padding: 9px 11px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.md-editor-preview .task-list-item,
+.pull-text .task-list-item {
+  list-style: none;
+}
+/* A task's checkbox hangs where the bullet would be; it is not one of the dialog's fields. */
+.dialog .md-editor-preview input,
+.dialog .pull-text input {
+  width: 13px;
+  height: 13px;
+  margin: 0 6px 0 -19px;
+  padding: 0;
+  vertical-align: -2px;
+}
+
+/* A pull request: the header and the tabs stay, the open tab scrolls. One height for every tab. */
+.dialog.pull-dialog {
+  gap: 14px;
+  width: 100%;
+  max-width: min(960px, 100% - 48px);
+  height: min(760px, 100vh - 80px);
+  padding: 16px 0 0;
+  outline: none;
+}
+/* Their usual background is the dialog's own in dark mode. */
+:is(.pull-dialog, .sheet-dialog) .btn:not(.btn-primary) {
+  background: var(--bg-active);
+}
+:is(.pull-dialog, .sheet-dialog) .btn:not(.btn-primary):hover:not(:disabled) {
+  background: var(--ov-5);
+}
+.pull-head {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 14px 0 20px;
+}
+.pull-top,
+.pull-title,
+.pull-title-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pull-top,
+.pull-title {
+  min-height: 28px;
+}
+:is(.pull-top, .pull-title) > .icon-btn-md + .icon-btn-md {
+  margin-left: -4px;
+}
+.pull-title h3 {
+  font-size: 18px;
+  line-height: 28px;
+}
+/* The state, the title and the buttons share a row. The title can wrap once; the rest stays on
+   its first line. */
+.pull-top {
+  align-items: flex-start;
+  gap: 10px;
+}
+.pull-top > .status-chip,
+.pull-top > .skeleton {
+  margin-top: 1px;
+}
+.pull-heading {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  min-height: 28px;
+}
+.pull-heading > .skeleton {
+  align-self: center;
+}
+.pull-heading h3 {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 18px;
+  letter-spacing: -0.01em;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.pull-heading > .icon-btn {
+  margin-top: 3px;
+}
+.pull-number {
+  flex: none;
+  font-size: 18px;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.pull-title-form {
+  flex: 1;
+}
+.pull-title-form input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+}
+.pull-meta,
+.pull-meta-loading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  min-height: 26px;
+  font-size: 12.5px;
+}
+.pull-meta b {
+  color: var(--text);
+  font-weight: 600;
+}
+.pull-opened {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.pull-branches {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pull-branches > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.pull-branch,
+.pull-branches .branch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 230px;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--link-hover-bg);
+  border-radius: var(--radius-sm);
+  color: var(--link);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+}
+.pull-branches .branch-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--link) 14%, var(--link-hover-bg));
+}
+.pull-branches .branch-btn svg,
+.pull-branch .icon-btn {
+  flex: none;
+  color: inherit;
+}
+.pull-branch:has(.icon-btn) {
+  padding-right: 1px;
+}
+.pull-size,
+.diff-stat {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.diff-squares {
+  display: inline-flex;
+  gap: 2px;
+}
+.diff-squares i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ov-4);
+}
+.diff-squares .is-add {
+  background: var(--green);
+}
+.diff-squares .is-del {
+  background: var(--red);
+}
+/* The tabs, and how much the pull request changes. */
+.pull-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 0 20px;
+  font-size: 12.5px;
+}
+.pull-tabs {
+  flex: none;
+}
+.pull-tabs .scope-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 12px;
+}
+.tab-count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-active);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tab-count.is-unresolved {
+  background: color-mix(in srgb, var(--amber) 18%, transparent);
+  color: var(--amber);
+}
+.pull-body {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 20px 20px;
+  overflow-y: auto;
+}
+.pull-body[hidden] {
+  display: none;
+}
+/* Its groups and the open job's details scroll on their own. */
+.pull-body.is-pipeline:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pull-note,
+.pull-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+}
+.pull-notice {
+  padding: 6px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+/* What people wrote on GitHub, as markdown. */
+.pull-text {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* A box of the dialog: a bar that says whose it is, then what it holds. */
+.pull-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.pull-card button:focus-visible {
+  outline-offset: -2px;
+}
+.pull-card-head,
+.pull-message-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.pull-card-head {
+  min-height: 40px;
+  padding: 0 10px 0 14px;
+  background: var(--ov-2);
+  border-bottom: 1px solid var(--border);
+}
+.pull-card-head b,
+.pull-message-head b {
+  color: var(--text);
+  font-weight: 600;
+}
+.pull-card-head > :not(.truncate, .pull-file, .flex-1),
+.pull-message-head > :not(.truncate, .flex-1) {
+  flex: none;
+}
+.pull-card-body {
+  padding: 12px 14px 14px;
+}
+.pull-card-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pull-card-form .dialog-actions {
+  margin-top: 0;
+}
+
+.pull-description {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 24px;
+  align-items: start;
+}
+.pull-main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+/* Text of the pull request itself: no box, only its name over it. */
+.pull-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Whether it can be merged, the button to do it, and what decides it. */
+.pull-card.merge-box {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 16px;
+}
+/* A soft ring sets the main status apart from the ones in the pills. */
+.merge-box > .status-mark {
+  margin: 5px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone) 18%, transparent);
+}
+.merge-box > .status-mark.is-running {
+  box-shadow: none;
+}
+.merge-box > .skeleton:first-child {
+  margin: 5px;
+}
+.merge-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 20px;
+}
+.merge-text b {
+  font-size: 14px;
+  font-weight: 600;
+}
+/* Under the pointer, a band of coloured light drifts from right to left behind the Merge button and
+   only its blur shows, as a glow around it with no line on the edge. The band's ends are transparent
+   past the slant's reach, so it repeats without a seam. The colour fills only the content box and the
+   padding leaves room for the blur: WebKit cuts a moving blur at the element's own box. */
+.merge-glow {
+  position: relative;
+  display: inline-flex;
+  isolation: isolate;
+}
+/* The grey one is see-through, so the light would show under its text. */
+.merge-glow .btn:not(.btn-primary) {
+  background: linear-gradient(var(--bg-active) 0 0), var(--bg-input);
+}
+.merge-glow .btn:not(.btn-primary):hover:not(:disabled) {
+  background: linear-gradient(var(--ov-5) 0 0), var(--bg-input);
+}
+.merge-glow::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -20px;
+  padding: 19px;
+  border-radius: calc(var(--radius) + 20px);
+  background: linear-gradient(
+      135deg,
+      transparent 10%,
+      var(--glow-cool) 35%,
+      var(--glow-warm) 55%,
+      var(--glow-soft) 72%,
+      transparent 90%
+    )
+    0 0 / 200% 100% content-box;
+  filter: blur(5px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-move) var(--ease);
+  animation: glow-drift 3s linear infinite paused;
+}
+.merge-glow:has(.btn:enabled):hover::before {
+  opacity: 0.6;
+  animation-play-state: running;
+}
+@keyframes glow-drift {
+  to {
+    background-position: 200% 0;
+  }
+}
+.merge-chips {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2 / -1;
+  gap: 8px;
+}
+
+.pull-side {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+/* The create form's lists: side by side while they fit. */
+.pull-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px 20px;
+}
+@media (max-width: 760px) {
+  .pull-description {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .merge-chips {
+    grid-column: 1 / -1;
+  }
+}
+.pull-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.pull-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 22px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.pull-field-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.text-btn {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.text-btn:hover {
+  color: var(--text);
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+}
+.person-remove {
+  margin-left: auto;
+  opacity: 0;
+}
+.person:hover .person-remove,
+.person-remove:focus-visible {
+  opacity: 1;
+}
+/* A GitHub label. `--label` is its own colour, toned to read on any theme. */
+.label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 8px;
+  background: color-mix(in srgb, var(--label) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--label) 45%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--label) 45%, var(--text));
+  font-size: 11.5px;
+}
+.label-chip.is-removable {
+  padding-right: 4px;
+}
+.label-chip button {
+  display: inline-flex;
+  flex: none;
+  color: inherit;
+  opacity: 0.7;
+}
+.label-chip button:hover {
+  opacity: 1;
+}
+.label-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--label);
+}
+
+/* The messages of a pull request: a card for each conversation. */
+.pull-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pull-item {
+  scroll-margin-top: 4px;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.pull-item.is-focused {
+  border-color: var(--link);
+}
+.pull-item.is-resolved:not(.is-focused) {
+  background: none;
+}
+/* The file's name and lines fold their thread. */
+.pull-file {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  align-self: stretch;
+  min-width: 0;
+  text-align: left;
+}
+.pull-file-name {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.pull-file-lines {
+  flex: none;
+}
+.pull-code {
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border);
+}
+.pull-code-scroll {
+  overflow-x: auto;
+}
+.pull-folded {
+  padding: 9px 14px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  text-align: left;
+}
+/* A message reads as a line of what happened, then what was said, both after the picture. */
+.pull-message-head {
+  min-height: 22px;
+  padding: 12px 10px 0 14px;
+}
+.pull-message > .pull-card-body {
+  padding: 4px 14px 14px 44px;
+}
+.pull-text blockquote {
+  padding: 8px 12px;
+  background: var(--ov-2);
+  border-left-color: var(--text-3);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.pull-text blockquote > :last-child {
+  margin-bottom: 0;
+}
+/* What was decided, with its mark. */
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pull-item-foot {
+  padding: 0 14px 14px 44px;
+}
+.pull-item-foot.is-closed {
+  display: flex;
+  gap: 8px;
+}
+.pull-item-foot.is-closed .btn {
+  height: 30px;
+  border-radius: var(--radius);
+}
+/* Looks like the field it opens. */
+.pull-reply {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-3);
+  text-align: left;
+  cursor: text;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.pull-reply:hover {
+  border-color: var(--border-hover);
+}
+.pull-form-note {
+  align-self: center;
+  min-width: 0;
+  margin-right: auto;
+  font-size: 12px;
+}
+.pull-comment-form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.pull-comment-form .dialog-actions {
+  margin-top: 0;
+}
+.dialog .pull-comment-form textarea,
+.pull-comment-form .md-editor-preview {
+  min-height: 72px;
+}
+.pull-comment-form .btn kbd {
+  margin-left: 2px;
+}
+
+/* The commits of a pull request, a box for each day. */
+.pull-commits {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.commit-day {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.commit-list {
+  gap: var(--list-gap);
+  padding: 4px;
+  --hover-radius: var(--radius);
+}
+.commit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 6px;
+}
+.commit-row code,
+.commit-picker code {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.commit-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  line-height: 20px;
+  text-align: left;
+}
+.commit-main > b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.commit-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 20px;
+}
+.commit-by .avatar {
+  width: 18px;
+  height: 18px;
+  font-size: 9px;
+}
+
+/* A commit or a pipeline, over the pull request's dialog: that one's corner stays in sight, 24px up and to the
+   left, so it reads as a second sheet. Its size follows `.dialog.pull-dialog`. */
+.dialog-overlay.sheet-overlay {
+  --below-w: min(960px, 100vw - 48px);
+  --below-h: min(760px, 100vh - 80px);
+  --left: calc((100vw - var(--below-w)) / 2 + 24px);
+  display: block;
+  background: var(--scrim);
+}
+.dialog.sheet-dialog {
+  position: absolute;
+  top: calc((100vh - var(--below-h)) / 2 + 24px);
+  left: var(--left);
+  gap: 12px;
+  width: min(1080px, 100vw - var(--left) - 16px);
+  max-width: none;
+  height: var(--below-h);
+  padding: 16px 0 0;
+  overflow: hidden;
+  outline: none;
+  animation: sheet-in var(--t-move) var(--ease);
+}
+/* It slides off the dialog under it. */
+@keyframes sheet-in {
+  from {
+    transform: translate(-12px, -12px);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translate(-8px, -8px);
+  }
+}
+.commit-picker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+  font-weight: 500;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.commit-picker:hover {
+  background: var(--ov-5);
+}
+.commit-picker svg {
+  color: var(--text-2);
+}
+.commit-body {
+  --commit-side-w: 230px;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+/* The files slide behind this slot, like the app's panels. */
+.commit-side-slot {
+  flex: none;
+  width: var(--commit-side-w);
+  overflow: hidden;
+  transition: width var(--t-move) var(--ease);
+}
+.commit-side-slot.is-closed {
+  width: 0;
+}
+.commit-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: var(--commit-side-w);
+  height: 100%;
+  padding: 10px 0 0 10px;
+  border-right: 1px solid var(--border);
+}
+.dialog .commit-side input {
+  flex: none;
+  height: 28px;
+  margin-right: 10px;
+}
+.commit-tree {
+  flex: 1;
+  min-height: 0;
+  padding: 0 10px 10px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  --hover-radius: 5px;
+}
+/* The files a commit created or deleted. Only the name is tinted, so the row is left for
+   the hover and the selection. The text leans to the theme's own so it reads on the tint. */
+.commit-tree .is-added {
+  --tone: var(--green);
+}
+.commit-tree .is-deleted {
+  --tone: var(--red);
+}
+.commit-tree :is(.is-added, .is-deleted) {
+  color: color-mix(in srgb, var(--tone) 60%, var(--text));
+}
+.commit-tree .tree-name {
+  margin-left: -2px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  line-height: 18px;
+}
+.commit-tree .is-selected {
+  font-weight: 500;
+}
+.commit-files {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 14px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Not padding: the files' names would stick under it. */
+.commit-files > :first-child {
+  margin-top: 12px;
+}
+/* `clip`, not `hidden`: the file's name must stick to the top of the list, not of its card. */
+.commit-file {
+  overflow: clip;
+}
+.commit-file > .pull-card-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  min-height: 36px;
+  /* Opaque, as the lines pass under it. */
+  background: linear-gradient(var(--ov-2), var(--ov-2)), var(--bg-input);
+}
+.commit-file > .pull-card-head:last-child {
+  border-bottom: 0;
+}
+
+/* A commit's lines, one below the other, numbered in the old and the new file. Long ones wrap. */
+.commit-lines {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 20px;
+}
+.commit-ln {
+  width: 44px;
+}
+.commit-lines td {
+  padding: 0;
+  vertical-align: top;
+}
+.commit-lines .ln {
+  padding-right: 8px;
+  color: var(--text-3);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.commit-lines .code {
+  position: relative;
+  padding: 0 12px 0 24px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.commit-lines .is-add {
+  background: var(--add-bg);
+}
+.commit-lines .is-remove {
+  background: var(--del-bg);
+}
+.commit-lines .is-add .ln {
+  background: var(--add-num);
+  color: var(--add-ln);
+}
+.commit-lines .is-remove .ln {
+  background: var(--del-num);
+  color: var(--del-ln);
+}
+.commit-lines .is-add .code::before,
+.commit-lines .is-remove .code::before {
+  position: absolute;
+  left: 9px;
+  color: var(--text-2);
+  content: "+";
+}
+.commit-lines .is-remove .code::before {
+  content: "−";
+}
+.commit-lines .is-changed {
+  border-radius: 3px;
+  background: var(--add-word);
+}
+.commit-lines .is-remove .is-changed {
+  background: var(--del-word);
+}
+.commit-hunk {
+  background: var(--ov-2);
+}
+.commit-lines .commit-hunk .ln {
+  background: var(--ov-2);
+}
+.commit-lines .commit-hunk .code {
+  color: var(--text-2);
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* The text starts after both numbers and the sign: 44 + 44 + 24. */
+.commit-lines-skeleton {
+  padding: 10px 12px 10px 112px;
+}
+@media (max-width: 860px) {
+  .commit-body {
+    --commit-side-w: 180px;
+  }
+}
+
+/* What ran for each commit of a pull request, as a table whose rows open. The rows share
+   its columns, each as wide as what it holds, so the gap between them is the same. What is left goes
+   after the last one. */
+.run-list {
+  display: grid;
+  grid-template-columns: max-content fit-content(380px) minmax(128px, 1fr);
+  gap: 5px 32px;
+  font-size: 12.5px;
+}
+.run-row,
+.run-head {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  padding: 10px;
+}
+.run-head {
+  padding: 6px 10px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.run-row {
+  position: relative;
+  align-items: start;
+  border-radius: var(--radius);
+  line-height: 20px;
+  text-align: left;
+}
+/* In the middle of the gap, so the highlight of a row doesn't touch it. */
+.run-row::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: 10px;
+  left: 10px;
+  height: 1px;
+  background: var(--border);
+}
+.run-state,
+.run-about {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+/* Over the whole row, under what does something else. */
+.run-open {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+.run-commit,
+.commit-sha {
+  position: relative;
+  z-index: 1;
+}
+/* The badge of the branches, in the font of a title. */
+.run-commit {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--link-hover-bg);
+  border-radius: var(--radius-sm);
+  color: var(--link);
+  font-weight: 500;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.run-commit:hover {
+  background: color-mix(in srgb, var(--link) 14%, var(--link-hover-bg));
+}
+.commit-sha {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  color: var(--text-2);
+  transition: color var(--t-fast) var(--ease);
+}
+.commit-sha:hover {
+  color: var(--text);
+}
+.run-fact {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 20px;
+  color: var(--text-2);
+}
+.run-fact > svg {
+  flex: none;
+}
+.commit-sha code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.run-fact .avatar {
+  width: 18px;
+  height: 18px;
+  font-size: 9px;
+}
+.run-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.run-tags > .badge {
+  max-width: 100%;
+  line-height: 16px;
+}
+/* The stages of every workflow, in one chain. They sit over what opens the row; the space between lets
+   a click through to it. */
+.run-stages {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 10px;
+  pointer-events: none;
+}
+/* A status in a lighter ring of its colour. */
+.stage-bubble {
+  --ring: color-mix(in srgb, var(--tone) 28%, transparent);
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--ring);
+  transition: background-color var(--t-fast) var(--ease);
+}
+button.stage-bubble {
+  pointer-events: auto;
+}
+button.stage-bubble:hover {
+  --ring: color-mix(in srgb, var(--tone) 48%, transparent);
+}
+/* On to the next one, in the colour of this one's ring: green once it passed. */
+.run-stages > .stage-bubble:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 100%;
+  width: 10px;
+  height: 2px;
+  background: var(--ring);
+  pointer-events: none;
+}
+/* The jobs of a stage, over the list. */
+.menu.stage-menu {
+  gap: 0;
+  padding: 0;
+  font-size: 12.5px;
+}
+.stage-menu > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.stage-menu > header > span {
+  flex: none;
+}
+.stage-jobs {
+  display: flex;
+  flex-direction: column;
+  max-height: 264px;
+  padding: 4px 0;
+  overflow-y: auto;
+}
+.stage-job {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+}
+.stage-job-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: 4px;
+  line-height: 18px;
+}
+.stage-job-status {
+  color: var(--tone);
+  font-size: 12px;
+}
+.stage-job .icon-btn {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}
+.stage-job .icon-btn.is-stop,
+.sheet-dialog .btn.is-stop {
+  color: var(--red);
+}
+.stage-job .icon-btn.is-stop {
+  border-color: color-mix(in srgb, var(--red) 50%, transparent);
+}
+.stage-job .icon-btn.is-stop:hover {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+@media (max-width: 760px) {
+  .run-list {
+    column-gap: 16px;
+  }
+}
+
+/* Pipeline: a column per stage, pill-shaped jobs, thin lines between the columns. */
+.pipeline-group-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 24px;
+}
+.pipeline-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow-y: auto;
+}
+.pipeline-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pipeline-graph {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 28px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.pipeline-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 8px;
+  width: 210px;
+}
+.pipeline-job {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 4px 0 0;
+}
+.pipeline-job:hover {
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+}
+.pipeline-job.is-selected {
+  background: color-mix(in srgb, var(--tone) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.pipeline-job-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  height: 100%;
+  min-width: 0;
+  padding-left: 7px;
+  border-radius: 999px;
+  text-align: left;
+}
+.pipeline-job .pipeline-rerun {
+  border-radius: 50%;
+  background: var(--ov-3);
+}
+/* Each side of a gap draws half: a stub per job and one line joining the column's stubs. */
+.pipeline-column:not(:first-child) > .pipeline-job::before,
+.pipeline-column:not(:last-child) > .pipeline-job::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 1px;
+  background: var(--border-strong);
+}
+.pipeline-column:not(:first-child) > .pipeline-job::before {
+  right: calc(100% + 1px);
+}
+.pipeline-column:not(:last-child) > .pipeline-job::after {
+  left: calc(100% + 1px);
+}
+.pipeline-column:not(:first-child)::before,
+.pipeline-column:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  width: 1px;
+  background: var(--border-strong);
+}
+/* Both halves land on the same pixel of the 28px gap. */
+.pipeline-column:not(:first-child)::before {
+  left: -15px;
+}
+.pipeline-column:not(:last-child)::after {
+  right: -14px;
+}
+.pipeline-details {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  gap: 8px;
+  max-height: 35vh;
+  min-height: 64px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  background: var(--bg-card);
+  border-radius: var(--radius);
+}
+.pipeline-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--list-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pipeline-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  color: var(--text-2);
+}
+.pipeline-steps li.is-failed {
+  color: var(--text);
+}
+.pipeline-summary {
+  color: var(--text-2);
+}
+
 /* Terminal */
 .terminals {
   flex: 1;
@@ -2935,7 +4767,8 @@ pre code.hljs {
 /* ---------- Menu ---------- */
 .menu {
   position: fixed;
-  z-index: 100;
+  /* Above the dialogs and overlays, which open menus of their own. */
+  z-index: 190;
   padding: 5px;
   background: var(--bg-pop);
   border: 1px solid var(--border-strong);
@@ -3170,6 +5003,9 @@ pre code.hljs {
 .menu-empty {
   padding: 6px 8px;
   color: var(--text-3);
+}
+.menu-skeleton {
+  padding: 0 8px;
 }
 
 /* ---------- Tooltip ---------- */
@@ -4207,6 +6043,25 @@ pre code.hljs {
     animation: none;
     opacity: 0.6;
   }
+  .skeleton {
+    animation: none;
+  }
+  /* Still, and all the way round. */
+  .merge-glow::before {
+    animation: none;
+    background-size: 100% 100%;
+  }
+  .is-leaving {
+    display: none;
+  }
+  /* Not 0: it closes on `animationend`. */
+  .dialog-overlay.sheet-overlay.is-closing,
+  .sheet-overlay.is-closing > .dialog.sheet-dialog {
+    animation-duration: 1ms;
+  }
+  .fade-list > * {
+    animation-delay: 0ms !important;
+  }
   .shimmer {
     animation: none;
     background: none;
@@ -4247,6 +6102,11 @@ pre code.hljs {
 }
 .btn:disabled {
   opacity: 0.5;
+}
+/* At work, not off: it stays readable, with room for its spinner. */
+:is(.btn, .chip-btn)[aria-busy="true"]:disabled {
+  gap: 6px;
+  opacity: 0.85;
 }
 .unsaved-dot {
   width: 7px;

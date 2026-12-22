@@ -13,9 +13,10 @@ import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
 import { CopyButton } from "./CopyButton";
 import { ExpandableText } from "./ExpandableText";
+import { FreshThreadCard } from "./FreshThreadCard";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
-import { ReferenceChip } from "./ReferenceChip";
+import { CommentChip, ReferenceChip } from "./ReferenceChip";
 import { Turn } from "./Turn";
 import { TurnActions } from "./TurnActions";
 
@@ -169,6 +170,10 @@ export function ChatView() {
           {thread && (
             <AgentDock key={thread.id} threadId={thread.id} items={items} live={sending} />
           )}
+          {/* The sub-agents of a running turn have this place while it runs. */}
+          {thread && root && !sending && (
+            <FreshThreadCard key={`fresh-${thread.id}`} rootId={root.id} projectId={thread.projectId} />
+          )}
           {project && <Composer />}
         </div>
         {project && (
@@ -213,11 +218,15 @@ const MessageItem = memo(function MessageItem({ message }: { message: Message })
       </div>
     );
   }
+  const comments = message.comments ?? [];
   return (
     <div className="message message-user">
       <div className="bubble">
-        {message.references.length > 0 && (
+        {(message.references.length > 0 || comments.length > 0) && (
           <div className="bubble-refs">
+            {comments.map((c) => (
+              <CommentChip key={c.commentId} comment={c} />
+            ))}
             {message.references.map((r, i) => (
               <ReferenceChip key={i} reference={r} />
             ))}

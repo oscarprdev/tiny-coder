@@ -5,7 +5,8 @@ use crate::error::AppResult;
 use crate::models::Profile;
 use crate::state::ProfileState;
 
-/// The profile plus whether GitHub sign-in is available in this build.
+/// The profile plus whether this build signs in to GitHub in the browser. Otherwise it
+/// connects through the GitHub CLI.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileView {

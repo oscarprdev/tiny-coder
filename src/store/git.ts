@@ -2,7 +2,7 @@ import { create } from "zustand";
 import * as api from "../lib/commands";
 import { sameJson } from "../lib/equal";
 import { toAppError, type AppError } from "../lib/ipc";
-import type { FileDiff, GitOverview } from "../lib/types";
+import type { FileDiff, GitOverview, NewPullRequest } from "../lib/types";
 import { reportError, useToasts } from "./toasts";
 import { placeLabel } from "./workspace";
 
@@ -29,11 +29,14 @@ interface GitState {
   /** `needsForce` means git refused an unmerged branch; ask, then call again with `force`. */
   deleteBranch: (projectId: string, branch: string, force: boolean) => Promise<"deleted" | "needsForce" | "failed">;
   discardFile: (projectId: string, path: string) => Promise<void>;
-  /** These four act on the checked-out `branch` of a checkout. They report their own errors and a success toast. */
+  /** These act on a checkout, all but `syncDefault` on its checked-out `branch`. They report their own errors and a success toast. */
   commit: (rootId: string, branch: string, message: string) => Promise<boolean>;
   pull: (rootId: string, branch: string) => Promise<boolean>;
   push: (rootId: string, branch: string) => Promise<boolean>;
+  /** Checks out the default `branch`, up to date with origin. */
+  syncDefault: (rootId: string, branch: string) => Promise<boolean>;
   rebase: (rootId: string, branch: string, onto: string) => Promise<boolean>;
+  createPullRequest: (rootId: string, branch: string, pull: NewPullRequest) => Promise<boolean>;
 }
 
 const empty: GitProjectState = {
@@ -72,11 +75,13 @@ export const useGit = create<GitState>((set, get) => {
   };
 
   /** Runs a git action, toasts the outcome and re-reads the checkout, which may have changed even on failure. */
-  const act = async (rootId: string, branch: string, work: () => Promise<void>, done: string, failed: string) => {
+  const act = async (rootId: string, branch: string, work: () => Promise<unknown>, done: string, failed: string) => {
     const where = placeLabel(rootId, branch);
     try {
-      await work();
+      const note = await work();
       useToasts.getState().show(done, where);
+      // What it could not do, though it went through.
+      if (typeof note === "string") useToasts.getState().show(note, where);
       return true;
     } catch (e) {
       reportError(e, `${failed} · ${where}`);
@@ -174,8 +179,18 @@ export const useGit = create<GitState>((set, get) => {
       act(rootId, branch, () => api.gitCommit(rootId, branch, message), "Committed", "Commit failed"),
     pull: (rootId, branch) => act(rootId, branch, () => api.gitPull(rootId, branch), "Pulled", "Pull failed"),
     push: (rootId, branch) => act(rootId, branch, () => api.gitPush(rootId, branch), "Pushed", "Push failed"),
+    syncDefault: (rootId, branch) =>
+      act(rootId, branch, () => api.gitSyncDefault(rootId), "Synced with origin", "Sync failed"),
     rebase: (rootId, branch, onto) =>
       act(rootId, branch, () => api.gitRebase(rootId, branch, onto), `Rebased onto ${onto}`, "Rebase failed"),
+    createPullRequest: (rootId, branch, pull) =>
+      act(
+        rootId,
+        branch,
+        () => api.gitCreatePullRequest(rootId, branch, pull),
+        "Created pull request",
+        "Create pull request failed",
+      ),
 
     discardFile: async (projectId, path) => {
       try {

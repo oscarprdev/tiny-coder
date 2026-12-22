@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
 import { ChatView } from "./components/chat/ChatView";
 import { RightPanel } from "./components/panel/RightPanel";
+import { PullRequestDialog } from "./components/pulls/PullRequestDialog";
 import { SearchDialog } from "./components/search/SearchDialog";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { Sidebar } from "./components/sidebar/Sidebar";
@@ -11,6 +12,7 @@ import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
 import { useGit } from "./store/git";
 import { useProfile } from "./store/profile";
+import { usePulls } from "./store/pulls";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
 import { useUi } from "./store/ui";
 import { useWorkspace } from "./store/workspace";
@@ -43,6 +45,7 @@ export function App() {
       </div>
       <ChatView />
       <RightPanel />
+      <PullRequestDialog />
       <SearchDialog />
       <SettingsDialog />
       <Toasts />
@@ -107,6 +110,7 @@ function useRefreshOnFocus() {
       const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
       const rootId = activeWorktreeId ?? activeProjectId;
       if (rootId) void useGit.getState().refresh(rootId);
+      usePulls.getState().recheckMerged();
       void useAi.getState().refreshModels();
     };
     window.addEventListener("focus", onFocus);

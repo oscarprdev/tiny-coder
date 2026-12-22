@@ -78,7 +78,7 @@ export function ThreadRow({ thread, depth }: ThreadRowProps) {
         )}
         {!editing && !sending && finished && (
           <span className="row-status is-done" role="img" aria-label="Finished">
-            <Check size={14} />
+            <Check size={11} strokeWidth={2.5} />
           </span>
         )}
         {!editing && (

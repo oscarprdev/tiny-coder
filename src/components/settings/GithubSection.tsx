@@ -6,13 +6,16 @@ import { toAppError } from "../../lib/ipc";
 import type { DeviceFlowInfo } from "../../lib/types";
 import { reportError, useToasts } from "../../store/toasts";
 import { useProfile } from "../../store/profile";
+import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 
 export function GithubSection() {
   return (
     <section className="settings-section">
       <h2>GitHub</h2>
-      <p className="settings-lead">Sign in to see pull requests and link previews from your repositories.</p>
+      <p className="settings-lead">
+        Sign in for pull requests and link previews. Asks for read and write access to your repositories.
+      </p>
       <GithubBlock />
     </section>
   );
@@ -47,6 +50,12 @@ function GithubBlock() {
     const latest = () => attempt.current === mine;
     setFlow({ phase: "starting" });
     try {
+      if (!profile.githubConfigured) {
+        const connected = await api.githubConnectCli();
+        setProfile(connected);
+        if (latest()) setFlow({ phase: "idle" });
+        return;
+      }
       const info = await api.githubStart();
       if (!latest()) return;
       setFlow({ phase: "waiting", info });
@@ -84,9 +93,9 @@ function GithubBlock() {
           <span className="settings-card-title">@{profile.githubLogin}</span>
           <span className="text-3">Connected</span>
         </div>
-        <button type="button" className="btn btn-sm" disabled={disconnecting} onClick={() => void disconnect()}>
+        <Button className="btn btn-sm" busy={disconnecting} onClick={() => void disconnect()}>
           Disconnect
-        </button>
+        </Button>
       </div>
     );
   }
@@ -127,7 +136,6 @@ function GithubBlock() {
     );
   }
 
-  const unavailable = !profile.githubConfigured;
   return (
     <div className="settings-card is-column">
       <div className="settings-card-row">
@@ -135,17 +143,12 @@ function GithubBlock() {
         <div className="settings-card-text">
           <span className="settings-card-title">Not connected</span>
           <span className="text-3">
-            {unavailable ? "GitHub sign-in isn't set up in this build." : "Link your GitHub account."}
+            {profile.githubConfigured ? "Link your GitHub account." : "Uses your GitHub CLI sign-in."}
           </span>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={unavailable || flow.phase === "starting"}
-          onClick={() => void connect()}
-        >
+        <Button className="btn btn-sm" busy={flow.phase === "starting"} onClick={() => void connect()}>
           {flow.phase === "error" ? "Try again" : "Connect GitHub"}
-        </button>
+        </Button>
       </div>
       {flow.phase === "error" && <span className="field-error">{flow.message}</span>}
     </div>
