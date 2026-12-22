@@ -1,7 +1,8 @@
 //! The coding agent behind a thread. `AgentProvider` is the strategy interface;
 //! the app injects the implementations at startup: `ClaudeCodeAgent` (the user's local
 //! Claude Code) and `GrokAgent` (their local Grok CLI). `Agent` picks one per turn from the
-//! thread's model. `OfflineAgent` stays as a no-op fallback.
+//! thread's model. `MeteredAgent` wraps either to count its tokens. `OfflineAgent` stays as a
+//! no-op fallback.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -10,11 +11,13 @@ use std::time::Instant;
 
 use crate::error::AppResult;
 use crate::models::{
-    Message, MessageRole, Project, Provider, StepKind, SubTask, Thread, ToolStep, TurnEvent,
+    Message, MessageRole, ModelUsage, Project, Provider, StepKind, SubTask, Thread, ToolStep,
+    TurnEvent,
 };
 use crate::services::claude::{ClaudeCli, Permission, TurnConfig, TurnEnd, TurnError};
 use crate::services::claude_models::ModelCatalog;
 use crate::services::grok::GrokCli;
+use crate::services::usage::UsageStore;
 use crate::services::workspace::{new_id, now_millis};
 
 /// Everything a provider gets for one turn. `thread` carries the resumable session;
@@ -46,6 +49,8 @@ pub struct AgentReply {
     pub session_id: Option<String>,
     /// The agent ended the turn itself: it was not stopped and did not fail.
     pub completed: bool,
+    /// The tokens it used, per model.
+    pub usage: Vec<ModelUsage>,
 }
 
 pub trait AgentProvider: Send + Sync {
@@ -175,6 +180,7 @@ impl AgentProvider for OfflineAgent {
             messages: vec![assistant_message(text)],
             session_id: None,
             completed: true,
+            usage: Vec::new(),
         })
     }
 }
@@ -258,6 +264,33 @@ impl AgentProvider for GrokAgent {
     }
 }
 
+/// Adds what every turn of another provider used to the app's usage.
+pub struct MeteredAgent<P> {
+    inner: P,
+    usage: Arc<UsageStore>,
+}
+
+impl<P: AgentProvider> MeteredAgent<P> {
+    pub fn new(inner: P, usage: Arc<UsageStore>) -> Self {
+        Self { inner, usage }
+    }
+}
+
+impl<P: AgentProvider> AgentProvider for MeteredAgent<P> {
+    fn respond(
+        &self,
+        request: AgentRequest<'_>,
+        on_event: &mut dyn FnMut(TurnEvent),
+    ) -> AppResult<AgentReply> {
+        let reply = self.inner.respond(request, on_event)?;
+        // Failing to save the count must not cost the user the reply.
+        if let Err(e) = self.usage.record(&reply.usage, now_millis()) {
+            log::warn!("could not save the usage of a turn: {e}");
+        }
+        Ok(reply)
+    }
+}
+
 /// Turns what a CLI turn returned into the messages to save: the steps and text blocks it
 /// went through, then its answer. `name` is the agent's name, for the reply when it wrote
 /// nothing. The last message carries how long the turn ran.
@@ -321,6 +354,7 @@ fn reply_from(
         messages,
         session_id: end.session_id,
         completed,
+        usage: end.usage,
     }
 }
 
@@ -419,6 +453,7 @@ mod tests {
         let end = TurnEnd {
             answer,
             session_id: Some("s1".into()),
+            usage: Vec::new(),
         };
         reply_from(end, log, Instant::now(), "Claude Code", describe_error)
     }

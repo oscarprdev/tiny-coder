@@ -7,8 +7,9 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use crate::models::{StepKind, StepProgress, ToolStep, TurnEvent};
+use crate::models::{ModelUsage, StepKind, StepProgress, ToolStep, TurnEvent};
 use crate::services::claude_tasks::{is_task_tool, TaskList};
+use crate::services::claude_usage::UsageCounter;
 
 /// Longest tool output or edited text kept; the chat only needs a preview.
 const CLIP: usize = 4000;
@@ -72,6 +73,7 @@ pub struct StreamParser {
     tasks: TaskList,
     session_id: Option<String>,
     result: Option<RunResult>,
+    usage: UsageCounter,
 }
 
 impl StreamParser {
@@ -82,6 +84,7 @@ impl StreamParser {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             return Vec::new();
         };
+        self.usage.feed(&v);
         let parent = v["parent_tool_use_id"].as_str();
         match v["type"].as_str() {
             Some("stream_event") if parent.is_none() => {
@@ -108,6 +111,11 @@ impl StreamParser {
     /// one is the answer.
     pub fn result(&self) -> Option<&RunResult> {
         self.result.as_ref()
+    }
+
+    /// The tokens this run used so far, per model.
+    pub fn usage(&self) -> Vec<ModelUsage> {
+        self.usage.totals()
     }
 
     fn end(&mut self, v: &Value) {

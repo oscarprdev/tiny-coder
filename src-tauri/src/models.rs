@@ -387,7 +387,7 @@ pub struct PullRequest {
 }
 
 /// Which agent CLI runs a model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Provider {
     Claude,
@@ -403,6 +403,25 @@ impl Provider {
             Self::Claude
         }
     }
+}
+
+/// The tokens a model used: read, cached and written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsage {
+    /// The full model id the agent reports, not the alias a thread is set to.
+    pub model: String,
+    pub provider: Provider,
+    pub tokens: u64,
+}
+
+/// What every turn of the app used, and when the first and the last of them ended (ms).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageStats {
+    pub since: i64,
+    pub until: i64,
+    pub models: Vec<ModelUsage>,
 }
 
 /// Where a skill was found.

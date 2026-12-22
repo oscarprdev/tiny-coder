@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ClaudeStatus, ProviderState, TurnEvent};
+use crate::models::{ClaudeStatus, ModelUsage, ProviderState, TurnEvent};
 use crate::services::claude_models::{parse_models, ClaudeModel};
 use crate::services::claude_stream::StreamParser;
 
@@ -115,6 +115,8 @@ pub struct TurnEnd {
     pub answer: Result<String, TurnError>,
     /// The conversation to resume next turn, when the agent got as far as opening one.
     pub session_id: Option<String>,
+    /// The tokens it used, per model. A stopped or failed turn used some too.
+    pub usage: Vec<ModelUsage>,
 }
 
 impl TurnEnd {
@@ -122,6 +124,7 @@ impl TurnEnd {
         TurnEnd {
             answer: Err(error),
             session_id: None,
+            usage: Vec::new(),
         }
     }
 }
@@ -280,6 +283,7 @@ impl ClaudeCli {
         TurnEnd {
             answer,
             session_id: parser.session_id(),
+            usage: parser.usage(),
         }
     }
 }

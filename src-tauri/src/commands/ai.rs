@@ -6,11 +6,12 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{ClaudeStatus, GrokStatus, LinkInfo, ModelInfo};
+use crate::models::{ClaudeStatus, GrokStatus, LinkInfo, ModelInfo, UsageStats};
 use crate::services::claude::ClaudeCli;
 use crate::services::claude_models::ModelCatalog;
 use crate::services::grok::{self, GrokAuth, GrokCli, LoginOutcome};
 use crate::services::link_info::{is_openable_url, Links};
+use crate::services::usage::UsageStore;
 
 /// The models known now: the synced or cached Claude list (a static one before that) and Grok's.
 #[tauri::command]
@@ -38,6 +39,12 @@ fn all_models(catalog: &ModelCatalog) -> Vec<ModelInfo> {
     let mut models = catalog.list();
     models.extend(grok::models());
     models
+}
+
+/// The tokens every turn of the app used, per model.
+#[tauri::command]
+pub async fn get_usage(usage: State<'_, Arc<UsageStore>>) -> AppResult<UsageStats> {
+    Ok(usage.get())
 }
 
 /// Checks the local Claude Code install and its sign-in. Spawns the CLI, so it runs off the runtime.
