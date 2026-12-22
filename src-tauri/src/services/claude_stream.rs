@@ -649,13 +649,14 @@ mod tests {
     /// A parser that already saw the agent launch the sub-agent `toolu_a` as task `task_1`.
     fn with_sub_agent() -> StreamParser {
         let mut p = StreamParser::default();
-        let call = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"Map the store","subagent_type":"Explore"}}]}}"#;
+        let call = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"Map the store","subagent_type":"Explore","prompt":"List its slices"}}]}}"#;
         let events = feed(&mut p, call);
         let [TurnEvent::Step { step }] = events.as_slice() else {
             panic!("one step, got {events:?}");
         };
         assert_eq!(step.kind, StepKind::Agent);
         assert_eq!(step.detail.as_deref(), Some("Explore"));
+        assert_eq!(step.prompt.as_deref(), Some("List its slices"));
         let launched = r#"{"type":"user","message":{"content":[{"tool_use_id":"toolu_a","type":"tool_result","content":"Launched"}]},"tool_use_result":{"status":"async_launched","agentId":"task_1"}}"#;
         // Launching it is not finishing it.
         assert!(feed(&mut p, launched).is_empty());
@@ -705,7 +706,7 @@ mod tests {
         let handback = r#"{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"content":[{"type":"tool_use","id":"toolu_h","name":"SubagentHandback","input":{"message":"Full report"}}]}}"#;
         assert!(feed(&mut p, handback).is_empty());
         let remark = r#"{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"content":[{"type":"text","text":"Done."}]}}"#;
-        feed(&mut p, remark);
+        assert!(feed(&mut p, remark).is_empty());
         let over = r#"{"type":"system","subtype":"task_notification","task_id":"task_1","tool_use_id":"toolu_a","status":"completed","summary":"Agent completed"}"#;
         assert_eq!(
             results(&feed(&mut p, over)),
@@ -735,6 +736,16 @@ mod tests {
         assert_eq!(
             results(&feed(&mut p, over)),
             [("toolu_a".to_string(), "Out of tokens".to_string(), true)]
+        );
+    }
+
+    #[test]
+    fn a_stopped_sub_agent_is_not_completed() {
+        let mut p = with_sub_agent();
+        let over = r#"{"type":"system","subtype":"task_notification","task_id":"task_1","status":"stopped","summary":"Agent stopped"}"#;
+        assert_eq!(
+            results(&feed(&mut p, over)),
+            [("toolu_a".to_string(), "Agent stopped".to_string(), true)]
         );
     }
 
