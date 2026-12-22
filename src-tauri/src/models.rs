@@ -199,7 +199,7 @@ pub enum TurnEvent {
     /// text written so far starts over.
     Text { text: String },
     /// The agent started a step (a tool call, a thought).
-    Step { step: ToolStep },
+    Step { step: Box<ToolStep> },
     /// What a step returned.
     #[serde(rename_all = "camelCase")]
     StepResult {

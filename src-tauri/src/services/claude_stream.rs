@@ -255,7 +255,8 @@ impl StreamParser {
                             output: Some(String::new()),
                             duration_ms: ms,
                             ..ToolStep::new(id, StepKind::Thought, "Thinking".into(), String::new())
-                        },
+                        }
+                        .into(),
                     });
                 }
                 Some("tool_use") => events.extend(self.tool_use(block, parent)),
@@ -281,7 +282,8 @@ impl StreamParser {
                 output: Some(String::new()),
                 parent_id: Some(parent.to_string()),
                 ..ToolStep::new(id, StepKind::Other, "Text".into(), String::new())
-            },
+            }
+            .into(),
         })
     }
 
@@ -327,7 +329,7 @@ impl StreamParser {
                 handed_back: false,
             },
         );
-        Some(TurnEvent::Step { step })
+        Some(TurnEvent::Step { step: step.into() })
     }
 
     /// The results the agent got back for its tool calls, with how long each call took.

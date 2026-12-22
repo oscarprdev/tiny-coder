@@ -123,7 +123,7 @@ impl TurnLog {
                 self.draft.clear();
                 self.messages.push(assistant_message(text.clone()));
             }
-            TurnEvent::Step { step } => self.messages.push(step_message(step.clone())),
+            TurnEvent::Step { step } => self.messages.push(step_message(ToolStep::clone(step))),
             TurnEvent::StepResult {
                 id,
                 output,
@@ -461,7 +461,8 @@ mod tests {
                 tasks: vec![task(SubTaskStatus::InProgress)],
             },
             TurnEvent::Step {
-                step: ToolStep::new("a".into(), StepKind::Agent, "Agent".into(), "Look".into()),
+                step: ToolStep::new("a".into(), StepKind::Agent, "Agent".into(), "Look".into())
+                    .into(),
             },
             TurnEvent::StepProgress {
                 id: "a".into(),
@@ -492,7 +493,7 @@ mod tests {
             text: "Done.".into(),
         });
         log.record(&TurnEvent::Step {
-            step: ToolStep::new("a".into(), StepKind::Read, "Read".into(), "a.txt".into()),
+            step: ToolStep::new("a".into(), StepKind::Read, "Read".into(), "a.txt".into()).into(),
         });
         let reply = end(Ok("Done.".into()), log);
         let answers = reply
