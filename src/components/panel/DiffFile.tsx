@@ -190,7 +190,7 @@ export const DiffFile = memo(function DiffFile({ projectId, file, viewed, onView
               closeMenu();
               navigator.clipboard
                 .writeText(file.path)
-                .then(() => useToasts.getState().show("Path copied"))
+                .then(() => useToasts.getState().show("Path copied", file.path))
                 .catch(reportError);
             }}
           />

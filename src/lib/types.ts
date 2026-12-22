@@ -100,6 +100,8 @@ export interface SubTask {
   id: string;
   title: string;
   status: SubTaskStatus;
+  /** How the agent words the task while on it; missing in older saves. */
+  active?: string | null;
 }
 
 /** Code sent with a message: a file and a span of lines. */
@@ -231,6 +233,48 @@ export interface ModelInfo {
   efforts: string[] | null;
   /** An older model: off until switched on in Settings. */
   overflow: boolean;
+}
+
+/** The tokens a model used: read, cached and written. */
+export interface ModelUsage {
+  /** The full model id the agent reports (`claude-opus-5-6`), not the alias a thread is set to. */
+  model: string;
+  provider: Provider;
+  tokens: number;
+}
+
+/** What every turn of the app used, and when the first and the last of them ended (ms). */
+export interface UsageStats {
+  since: number;
+  until: number;
+  models: ModelUsage[];
+}
+
+/** The current five hour session, the week, or the week for one model. */
+export type PlanLimitKind = "session" | "weekly" | "weeklyModel";
+
+export interface PlanLimit {
+  kind: PlanLimitKind;
+  /** The model's name, for `weeklyModel` only. */
+  model: string | null;
+  /** Used, 0 to 100. */
+  percent: number;
+  /** When it starts over, as the CLI wrote it. */
+  resetsAt: string | null;
+}
+
+/** A model's part of this week's Claude Code use on this machine, 0 to 100. */
+export interface ModelShare {
+  model: string;
+  share: number;
+}
+
+/** What Claude Code says about the subscription's limits. */
+export interface PlanUsage {
+  plan: string | null;
+  /** Empty for an account without plan limits, such as an API key. */
+  limits: PlanLimit[];
+  models: ModelShare[];
 }
 
 export type ProviderState = "connected" | "loggedOut" | "notInstalled";

@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ClaudeStatus, ProviderState, TurnEvent};
+use crate::models::{ClaudeStatus, ModelUsage, PlanUsage, ProviderState, TurnEvent};
 use crate::services::claude_models::{parse_models, ClaudeModel};
+use crate::services::claude_plan::parse_plan_usage;
 use crate::services::claude_stream::StreamParser;
 
 /// Effort levels `claude --effort` accepts, lowest first.
@@ -20,7 +21,8 @@ pub(crate) const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 
-const MODELS_TIMEOUT: Duration = Duration::from_secs(20);
+/// For a control request: a question to the CLI that sends no prompt.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How long a turn may stay silent. Not a limit on the turn: a long one keeps writing lines.
 /// Above the 10 minutes Claude Code itself waits for background work before it gives up.
@@ -36,25 +38,42 @@ const TICK: Duration = Duration::from_millis(100);
 const INITIALIZE: &str =
     "{\"type\":\"control_request\",\"request_id\":\"1\",\"request\":{\"subtype\":\"initialize\"}}\n";
 
-/// Runs `cmd`, sends it `initialize` and returns the models it answers with, ending the
-/// process as soon as they are read.
-fn read_models(cmd: Command, timeout: Duration) -> Option<Vec<ClaudeModel>> {
+/// Asks for the subscription's limits, without sending a prompt.
+const GET_USAGE: &str =
+    "{\"type\":\"control_request\",\"request_id\":\"1\",\"request\":{\"subtype\":\"get_usage\"}}\n";
+
+/// Runs `cmd`, sends it `request` and returns the first answer `parse` reads in its lines,
+/// ending the process as soon as it is read.
+fn control_request<T>(
+    cmd: Command,
+    request: &str,
+    timeout: Duration,
+    parse: impl Fn(&str) -> Option<T>,
+) -> Option<T> {
     let read = AtomicBool::new(false);
-    let mut models = None;
+    let mut answer = None;
     // Stopping a run is how it is ended early, so its result is not an error here.
     let _ = run_streaming(
         cmd,
-        Some(INITIALIZE),
+        Some(request),
         Deadline::Total(timeout),
         &read,
         |line| {
-            if let Some(list) = parse_models(line) {
-                models = Some(list);
-                read.store(true, Ordering::SeqCst);
+            if answer.is_none() {
+                answer = parse(line);
+                read.store(answer.is_some(), Ordering::SeqCst);
             }
         },
     );
-    models
+    answer
+}
+
+fn read_models(cmd: Command, timeout: Duration) -> Option<Vec<ClaudeModel>> {
+    control_request(cmd, INITIALIZE, timeout, parse_models)
+}
+
+fn read_plan(cmd: Command, timeout: Duration) -> Option<PlanUsage> {
+    control_request(cmd, GET_USAGE, timeout, parse_plan_usage).flatten()
 }
 
 /// What the agent may do on a turn. Only Claude takes one; Grok has its own flags.
@@ -115,6 +134,8 @@ pub struct TurnEnd {
     pub answer: Result<String, TurnError>,
     /// The conversation to resume next turn, when the agent got as far as opening one.
     pub session_id: Option<String>,
+    /// The tokens it used, per model. A stopped or failed turn used some too.
+    pub usage: Vec<ModelUsage>,
 }
 
 impl TurnEnd {
@@ -122,6 +143,7 @@ impl TurnEnd {
         TurnEnd {
             answer: Err(error),
             session_id: None,
+            usage: Vec::new(),
         }
     }
 }
@@ -187,9 +209,19 @@ impl ClaudeCli {
         }
     }
 
-    /// The models this account can use, or `None` when the CLI can't say. Safe mode keeps
-    /// the user's hooks, plugins and MCP servers out of a run that only reads a list.
+    /// The models this account can use, or `None` when the CLI can't say.
     pub fn models(&self, cwd: &Path) -> Option<Vec<ClaudeModel>> {
+        read_models(self.control_command(cwd)?, CONTROL_TIMEOUT)
+    }
+
+    /// The subscription's limits, or `None` when the CLI can't say.
+    pub fn plan_usage(&self, cwd: &Path) -> Option<PlanUsage> {
+        read_plan(self.control_command(cwd)?, CONTROL_TIMEOUT)
+    }
+
+    /// `claude` set up to answer a control request. Safe mode keeps the user's hooks,
+    /// plugins and MCP servers out of a run that only asks a question.
+    fn control_command(&self, cwd: &Path) -> Option<Command> {
         let mut cmd = command(&self.locate()?);
         cmd.current_dir(cwd).args([
             "-p",
@@ -201,7 +233,7 @@ impl ClaudeCli {
             "--no-session-persistence",
             "--safe-mode",
         ]);
-        read_models(cmd, MODELS_TIMEOUT)
+        Some(cmd)
     }
 
     /// Runs one prompt in `cwd` and returns the final answer, reporting the reply
@@ -280,6 +312,7 @@ impl ClaudeCli {
         TurnEnd {
             answer,
             session_id: parser.session_id(),
+            usage: parser.usage(),
         }
     }
 }
@@ -575,6 +608,37 @@ mod tests {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "exec sleep 30"]);
         assert_eq!(read_models(cmd, Duration::from_millis(300)), None);
+    }
+
+    #[test]
+    fn plan_usage_is_read_without_waiting_for_the_process_to_end() {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            r#"read request
+            case "$request" in *get_usage*) ;; *) exit 1 ;; esac
+            echo '{"type":"system","subtype":"hook_started"}'
+            echo '{"type":"control_response","response":{"subtype":"success","response":{"subscription_type":"max","rate_limits":{"five_hour":{"utilization":4}}}}}'
+            exec sleep 30"#,
+        ]);
+        let started = Instant::now();
+        let usage = read_plan(cmd, Duration::from_secs(20)).expect("an answer");
+        assert_eq!(usage.plan.as_deref(), Some("max"));
+        assert_eq!(usage.limits[0].percent, 4.0);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_refused_usage_request_does_not_wait_for_the_timeout() {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            r#"echo '{"type":"control_response","response":{"subtype":"error","error":"no"}}'
+            exec sleep 30"#,
+        ]);
+        let started = Instant::now();
+        assert_eq!(read_plan(cmd, Duration::from_secs(20)), None);
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

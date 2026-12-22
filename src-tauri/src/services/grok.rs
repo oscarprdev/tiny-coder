@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{GrokStatus, ModelInfo, Provider, ProviderState, TurnEvent};
+use crate::models::{GrokStatus, ModelInfo, ModelUsage, Provider, ProviderState, TurnEvent};
 use crate::services::claude::{
     command, first_line, locate_with_login_shell, run_streaming, run_with_timeout, Deadline,
     RunError, TurnConfig, TurnEnd, TurnError,
@@ -166,6 +166,7 @@ fn run_once(
     let mut text = String::new();
     let mut session_id = None;
     let mut error = None;
+    let mut usage = Vec::new();
     let limit = Deadline::Silence(TURN_SILENCE);
     let run = run_streaming(cmd, None, limit, config.cancel, |line| {
         let parsed = parse_line(line);
@@ -175,6 +176,8 @@ fn run_once(
         }
         session_id = parsed.session_id.or(session_id.take());
         error = parsed.error.or(error.take());
+        // Only the run's last line carries it, for the whole prompt.
+        usage.extend(parsed.usage);
     });
     let answer = match run {
         Ok(end) if end.success => Ok(text.trim().to_string()),
@@ -183,7 +186,11 @@ fn run_once(
         )),
         Err(e) => Err(e.into()),
     };
-    TurnEnd { answer, session_id }
+    TurnEnd {
+        answer,
+        session_id,
+        usage,
+    }
 }
 
 /// What one `streaming-json` line says. Unknown lines and fields are ignored.
@@ -192,6 +199,7 @@ struct LineEvent {
     text: Option<String>,
     session_id: Option<String>,
     error: Option<String>,
+    usage: Vec<ModelUsage>,
 }
 
 fn parse_line(line: &str) -> LineEvent {
@@ -216,7 +224,31 @@ fn parse_line(line: &str) -> LineEvent {
         } else {
             None
         },
+        usage: parse_usage(&v["modelUsage"]),
     }
+}
+
+/// The tokens per model a run ends with. Empty for the lines that carry none.
+fn parse_usage(models: &serde_json::Value) -> Vec<ModelUsage> {
+    let Some(models) = models.as_object() else {
+        return Vec::new();
+    };
+    models
+        .iter()
+        .map(|(model, counts)| ModelUsage {
+            model: model.clone(),
+            provider: Provider::Grok,
+            tokens: [
+                "inputTokens",
+                "cacheReadInputTokens",
+                "cacheCreationInputTokens",
+                "outputTokens",
+            ]
+            .iter()
+            .filter_map(|key| counts[*key].as_u64())
+            .sum(),
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,6 +338,16 @@ mod tests {
         let err = parse_line(r#"{"type":"error","message":"not signed in"}"#);
         assert_eq!(err.error.as_deref(), Some("not signed in"));
         assert_eq!(parse_line("garbage"), LineEvent::default());
+    }
+
+    #[test]
+    fn the_last_line_carries_the_tokens_per_model() {
+        let end = parse_line(
+            r#"{"type":"end","sessionId":"abc","modelUsage":{"grok-4.6":{"inputTokens":7210,"outputTokens":1893,"cacheReadInputTokens":41000,"modelCalls":7,"costUSD":0.01}}}"#,
+        );
+        assert_eq!(end.usage.len(), 1);
+        assert_eq!(end.usage[0].model, "grok-4.6");
+        assert_eq!(end.usage[0].tokens, 50_103);
     }
 
     #[test]

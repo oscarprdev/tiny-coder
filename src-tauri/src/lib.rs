@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tauri::{Manager, RunEvent};
 
-use services::agent::{Agent, ClaudeCodeAgent, GrokAgent};
+use services::agent::{Agent, ClaudeCodeAgent, GrokAgent, MeteredAgent};
 use services::attachments::AttachmentStore;
 use services::claude::ClaudeCli;
 use services::claude_models::ModelCatalog;
@@ -21,6 +21,7 @@ use services::profile::ProfileStore;
 use services::pulls::{GithubPullRequests, Pulls};
 use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
+use services::usage::UsageStore;
 use services::workspace::WorkspaceStore;
 use state::{ProfileState, WorkspaceState, WorktreesDir};
 
@@ -61,9 +62,13 @@ pub fn run() {
             let grok = Arc::new(GrokCli);
             app.manage(grok.clone());
             app.manage(Arc::new(GrokAuth::default()));
+            let usage = Arc::new(UsageStore::load(data_dir.join("usage.json"))?);
+            app.manage(usage.clone());
+            let claude = ClaudeCodeAgent::new(claude, catalog);
+            let grok = GrokAgent::new(grok);
             app.manage(Agent::new(
-                Arc::new(ClaudeCodeAgent::new(claude, catalog)),
-                Arc::new(GrokAgent::new(grok)),
+                Arc::new(MeteredAgent::new(claude, usage.clone())),
+                Arc::new(MeteredAgent::new(grok, usage)),
             ));
             Ok(())
         })
@@ -91,6 +96,8 @@ pub fn run() {
             commands::workspace::send_message,
             commands::ai::list_models,
             commands::ai::refresh_models,
+            commands::ai::get_usage,
+            commands::ai::get_plan_usage,
             commands::ai::get_claude_status,
             commands::ai::get_grok_status,
             commands::ai::grok_login,

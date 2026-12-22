@@ -1,5 +1,5 @@
 import { Fragment, useEffect, type ReactNode } from "react";
-import { GitBranch, Keyboard, Palette, UserRound, X } from "lucide-react";
+import { ChartPie, GitBranch, Keyboard, Palette, UserRound, X } from "lucide-react";
 import { type SettingsSection, useUi } from "../../store/ui";
 import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { GrokIcon } from "../ui/GrokIcon";
@@ -11,6 +11,7 @@ import { ClaudeSection } from "./ClaudeSection";
 import { GithubSection } from "./GithubSection";
 import { GrokSection } from "./GrokSection";
 import { ShortcutsSection } from "./ShortcutsSection";
+import { UsageSection } from "./UsageSection";
 
 interface NavItem {
   id: SettingsSection;
@@ -40,6 +41,7 @@ const NAV: NavGroup[] = [
   {
     heading: { label: "AI providers", level: 2 },
     items: [
+      { id: "usage", label: "Usage", icon: <ChartPie size={15} /> },
       { id: "claude", label: "Claude Code", icon: <ClaudeIcon size={15} /> },
       { id: "grok", label: "Grok", icon: <GrokIcon size={15} /> },
     ],
@@ -104,6 +106,7 @@ function Dialog({ section }: { section: SettingsSection }) {
             {section === "appearance" && <AppearanceSection />}
             {section === "shortcuts" && <ShortcutsSection />}
             {section === "github" && <GithubSection />}
+            {section === "usage" && <UsageSection />}
             {section === "claude" && <ClaudeSection />}
             {section === "grok" && <GrokSection />}
           </div>

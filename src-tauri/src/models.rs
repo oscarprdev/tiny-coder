@@ -150,6 +150,9 @@ pub struct SubTask {
     pub id: String,
     pub title: String,
     pub status: SubTaskStatus,
+    /// How the agent words the task while on it ("Checking the current codebase").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<String>,
 }
 
 /// Code the user selected and sent with a message: a file and a span of lines.
@@ -387,7 +390,7 @@ pub struct PullRequest {
 }
 
 /// Which agent CLI runs a model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Provider {
     Claude,
@@ -403,6 +406,68 @@ impl Provider {
             Self::Claude
         }
     }
+}
+
+/// The tokens a model used: read, cached and written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsage {
+    /// The full model id the agent reports, not the alias a thread is set to.
+    pub model: String,
+    pub provider: Provider,
+    pub tokens: u64,
+}
+
+/// What every turn of the app used, and when the first and the last of them ended (ms).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageStats {
+    pub since: i64,
+    pub until: i64,
+    pub models: Vec<ModelUsage>,
+}
+
+/// Which of the subscription's limits a `PlanLimit` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlanLimitKind {
+    /// The current five hour session.
+    Session,
+    /// The week, all models.
+    Weekly,
+    /// The week for one model, named by `PlanLimit.model`.
+    WeeklyModel,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanLimit {
+    pub kind: PlanLimitKind,
+    /// The model's name, for `weeklyModel` only.
+    pub model: Option<String>,
+    /// Used, 0 to 100.
+    pub percent: f64,
+    /// When it starts over, as the CLI wrote it.
+    pub resets_at: Option<String>,
+}
+
+/// A model's part of this week's Claude Code use on this machine.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelShare {
+    pub model: String,
+    /// 0 to 100.
+    pub share: f64,
+}
+
+/// What Claude Code says about the subscription's limits.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanUsage {
+    pub plan: Option<String>,
+    /// Empty for an account without plan limits, such as an API key.
+    pub limits: Vec<PlanLimit>,
+    pub models: Vec<ModelShare>,
 }
 
 /// Where a skill was found.

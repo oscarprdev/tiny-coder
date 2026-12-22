@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState } from "react";
 import {
   Bot,
   Check,
@@ -15,76 +15,34 @@ import {
 import { splitPath } from "../../lib/path";
 import {
   agentBlocks,
-  formatClock,
   formatCount,
   formatDuration,
+  saidLine,
   sameNode,
   summarizeSteps,
   type StepNode,
-  type TurnItem,
   type WorkBlock,
 } from "../../lib/turns";
 import type { StepKind, ToolStep } from "../../lib/types";
 import { Collapse } from "../ui/Collapse";
 import { Spinner } from "../ui/Spinner";
-import { CopyButton } from "./CopyButton";
 import { Elapsed } from "./Elapsed";
 import { Markdown } from "./Markdown";
-import { TaskList } from "./TaskList";
 
 /** Shorter steps show no time: it would only be noise. */
 const SLOW_MS = 2000;
-
-/**
- * One finished turn of the agent: its work folded under "Worked for 57s", its answer and when it
- * finished. The turn that is still running is `LiveTurn`.
- */
-export const Turn = memo(function Turn({ item, after }: { item: TurnItem; after?: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const { blocks, tasks } = item.work;
-  return (
-    <div className="turn">
-      {(blocks.length > 0 || tasks.length > 0) && (
-        <div className="work-log">
-          <button type="button" className="fold-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            <span>{item.durationMs != null ? `Worked for ${formatDuration(item.durationMs)}` : "Worked"}</span>
-            <ChevronRight size={14} className="fold-chevron" />
-          </button>
-          <Collapse open={open}>
-            <div className="work-blocks">
-              {blocks.length > 0 && <WorkBlocks blocks={blocks} live={false} />}
-              {tasks.length > 0 && <TaskList tasks={tasks} live={false} />}
-            </div>
-          </Collapse>
-        </div>
-      )}
-      {item.final && (
-        <div className="message message-assistant">
-          <Markdown text={item.final.text} />
-        </div>
-      )}
-      {item.notes.map((note) => (
-        <div key={note.id} className="message message-activity">
-          {note.text}
-        </div>
-      ))}
-      {after}
-      {item.final && <TurnFooter text={item.final.text} time={item.endedAt} />}
-    </div>
-  );
-});
 
 /** The steps and texts of a turn, in order. `live`: the turn is running, so its steps may be too. */
 export const WorkBlocks = memo(function WorkBlocks({ blocks, live }: { blocks: WorkBlock[]; live: boolean }) {
   return (
     <div className="work-blocks">
-      {blocks.map((block, i) =>
+      {blocks.map((block) =>
         block.kind === "text" ? (
           <div key={block.id} className="message message-assistant">
             <Markdown text={block.text} />
           </div>
         ) : (
-          <StepGroup key={block.id} steps={block.steps} live={live} last={i === blocks.length - 1} />
+          <StepGroup key={block.id} steps={block.steps} live={live} />
         ),
       )}
     </div>
@@ -92,15 +50,14 @@ export const WorkBlocks = memo(function WorkBlocks({ blocks, live }: { blocks: W
 });
 
 /**
- * A run of steps with its title ("Read 4 files and ran a command"). While the turn runs, a group
- * folds once the agent has moved on and nothing in it is running; the user's own click wins.
+ * A run of steps with its title ("Read 4 files and ran a command"). Closed until the user opens
+ * it, also while the turn runs: the status line already says what is going on.
  */
-function StepGroup({ steps, live, last }: { steps: StepNode[]; live: boolean; last: boolean }) {
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? (!live || last || steps.some((n) => n.step.output == null));
+function StepGroup({ steps, live }: { steps: StepNode[]; live: boolean }) {
+  const [open, setOpen] = useState(false);
   return (
     <div className="step-group">
-      <button type="button" className="fold-head" aria-expanded={open} onClick={() => setChosen(!open)}>
+      <button type="button" className="fold-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span>{summarizeSteps(steps)}</span>
         <ChevronRight size={14} className="fold-chevron" />
       </button>
@@ -167,7 +124,9 @@ function rowText(step: ToolStep): { verb: string; target: string } {
 /** What a running sub-agent is on. */
 export function agentNow({ children }: StepNode): string {
   const last = children[children.length - 1]?.step;
-  if (!last || last.text) return "Thinking";
+  if (!last) return "Thinking";
+  if (last.text) return saidLine(last.text) ?? "Thinking";
+  if (last.kind === "run" && last.detail) return last.detail;
   const { verb, target } = rowText(last);
   return `${verb} ${target}`;
 }
@@ -351,16 +310,6 @@ function StepDiff({ oldText, newText }: { oldText: string; newText: string }) {
           <span className="step-diff-text">{line || " "}</span>
         </div>
       ))}
-    </div>
-  );
-}
-
-/** Under a finished answer: copy it, and when the turn ended. */
-function TurnFooter({ text, time }: { text: string; time: number }) {
-  return (
-    <div className="turn-footer">
-      <CopyButton text={text} label="Copy reply" />
-      <span>{formatClock(time)}</span>
     </div>
   );
 }

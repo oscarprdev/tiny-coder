@@ -4,6 +4,7 @@ import { sameJson } from "../lib/equal";
 import { toAppError, type AppError } from "../lib/ipc";
 import type { FileDiff, GitOverview } from "../lib/types";
 import { reportError, useToasts } from "./toasts";
+import { placeLabel } from "./workspace";
 
 export interface GitProjectState {
   overview: GitOverview | null;
@@ -71,13 +72,14 @@ export const useGit = create<GitState>((set, get) => {
   };
 
   /** Runs a git action, toasts the outcome and re-reads the checkout, which may have changed even on failure. */
-  const act = async (rootId: string, work: () => Promise<void>, done: string) => {
+  const act = async (rootId: string, branch: string, work: () => Promise<void>, done: string, failed: string) => {
+    const where = placeLabel(rootId, branch);
     try {
       await work();
-      useToasts.getState().show(done);
+      useToasts.getState().show(done, where);
       return true;
     } catch (e) {
-      reportError(e);
+      reportError(e, `${failed} · ${where}`);
       return false;
     } finally {
       await reread(rootId);
@@ -134,10 +136,11 @@ export const useGit = create<GitState>((set, get) => {
     switchBranch: async (projectId, branch) => {
       try {
         await api.gitSwitchBranch(projectId, branch);
+        useToasts.getState().show("Switched branch", placeLabel(projectId, branch));
         await reread(projectId);
         return true;
       } catch (e) {
-        reportError(e);
+        reportError(e, `Switch failed · ${placeLabel(projectId, branch)}`);
         return false;
       }
     },
@@ -145,10 +148,11 @@ export const useGit = create<GitState>((set, get) => {
     createBranch: async (projectId, name) => {
       try {
         await api.gitCreateBranch(projectId, name);
+        useToasts.getState().show("Created branch", placeLabel(projectId, name));
         await reread(projectId);
         return true;
       } catch (e) {
-        reportError(e);
+        reportError(e, `Create failed · ${placeLabel(projectId, name)}`);
         return false;
       }
     },
@@ -156,26 +160,29 @@ export const useGit = create<GitState>((set, get) => {
     deleteBranch: async (projectId, branch, force) => {
       try {
         await api.deleteBranch(projectId, branch, force);
-        useToasts.getState().show(`Deleted ${branch}`);
+        useToasts.getState().show("Deleted branch", placeLabel(projectId, branch));
         await reread(projectId);
         return "deleted";
       } catch (e) {
         if (toAppError(e).kind === "needsForce") return "needsForce";
-        reportError(e);
+        reportError(e, `Delete failed · ${placeLabel(projectId, branch)}`);
         return "failed";
       }
     },
 
-    commit: (rootId, branch, message) => act(rootId, () => api.gitCommit(rootId, branch, message), "Committed"),
-    pull: (rootId, branch) => act(rootId, () => api.gitPull(rootId, branch), "Pulled"),
-    push: (rootId, branch) => act(rootId, () => api.gitPush(rootId, branch), "Pushed"),
-    rebase: (rootId, branch, onto) => act(rootId, () => api.gitRebase(rootId, branch, onto), `Rebased onto ${onto}`),
+    commit: (rootId, branch, message) =>
+      act(rootId, branch, () => api.gitCommit(rootId, branch, message), "Committed", "Commit failed"),
+    pull: (rootId, branch) => act(rootId, branch, () => api.gitPull(rootId, branch), "Pulled", "Pull failed"),
+    push: (rootId, branch) => act(rootId, branch, () => api.gitPush(rootId, branch), "Pushed", "Push failed"),
+    rebase: (rootId, branch, onto) =>
+      act(rootId, branch, () => api.gitRebase(rootId, branch, onto), `Rebased onto ${onto}`, "Rebase failed"),
 
     discardFile: async (projectId, path) => {
       try {
         await api.gitDiscardFile(projectId, path);
+        useToasts.getState().show("Discarded changes", placeLabel(projectId, path));
       } catch (e) {
-        reportError(e);
+        reportError(e, `Discard failed · ${placeLabel(projectId, path)}`);
       }
       await reread(projectId);
     },

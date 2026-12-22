@@ -6,7 +6,10 @@ export type PanelTab = "changes" | "files" | "terminal";
 /** What the Changes tab lists: the whole branch against its base, or only what no commit holds yet. */
 export type ChangesScope = "branch" | "uncommitted";
 
-export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "claude" | "grok";
+export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "usage" | "claude" | "grok";
+
+/** Settings > Usage: every token the app counted, or the subscription's limits now. */
+export type UsageTab = "all" | "current";
 
 import { DEFAULT_EFFORT } from "../lib/effort";
 import { DEFAULT_MODEL } from "../lib/models";
@@ -49,6 +52,7 @@ interface UiState {
   searchOpen: boolean;
   /** The ⌘, settings dialog; `null` when closed. */
   settings: SettingsSection | null;
+  usageTab: UsageTab;
   /** Model aliases, most recently used first. */
   recentModels: string[];
   /** The last model picked or used; new threads start with it. */
@@ -84,6 +88,9 @@ interface UiState {
   openSettings: (section?: SettingsSection) => void;
   closeSettings: () => void;
   setSettingsSection: (section: SettingsSection) => void;
+  setUsageTab: (tab: UsageTab) => void;
+  /** Opens Settings > Usage on Current. */
+  openCurrentUsage: () => void;
   touchModel: (model: string) => void;
   touchEffort: (effort: string) => void;
   touchPermission: (permission: Permission) => void;
@@ -155,6 +162,7 @@ export const useUi = create<UiState>()(
       diffFocus: null,
       searchOpen: false,
       settings: null,
+      usageTab: "all",
       recentModels: [DEFAULT_MODEL],
       lastModel: DEFAULT_MODEL,
       lastEffort: DEFAULT_EFFORT,
@@ -230,9 +238,12 @@ export const useUi = create<UiState>()(
         }),
       clearFileLine: (projectId) => set((s) => ({ fileLine: { ...s.fileLine, [projectId]: null } })),
       setSearchOpen: (open) => set({ searchOpen: open }),
-      openSettings: (section = "account") => set({ settings: section }),
+      // Arriving on the Usage page starts on All.
+      openSettings: (section = "account") => set({ settings: section, usageTab: "all" }),
       closeSettings: () => set({ settings: null }),
-      setSettingsSection: (section) => set({ settings: section }),
+      setSettingsSection: (section) => set((s) => (s.settings === section ? {} : { settings: section, usageTab: "all" })),
+      setUsageTab: (usageTab) => set({ usageTab }),
+      openCurrentUsage: () => set({ settings: "usage", usageTab: "current" }),
       touchModel: (model) =>
         set((s) => ({
           lastModel: model,

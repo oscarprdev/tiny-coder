@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import "./styles/app.css";
+import "./styles/themes.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root is missing from index.html");

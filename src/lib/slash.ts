@@ -1,11 +1,12 @@
 import type { Skill } from "./types";
 
 /** Built-in commands: run at once when picked, never sent as prompt text. */
-export type CommandId = "clean" | "summarize";
+export type CommandId = "clean" | "summarize" | "usage";
 
 export const COMMANDS: { id: CommandId; description: string }[] = [
   { id: "clean", description: "Clear this thread and start over" },
   { id: "summarize", description: "Compact the thread's context" },
+  { id: "usage", description: "Show your plan's usage" },
 ];
 
 export type SlashItem =

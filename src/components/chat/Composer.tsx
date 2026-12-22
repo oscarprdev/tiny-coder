@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
 import type { AttachmentInfo } from "../../lib/types";
@@ -17,6 +17,7 @@ import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
 import { ReferenceChip } from "./ReferenceChip";
 import { SkillPopover } from "./SkillPopover";
+import { UsagePopover } from "./UsagePopover";
 import { useTooltip } from "../ui/Tooltip";
 
 const MAX_HEIGHT = 240;
@@ -95,11 +96,18 @@ export function Composer() {
   const [active, setActive] = useState(0);
   /** Where the caret goes once the text a skill was inserted into is rendered. */
   const pendingCaret = useRef<number | null>(null);
+  /** The `/usage` popover. */
+  const [usageOpen, setUsageOpen] = useState(false);
+  const closeUsage = useCallback(() => setUsageOpen(false), []);
   const token = focused ? slashToken(text, Math.min(caret ?? text.length, text.length)) : null;
   const wantsList = token !== null && token.start !== dismissed;
   const listOpen = wantsList && skills !== undefined;
-  // Commands run on a thread with Claude Code; the list says why when they cannot.
-  const commandsOff = !thread ? "Open a thread first" : providerOf(model) === "grok" ? "Commands need Claude Code" : null;
+  // All but `usage` run on a thread with Claude Code; the list says why when they cannot.
+  const commandOff = (id: CommandId) => {
+    if (id === "usage") return null;
+    if (!thread) return "Open a thread first";
+    return providerOf(model) === "grok" ? "Commands need Claude Code" : null;
+  };
   const sections = listOpen && token ? slashSections(skills ?? [], token.query, true) : [];
   const matches = flattenSections(sections);
   const activeIndex = Math.min(active, Math.max(matches.length - 1, 0));
@@ -119,25 +127,32 @@ export function Composer() {
   // Another thread has another text: its caret is not known yet.
   useEffect(() => {
     setCaret(null);
-  }, [draftKey]);
+    closeUsage();
+  }, [draftKey, closeUsage]);
+
+  // The list and the usage popover share the place above the composer.
+  useEffect(() => {
+    if (wantsList) closeUsage();
+  }, [wantsList, closeUsage]);
 
   const syncCaret = (el: HTMLTextAreaElement) => setCaret(el.selectionStart);
 
   /** A command runs at once and leaves no text behind: only its `/token` is removed. */
   const runCommand = (id: CommandId) => {
-    if (!token || !thread) return;
+    if (!token) return;
     const pos = Math.min(caret ?? text.length, text.length);
     pendingCaret.current = token.start;
     setText(text.slice(0, token.start) + text.slice(pos));
     setCaret(token.start);
     setActive(0);
     ref.current?.focus();
-    void (id === "clean" ? cleanThread(thread.id) : summarizeThread(thread.id));
+    if (id === "usage") setUsageOpen(true);
+    else if (thread) void (id === "clean" ? cleanThread(thread.id) : summarizeThread(thread.id));
   };
 
   const selectItem = (item: SlashItem) => {
     if (item.kind === "command") {
-      if (!commandsOff) runCommand(item.id);
+      if (!commandOff(item.id)) runCommand(item.id);
     } else {
       insertSkill(item.name);
     }
@@ -214,6 +229,7 @@ export function Composer() {
 
   const submit = async () => {
     if (!canSend) return;
+    closeUsage();
     const value = text;
     const files = attachments;
     const refs = references;
@@ -256,9 +272,10 @@ export function Composer() {
             active={activeIndex}
             onActive={setActive}
             onSelect={selectItem}
-            commandsOff={commandsOff}
+            commandOff={commandOff}
           />
         )}
+        {usageOpen && <UsagePopover onClose={closeUsage} />}
         {(references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
             {references.map((r) => (

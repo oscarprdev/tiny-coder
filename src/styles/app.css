@@ -1,5 +1,8 @@
-/* ---------- Tokens ---------- */
-:root {
+/* ---------- Tokens ----------
+   The default theme. The others are in `themes.css`. The selectors are attributes, not only
+   `:root`, so a preview in Settings can carry a theme that is not the one applied. */
+:root,
+[data-palette="default"] {
   --bg: #161616;
   --bg-sidebar: #1c1c1c;
   --bg-panel: #181818;
@@ -20,6 +23,8 @@
   --text: #ececec;
   --text-2: #a3a3a3;
   --text-3: #6f6f6f;
+  /* The label of the selected sidebar row. */
+  --text-selected: #fff;
 
   --green: #3fb950;
   --red: #f85149;
@@ -66,6 +71,15 @@
   --hl-title: #61afef;
   --hl-builtin: #e6c07b;
 
+  /* The usage chart: each model is a shade of its provider's colour, the same in every theme.
+     Then the rest, the icons, and the edge of a colour too dark for a dark background. */
+  --provider-claude: #d97757;
+  --provider-openai: #34a4fa;
+  --provider-grok: #1e1d1d;
+  --chart-other: #6e6e6e;
+  --chart-edge: color-mix(in srgb, var(--text) 35%, transparent);
+  --chart-glyph: #ffffff;
+
   --radius-sm: 6px;
   --radius: 8px;
   --radius-lg: 12px;
@@ -84,14 +98,16 @@
 
   /* Motion: one curve and two speeds for the whole app. */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Slow at both ends: for what is watched being drawn, the usage ring and bars. */
+  --ease-draw: cubic-bezier(0.45, 0.05, 0.25, 1);
   --t-fast: 150ms;
   --t-move: 240ms;
 
   color-scheme: dark;
 }
 
-/* Light theme: the same tokens, sampled from the light mock-up. */
-:root[data-theme="light"] {
+/* Light: the same tokens, sampled from the light mock-up. */
+[data-theme="light"] {
   --bg: #ffffff;
   --bg-sidebar: #fafaf9;
   --bg-panel: #ffffff;
@@ -112,6 +128,8 @@
   --text: #222222;
   --text-2: #646464;
   --text-3: #8c8c8c;
+  /* White would vanish on a light row. */
+  --text-selected: var(--text);
 
   --green: #316951;
   --red: #9d3228;
@@ -153,6 +171,8 @@
   --hl-attr: #986801;
   --hl-title: #4078f2;
   --hl-builtin: #c18401;
+
+  --chart-other: #b4b4b4;
 
   color-scheme: light;
 }
@@ -624,6 +644,7 @@ body.is-resizing .sidebar-slot {
 }
 .sidebar-row.is-selected {
   background: var(--bg-selected);
+  color: var(--text-selected);
 }
 .sidebar-row .row-icon {
   color: var(--text-2);
@@ -947,13 +968,19 @@ body.is-reordering .hover-pill {
   align-items: flex-end;
   gap: 4px;
 }
-/* Copy shows under the bubble while the message is hovered or focused. */
-.message-user .user-copy {
+/* When it was sent and Copy show under the bubble while the message is hovered or reached by
+   keyboard. Not `:focus-within`: a click would leave them there after the pointer is gone. */
+.user-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 13px;
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.message-user:hover .user-copy,
-.message-user:focus-within .user-copy {
+.message-user:hover .user-meta,
+.message-user:has(:focus-visible) .user-meta {
   opacity: 1;
 }
 .message-user .bubble {
@@ -967,6 +994,37 @@ body.is-reordering .hover-pill {
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 8px;
+}
+/* A long message folds to 5 lines, the last one fading out. The fade is a mask, so it needs no
+   colour of its own, and `--fade` is registered so it can animate away while opening. */
+@property --fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.expandable {
+  --fade: 1.6em;
+  max-height: calc(5 * 1.6em);
+  overflow: clip;
+  transition: max-height var(--t-move) var(--ease), --fade var(--t-move) var(--ease);
+}
+.expandable.is-expandable {
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--fade)), transparent);
+}
+.expandable.is-open {
+  --fade: 0px;
+}
+.expandable-toggle {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: color var(--t-fast) var(--ease);
+}
+.expandable-toggle:hover {
+  color: var(--text);
 }
 .message-activity {
   color: var(--text-3);
@@ -1353,6 +1411,17 @@ body.is-reordering .hover-pill {
   flex: 1;
   min-width: 0;
 }
+/* Inside, so the fold's clipping does not cut the focus ring. */
+.changes-card-row:focus-visible {
+  outline-offset: -2px;
+}
+/* The folded rows: their gap is inside the fold, so a closed one adds none. */
+.changes-card-list > .collapse {
+  margin-top: calc(-1 * var(--list-gap));
+}
+.changes-card-list > .collapse .list-section {
+  padding-top: var(--list-gap);
+}
 .changes-card-more {
   width: 100%;
   height: 28px;
@@ -1513,28 +1582,37 @@ body.is-reordering .hover-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
   color: var(--text-2);
 }
+/* A long status stays on one line; the time next to it never gives way. */
+.thinking > .shimmer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .thinking .elapsed {
+  flex: none;
   color: var(--text-3);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 .shimmer {
   color: transparent;
-  background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%, var(--text-3) 100%);
+  background: linear-gradient(90deg, var(--text-3) 30%, var(--text) 50%, var(--text-3) 70%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  /* Clipped text repaints on every frame, for as long as a turn runs: 20 a second is plenty. */
-  animation: shimmer 1.8s steps(36) infinite;
+  animation: shimmer 2s linear infinite;
 }
+/* The position moves by exactly one tile of the gradient, so the loop has no jump. */
 @keyframes shimmer {
   from {
     background-position: 100% 0;
   }
   to {
-    background-position: 0% 0;
+    background-position: -100% 0;
   }
 }
 
@@ -1561,19 +1639,22 @@ body.is-reordering .hover-pill {
   text-wrap: pretty;
 }
 
-/* The sub-agents of the last turn: a card each above the composer, and the window a card opens. */
+/* Sub-agents: a card each, above the composer while their turn runs and in its message once it
+   ended, and the window a card opens. */
 .agent-dock {
   grid-row: 2;
   padding: 0 40px 8px;
 }
 .agent-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 6px;
+}
+.agent-dock .agent-cards {
   max-width: 780px;
   /* Three rows; more than that scrolls. */
   max-height: 172px;
   margin: 0 auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-  gap: 6px;
   overflow-y: auto;
 }
 .agent-card {
@@ -1590,6 +1671,9 @@ body.is-reordering .hover-pill {
   transition:
     background-color var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
+}
+/* Only in the dock: opening a thread must not animate its whole history. */
+.agent-dock .agent-card {
   animation: menu-in var(--t-move) var(--ease);
 }
 .agent-card:hover,
@@ -1628,6 +1712,20 @@ body.is-reordering .hover-pill {
 }
 .agent-icon.is-failed {
   color: var(--amber);
+}
+/* Fades the history back while a window is open. A veil of the background, so it has no visible
+   edge next to the composer. */
+.agent-backdrop {
+  grid-area: 1 / 1;
+  z-index: 9;
+  background: color-mix(in srgb, var(--bg) 50%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-move) var(--ease);
+}
+.agent-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
 }
 .agent-window {
   grid-area: 1 / 1;
@@ -3699,30 +3797,28 @@ pre code.hljs {
   padding: 0 4px 2px;
   font-weight: 500;
 }
-/* A fixed miniature of each theme, so the choice shows what it does. */
+/* The themes, four a row and smaller than the two modes above them. */
+.theme-options.is-palettes {
+  grid-template-columns: repeat(4, minmax(0, 160px));
+}
+.theme-options.is-palettes .theme-preview {
+  height: 56px;
+}
+/* A miniature drawn with the tokens of the theme it carries, so the choice shows what it does. */
 .theme-preview {
   display: flex;
   gap: 4px;
   height: 72px;
   padding: 6px;
   border-radius: var(--radius);
+  background: var(--bg);
   overflow: hidden;
-}
-.theme-preview.is-dark {
-  background: #161616;
-  --preview-side: #1c1c1c;
-  --preview-line: #2f2f2f;
-}
-.theme-preview.is-light {
-  background: #ffffff;
-  --preview-side: #f2f2f1;
-  --preview-line: #e1e1e1;
 }
 .theme-preview-sidebar {
   flex: none;
   width: 28%;
   border-radius: 4px;
-  background: var(--preview-side);
+  background: var(--bg-raised);
 }
 .theme-preview-chat {
   display: flex;
@@ -3734,52 +3830,354 @@ pre code.hljs {
 .theme-preview-line {
   height: 6px;
   border-radius: 3px;
-  background: var(--preview-line);
+  background: var(--border-strong);
 }
 .theme-preview-line.is-short {
   width: 60%;
 }
+/* Three of the colours it gives code. */
+.theme-preview-code {
+  display: flex;
+  gap: 4px;
+  margin-top: auto;
+}
+.theme-preview-code > i {
+  width: 14px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--hl-keyword);
+}
+.theme-preview-code > i:nth-child(2) {
+  background: var(--hl-title);
+}
+.theme-preview-code > i:nth-child(3) {
+  background: var(--hl-string);
+}
+
+/* Usage. A part's colour is `--part`, a shade of its provider's colour. */
+.usage {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 440px;
+  margin: 12px auto 0;
+}
+.usage-chart {
+  position: relative;
+}
+.usage-chart > svg {
+  display: block;
+  width: 100%;
+}
+.usage-arc {
+  stroke-linejoin: round;
+}
+.usage-arc-top {
+  stop-color: color-mix(in srgb, var(--part) 92%, white);
+}
+.usage-arc-bottom {
+  stop-color: color-mix(in srgb, var(--part) 74%, black);
+}
+/* Over its part, unseen: it only takes the pointer. */
+.usage-arc-hit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-linejoin: round;
+}
+/* It lies over the ends of the ring, which must still take the pointer. */
+.usage-total {
+  position: absolute;
+  pointer-events: none;
+  inset: auto 0 6%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.usage-total > strong {
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.usage-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.usage-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 14px;
+}
+.usage-text.is-end {
+  flex: none;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.usage-text > :first-child {
+  font-weight: 500;
+}
+.usage-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius);
+  background: linear-gradient(color-mix(in srgb, var(--part) 92%, white), var(--part));
+  color: var(--chart-glyph);
+}
+/* Grok's black is close to the dark backgrounds: a faint edge keeps it visible. */
+.usage-arc-edge {
+  fill: var(--chart-edge);
+  stroke: var(--chart-edge);
+  stroke-linejoin: round;
+}
+.usage [data-provider="grok"] .usage-icon,
+.usage-tip[data-provider="grok"] .usage-icon,
+.usage [data-provider="grok"] .usage-bar > i:last-child {
+  box-shadow: 0 0 0 1px var(--chart-edge);
+}
+/* The chart's tooltip: the model under the pointer. */
+.usage-tip {
+  padding: 5px 10px 5px 6px;
+  color: var(--text-2);
+}
+.usage-tip > .usage-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.usage-tip > strong {
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+/* What the others used, then the model's part at the right end. */
+.usage-bar {
+  display: flex;
+  gap: 4px;
+  height: 4px;
+  margin-top: 14px;
+}
+.usage-bar > i {
+  min-width: 4px;
+  border-radius: 2px;
+  background: var(--border-hover);
+}
+.usage-bar > i:last-child {
+  background: var(--part);
+}
+.usage-others {
+  margin: 28px -14px 0;
+  padding: 18px 14px;
+  border: 1px dashed var(--border-hover);
+  border-radius: var(--radius-lg);
+}
+.usage-stack {
+  display: flex;
+  flex: none;
+}
+.usage-stack > .usage-icon {
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  color: var(--text-2);
+}
+.usage-stack > .usage-icon + .usage-icon {
+  margin-left: -17px;
+}
+
+/* The current plan usage, in Settings > Usage and the /usage popover. */
+.usage-tabs {
+  align-self: flex-start;
+}
+.usage-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: center;
+}
+.limit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.limit-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.limit-head > :last-child {
+  margin-left: auto;
+}
+.limit-reset {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+/* What is used fills from the left. */
+.limit-bar {
+  --part: var(--provider-claude);
+  height: 4px;
+  margin: 8px 0 0;
+  border-radius: 2px;
+  background: var(--border-hover);
+}
+.limit-bar[data-level="near"] {
+  --part: var(--amber);
+}
+.limit-bar[data-level="high"] {
+  --part: var(--red);
+}
+.limit-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--part);
+}
+
+/* The /usage popover, over the composer like the skills list. */
+.usage-popover {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px 14px;
+  overflow-y: auto;
+}
+.usage-popover > * {
+  flex: none;
+}
+.usage-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 500;
+}
+.usage-popover-head > .btn {
+  height: 24px;
+  padding: 0 10px;
+  background: var(--bg-hover);
+  font-size: 12px;
+}
+.usage-popover-head > .btn:hover {
+  background: var(--bg-active);
+}
+.usage.is-compact {
+  max-width: none;
+}
+.usage.is-compact .limit-list {
+  margin-top: 0;
+  gap: 12px;
+}
+
+/* The reveal: the ring is drawn from left to right and the bars fill the same way. It plays
+   only while `is-revealing` is on, just after mounting (`useReveal`). */
+.usage-reveal {
+  fill: none;
+  stroke: white;
+  stroke-dasharray: 1 2;
+}
+.is-revealing .usage-reveal {
+  animation: ring-reveal 1400ms var(--ease-draw) backwards;
+}
+.is-revealing .usage-bar,
+.is-revealing .limit-bar > i {
+  animation: bar-reveal 1100ms var(--ease-draw) calc(var(--i, 0) * 60ms) backwards;
+}
+@keyframes ring-reveal {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+/* Past the edges by 2px, so Grok's faint outline is not cut. */
+@keyframes bar-reveal {
+  from {
+    clip-path: inset(-2px 100% -2px -2px);
+  }
+  to {
+    clip-path: inset(-2px);
+  }
+}
 
 /* ---------- Toasts ---------- */
+/* The height is set inline to cover the whole stack, gaps included, so hover does not flicker. */
 .toasts {
   position: fixed;
   right: 16px;
   bottom: 16px;
   z-index: 200;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: 380px;
+  width: min(360px, calc(100vw - 32px));
 }
+/* Gentler than --ease, so rising and restacking can be followed. Toasts rise from below and
+   leave the same way on `translate`, which adds to the `transform` that stacks them. */
 .toast {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 10px 10px 14px;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
   background: var(--bg-pop);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   box-shadow: 0 10px 28px var(--shadow);
-  white-space: pre-wrap;
-  word-break: break-word;
+  transform-origin: top center;
+  animation: toast-in 400ms ease;
+  transition: transform 400ms ease, translate 400ms ease, opacity 400ms ease, height 400ms ease;
 }
-.toast {
-  animation: toast-in var(--t-move) var(--ease);
-  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
-}
+/* EXIT_MS in store/toasts.ts matches this duration. */
 .toast.is-closing {
+  translate: 0 calc(100% + 16px);
   opacity: 0;
-  transform: translateY(6px) scale(0.98);
+  transition-duration: 300ms;
   pointer-events: none;
 }
 @keyframes toast-in {
   from {
+    translate: 0 calc(100% + 16px);
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
   }
 }
-.toast span {
+.toast-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  word-break: break-word;
+  transition: opacity 400ms ease, visibility 400ms;
+}
+.toast.is-tucked .toast-body {
+  opacity: 0;
+  visibility: hidden;
+}
+.toast-text {
   flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.toast-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 12px;
 }
 .toast button {
   color: var(--text-3);
@@ -3813,6 +4211,11 @@ pre code.hljs {
     animation: none;
     background: none;
     color: var(--text-3);
+  }
+  /* A delayed bar would stay hidden until its turn. */
+  .is-revealing .usage-bar,
+  .is-revealing .limit-bar > i {
+    animation-delay: 0ms !important;
   }
   *,
   *::before,

@@ -1,0 +1,363 @@
+/* The themes besides the default one, after the most used ones of VS Code. Each has a dark and a
+   light version and only gives its own colours; the rule below mixes every other token from them. */
+[data-palette]:not([data-palette="default"]) {
+  --bg-panel: var(--bg);
+  --bg-card: var(--bg-sidebar);
+  --bg-input: color-mix(in srgb, var(--bg-raised) 45%, var(--bg));
+  --bg-modal: var(--bg);
+  --bg-glass: color-mix(in srgb, var(--bg-pop) 90%, transparent);
+  --bg-glass-strong: color-mix(in srgb, var(--bg-pop) 97%, transparent);
+  --bg-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --bg-active: color-mix(in srgb, var(--text) 10%, transparent);
+  --bg-selected: color-mix(in srgb, var(--text) 10%, transparent);
+  --border-strong: color-mix(in srgb, var(--text) 10%, var(--border));
+  --border-hover: color-mix(in srgb, var(--text) 22%, var(--border));
+
+  --add-bg: color-mix(in srgb, var(--green) 15%, transparent);
+  --add-bar: var(--green);
+  --add-ln: var(--green);
+  --del-bg: color-mix(in srgb, var(--red) 15%, transparent);
+  --del-bar: var(--red);
+  --del-ln: var(--red);
+  --red-text: var(--red);
+  --done: var(--green);
+  --draft: var(--red);
+  --mark: var(--link);
+  --link-hover-bg: color-mix(in srgb, var(--link) 18%, var(--bg));
+  --accent: var(--text);
+  --accent-hover: color-mix(in srgb, var(--text) 86%, var(--bg));
+  --on-accent: var(--bg);
+  --on-accent-dim: color-mix(in srgb, var(--bg) 65%, var(--text));
+  --bg-disabled: color-mix(in srgb, var(--text) 14%, var(--bg));
+  --text-disabled: var(--text-3);
+
+  --ov-1: color-mix(in srgb, var(--text) 3%, transparent);
+  --ov-2: color-mix(in srgb, var(--text) 5%, transparent);
+  --ov-3: color-mix(in srgb, var(--text) 7%, transparent);
+  --ov-4: color-mix(in srgb, var(--text) 12%, transparent);
+  --ov-5: color-mix(in srgb, var(--text) 20%, transparent);
+  --focus-ring: color-mix(in srgb, var(--text) 38%, transparent);
+  --chart-other: var(--text-3);
+}
+
+/* One Dark Pro and Atom's One Light. */
+[data-palette="one"][data-theme="dark"] {
+  --bg: #282c34;
+  --bg-sidebar: #21252b;
+  --bg-raised: #2f343e;
+  --bg-pop: #2c313a;
+  --border: #3e4451;
+  --text: #d7dae0;
+  --text-2: #abb2bf;
+  --text-3: #7f848e;
+  --green: #98c379;
+  --red: #e06c75;
+  --amber: #e5c07b;
+  --link: #61afef;
+  --hl-comment: #7f848e;
+  --hl-keyword: #c678dd;
+  --hl-name: #e06c75;
+  --hl-literal: #56b6c2;
+  --hl-string: #98c379;
+  --hl-attr: #d19a66;
+  --hl-title: #61afef;
+  --hl-builtin: #e5c07b;
+}
+[data-palette="one"][data-theme="light"] {
+  --bg: #fafafa;
+  --bg-sidebar: #f0f0f1;
+  --bg-raised: #eaeaeb;
+  --bg-pop: #ffffff;
+  --border: #dbdbdc;
+  --text: #383a42;
+  --text-2: #696c77;
+  --text-3: #85878f;
+  --green: #50a14f;
+  --red: #e45649;
+  --amber: #c18401;
+  --link: #4078f2;
+  --hl-comment: #a0a1a7;
+  --hl-keyword: #a626a4;
+  --hl-name: #e45649;
+  --hl-literal: #0184bc;
+  --hl-string: #50a14f;
+  --hl-attr: #986801;
+  --hl-title: #4078f2;
+  --hl-builtin: #c18401;
+}
+
+/* GitHub Dark and Light. */
+[data-palette="github"][data-theme="dark"] {
+  --bg: #0d1117;
+  --bg-sidebar: #010409;
+  --bg-raised: #21262d;
+  --bg-pop: #161b22;
+  --border: #30363d;
+  --text: #e6edf3;
+  --text-2: #9198a1;
+  --text-3: #6e7681;
+  --green: #3fb950;
+  --red: #f85149;
+  --amber: #d29922;
+  --link: #58a6ff;
+  --hl-comment: #8b949e;
+  --hl-keyword: #ff7b72;
+  --hl-name: #7ee787;
+  --hl-literal: #79c0ff;
+  --hl-string: #a5d6ff;
+  --hl-attr: #79c0ff;
+  --hl-title: #d2a8ff;
+  --hl-builtin: #ffa657;
+}
+[data-palette="github"][data-theme="light"] {
+  --bg: #ffffff;
+  --bg-sidebar: #f6f8fa;
+  --bg-raised: #eaeef2;
+  --bg-pop: #ffffff;
+  --border: #d0d7de;
+  --text: #1f2328;
+  --text-2: #59636e;
+  --text-3: #818b98;
+  --green: #1a7f37;
+  --red: #cf222e;
+  --amber: #9a6700;
+  --link: #0969da;
+  --hl-comment: #6e7781;
+  --hl-keyword: #cf222e;
+  --hl-name: #116329;
+  --hl-literal: #0550ae;
+  --hl-string: #0a3069;
+  --hl-attr: #0550ae;
+  --hl-title: #8250df;
+  --hl-builtin: #953800;
+}
+
+/* Dracula and Alucard, its light version. */
+[data-palette="dracula"][data-theme="dark"] {
+  --bg: #282a36;
+  --bg-sidebar: #21222c;
+  --bg-raised: #343746;
+  --bg-pop: #343746;
+  --border: #44475a;
+  --text: #f8f8f2;
+  --text-2: #bdc0d4;
+  --text-3: #8690b8;
+  --green: #50fa7b;
+  --red: #ff5555;
+  --amber: #ffb86c;
+  --link: #8be9fd;
+  --hl-comment: #6272a4;
+  --hl-keyword: #ff79c6;
+  --hl-name: #ff79c6;
+  --hl-literal: #bd93f9;
+  --hl-string: #f1fa8c;
+  --hl-attr: #bd93f9;
+  --hl-title: #50fa7b;
+  --hl-builtin: #8be9fd;
+}
+[data-palette="dracula"][data-theme="light"] {
+  --bg: #fffbeb;
+  --bg-sidebar: #f5f0dc;
+  --bg-raised: #ece7d2;
+  --bg-pop: #fffdf5;
+  --border: #dcd6bf;
+  --text: #1f1f1f;
+  --text-2: #5a5542;
+  --text-3: #857f68;
+  --green: #14710a;
+  --red: #cb3a2a;
+  --amber: #a34d14;
+  --link: #036a96;
+  --hl-comment: #6c664b;
+  --hl-keyword: #a3144d;
+  --hl-name: #a3144d;
+  --hl-literal: #644ac9;
+  --hl-string: #846e15;
+  --hl-attr: #644ac9;
+  --hl-title: #14710a;
+  --hl-builtin: #036a96;
+}
+
+/* Tokyo Night and Tokyo Night Day. */
+[data-palette="tokyo-night"][data-theme="dark"] {
+  --bg: #1a1b26;
+  --bg-sidebar: #16161e;
+  --bg-raised: #24283b;
+  --bg-pop: #1f2335;
+  --border: #2f334d;
+  --text: #c0caf5;
+  --text-2: #9aa5ce;
+  --text-3: #6b7394;
+  --green: #9ece6a;
+  --red: #f7768e;
+  --amber: #e0af68;
+  --link: #7aa2f7;
+  --hl-comment: #565f89;
+  --hl-keyword: #bb9af7;
+  --hl-name: #f7768e;
+  --hl-literal: #ff9e64;
+  --hl-string: #9ece6a;
+  --hl-attr: #ff9e64;
+  --hl-title: #7aa2f7;
+  --hl-builtin: #2ac3de;
+}
+[data-palette="tokyo-night"][data-theme="light"] {
+  --bg: #e1e2e7;
+  --bg-sidebar: #d5d8e3;
+  --bg-raised: #c9cddc;
+  --bg-pop: #ebecf0;
+  --border: #bcc1d3;
+  --text: #343b58;
+  --text-2: #5a638c;
+  --text-3: #6b739b;
+  --green: #587539;
+  --red: #c64343;
+  --amber: #8c6c3e;
+  --link: #2467c9;
+  --hl-comment: #848cb5;
+  --hl-keyword: #9854f1;
+  --hl-name: #f52a65;
+  --hl-literal: #b15c00;
+  --hl-string: #587539;
+  --hl-attr: #b15c00;
+  --hl-title: #2e7de9;
+  --hl-builtin: #007197;
+}
+
+/* Catppuccin Mocha and Latte. */
+[data-palette="catppuccin"][data-theme="dark"] {
+  --bg: #1e1e2e;
+  --bg-sidebar: #181825;
+  --bg-raised: #313244;
+  --bg-pop: #2a2b3c;
+  --border: #3b3d50;
+  --text: #cdd6f4;
+  --text-2: #a6adc8;
+  --text-3: #7f849c;
+  --green: #a6e3a1;
+  --red: #f38ba8;
+  --amber: #f9e2af;
+  --link: #89b4fa;
+  --hl-comment: #9399b2;
+  --hl-keyword: #cba6f7;
+  --hl-name: #89b4fa;
+  --hl-literal: #fab387;
+  --hl-string: #a6e3a1;
+  --hl-attr: #fab387;
+  --hl-title: #89b4fa;
+  --hl-builtin: #f9e2af;
+}
+[data-palette="catppuccin"][data-theme="light"] {
+  --bg: #eff1f5;
+  --bg-sidebar: #e6e9ef;
+  --bg-raised: #dce0e8;
+  --bg-pop: #f8f9fb;
+  --border: #ccd0da;
+  --text: #4c4f69;
+  --text-2: #6c6f85;
+  --text-3: #7c7f93;
+  --green: #40a02b;
+  --red: #d20f39;
+  --amber: #b5700f;
+  --link: #1e66f5;
+  --hl-comment: #7c7f93;
+  --hl-keyword: #8839ef;
+  --hl-name: #1e66f5;
+  --hl-literal: #fe640b;
+  --hl-string: #40a02b;
+  --hl-attr: #fe640b;
+  --hl-title: #1e66f5;
+  --hl-builtin: #df8e1d;
+}
+
+/* Gruvbox Dark and Light. */
+[data-palette="gruvbox"][data-theme="dark"] {
+  --bg: #282828;
+  --bg-sidebar: #1d2021;
+  --bg-raised: #3c3836;
+  --bg-pop: #32302f;
+  --border: #504945;
+  --text: #ebdbb2;
+  --text-2: #bdae93;
+  --text-3: #928374;
+  --green: #b8bb26;
+  --red: #fb4934;
+  --amber: #fabd2f;
+  --link: #83a598;
+  --hl-comment: #928374;
+  --hl-keyword: #fb4934;
+  --hl-name: #8ec07c;
+  --hl-literal: #d3869b;
+  --hl-string: #b8bb26;
+  --hl-attr: #d3869b;
+  --hl-title: #b8bb26;
+  --hl-builtin: #fabd2f;
+}
+[data-palette="gruvbox"][data-theme="light"] {
+  --bg: #fbf1c7;
+  --bg-sidebar: #f2e5bc;
+  --bg-raised: #ebdbb2;
+  --bg-pop: #fdf6d8;
+  --border: #d5c4a1;
+  --text: #3c3836;
+  --text-2: #665c54;
+  --text-3: #857668;
+  --green: #79740e;
+  --red: #9d0006;
+  --amber: #b57614;
+  --link: #076678;
+  --hl-comment: #928374;
+  --hl-keyword: #9d0006;
+  --hl-name: #427b58;
+  --hl-literal: #8f3f71;
+  --hl-string: #79740e;
+  --hl-attr: #8f3f71;
+  --hl-title: #79740e;
+  --hl-builtin: #b57614;
+}
+
+/* Solarized Dark and Light. */
+[data-palette="solarized"][data-theme="dark"] {
+  --bg: #002b36;
+  --bg-sidebar: #00212b;
+  --bg-raised: #073642;
+  --bg-pop: #073642;
+  --border: #124754;
+  --text: #eee8d5;
+  --text-2: #93a1a1;
+  --text-3: #657b83;
+  --green: #859900;
+  --red: #dc322f;
+  --amber: #b58900;
+  --link: #268bd2;
+  --hl-comment: #586e75;
+  --hl-keyword: #859900;
+  --hl-name: #268bd2;
+  --hl-literal: #b58900;
+  --hl-string: #2aa198;
+  --hl-attr: #d33682;
+  --hl-title: #268bd2;
+  --hl-builtin: #cb4b16;
+}
+[data-palette="solarized"][data-theme="light"] {
+  --bg: #fdf6e3;
+  --bg-sidebar: #eee8d5;
+  --bg-raised: #e6dfc9;
+  --bg-pop: #fffbf0;
+  --border: #ddd6c1;
+  --text: #073642;
+  --text-2: #586e75;
+  --text-3: #7b8c8e;
+  --green: #859900;
+  --red: #dc322f;
+  --amber: #b58900;
+  --link: #268bd2;
+  --hl-comment: #93a1a1;
+  --hl-keyword: #859900;
+  --hl-name: #268bd2;
+  --hl-literal: #b58900;
+  --hl-string: #2aa198;
+  --hl-attr: #d33682;
+  --hl-title: #268bd2;
+  --hl-builtin: #cb4b16;
+}
