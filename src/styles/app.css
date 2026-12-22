@@ -23,8 +23,6 @@
   --text: #ececec;
   --text-2: #a3a3a3;
   --text-3: #6f6f6f;
-  /* The book on a loaded skill's card. */
-  --skill-icon: #2a2a2a;
   /* The label of the selected sidebar row. */
   --text-selected: #fff;
 
@@ -1957,7 +1955,7 @@ button.status-chip:hover:not(:disabled) {
   min-width: 0;
 }
 .skill-card-icon {
-  color: var(--skill-icon);
+  color: var(--text-3);
 }
 /* The same card with a button of its own, as wide as the composer: a new thread once the branch is merged. */
 .fresh-card {
