@@ -7,10 +7,12 @@ interface PullRequestIconProps {
   size?: number;
   /** Marks the icon while the checks fail or run. */
   checks?: ChecksState | null;
+  /** It can be merged: the icon turns green. */
+  ready?: boolean;
 }
 
-/** The pull request icon for its state, with a mark for its checks. */
-export function PullRequestIcon({ state, size = 14, checks }: PullRequestIconProps) {
+/** The pull request icon for its state, purple once merged, with a mark for its checks. */
+export function PullRequestIcon({ state, size = 14, checks, ready }: PullRequestIconProps) {
   const Icon =
     state === "merged"
       ? GitMerge
@@ -19,11 +21,12 @@ export function PullRequestIcon({ state, size = 14, checks }: PullRequestIconPro
         : state === "draft"
           ? GitPullRequestDraft
           : GitPullRequest;
-  if (checks !== "failed" && checks !== "running") return <Icon size={size} />;
+  const icon = <Icon size={size} className={state === "merged" ? "pr-merged" : ready ? "pr-ready" : undefined} />;
+  if (checks !== "failed" && checks !== "running") return icon;
   const label = checks === "failed" ? "Checks failed" : "Checks running";
   return (
     <span className="pr-icon">
-      <Icon size={size} />
+      {icon}
       <span className={`pr-mark is-${checks}`} role="img" aria-label={label} title={label} />
     </span>
   );

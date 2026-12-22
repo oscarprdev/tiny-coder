@@ -26,11 +26,11 @@ interface MenuItemsProps {
 export function GitActionMenuItems({ rebaseTarget, onPick }: MenuItemsProps) {
   return (
     <>
+      <MenuItem icon={<Pencil size={14} />} label="Rename branch" onSelect={() => onPick("rename")} />
       <MenuItem icon={<GitCommitHorizontal size={14} />} label="Commit" onSelect={() => onPick("commit")} />
       <MenuItem icon={<ArrowDownToLine size={14} />} label="Pull" onSelect={() => onPick("pull")} />
       <MenuItem icon={<ArrowUpFromLine size={14} />} label="Push" onSelect={() => onPick("push")} />
       <MenuItem icon={<GitMerge size={14} />} label={`Rebase onto ${rebaseTarget}`} onSelect={() => onPick("rebase")} />
-      <MenuItem icon={<Pencil size={14} />} label="Rename branch" onSelect={() => onPick("rename")} />
     </>
   );
 }

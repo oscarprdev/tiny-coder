@@ -362,7 +362,24 @@ export interface PullRequest {
   state: string;
   /** The checks of its last commit. Null when there are none or they can't be read. */
   checks: ChecksState | null;
+  /** Whether an open one can be merged. Null for the other states, when signed out and when it can't be read. */
+  merge: Mergeability | null;
 }
+
+/** What GitHub says about merging an open pull request. */
+export interface Mergeability {
+  state: MergeState;
+  /** The ways the repository allows, never empty. */
+  methods: MergeMethod[];
+  base: string;
+  /** The commit this was said about; merging asks for it, so nothing newer slips in. */
+  headSha: string;
+}
+
+/** `unstable` can be merged, but checks that aren't required failed or still run. */
+export type MergeState = "ready" | "unstable" | "blocked" | "behind" | "conflicts" | "checking";
+
+export type MergeMethod = "merge" | "squash" | "rebase";
 
 /** What a pull request from a branch would start from. */
 export interface PullRequestPlan {

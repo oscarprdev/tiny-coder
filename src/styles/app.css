@@ -39,6 +39,8 @@
   --amber: #d29922;
   /* A thread whose agent finished. */
   --done: #59d499;
+  /* A merged pull request: GitHub's purple, the same in every palette. */
+  --merged: #a371f7;
   /* The "Draft:" tag of a thread with unsent text in its composer. */
   --draft: #ff6363;
   --add-ln: #8ddb9d;
@@ -143,6 +145,7 @@
   --red-text: #b3261e;
   --amber: #9a6700;
   --done: #2fa070;
+  --merged: #8250df;
   --draft: #9d3127;
   --add-ln: #316951;
   --del-ln: #9f3329;
@@ -2106,6 +2109,49 @@ body.is-reordering .hover-pill {
 .pr-row:focus-within .row-actions {
   opacity: 1;
   pointer-events: auto;
+}
+/* Ready to merge: the button sits before the slot, always in view. */
+.pr-row.is-ready .overview-row {
+  padding-right: 88px;
+}
+.pr-merge {
+  position: absolute;
+  top: 5px;
+  right: 32px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--add-bg);
+  color: var(--green);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.pr-merge:hover:not(:disabled) {
+  background: var(--green);
+  color: var(--bg);
+}
+.pr-merge:disabled {
+  opacity: 0.5;
+}
+svg.pr-ready,
+.overview-row svg.pr-ready {
+  color: var(--green);
+}
+svg.pr-merged,
+.overview-row svg.pr-merged {
+  color: var(--merged);
+}
+.merge-methods {
+  align-self: flex-start;
+}
+.merge-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.merge-note.is-warning {
+  color: var(--amber);
 }
 .pr-icon {
   position: relative;

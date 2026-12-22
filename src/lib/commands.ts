@@ -21,6 +21,7 @@ import type {
   GitSnapshot,
   GithubResult,
   LinkInfo,
+  MergeMethod,
   Message,
   ModelInfo,
   PlanUsage,
@@ -172,6 +173,9 @@ export const gitCreatePullRequest = (projectId: string, branch: string, pull: Ne
   call<void>("git_create_pull_request", { projectId, branch, pull });
 export const gitPullRequestAction =(projectId: string, number: number, action: PullAction) =>
   call<void>("git_pull_request_action", { projectId, number, action });
+/** Merges a pull request, unless its last commit is no longer `sha`. */
+export const gitMergePullRequest = (projectId: string, number: number, method: MergeMethod, sha: string) =>
+  call<void>("git_merge_pull_request", { projectId, number, method, sha });
 /** The checks of a pull request's last commit. */
 export const gitPipeline = (projectId: string, number: number) => call<Pipeline>("git_pipeline", { projectId, number });
 export const gitRerun = (projectId: string, target: RerunTarget) => call<void>("git_rerun", { projectId, target });

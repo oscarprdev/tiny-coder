@@ -389,6 +389,45 @@ pub struct PullRequest {
     pub state: String,
     /// The checks of its last commit. `None` when there are none or they can't be read.
     pub checks: Option<ChecksState>,
+    /// Whether an open one can be merged. `None` for the other states, when signed out and
+    /// when it can't be read.
+    pub merge: Option<Mergeability>,
+}
+
+/// What GitHub says about merging an open pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mergeability {
+    pub state: MergeState,
+    /// The ways the repository allows, never empty.
+    pub methods: Vec<MergeMethod>,
+    pub base: String,
+    /// The commit this was said about; merging asks for it, so nothing newer slips in.
+    pub head_sha: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeState {
+    Ready,
+    /// It can be merged, but checks that aren't required failed or still run.
+    Unstable,
+    /// A required review or check is missing.
+    Blocked,
+    /// The base has to be merged into the branch first.
+    Behind,
+    Conflicts,
+    /// GitHub is still working it out.
+    Checking,
+}
+
+/// Named as GitHub's API does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeMethod {
+    Merge,
+    Squash,
+    Rebase,
 }
 
 /// What a pull request from a branch would start from.

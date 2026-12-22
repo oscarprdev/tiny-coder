@@ -3,8 +3,8 @@ use tauri::State;
 use super::blocking;
 use crate::error::AppResult;
 use crate::models::{
-    BranchChanges, GitOverview, GitSnapshot, NewPullRequest, Pipeline, PullAction, PullRequest,
-    PullRequestPlan, RerunTarget,
+    BranchChanges, GitOverview, GitSnapshot, MergeMethod, NewPullRequest, Pipeline, PullAction,
+    PullRequest, PullRequestPlan, RerunTarget,
 };
 use crate::services::git;
 use crate::services::pulls::{self, Pulls};
@@ -170,6 +170,21 @@ pub async fn git_pull_request_action(
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
     blocking(move || provider.act(&root, number, action)).await
+}
+
+/// Merges a pull request, unless its last commit is no longer the `sha` the user saw.
+#[tauri::command]
+pub async fn git_merge_pull_request(
+    project_id: String,
+    number: u64,
+    method: MergeMethod,
+    sha: String,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.merge(&root, number, method, &sha)).await
 }
 
 #[tauri::command]

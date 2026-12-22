@@ -10,7 +10,8 @@ use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    NewPullRequest, Pipeline, PullAction, PullRequest, PullRequestPlan, RerunTarget,
+    MergeMethod, MergeState, Mergeability, NewPullRequest, Pipeline, PullAction, PullRequest,
+    PullRequestPlan, RerunTarget,
 };
 use crate::services::link_info::{github_get, valid_name};
 use crate::services::{git, github, pipeline};
@@ -29,6 +30,8 @@ pub trait PullRequestProvider: Send + Sync {
     fn for_branch(&self, root: &Path, branch: &str) -> AppResult<Vec<PullRequest>>;
     /// Changes the state of pull request `number`.
     fn act(&self, root: &Path, number: u64, action: PullAction) -> AppResult<()>;
+    /// Merges pull request `number`, unless its last commit is no longer `sha`.
+    fn merge(&self, root: &Path, number: u64, method: MergeMethod, sha: &str) -> AppResult<()>;
     /// The checks of pull request `number`.
     fn pipeline(&self, root: &Path, number: u64) -> AppResult<Pipeline>;
     /// Runs a job or a run again.
@@ -133,6 +136,8 @@ impl PullRequestProvider for GithubPullRequests {
             encode_query(&format!("{owner}:{branch}")),
         );
         let list = github_get(&path)?;
+        // Merging takes the token, and each answer is one more request.
+        let connected = github::read_token().is_some();
         Ok(list
             .as_array()
             .into_iter()
@@ -143,6 +148,9 @@ impl PullRequestProvider for GithubPullRequests {
                     pr.checks = item["head"]["sha"]
                         .as_str()
                         .and_then(|sha| pipeline::checks_state(&owner, &repo, sha));
+                }
+                if connected && pr.state == "open" {
+                    pr.merge = read_mergeability(&owner, &repo, pr.number);
                 }
                 Some(pr)
             })
@@ -172,6 +180,13 @@ impl PullRequestProvider for GithubPullRequests {
         );
         let body = json!({ "query": query, "variables": { "id": id } });
         github_write(Verb::Post, "/graphql", &body)
+    }
+
+    fn merge(&self, root: &Path, number: u64, method: MergeMethod, sha: &str) -> AppResult<()> {
+        let body = merge_payload(method, sha)?;
+        let (owner, repo) = require_repo(root)?;
+        let path = format!("/repos/{owner}/{repo}/pulls/{number}/merge");
+        github_write(Verb::Put, &path, &body)
     }
 
     fn pipeline(&self, root: &Path, number: u64) -> AppResult<Pipeline> {
@@ -226,6 +241,7 @@ fn require_repo(root: &Path) -> AppResult<(String, String)> {
 enum Verb {
     Post,
     Patch,
+    Put,
 }
 
 /// A change through the GitHub API. It needs the token; a failure carries GitHub's message.
@@ -241,6 +257,7 @@ fn github_write(verb: Verb, path: &str, body: &Value) -> AppResult<()> {
     let req = match verb {
         Verb::Post => agent.post(&url),
         Verb::Patch => agent.patch(&url),
+        Verb::Put => agent.put(&url),
     };
     let mut resp = req
         .header("Accept", "application/vnd.github+json")
@@ -312,7 +329,67 @@ fn pull_request(v: &Value) -> Option<PullRequest> {
         url: v["html_url"].as_str()?.to_string(),
         state: state.to_string(),
         checks: None,
+        merge: None,
     })
+}
+
+/// What a pull request read on its own says about merging it; `None` unless it is open.
+/// `methods` is empty when the answer doesn't tell them.
+fn mergeability(v: &Value) -> Option<Mergeability> {
+    if v["state"].as_str() != Some("open") || v["draft"].as_bool() == Some(true) {
+        return None;
+    }
+    let state = match v["mergeable_state"].as_str() {
+        _ if v["mergeable"].as_bool() == Some(false) => MergeState::Conflicts,
+        Some("clean" | "has_hooks") => MergeState::Ready,
+        Some("unstable") => MergeState::Unstable,
+        Some("behind") => MergeState::Behind,
+        Some("dirty") => MergeState::Conflicts,
+        Some("unknown") | None => MergeState::Checking,
+        Some(_) => MergeState::Blocked,
+    };
+    Some(Mergeability {
+        state,
+        methods: merge_methods(&v["base"]["repo"]),
+        base: v["base"]["ref"].as_str()?.to_string(),
+        head_sha: v["head"]["sha"].as_str()?.to_string(),
+    })
+}
+
+/// The ways of merging a repository allows; empty when it doesn't say.
+fn merge_methods(repo: &Value) -> Vec<MergeMethod> {
+    [
+        ("allow_merge_commit", MergeMethod::Merge),
+        ("allow_squash_merge", MergeMethod::Squash),
+        ("allow_rebase_merge", MergeMethod::Rebase),
+    ]
+    .into_iter()
+    .filter(|(key, _)| repo[key].as_bool() == Some(true))
+    .map(|(_, method)| method)
+    .collect()
+}
+
+/// Asks GitHub whether an open pull request can be merged, and how.
+fn read_mergeability(owner: &str, repo: &str, number: u64) -> Option<Mergeability> {
+    let detail = github_get(&format!("/repos/{owner}/{repo}/pulls/{number}")).ok()?;
+    let mut merge = mergeability(&detail)?;
+    if merge.methods.is_empty() {
+        merge.methods = github_get(&format!("/repos/{owner}/{repo}"))
+            .map(|repo| merge_methods(&repo))
+            .unwrap_or_default();
+    }
+    if merge.methods.is_empty() {
+        // It didn't say: offer them all, and GitHub refuses one it doesn't allow.
+        merge.methods = vec![MergeMethod::Merge, MergeMethod::Squash, MergeMethod::Rebase];
+    }
+    Some(merge)
+}
+
+fn merge_payload(method: MergeMethod, sha: &str) -> AppResult<Value> {
+    if sha.len() < 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(AppError::InvalidInput("Invalid commit".into()));
+    }
+    Ok(json!({ "merge_method": method, "sha": sha }))
 }
 
 /// `owner/repo` of a github.com remote: `https://github.com/o/r(.git)`, `git@github.com:o/r(.git)`
@@ -378,6 +455,9 @@ mod tests {
             unimplemented!()
         }
         fn act(&self, _: &Path, _: u64, _: PullAction) -> AppResult<()> {
+            unimplemented!()
+        }
+        fn merge(&self, _: &Path, _: u64, _: MergeMethod, _: &str) -> AppResult<()> {
             unimplemented!()
         }
         fn pipeline(&self, _: &Path, _: u64) -> AppResult<Pipeline> {
@@ -558,6 +638,78 @@ mod tests {
             state(json!({ "state": "closed", "merged_at": "2026-01-01T00:00:00Z" })),
             "merged"
         );
+    }
+
+    #[test]
+    fn github_says_whether_an_open_pull_request_can_be_merged() {
+        let state = |mergeable: Value, word: &str| {
+            mergeability(&json!({
+                "state": "open",
+                "mergeable": mergeable,
+                "mergeable_state": word,
+                "head": { "sha": "abc" },
+                "base": { "ref": "main", "repo": {} },
+            }))
+            .map(|m| m.state)
+        };
+        assert_eq!(state(json!(true), "clean"), Some(MergeState::Ready));
+        assert_eq!(state(json!(true), "has_hooks"), Some(MergeState::Ready));
+        assert_eq!(state(json!(true), "unstable"), Some(MergeState::Unstable));
+        assert_eq!(state(json!(true), "blocked"), Some(MergeState::Blocked));
+        assert_eq!(state(json!(true), "behind"), Some(MergeState::Behind));
+        assert_eq!(state(json!(false), "dirty"), Some(MergeState::Conflicts));
+        assert_eq!(state(json!(false), "unknown"), Some(MergeState::Conflicts));
+        assert_eq!(state(json!(null), "unknown"), Some(MergeState::Checking));
+        // A word it doesn't know yet never reads as ready.
+        assert_eq!(state(json!(true), "new_word"), Some(MergeState::Blocked));
+    }
+
+    #[test]
+    fn only_an_open_pull_request_can_be_merged() {
+        let base = json!({ "ref": "main", "repo": { "allow_squash_merge": true } });
+        let head = json!({ "sha": "abc" });
+        let read = |state: &str, draft: bool| {
+            mergeability(&json!({
+                "state": state, "draft": draft, "mergeable": true,
+                "mergeable_state": "clean", "head": head, "base": base,
+            }))
+        };
+        assert_eq!(
+            read("open", false),
+            Some(Mergeability {
+                state: MergeState::Ready,
+                methods: vec![MergeMethod::Squash],
+                base: "main".to_string(),
+                head_sha: "abc".to_string(),
+            })
+        );
+        assert_eq!(read("open", true), None);
+        assert_eq!(read("closed", false), None);
+    }
+
+    #[test]
+    fn a_repository_tells_the_ways_it_merges() {
+        let all = json!({
+            "allow_merge_commit": true, "allow_squash_merge": true, "allow_rebase_merge": true,
+        });
+        assert_eq!(
+            merge_methods(&all),
+            [MergeMethod::Merge, MergeMethod::Squash, MergeMethod::Rebase]
+        );
+        let some = json!({ "allow_merge_commit": false, "allow_rebase_merge": true });
+        assert_eq!(merge_methods(&some), [MergeMethod::Rebase]);
+        assert!(merge_methods(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn merging_names_the_commit_that_was_shown() {
+        let sha = "a".repeat(40);
+        assert_eq!(
+            merge_payload(MergeMethod::Squash, &sha).expect("valid"),
+            json!({ "merge_method": "squash", "sha": sha })
+        );
+        assert!(merge_payload(MergeMethod::Merge, "").is_err());
+        assert!(merge_payload(MergeMethod::Merge, "main").is_err());
     }
 
     #[test]
