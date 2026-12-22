@@ -14,7 +14,7 @@ export interface GitActionTarget {
   branch: string;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 interface MenuItemsProps {
   /** Shown in the rebase item, e.g. `origin/main`. */

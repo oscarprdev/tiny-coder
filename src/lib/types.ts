@@ -200,7 +200,7 @@ export interface Profile {
   name: string;
   email: string;
   githubLogin: string | null;
-  /** Whether this build can sign in to GitHub. */
+  /** Whether this build signs in to GitHub in the browser; otherwise it connects through the GitHub CLI. */
   githubConfigured: boolean;
 }
 
@@ -362,6 +362,33 @@ export interface PullRequest {
   state: string;
   /** The checks of its last commit. Null when there are none or they can't be read. */
   checks: ChecksState | null;
+}
+
+/** What a pull request from a branch would start from. */
+export interface PullRequestPlan {
+  /** Why one can't be opened; null when it can. */
+  blocker: string | null;
+  /** The last commit's subject. */
+  title: string;
+  /** The default branch. */
+  base: string;
+  /** The branch has to be pushed first. */
+  needsPush: boolean;
+}
+
+/** What a pull request would carry. Only commits count, not uncommitted work. */
+export interface BranchChanges {
+  commits: number;
+  files: number;
+  additions: number;
+  deletions: number;
+}
+
+export interface NewPullRequest {
+  title: string;
+  body: string;
+  base: string;
+  draft: boolean;
 }
 
 /** A pull request's checks rolled up into one. */

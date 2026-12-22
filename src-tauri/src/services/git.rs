@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOverview, GitSnapshot,
+    BranchChanges, DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOverview,
+    GitSnapshot,
 };
 use crate::services::files::{is_binary, resolve_existing, validate_relative};
 
@@ -258,7 +259,7 @@ fn unpushed(root: &Path, checkout: &Checkout) -> Unpushed {
     }
 }
 
-fn validate_branch_name(root: &Path, name: &str) -> AppResult<String> {
+pub fn validate_branch_name(root: &Path, name: &str) -> AppResult<String> {
     let name = name.trim();
     if name.is_empty() || name.starts_with('-') || name.len() > 200 {
         return Err(AppError::InvalidInput("Invalid branch name".into()));
@@ -326,6 +327,104 @@ pub fn push(root: &Path, branch: &str) -> AppResult<()> {
         return Err(AppError::Git("This repo has no origin remote to push to".into()));
     }
     git_remote(root, &["push", "-u", "origin", branch]).map(|_| ())
+}
+
+/// What a pull request from the checked-out branch depends on.
+pub struct BranchFacts {
+    pub default_branch: Option<String>,
+    /// Commits on the branch that the default branch lacks; `None` when they can't be compared.
+    pub commits: Option<u32>,
+    /// `origin/<branch>` is missing or behind the branch.
+    pub needs_push: bool,
+    pub last_subject: String,
+}
+
+pub fn branch_facts(root: &Path, branch: &str) -> AppResult<BranchFacts> {
+    ensure_repo(root)?;
+    require_head(root, branch)?;
+    let default = read_checkout(root)?.default;
+    let count = |from: &str| -> Option<u32> {
+        git(root, &["rev-list", "--count", &format!("{from}..HEAD")])
+            .ok()
+            .and_then(|n| n.trim().parse().ok())
+    };
+    let commits = default.as_ref().and_then(|d| {
+        count(&if d.remote {
+            format!("refs/remotes/origin/{}", d.name)
+        } else {
+            format!("refs/heads/{}", d.name)
+        })
+    });
+    Ok(BranchFacts {
+        commits,
+        needs_push: count(&format!("refs/remotes/origin/{branch}")) != Some(0),
+        last_subject: git(root, &["log", "-1", "--format=%s"])
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default(),
+        default_branch: default.map(|d| d.name),
+    })
+}
+
+/// What a pull request from the checked-out `branch` into `base` would carry: its commits
+/// since the two parted, in the whole repository. `None` when this machine can't compare them.
+pub fn branch_changes(
+    root: &Path,
+    branch: &str,
+    base: &str,
+) -> AppResult<Option<BranchChanges>> {
+    ensure_repo(root)?;
+    require_head(root, branch)?;
+    let base = validate_branch_name(root, base)?;
+    // GitHub compares with its own copy of the base, so origin's comes first.
+    let Some(from) = [
+        format!("refs/remotes/origin/{base}"),
+        format!("refs/heads/{base}"),
+    ]
+    .into_iter()
+    .find(|name| ref_exists(root, name)) else {
+        return Ok(None);
+    };
+    let commits = git(root, &["rev-list", "--count", &format!("{from}..HEAD")])?;
+    // Three dots: from where the branches parted, as a pull request does. It fails when
+    // they share no history.
+    let range = format!("{from}...HEAD");
+    let Ok(raw) = git(root, &["diff", "--numstat", "--no-ext-diff", "-M", &range]) else {
+        return Ok(None);
+    };
+    let (files, additions, deletions) = sum_numstat(&raw);
+    Ok(Some(BranchChanges {
+        commits: commits.trim().parse().unwrap_or_default(),
+        files,
+        additions,
+        deletions,
+    }))
+}
+
+/// Files, added lines and removed lines of a `--numstat`. Binary files have no lines.
+fn sum_numstat(raw: &str) -> (u32, u32, u32) {
+    raw.lines().fold((0, 0, 0), |(files, added, removed), line| {
+        let mut counts = line.split('\t').map(|n| n.parse::<u32>().unwrap_or(0));
+        (
+            files + 1,
+            added + counts.next().unwrap_or(0),
+            removed + counts.next().unwrap_or(0),
+        )
+    })
+}
+
+/// Gets `origin/<branch>` up to date. A branch that tracks something else (the default branch,
+/// a fork) is pushed by name, so what it tracks is left alone.
+pub fn publish(root: &Path, branch: &str) -> AppResult<()> {
+    ensure_repo(root)?;
+    require_head(root, branch)?;
+    let upstream = format!("{branch}@{{upstream}}");
+    match git(root, &["rev-parse", "--abbrev-ref", &upstream]) {
+        Ok(name) if name.trim() != format!("origin/{branch}") => {
+            let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+            git_remote(root, &["push", "origin", &refspec]).map(|_| ())
+        }
+        _ => push(root, branch),
+    }
 }
 
 /// Rebases the checked-out branch onto `onto` (refreshing it first when it is an
@@ -901,16 +1000,16 @@ pub fn parse_unified_diff(raw: &str) -> Vec<FileDiff> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A repository with one commit on `main`, in a folder of its own that goes with it.
-    struct Repo {
+    pub(crate) struct Repo {
         dir: PathBuf,
     }
 
     impl Repo {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let dir = std::env::temp_dir().join(format!("tiny-coder-git-{}", uuid::Uuid::new_v4()));
             fs::create_dir_all(dir.join("repo")).expect("temp dir");
             let repo = Repo {
@@ -926,21 +1025,29 @@ mod tests {
             repo
         }
 
-        fn root(&self) -> PathBuf {
+        pub(crate) fn root(&self) -> PathBuf {
             self.dir.join("repo")
         }
 
-        fn git(&self, args: &[&str]) -> String {
+        pub(crate) fn git(&self, args: &[&str]) -> String {
             git(&self.root(), args).expect("git works")
         }
 
-        fn write(&self, name: &str, text: &str) {
+        pub(crate) fn write(&self, name: &str, text: &str) {
             fs::write(self.root().join(name), text).expect("file written");
         }
 
-        fn commit(&self, message: &str) {
+        pub(crate) fn commit(&self, message: &str) {
             self.git(&["add", "-A"]);
             self.git(&["commit", "-q", "-m", message]);
+        }
+
+        /// Adds a bare `origin` that has `main`.
+        pub(crate) fn add_origin(&self) {
+            let remote = self.dir.join("remote.git").to_string_lossy().to_string();
+            self.git(&["init", "-q", "--bare", "-b", "main", &remote]);
+            self.git(&["remote", "add", "origin", &remote]);
+            self.git(&["push", "-q", "-u", "origin", "main"]);
         }
     }
 
@@ -998,6 +1105,98 @@ mod tests {
         let seen = overview(&repo.root()).expect("overview");
         assert!(!seen.has_upstream);
         assert_eq!(seen.ahead, 1);
+    }
+
+    #[test]
+    fn branch_changes_count_only_what_was_committed_since_the_base() {
+        let repo = Repo::new();
+        repo.add_origin();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        let changes = |base: &str| branch_changes(&repo.root(), "feat/x", base);
+        assert_eq!(changes("main").expect("read"), Some(BranchChanges::default()));
+
+        repo.write("a.txt", "two\nthree\n");
+        repo.commit("second");
+        repo.write("b.txt", "new\n");
+        repo.commit("third");
+        // The base moving on is not part of the branch.
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("c.txt", "elsewhere\n");
+        repo.commit("on main");
+        repo.git(&["push", "-q", "origin", "main"]);
+        repo.git(&["switch", "-q", "feat/x"]);
+        // Neither is what is not committed.
+        repo.write("a.txt", "dirty\n");
+        repo.write("untracked.txt", "x\n");
+        assert_eq!(
+            changes("main").expect("read"),
+            Some(BranchChanges {
+                commits: 2,
+                files: 2,
+                additions: 3,
+                deletions: 1,
+            })
+        );
+        // A base this machine doesn't have can't be compared; a bad name is refused.
+        assert_eq!(changes("release").expect("read"), None);
+        assert!(changes("--output=x").is_err());
+        assert!(branch_changes(&repo.root(), "main", "feat/x").is_err());
+    }
+
+    #[test]
+    fn numstat_counts_binary_files_without_lines() {
+        assert_eq!(
+            sum_numstat("3\t1\ta.txt\n-\t-\tlogo.png\n10\t0\tsrc/{a => b}/c.rs\n"),
+            (3, 13, 1)
+        );
+        assert_eq!(sum_numstat(""), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_branch_needs_a_push_until_origin_has_all_of_it() {
+        let repo = Repo::new();
+        repo.add_origin();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        let facts = branch_facts(&repo.root(), "feat/x").expect("facts");
+        assert_eq!(facts.default_branch.as_deref(), Some("main"));
+        assert_eq!(facts.commits, Some(0));
+        assert!(facts.needs_push);
+
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        let facts = branch_facts(&repo.root(), "feat/x").expect("facts");
+        assert_eq!(facts.commits, Some(1));
+        assert_eq!(facts.last_subject, "second");
+
+        publish(&repo.root(), "feat/x").expect("pushed");
+        assert!(!branch_facts(&repo.root(), "feat/x").expect("facts").needs_push);
+        assert!(overview(&repo.root()).expect("overview").has_upstream);
+
+        repo.write("a.txt", "three\n");
+        repo.commit("third");
+        assert!(branch_facts(&repo.root(), "feat/x").expect("facts").needs_push);
+        // Only the checked-out branch is read or pushed.
+        assert!(branch_facts(&repo.root(), "main").is_err());
+        assert!(publish(&repo.root(), "main").is_err());
+    }
+
+    #[test]
+    fn publishing_a_branch_that_tracks_another_leaves_that_one_alone() {
+        let repo = Repo::new();
+        repo.add_origin();
+        repo.git(&["config", "push.default", "upstream"]);
+        repo.git(&["switch", "-q", "-c", "feat/x", "--track", "origin/main"]);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        let main = repo.git(&["rev-parse", "origin/main"]);
+
+        publish(&repo.root(), "feat/x").expect("pushed");
+
+        assert_eq!(repo.git(&["rev-parse", "origin/main"]), main);
+        assert_eq!(
+            repo.git(&["rev-parse", "origin/feat/x"]),
+            repo.git(&["rev-parse", "HEAD"])
+        );
     }
 
     #[test]

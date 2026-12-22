@@ -3,8 +3,10 @@ import { createPortal } from "react-dom";
 
 interface ConfirmDialogProps {
   title: string;
-  body: ReactNode;
+  body?: ReactNode;
   confirmLabel: string;
+  /** Room for a form with more than a field or two. */
+  wide?: boolean;
   /** Styles the confirm button as destructive and focuses Cancel. */
   danger?: boolean;
   busy?: boolean;
@@ -21,6 +23,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  wide,
   danger,
   busy,
   confirmDisabled,
@@ -35,10 +38,15 @@ export function ConfirmDialog({
   }, [onClose]);
 
   return createPortal(
-    <div className="dialog-overlay" onClick={onClose}>
-      <div className="dialog" role="alertdialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+    // On press, not on click: selecting text and letting go outside the dialog is a click on the overlay.
+    <div
+      className="dialog-overlay"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className={`dialog${wide ? " is-wide" : ""}`} role="alertdialog" aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
-        <p className="dialog-body">{body}</p>
+        {body && <p className="dialog-body">{body}</p>}
         {children}
         <div className="dialog-actions">
           <button type="button" className="btn" autoFocus={danger && !children} onClick={onClose}>

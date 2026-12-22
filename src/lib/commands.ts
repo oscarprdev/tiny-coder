@@ -4,6 +4,7 @@ import { call } from "./ipc";
 import type {
   AttachmentInfo,
   AttachmentPreview,
+  BranchChanges,
   CodeSelection,
   ClaudeStatus,
   Permission,
@@ -25,7 +26,9 @@ import type {
   PlanUsage,
   Profile,
   Project,
+  NewPullRequest,
   PullRequest,
+  PullRequestPlan,
   SendMessageResult,
   Skill,
   TextMatch,
@@ -127,6 +130,8 @@ export const updateProfile = (name: string, email: string) => call<Profile>("upd
 export const githubStart = () => call<DeviceFlowInfo>("github_start");
 export const githubOpenVerification = () => call<void>("github_open_verification");
 export const githubWait = () => call<GithubResult>("github_wait");
+/** Connects with the account the local GitHub CLI is signed in to. */
+export const githubConnectCli = () => call<Profile>("github_connect_cli");
 export const githubCancel = () => call<void>("github_cancel");
 export const githubDisconnect = () => call<Profile>("github_disconnect");
 
@@ -156,7 +161,16 @@ export const gitSnapshot = (projectId: string) => call<GitSnapshot>("git_snapsho
 /** The pull requests opened from `branch`; empty without a GitHub remote. Rejects when GitHub can't be read. */
 export const gitPullRequests = (projectId: string, branch: string) =>
   call<PullRequest[]>("git_pull_requests", { projectId, branch });
-export const gitPullRequestAction = (projectId: string, number: number, action: PullAction) =>
+/** What a pull request from the checked-out `branch` would start from, or why there can't be one. */
+export const gitPullRequestPlan = (projectId: string, branch: string) =>
+  call<PullRequestPlan>("git_pull_request_plan", { projectId, branch });
+/** What a pull request from the checked-out `branch` into `base` would carry; null when they can't be compared here. */
+export const gitBranchChanges = (projectId: string, branch: string, base: string) =>
+  call<BranchChanges | null>("git_branch_changes", { projectId, branch, base });
+/** Opens a pull request from the checked-out `branch`, pushing it first when needed. */
+export const gitCreatePullRequest = (projectId: string, branch: string, pull: NewPullRequest) =>
+  call<void>("git_create_pull_request", { projectId, branch, pull });
+export const gitPullRequestAction =(projectId: string, number: number, action: PullAction) =>
   call<void>("git_pull_request_action", { projectId, number, action });
 /** The checks of a pull request's last commit. */
 export const gitPipeline = (projectId: string, number: number) => call<Pipeline>("git_pipeline", { projectId, number });

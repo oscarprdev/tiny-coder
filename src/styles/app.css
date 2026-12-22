@@ -2914,6 +2914,127 @@ pre code.hljs {
   opacity: 0.5;
 }
 
+.dialog.is-wide {
+  gap: 14px;
+  max-width: 580px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+}
+/* A short window scrolls the form instead of squeezing it. */
+.dialog.is-wide > * {
+  flex: none;
+}
+
+/* A setting on one line: its name at the left, its switch at the right. */
+.dialog-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.dialog-toggle .switch:disabled {
+  opacity: 0.5;
+}
+
+/* What a pull request carries, above what it says. */
+.pr-summary {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.pr-summary-row {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  min-height: 18px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.pr-summary-row:first-child {
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.pr-summary-row > svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+/* A markdown field: the toolbar and the text share one box. */
+.md-editor {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color var(--t-fast) var(--ease);
+}
+.md-editor:focus-within {
+  border-color: var(--border-strong);
+}
+.md-editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.md-editor-tools {
+  display: flex;
+  gap: var(--list-gap);
+}
+.md-editor .icon-btn:focus-visible,
+.md-editor .scope-btn:focus-visible {
+  outline-offset: -2px;
+}
+.dialog .md-editor textarea {
+  min-height: 140px;
+  padding: 9px 11px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dialog .md-editor textarea[hidden] {
+  display: none;
+}
+.md-editor-preview {
+  min-height: 140px;
+  max-height: 320px;
+  padding: 9px 11px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.md-editor-preview .task-list-item {
+  list-style: none;
+}
+/* A task's checkbox hangs where the bullet would be; it is not one of the dialog's fields. */
+.dialog .md-editor-preview input {
+  width: 13px;
+  height: 13px;
+  margin: 0 6px 0 -19px;
+  padding: 0;
+  vertical-align: -2px;
+}
+
 /* Pipeline: a column per stage, pill-shaped jobs, thin lines between the columns. */
 .dialog.pipeline-dialog {
   max-width: min(960px, 100% - 48px);

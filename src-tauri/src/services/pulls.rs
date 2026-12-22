@@ -9,7 +9,9 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Pipeline, PullAction, PullRequest, RerunTarget};
+use crate::models::{
+    NewPullRequest, Pipeline, PullAction, PullRequest, PullRequestPlan, RerunTarget,
+};
 use crate::services::link_info::{github_get, valid_name};
 use crate::services::{git, github, pipeline};
 
@@ -17,6 +19,9 @@ use crate::services::{git, github, pipeline};
 const MAX_LISTED: usize = 5;
 const API: &str = "https://api.github.com";
 const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+/// GitHub's own limits, in characters.
+const MAX_TITLE: usize = 256;
+const MAX_BODY: usize = 65_536;
 
 pub trait PullRequestProvider: Send + Sync {
     /// The pull requests opened from `branch` of the repo at `root`, newest first. Empty when
@@ -28,6 +33,87 @@ pub trait PullRequestProvider: Send + Sync {
     fn pipeline(&self, root: &Path, number: u64) -> AppResult<Pipeline>;
     /// Runs a job or a run again.
     fn rerun(&self, root: &Path, target: RerunTarget) -> AppResult<()>;
+    /// What a pull request from the checked-out `branch` would start from, or why there can't
+    /// be one. It only reads this machine.
+    fn plan(&self, root: &Path, branch: &str) -> AppResult<PullRequestPlan>;
+    /// Opens a pull request from `branch`, which `origin` already has.
+    fn create(&self, root: &Path, branch: &str, pull: &NewPullRequest) -> AppResult<()>;
+}
+
+/// Opens a pull request from `branch`, pushing it first when `origin` is behind. Nothing is
+/// pushed unless the request is valid and can be made.
+pub fn open(
+    provider: &dyn PullRequestProvider,
+    root: &Path,
+    branch: &str,
+    pull: NewPullRequest,
+) -> AppResult<()> {
+    let pull = validate_new_pull(branch, pull)?;
+    git::validate_branch_name(root, &pull.base)?;
+    let plan = provider.plan(root, branch)?;
+    if let Some(blocker) = plan.blocker {
+        return Err(AppError::InvalidInput(blocker));
+    }
+    if plan.needs_push {
+        git::publish(root, branch)?;
+    }
+    provider.create(root, branch, &pull)
+}
+
+fn validate_new_pull(head: &str, pull: NewPullRequest) -> AppResult<NewPullRequest> {
+    let title = pull.title.trim();
+    let body = pull.body.trim();
+    let base = pull.base.trim();
+    let problem = if title.is_empty() {
+        "Write a title"
+    } else if title.chars().count() > MAX_TITLE {
+        "The title is too long"
+    } else if body.chars().count() > MAX_BODY {
+        "The description is too long"
+    } else if base.is_empty() {
+        "Choose a base branch"
+    } else if base == head {
+        "The base must be another branch"
+    } else {
+        return Ok(NewPullRequest {
+            title: title.to_string(),
+            body: body.to_string(),
+            base: base.to_string(),
+            draft: pull.draft,
+        });
+    };
+    Err(AppError::InvalidInput(problem.into()))
+}
+
+fn create_payload(head: &str, pull: &NewPullRequest) -> Value {
+    json!({
+        "title": pull.title,
+        "body": pull.body,
+        "head": head,
+        "base": pull.base,
+        "draft": pull.draft,
+    })
+}
+
+/// The first reason `branch` can't have a pull request, worded for the menu's tooltip.
+fn blocker(
+    branch: &str,
+    facts: &git::BranchFacts,
+    on_github: bool,
+    connected: bool,
+) -> Option<String> {
+    let default = facts.default_branch.as_deref();
+    if !on_github {
+        Some("No GitHub remote".into())
+    } else if default == Some(branch) {
+        Some("On the default branch".into())
+    } else if !connected {
+        Some("Connect GitHub in Settings".into())
+    } else if facts.commits == Some(0) {
+        Some(format!("No commits over {}", default.unwrap_or_default()))
+    } else {
+        None
+    }
 }
 
 /// Managed state holding the injected provider.
@@ -103,6 +189,28 @@ impl PullRequestProvider for GithubPullRequests {
         let path = format!("/repos/{owner}/{repo}/actions/{tail}");
         github_write(Verb::Post, &path, &json!({}))
     }
+
+    fn plan(&self, root: &Path, branch: &str) -> AppResult<PullRequestPlan> {
+        let facts = git::branch_facts(root, branch)?;
+        let blocker = blocker(
+            branch,
+            &facts,
+            github_repo(root).is_some(),
+            github::read_token().is_some(),
+        );
+        Ok(PullRequestPlan {
+            blocker,
+            title: facts.last_subject,
+            base: facts.default_branch.unwrap_or_default(),
+            needs_push: facts.needs_push,
+        })
+    }
+
+    fn create(&self, root: &Path, branch: &str, pull: &NewPullRequest) -> AppResult<()> {
+        let (owner, repo) = require_repo(root)?;
+        let path = format!("/repos/{owner}/{repo}/pulls");
+        github_write(Verb::Post, &path, &create_payload(branch, pull))
+    }
 }
 
 /// The `owner/repo` of the folder's `origin`, when it is on github.com.
@@ -155,21 +263,37 @@ fn github_write(verb: Verb, path: &str, body: &Value) -> AppResult<()> {
         });
     // A rerun answers with an empty body.
     let answer: Value = resp.body_mut().read_json().unwrap_or_default();
-    // GraphQL reports its errors with a 200.
-    let graphql = answer["errors"][0]["message"].as_str();
-    if status.is_success() && graphql.is_none() {
-        return Ok(());
+    match write_failure(status.as_u16(), &answer, can_write) {
+        Some(error) => Err(error),
+        None => Ok(()),
     }
-    let refused = matches!(status.as_u16(), 401 | 403 | 404) || graphql.is_some();
+}
+
+/// What went wrong with a write, `None` when it went through.
+fn write_failure(status: u16, answer: &Value, can_write: bool) -> Option<AppError> {
+    let first = &answer["errors"][0];
+    let detail = first["message"].as_str();
+    let succeeded = (200..300).contains(&status);
+    if succeeded && detail.is_none() {
+        return None;
+    }
+    // GraphQL reports its errors with a 200.
+    let refused = succeeded || matches!(status, 401 | 403 | 404);
+    // A rejected field comes without a message of its own.
+    let field = match (first["field"].as_str(), first["code"].as_str()) {
+        (Some("base"), Some("invalid")) => Some("The base branch isn't on GitHub"),
+        (Some("head"), Some("invalid")) => Some("The branch isn't on GitHub. Push it first"),
+        _ => None,
+    };
     let message = if refused && !can_write {
-        "Reconnect GitHub in Settings to allow this".to_string()
+        "Reconnect GitHub in Settings to allow this"
     } else {
-        graphql
+        detail
+            .or(field)
             .or_else(|| answer["message"].as_str())
             .unwrap_or("GitHub refused the change")
-            .to_string()
     };
-    Err(AppError::Network(message))
+    Some(AppError::Network(message.to_string()))
 }
 
 fn pull_request(v: &Value) -> Option<PullRequest> {
@@ -228,7 +352,182 @@ fn encode_query(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::*;
+    use crate::services::git::tests::Repo;
+
+    fn new_pull(title: &str, base: &str) -> NewPullRequest {
+        NewPullRequest {
+            title: title.to_string(),
+            body: " why \n".to_string(),
+            base: base.to_string(),
+            draft: true,
+        }
+    }
+
+    /// Records what was created, and whether origin had the branch by then.
+    #[derive(Default)]
+    struct Fake {
+        blocker: Option<String>,
+        created: Mutex<Vec<(String, bool)>>,
+    }
+
+    impl PullRequestProvider for Fake {
+        fn for_branch(&self, _: &Path, _: &str) -> AppResult<Vec<PullRequest>> {
+            unimplemented!()
+        }
+        fn act(&self, _: &Path, _: u64, _: PullAction) -> AppResult<()> {
+            unimplemented!()
+        }
+        fn pipeline(&self, _: &Path, _: u64) -> AppResult<Pipeline> {
+            unimplemented!()
+        }
+        fn rerun(&self, _: &Path, _: RerunTarget) -> AppResult<()> {
+            unimplemented!()
+        }
+        fn plan(&self, root: &Path, branch: &str) -> AppResult<PullRequestPlan> {
+            let facts = git::branch_facts(root, branch)?;
+            Ok(PullRequestPlan {
+                blocker: self.blocker.clone(),
+                title: facts.last_subject,
+                base: "main".to_string(),
+                needs_push: facts.needs_push,
+            })
+        }
+        fn create(&self, root: &Path, branch: &str, pull: &NewPullRequest) -> AppResult<()> {
+            let pushed = !git::branch_facts(root, branch)?.needs_push;
+            let mut created = self.created.lock().expect("lock");
+            created.push((pull.title.clone(), pushed));
+            Ok(())
+        }
+    }
+
+    fn feature_repo() -> Repo {
+        let repo = Repo::new();
+        repo.add_origin();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        repo
+    }
+
+    #[test]
+    fn opening_pushes_the_branch_first() {
+        let repo = feature_repo();
+        let fake = Fake::default();
+        open(&fake, &repo.root(), "feat/x", new_pull(" Title ", "main")).expect("opened");
+        let created = fake.created.lock().expect("lock");
+        assert_eq!(*created, [("Title".to_string(), true)]);
+    }
+
+    #[test]
+    fn a_blocked_or_invalid_pull_request_pushes_nothing() {
+        let repo = feature_repo();
+        let blocked = Fake {
+            blocker: Some("Connect GitHub in Settings".to_string()),
+            ..Fake::default()
+        };
+        let fine = Fake::default();
+        let root = repo.root();
+        for (fake, pull) in [
+            (&blocked, new_pull("t", "main")),
+            (&fine, new_pull("  ", "main")),
+            (&fine, new_pull("t", "-x")),
+        ] {
+            assert!(matches!(
+                open(fake, &root, "feat/x", pull),
+                Err(AppError::InvalidInput(_))
+            ));
+        }
+        assert!(git::branch_facts(&root, "feat/x").expect("facts").needs_push);
+        assert!(blocked.created.lock().expect("lock").is_empty());
+        assert!(fine.created.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn a_new_pull_request_is_trimmed_and_checked() {
+        let checked = |pull| validate_new_pull("feat/x", pull);
+        let pull = checked(new_pull(" Title ", " main ")).expect("valid");
+        assert_eq!(
+            (pull.title.as_str(), pull.body.as_str(), pull.base.as_str()),
+            ("Title", "why", "main")
+        );
+        assert!(checked(new_pull("", "main")).is_err());
+        assert!(checked(new_pull("t", "")).is_err());
+        assert!(checked(new_pull("t", "feat/x")).is_err());
+        assert!(checked(new_pull(&"é".repeat(256), "main")).is_ok());
+        assert!(checked(new_pull(&"é".repeat(257), "main")).is_err());
+        let mut long = new_pull("t", "main");
+        long.body = "a".repeat(65_537);
+        assert!(checked(long).is_err());
+    }
+
+    #[test]
+    fn the_payload_names_head_and_base() {
+        assert_eq!(
+            create_payload("feat/x", &new_pull("Title", "main")),
+            json!({ "title": "Title", "body": " why \n", "head": "feat/x", "base": "main", "draft": true })
+        );
+    }
+
+    #[test]
+    fn says_why_a_branch_cannot_have_a_pull_request() {
+        let why = |branch: &str, commits, on_github, connected| {
+            let facts = git::BranchFacts {
+                default_branch: Some("main".to_string()),
+                commits,
+                needs_push: false,
+                last_subject: String::new(),
+            };
+            blocker(branch, &facts, on_github, connected)
+        };
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(why("feat/x", Some(1), true, true), None);
+        assert_eq!(why("feat/x", None, true, true), None);
+        assert_eq!(why("feat/x", Some(1), false, false), some("No GitHub remote"));
+        assert_eq!(why("main", Some(1), true, true), some("On the default branch"));
+        assert_eq!(
+            why("feat/x", Some(1), true, false),
+            some("Connect GitHub in Settings")
+        );
+        assert_eq!(why("feat/x", Some(0), true, true), some("No commits over main"));
+    }
+
+    #[test]
+    fn a_refused_write_says_what_github_said() {
+        let failure = |status, answer: Value, can_write| {
+            write_failure(status, &answer, can_write).map(|e| e.to_string())
+        };
+        let some = |s: &str| Some(s.to_string());
+        let reconnect = some("Reconnect GitHub in Settings to allow this");
+        assert_eq!(failure(201, json!({ "number": 1 }), true), None);
+        assert_eq!(failure(404, json!({ "message": "Not Found" }), false), reconnect);
+        // GraphQL reports its errors with a 200.
+        let graphql = json!({ "errors": [{ "message": "Nope" }] });
+        assert_eq!(failure(200, graphql.clone(), false), reconnect);
+        assert_eq!(failure(200, graphql, true), some("Nope"));
+        let exists = json!({
+            "message": "Validation Failed",
+            "errors": [{ "message": "A pull request already exists for o:feat/x." }],
+        });
+        assert_eq!(
+            failure(422, exists, false),
+            some("A pull request already exists for o:feat/x.")
+        );
+        let field = |name: &str| {
+            json!({ "message": "Validation Failed", "errors": [{ "field": name, "code": "invalid" }] })
+        };
+        assert_eq!(
+            failure(422, field("base"), true),
+            some("The base branch isn't on GitHub")
+        );
+        assert_eq!(
+            failure(422, field("head"), true),
+            some("The branch isn't on GitHub. Push it first")
+        );
+        assert_eq!(failure(500, json!(null), true), some("GitHub refused the change"));
+    }
 
     #[test]
     fn reads_the_repo_from_github_remotes() {

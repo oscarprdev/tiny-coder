@@ -9,6 +9,7 @@ pub mod claude_usage;
 pub mod files;
 pub mod git;
 pub mod github;
+pub mod github_cli;
 pub mod grok;
 pub mod link_info;
 pub mod pipeline;

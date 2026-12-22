@@ -2,9 +2,12 @@ use tauri::State;
 
 use super::blocking;
 use crate::error::AppResult;
-use crate::models::{GitOverview, GitSnapshot, Pipeline, PullAction, PullRequest, RerunTarget};
+use crate::models::{
+    BranchChanges, GitOverview, GitSnapshot, NewPullRequest, Pipeline, PullAction, PullRequest,
+    PullRequestPlan, RerunTarget,
+};
 use crate::services::git;
-use crate::services::pulls::Pulls;
+use crate::services::pulls::{self, Pulls};
 use crate::state::WorkspaceState;
 
 /// Only the branch and its state, without the changes: what a sidebar row needs.
@@ -114,6 +117,46 @@ pub async fn git_pull_requests(
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
     blocking(move || provider.for_branch(&root, &branch)).await
+}
+
+/// What a pull request from the checked-out `branch` would start from, or why there can't be one.
+#[tauri::command]
+pub async fn git_pull_request_plan(
+    project_id: String,
+    branch: String,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<PullRequestPlan> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.plan(&root, &branch)).await
+}
+
+/// What a pull request from the checked-out `branch` into `base` would carry. `None` when
+/// this machine can't compare them.
+#[tauri::command]
+pub async fn git_branch_changes(
+    project_id: String,
+    branch: String,
+    base: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<Option<BranchChanges>> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::branch_changes(&root, &branch, &base)).await
+}
+
+/// Opens a pull request from the checked-out `branch`, pushing it first when needed.
+#[tauri::command]
+pub async fn git_create_pull_request(
+    project_id: String,
+    branch: String,
+    pull: NewPullRequest,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || pulls::open(provider.as_ref(), &root, &branch, pull)).await
 }
 
 #[tauri::command]

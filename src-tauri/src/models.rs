@@ -391,6 +391,40 @@ pub struct PullRequest {
     pub checks: Option<ChecksState>,
 }
 
+/// What a pull request from a branch would start from.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestPlan {
+    /// Why one can't be opened; `None` when it can.
+    pub blocker: Option<String>,
+    /// The last commit's subject.
+    pub title: String,
+    /// The default branch.
+    pub base: String,
+    /// The branch has to be pushed first.
+    pub needs_push: bool,
+}
+
+/// What a pull request would carry. Only commits count, not uncommitted work.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchChanges {
+    pub commits: u32,
+    pub files: u32,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+/// What the user wrote for a new pull request.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewPullRequest {
+    pub title: String,
+    pub body: String,
+    pub base: String,
+    pub draft: bool,
+}
+
 /// A pull request's checks rolled up into one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

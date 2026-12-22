@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useTooltip } from "./Tooltip";
 
 export type MenuAnchor = DOMRect | { x: number; y: number };
 
@@ -71,24 +72,34 @@ interface MenuItemProps {
   danger?: boolean;
   checked?: boolean;
   disabled?: boolean;
+  /** Turns the item off and says why in a tooltip. */
+  disabledReason?: string;
   /** An icon button shown at the row's right edge on hover. Sits beside the item, not inside it. */
   action?: ReactNode;
   onSelect: () => void;
 }
 
-export function MenuItem({ icon, label, hint, danger, checked, disabled, action, onSelect }: MenuItemProps) {
+export function MenuItem({ icon, label, hint, danger, checked, disabled, disabledReason, action, onSelect }: MenuItemProps) {
+  const tip = useTooltip(disabledReason ?? "");
+  // A `disabled` button gets no pointer events, so one with a reason is only marked as off.
+  const explained = Boolean(disabledReason);
   const item = (
-    <button
-      type="button"
-      role="menuitem"
-      className={`menu-item${action ? "" : " hover-item"}${danger ? " is-danger" : ""}${checked ? " is-checked" : ""}`}
-      disabled={disabled}
-      onClick={onSelect}
-    >
-      <span className="menu-item-icon">{icon}</span>
-      <span className="menu-item-label">{label}</span>
-      {hint ? <span className="menu-item-hint">{hint}</span> : null}
-    </button>
+    <>
+      <button
+        type="button"
+        role="menuitem"
+        className={`menu-item${action ? "" : " hover-item"}${danger ? " is-danger" : ""}${checked ? " is-checked" : ""}`}
+        disabled={disabled && !explained}
+        aria-disabled={explained || undefined}
+        onClick={() => !explained && onSelect()}
+        {...(explained ? tip.handlers : {})}
+      >
+        <span className="menu-item-icon">{icon}</span>
+        <span className="menu-item-label">{label}</span>
+        {hint ? <span className="menu-item-hint">{hint}</span> : null}
+      </button>
+      {explained && tip.tooltip}
+    </>
   );
   if (!action) return item;
   return (

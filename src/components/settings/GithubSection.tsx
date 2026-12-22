@@ -49,6 +49,12 @@ function GithubBlock() {
     const latest = () => attempt.current === mine;
     setFlow({ phase: "starting" });
     try {
+      if (!profile.githubConfigured) {
+        const connected = await api.githubConnectCli();
+        setProfile(connected);
+        if (latest()) setFlow({ phase: "idle" });
+        return;
+      }
       const info = await api.githubStart();
       if (!latest()) return;
       setFlow({ phase: "waiting", info });
@@ -129,7 +135,6 @@ function GithubBlock() {
     );
   }
 
-  const unavailable = !profile.githubConfigured;
   return (
     <div className="settings-card is-column">
       <div className="settings-card-row">
@@ -137,13 +142,13 @@ function GithubBlock() {
         <div className="settings-card-text">
           <span className="settings-card-title">Not connected</span>
           <span className="text-3">
-            {unavailable ? "GitHub sign-in isn't set up in this build." : "Link your GitHub account."}
+            {profile.githubConfigured ? "Link your GitHub account." : "Uses your GitHub CLI sign-in."}
           </span>
         </div>
         <button
           type="button"
           className="btn btn-sm"
-          disabled={unavailable || flow.phase === "starting"}
+          disabled={flow.phase === "starting"}
           onClick={() => void connect()}
         >
           {flow.phase === "error" ? "Try again" : "Connect GitHub"}
