@@ -157,6 +157,7 @@ pub fn run() {
             commands::search::search_files,
             commands::search::search_text,
             commands::skills::list_skills,
+            commands::skills::read_skill,
             commands::terminal::terminal_open,
             commands::terminal::terminal_write,
             commands::terminal::terminal_resize,

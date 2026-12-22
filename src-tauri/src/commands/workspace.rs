@@ -20,6 +20,7 @@ use crate::services::comments::{self, CommentInput};
 use crate::services::git;
 use crate::services::grok;
 use crate::services::references::{self, ReferenceInput};
+use crate::services::skills;
 use crate::services::turns::TurnRegistry;
 use crate::services::workspace::{new_id, now_millis};
 use crate::state::{WorkspaceState, WorktreesDir};
@@ -394,7 +395,14 @@ pub async fn send_message(
     let turn_model = model.clone();
     let turn_effort = effort.clone();
     let turn_cancel = turn.cancel.clone();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
     let joined = tauri::async_runtime::spawn_blocking(move || {
+        // Only the user's own text asks for skills, never the code or comments sent with it.
+        // Grok only streams text, so there would be nothing to show of what it loads.
+        let requested = match Provider::of_model(&turn_model) {
+            Provider::Claude => skills::requested(&text, Provider::Claude, &cwd, home.as_deref()),
+            Provider::Grok => Vec::new(),
+        };
         provider.respond(
             AgentRequest {
                 project: &project,
@@ -405,6 +413,7 @@ pub async fn send_message(
                 effort: &turn_effort,
                 permission,
                 extra_dirs: &extra_dirs,
+                skills: &requested,
                 cancel: &turn_cancel,
             },
             // A closed channel only means nobody is watching; the turn still finishes.
@@ -514,6 +523,7 @@ pub async fn summarize_thread(
                 effort: &turn_effort,
                 permission,
                 extra_dirs: &[],
+                skills: &[],
                 cancel: &turn_cancel,
             },
             &mut |event| {

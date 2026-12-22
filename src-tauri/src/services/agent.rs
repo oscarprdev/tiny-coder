@@ -17,6 +17,7 @@ use crate::models::{
 use crate::services::claude::{ClaudeCli, Permission, TurnConfig, TurnEnd, TurnError};
 use crate::services::claude_models::ModelCatalog;
 use crate::services::grok::GrokCli;
+use crate::services::skills::{with_skills, Requested};
 use crate::services::usage::UsageStore;
 use crate::services::workspace::{new_id, now_millis};
 
@@ -37,6 +38,8 @@ pub struct AgentRequest<'a> {
     pub permission: Permission,
     /// Folders outside `cwd` the agent may read (where attached files live).
     pub extra_dirs: &'a [PathBuf],
+    /// Skills the prompt asks for by name; Grok ignores them.
+    pub skills: &'a [Requested],
     /// Set when the user stops the turn.
     pub cancel: &'a AtomicBool,
 }
@@ -101,6 +104,26 @@ fn tasks_step(tasks: Vec<SubTask>) -> ToolStep {
             String::new(),
         )
     }
+}
+
+/// The step of a skill that went in with the prompt: no tool call will say it was used.
+fn loaded_skill(name: &str) -> TurnEvent {
+    let step = ToolStep {
+        output: Some(String::new()),
+        skill: Some(name.to_string()),
+        ..ToolStep::new(new_id(), StepKind::Other, "Skill".into(), name.to_string())
+    };
+    TurnEvent::Step { step: step.into() }
+}
+
+/// Passes an event on, and before the first one that shows the model answering, the steps held
+/// back for it: a turn that never started must claim no skill. A retry or a failure the CLI
+/// words as a message is not an answer.
+fn release(waiting: &mut Vec<TurnEvent>, event: TurnEvent, on_event: &mut dyn FnMut(TurnEvent)) {
+    if !matches!(event, TurnEvent::Notice { .. } | TurnEvent::Text { .. }) {
+        waiting.drain(..).for_each(&mut *on_event);
+    }
+    on_event(event);
 }
 
 /// What a turn did so far, in order: the text blocks and steps become the turn's messages,
@@ -206,6 +229,12 @@ impl AgentProvider for ClaudeCodeAgent {
     ) -> AppResult<AgentReply> {
         let started = Instant::now();
         let mut log = TurnLog::default();
+        let mut inlined: Vec<TurnEvent> = request
+            .skills
+            .iter()
+            .filter(|s| s.inline.is_some())
+            .map(|s| loaded_skill(&s.name))
+            .collect();
         let end = self.cli.run_turn(
             request.cwd,
             TurnConfig {
@@ -216,10 +245,12 @@ impl AgentProvider for ClaudeCodeAgent {
                 session_id: request.thread.session_id.as_deref(),
                 cancel: request.cancel,
             },
-            request.prompt,
+            &with_skills(request.prompt, request.skills),
             &mut |event| {
-                log.record(&event);
-                on_event(event);
+                release(&mut inlined, event, &mut |event| {
+                    log.record(&event);
+                    on_event(event);
+                });
             },
         );
         Ok(reply_from(end, log, started, "Claude Code", describe_error))
@@ -521,6 +552,47 @@ mod tests {
         assert_eq!(steps[0].tasks, Some(vec![task(SubTaskStatus::Completed)]));
         assert_eq!(steps[1].progress, Some(progress));
         assert!(reply.completed);
+    }
+
+    #[test]
+    fn a_skill_sent_with_the_prompt_is_saved_as_a_loaded_step() {
+        let mut log = TurnLog::default();
+        log.record(&loaded_skill("ship"));
+        let reply = end(Ok("Done.".into()), log);
+        let step = reply.messages[0].step.as_ref().expect("a step");
+        assert_eq!(step.skill.as_deref(), Some("ship"));
+        assert_eq!(step.target, "ship");
+        assert_eq!(step.output.as_deref(), Some(""));
+        assert!(!step.is_error);
+    }
+
+    #[test]
+    fn an_inlined_skill_shows_only_once_the_model_has_started() {
+        let mut waiting = vec![loaded_skill("ship")];
+        let mut seen = Vec::new();
+        // A retry, or a failure the CLI words as a message, is not a turn that started.
+        let before = [
+            TurnEvent::Notice {
+                text: "Retrying".into(),
+            },
+            TurnEvent::Text {
+                text: "Not logged in".into(),
+            },
+        ];
+        for event in before.clone() {
+            release(&mut waiting, event, &mut |e| seen.push(e));
+        }
+        assert_eq!(seen, before);
+        assert_eq!(waiting.len(), 1);
+
+        seen.clear();
+        for _ in 0..2 {
+            release(&mut waiting, TurnEvent::Reset, &mut |e| seen.push(e));
+        }
+        assert!(matches!(
+            seen.as_slice(),
+            [TurnEvent::Step { .. }, TurnEvent::Reset, TurnEvent::Reset]
+        ));
     }
 
     #[test]

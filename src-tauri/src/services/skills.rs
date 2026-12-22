@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use crate::error::{AppError, AppResult};
 use crate::models::{Provider, Skill, SkillScope};
 
 /// The folder of a provider's config that holds its skills, project and home alike. The one place to change it.
@@ -19,11 +20,39 @@ const SKILL_FILE: &str = "SKILL.md";
 /// Only the frontmatter is needed; skill files can be long.
 const READ_LIMIT: u64 = 16 * 1024;
 const DESCRIPTION_LIMIT: usize = 240;
+/// Longest skill body read, in bytes, to preview it or to send it with a prompt.
+const BODY_LIMIT: usize = 64 * 1024;
+
+/// A skill and the folder that holds it.
+struct Found {
+    skill: Skill,
+    dir: PathBuf,
+}
+
+/// A skill the user typed in a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Requested {
+    /// Its name as listed and typed.
+    pub name: String,
+    /// The CLI's own name for it: its folder's.
+    pub id: String,
+    pub dir: PathBuf,
+    /// Its body, when it goes in the prompt instead of being loaded (see `needs_inlining`).
+    pub inline: Option<String>,
+}
 
 /// The skills of a provider: the home folder's (global), then the folder's (project), each
 /// sorted by name. A name in both scopes is listed in both. Missing or unreadable folders
 /// and files are skipped.
 pub fn list(provider: Provider, project_root: &Path, home: Option<&Path>) -> Vec<Skill> {
+    find_all(provider, project_root, home)
+        .into_iter()
+        .map(|f| f.skill)
+        .collect()
+}
+
+/// `list` with each skill's folder. The first of a name is the global one, as Claude Code picks it.
+fn find_all(provider: Provider, project_root: &Path, home: Option<&Path>) -> Vec<Found> {
     // A project that is the home folder would list its skills twice.
     let home = home.filter(|h| match (h.canonicalize(), project_root.canonicalize()) {
         (Ok(a), Ok(b)) => a != b,
@@ -35,18 +64,18 @@ pub fn list(provider: Provider, project_root: &Path, home: Option<&Path>) -> Vec
         .into_iter()
         .chain(std::iter::once((project_root, SkillScope::Project)))
     {
-        let mut found: BTreeMap<String, Skill> = BTreeMap::new();
-        for skill in read_dir(&root.join(config_dir(provider)).join("skills"), scope) {
-            found.entry(skill.name.clone()).or_insert(skill);
+        let mut found: BTreeMap<String, Found> = BTreeMap::new();
+        for one in read_dir(&root.join(config_dir(provider)).join("skills"), scope) {
+            found.entry(one.skill.name.clone()).or_insert(one);
         }
-        let mut scoped: Vec<Skill> = found.into_values().collect();
-        scoped.sort_by_key(|s| s.name.to_lowercase());
+        let mut scoped: Vec<Found> = found.into_values().collect();
+        scoped.sort_by_key(|f| f.skill.name.to_lowercase());
         skills.extend(scoped);
     }
     skills
 }
 
-fn read_dir(dir: &Path, scope: SkillScope) -> Vec<Skill> {
+fn read_dir(dir: &Path, scope: SkillScope) -> Vec<Found> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -63,13 +92,178 @@ fn read_dir(dir: &Path, scope: SkillScope) -> Vec<Skill> {
             if name.is_empty() || name.contains(char::is_whitespace) {
                 return None;
             }
-            Some(Skill {
+            let skill = Skill {
                 name,
                 scope,
                 description: truncate(&description.unwrap_or_default(), DESCRIPTION_LIMIT),
+            };
+            Some(Found {
+                skill,
+                dir: entry.path(),
             })
         })
         .collect()
+}
+
+/// The names among `names` written as a whole `/name` in `text`, in the order they first appear:
+/// at the start or after whitespace, and followed by the end, whitespace or sentence punctuation.
+/// `skillSpans` in `lib/skillTokens.ts` follows the same rule.
+fn mentioned<'a>(text: &str, names: &[&'a str]) -> Vec<&'a str> {
+    let mut found = Vec::new();
+    for word in text.split_whitespace() {
+        let Some(mut rest) = word.strip_prefix('/') else {
+            continue;
+        };
+        loop {
+            if let Some(name) = names.iter().find(|n| **n == rest) {
+                if !found.contains(name) {
+                    found.push(*name);
+                }
+                break;
+            }
+            match rest.strip_suffix(['.', ',', ';', ':', '!', '?', ')']) {
+                Some(shorter) => rest = shorter,
+                None => break,
+            }
+        }
+    }
+    found
+}
+
+/// The skills a message asks for by name. Paths and unknown `/commands` are not requests.
+pub fn requested(
+    text: &str,
+    provider: Provider,
+    project_root: &Path,
+    home: Option<&Path>,
+) -> Vec<Requested> {
+    if !text.contains('/') {
+        return Vec::new();
+    }
+    let skills = find_all(provider, project_root, home);
+    let names: Vec<&str> = skills.iter().map(|f| f.skill.name.as_str()).collect();
+    mentioned(text, &names)
+        .into_iter()
+        .filter_map(|name| {
+            let found = skills.iter().find(|f| f.skill.name == name)?;
+            let (body, inline) = read_file(&found.dir)?;
+            Some(Requested {
+                name: name.to_string(),
+                id: found.dir.file_name()?.to_string_lossy().into_owned(),
+                dir: found.dir.clone(),
+                inline: inline.then_some(body),
+            })
+        })
+        .collect()
+}
+
+/// The markdown of the skill `name`, without its frontmatter. The name is only compared with
+/// the listed ones, never made into a path.
+pub fn read_body(
+    provider: Provider,
+    project_root: &Path,
+    home: Option<&Path>,
+    name: &str,
+) -> AppResult<String> {
+    find_all(provider, project_root, home)
+        .into_iter()
+        .find(|f| f.skill.name == name)
+        .and_then(|f| read_file(&f.dir))
+        .map(|(body, _)| body)
+        .ok_or_else(|| AppError::NotFound("That skill is gone".into()))
+}
+
+/// The prompt that gets the skills a message mentions to the agent, leaving to the message what
+/// is done with them. It never starts with `/`: the CLI would expand that silently, with no sign
+/// of the skill in its output.
+pub fn with_skills(prompt: &str, skills: &[Requested]) -> String {
+    if skills.is_empty() {
+        return prompt.to_string();
+    }
+    let mut out = String::from(
+        "The user's message mentions the skills below. The user's message decides what to do \
+         with them, which may be not to run one at all.\n\n",
+    );
+    let loadable: Vec<String> = skills
+        .iter()
+        .filter(|s| s.inline.is_none())
+        .map(|s| format!("`{}`", s.id))
+        .collect();
+    if !loadable.is_empty() {
+        out.push_str(&format!(
+            "Before doing anything else, load each of these with the Skill tool: {}. \
+             Loading one only gives you its instructions.\n\n",
+            loadable.join(", ")
+        ));
+    }
+    for skill in skills {
+        let Some(body) = &skill.inline else {
+            continue;
+        };
+        out.push_str(&format!(
+            "The instructions of `{name}` are already here, so do not call the Skill tool for it. \
+             Its base directory is {dir}\n<skill name=\"{name}\">\n{body}\n</skill>\n\n",
+            name = skill.name,
+            dir = skill.dir.display(),
+        ));
+    }
+    out.push_str("The user's message:\n\n");
+    out.push_str(prompt);
+    out
+}
+
+/// A skill's text without its frontmatter, and whether it goes in the prompt.
+fn read_file(dir: &Path) -> Option<(String, bool)> {
+    let file = fs::File::open(dir.join(SKILL_FILE)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(READ_LIMIT + BODY_LIMIT as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let (frontmatter, body) = split_frontmatter(&text);
+    Some((clip_body(body.trim()), needs_inlining(frontmatter)))
+}
+
+/// Whether the agent can't be asked to load a skill: only the user may run it, or it brings
+/// permissions or hooks, which it gets no rule for so as not to outgrow the thread's level.
+fn needs_inlining(frontmatter: &str) -> bool {
+    frontmatter
+        .lines()
+        .filter(|line| !line.starts_with([' ', '\t']))
+        .filter_map(|line| line.split_once(':'))
+        .any(|(key, value)| match unquote(key).as_str() {
+            "allowed-tools" | "hooks" => true,
+            "disable-model-invocation" => unquote(value).eq_ignore_ascii_case("true"),
+            _ => false,
+        })
+}
+
+/// The text of a leading `---` block and what follows it. Without a closed block, all is body.
+fn split_frontmatter(text: &str) -> (&str, &str) {
+    let text = text.trim_start_matches('\u{feff}');
+    let mut lines = text.split_inclusive('\n');
+    let Some(first) = lines.next().filter(|l| l.trim_end() == "---") else {
+        return ("", text);
+    };
+    let mut end = first.len();
+    for line in lines {
+        if line.trim_end() == "---" {
+            return (&text[first.len()..end], &text[end + line.len()..]);
+        }
+        end += line.len();
+    }
+    ("", text)
+}
+
+fn clip_body(body: &str) -> String {
+    if body.len() <= BODY_LIMIT {
+        return body.to_string();
+    }
+    let mut end = BODY_LIMIT;
+    while !body.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &body[..end])
 }
 
 /// `name` and `description` from a leading `---` block. Values may be quoted, a block scalar
@@ -265,6 +459,135 @@ mod tests {
         let grok = list(Provider::Grok, &project.0, None);
         assert_eq!(claude.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["for-claude"]);
         assert_eq!(grok.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["for-grok"]);
+    }
+
+    #[test]
+    fn only_whole_known_tokens_are_requests() {
+        let names = ["deploy", "tmp", "vercel:env"];
+        assert_eq!(mentioned("please /deploy, then /vercel:env.", &names), ["deploy", "vercel:env"]);
+        assert_eq!(mentioned("/deploy", &names), ["deploy"]);
+        assert_eq!(mentioned("(see /deploy) now?\n/tmp?! /deploy;", &names), ["deploy", "tmp"]);
+        // Paths, longer words, unknown commands and glued slashes are left alone.
+        let other = "/tmp/x a/deploy /deployment /compact /Deploy (/deploy /deploy.md / //deploy";
+        assert!(mentioned(other, &names).is_empty());
+    }
+
+    #[test]
+    fn requested_skills_carry_their_folder_and_only_manual_ones_their_body() {
+        let project = TempDir::new();
+        write_skill(&project.0, ".claude", "auto", "---\nname: auto\n---\nAuto body");
+        write_skill(
+            &project.0,
+            ".claude",
+            "ship-folder",
+            "---\nname: ship\ndisable-model-invocation: true\n---\n\n# Ship\nDo it.\n",
+        );
+        let found = requested("use /ship and /auto, then /ship", Provider::Claude, &project.0, None);
+        let names: Vec<(&str, &str)> = found.iter().map(|s| (s.name.as_str(), s.id.as_str())).collect();
+        assert_eq!(names, [("ship", "ship-folder"), ("auto", "auto")]);
+        assert_eq!(found[0].dir, project.0.join(".claude/skills/ship-folder"));
+        assert_eq!(found[0].inline.as_deref(), Some("# Ship\nDo it."));
+        assert_eq!(found[1].inline, None);
+        assert!(requested("no skills here", Provider::Claude, &project.0, None).is_empty());
+    }
+
+    #[test]
+    fn skills_that_bring_their_own_permissions_go_in_the_prompt() {
+        let project = TempDir::new();
+        for (name, frontmatter) in [
+            ("tools", "allowed-tools: Bash"),
+            ("list", "allowed-tools:\n  - Bash"),
+            ("quoted", "\"allowed-tools\" : Bash"),
+            ("hooked", "hooks:\n  PreToolUse: []"),
+            ("manual", "disable-model-invocation: true"),
+            ("open", "disable-model-invocation: false"),
+            ("nested", "metadata:\n  allowed-tools: Bash\n  hooks: none"),
+        ] {
+            let text = format!("---\nname: {name}\n{frontmatter}\n---\nBody of {name}");
+            write_skill(&project.0, ".claude", name, &text);
+        }
+        let asked = "/tools /list /quoted /hooked /manual /open /nested";
+        let inlined: Vec<(String, bool)> = requested(asked, Provider::Claude, &project.0, None)
+            .into_iter()
+            .map(|s| (s.name, s.inline.is_some()))
+            .collect();
+        let expected = [
+            ("tools", true),
+            ("list", true),
+            ("quoted", true),
+            ("hooked", true),
+            ("manual", true),
+            ("open", false),
+            ("nested", false),
+        ]
+        .map(|(name, inline)| (name.to_string(), inline));
+        assert_eq!(inlined, expected);
+    }
+
+    #[test]
+    fn the_global_skill_wins_a_shared_name() {
+        let project = TempDir::new();
+        let home = TempDir::new();
+        write_skill(&project.0, ".claude", "same", "---\nname: same\n---\nproject body");
+        write_skill(&home.0, ".claude", "same", "---\nname: same\n---\nhome body");
+        let body = read_body(Provider::Claude, &project.0, Some(&home.0), "same").expect("a body");
+        assert_eq!(body, "home body");
+        let found = requested("/same", Provider::Claude, &project.0, Some(&home.0));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].dir.starts_with(&home.0));
+    }
+
+    #[test]
+    fn a_body_is_read_by_name_without_its_frontmatter_and_capped() {
+        let project = TempDir::new();
+        write_skill(&project.0, ".claude", "doc", "---\nname: doc\n---\n\n# Title\n\n---\n\nText\n");
+        write_skill(&project.0, ".claude", "bare", "Just text");
+        write_skill(&project.0, ".claude", "long", &format!("---\nname: long\n---\n{}", "é".repeat(BODY_LIMIT)));
+        let read = |name: &str| read_body(Provider::Claude, &project.0, None, name);
+        assert_eq!(read("doc").expect("doc"), "# Title\n\n---\n\nText");
+        assert_eq!(read("bare").expect("bare"), "Just text");
+        let long = read("long").expect("long");
+        assert!(long.len() <= BODY_LIMIT + '…'.len_utf8());
+        assert!(long.ends_with('…'));
+        for unknown in ["nope", "../doc", "doc/SKILL.md", ""] {
+            assert!(matches!(read(unknown), Err(AppError::NotFound(_))), "{unknown}");
+        }
+    }
+
+    fn asked(name: &str, dir: &str, inline: Option<&str>) -> Requested {
+        Requested {
+            name: name.into(),
+            id: name.into(),
+            dir: PathBuf::from(dir),
+            inline: inline.map(String::from),
+        }
+    }
+
+    #[test]
+    fn the_prompt_asks_to_load_skills_and_never_starts_with_a_slash() {
+        let loadable = [asked("ship", "/s/ship", None), asked("test", "/s/test", None)];
+        let out = with_skills("/ship it", &loadable);
+        assert!(!out.starts_with('/'));
+        assert!(out.contains(
+            "Before doing anything else, load each of these with the Skill tool: `ship`, `test`."
+        ));
+        assert!(out.ends_with("/ship it"));
+
+        let manual = [asked("plan", "/s/plan", Some("Plan body"))];
+        let inlined = with_skills("/plan this", &manual);
+        assert!(!inlined.starts_with('/'));
+        assert!(inlined.contains("Plan body"));
+        assert!(inlined.contains("/s/plan"));
+        assert!(!inlined.contains("load each of these"));
+        assert!(inlined.ends_with("/plan this"));
+
+        // Naming a skill is not asking to run it.
+        for told in [with_skills("Don't run /ship yet", &loadable), inlined] {
+            assert!(told.starts_with("The user's message mentions"), "{told}");
+            assert!(told.contains("The user's message decides what to do with them"), "{told}");
+        }
+
+        assert_eq!(with_skills("/compact", &[]), "/compact");
     }
 
     #[test]

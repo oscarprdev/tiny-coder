@@ -491,9 +491,11 @@ fn tool_step(id: String, name: &str, input: &Value, max: usize) -> ToolStep {
         "WebFetch" => (StepKind::Web, text("url"), None, None),
         "WebSearch" => (StepKind::Web, text("query"), None, None),
         "Task" | "Agent" => (StepKind::Agent, text("description"), None, None),
+        "Skill" => (StepKind::Other, text("skill"), None, None),
         _ => (StepKind::Other, input_target(input), None, None),
     };
     let prompt = (kind == StepKind::Agent).then(|| clip(&text("prompt")));
+    let skill = (name == "Skill").then(|| text("skill"));
     let detail = match name {
         "Task" | "Agent" => text("subagent_type"),
         "Bash" => text("description"),
@@ -508,6 +510,7 @@ fn tool_step(id: String, name: &str, input: &Value, max: usize) -> ToolStep {
         new_text,
         detail: Some(detail).filter(|d| !d.is_empty()),
         prompt: prompt.filter(|p| !p.is_empty()),
+        skill: skill.filter(|s| !s.is_empty()),
         ..ToolStep::new(id, kind, name.to_string(), target)
     }
 }
@@ -790,6 +793,59 @@ mod tests {
             r#""parent_tool_use_id":"toolu_x","message""#,
         );
         assert!(feed(&mut p, &nested).is_empty());
+    }
+
+    #[test]
+    fn a_skill_call_is_a_step_that_names_the_skill() {
+        let mut p = StreamParser::default();
+        let call = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_s","name":"Skill","input":{"skill":"ship","args":"now"}}]}}"#;
+        let events = feed(&mut p, call);
+        let [TurnEvent::Step { step }] = events.as_slice() else {
+            panic!("one step, got {events:?}");
+        };
+        assert_eq!(step.kind, StepKind::Other);
+        assert_eq!(step.name, "Skill");
+        assert_eq!(step.target, "ship");
+        assert_eq!(step.skill.as_deref(), Some("ship"));
+        assert_eq!(step.output, None);
+        let launched = r#"{"type":"user","message":{"content":[{"tool_use_id":"toolu_s","type":"tool_result","content":"Launching skill: ship"}]},"tool_use_result":{"success":true,"commandName":"ship"}}"#;
+        assert_eq!(
+            results(&feed(&mut p, launched)),
+            [("toolu_s".to_string(), "Launching skill: ship".to_string(), false)]
+        );
+        // The skill's own text comes back as a message of the harness, not as anything to show.
+        let text = r##"{"type":"user","isSynthetic":true,"message":{"content":[{"type":"text","text":"# Ship"}]}}"##;
+        assert!(feed(&mut p, text).is_empty());
+    }
+
+    #[test]
+    fn a_sub_agents_skill_call_and_a_failed_one_are_told_apart() {
+        let mut p = with_sub_agent();
+        let call = r#"{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"content":[{"type":"tool_use","id":"toolu_s","name":"Skill","input":{"skill":"nope"}}]}}"#;
+        let events = feed(&mut p, call);
+        let [TurnEvent::Step { step }] = events.as_slice() else {
+            panic!("one step, got {events:?}");
+        };
+        assert_eq!(step.skill.as_deref(), Some("nope"));
+        assert_eq!(step.parent_id.as_deref(), Some("toolu_a"));
+        let failed = r#"{"type":"user","parent_tool_use_id":"toolu_a","message":{"content":[{"tool_use_id":"toolu_s","type":"tool_result","is_error":true,"content":"Unknown skill: nope"}]}}"#;
+        assert_eq!(
+            results(&feed(&mut p, failed)),
+            [("toolu_s".to_string(), "Unknown skill: nope".to_string(), true)]
+        );
+    }
+
+    #[test]
+    fn only_skill_calls_carry_a_skill_and_older_steps_still_read() {
+        let read = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"/a"}}]}}"#;
+        let events = StreamParser::default().feed(read);
+        let [TurnEvent::Step { step }] = events.as_slice() else {
+            panic!("one step, got {events:?}");
+        };
+        let saved = serde_json::to_string(step).expect("json");
+        assert!(!saved.contains("skill"), "{saved}");
+        let old: ToolStep = serde_json::from_str(&saved).expect("a step saved before skills");
+        assert_eq!(old.skill, None);
     }
 
     #[test]

@@ -102,6 +102,9 @@ pub struct ToolStep {
     /// The agent's checklist. Set only on the turn's one checklist step, which has no tool call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tasks: Option<Vec<SubTask>>,
+    /// The skill the agent loaded, on the step that loads one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
 }
 
 impl ToolStep {
@@ -123,6 +126,7 @@ impl ToolStep {
             prompt: None,
             text: None,
             tasks: None,
+            skill: None,
         }
     }
 }
