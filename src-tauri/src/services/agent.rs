@@ -87,7 +87,12 @@ fn tasks_step(tasks: Vec<SubTask>) -> ToolStep {
     ToolStep {
         output: Some(String::new()),
         tasks: Some(tasks),
-        ..ToolStep::new("tasks".into(), StepKind::Other, "Tasks".into(), String::new())
+        ..ToolStep::new(
+            "tasks".into(),
+            StepKind::Other,
+            "Tasks".into(),
+            String::new(),
+        )
     }
 }
 
@@ -275,18 +280,28 @@ fn reply_from(
             }
             messages.push(message(MessageRole::Activity, "Stopped".into()));
         }
-        Ok(text) => match messages.last_mut() {
-            // The last text block is already the answer: keep one copy.
-            Some(last) if last.role == MessageRole::Assistant => {
-                if !text.is_empty() {
-                    last.text = text;
+        Ok(text) => {
+            let written = messages
+                .iter()
+                .rposition(|m| m.role == MessageRole::Assistant);
+            match written {
+                // The last text block is already the answer: keep one copy.
+                Some(at) if at + 1 == messages.len() => {
+                    if !text.is_empty() {
+                        messages[at].text = text;
+                    }
                 }
+                // A sub-agent was still finishing when it was written: the answer goes last.
+                Some(at) if messages[at].text.trim() == text.trim() => {
+                    let answer = messages.remove(at);
+                    messages.push(answer);
+                }
+                _ if text.is_empty() => {
+                    messages.push(assistant_message(format!("{name} returned no text.")))
+                }
+                _ => messages.push(assistant_message(text)),
             }
-            _ if text.is_empty() => {
-                messages.push(assistant_message(format!("{name} returned no text.")))
-            }
-            _ => messages.push(assistant_message(text)),
-        },
+        }
         // Keep what was written, then say why there is no more.
         Err(e) if !draft.is_empty() || !messages.is_empty() => {
             if !draft.is_empty() {
@@ -416,7 +431,9 @@ mod tests {
             ),
         ] {
             let mut log = TurnLog::default();
-            log.record(&TurnEvent::Delta { text: "Half".into() });
+            log.record(&TurnEvent::Delta {
+                text: "Half".into(),
+            });
             let reply = end(Err(error), log);
             let texts: Vec<&str> = reply.messages.iter().map(|m| m.text.as_str()).collect();
             assert_eq!(texts, ["Half", note]);
@@ -464,5 +481,25 @@ mod tests {
         assert_eq!(steps[0].tasks, Some(vec![task(SubTaskStatus::Completed)]));
         assert_eq!(steps[1].progress, Some(progress));
         assert!(reply.completed);
+    }
+
+    #[test]
+    fn an_answer_written_before_the_last_steps_is_kept_once_at_the_end() {
+        let mut log = TurnLog::default();
+        log.record(&TurnEvent::Text {
+            text: "Done.".into(),
+        });
+        log.record(&TurnEvent::Step {
+            step: ToolStep::new("a".into(), StepKind::Read, "Read".into(), "a.txt".into()),
+        });
+        let reply = end(Ok("Done.".into()), log);
+        let answers = reply
+            .messages
+            .iter()
+            .filter(|m| m.role == MessageRole::Assistant);
+        assert_eq!(answers.count(), 1);
+        let last = reply.messages.last().expect("an answer");
+        assert_eq!(last.text, "Done.");
+        assert!(last.duration_ms.is_some());
     }
 }
