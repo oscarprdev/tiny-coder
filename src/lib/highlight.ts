@@ -88,7 +88,7 @@ const BY_EXTENSION: Record<string, string> = {
 /** Above this size, highlighting is skipped: it would stall typing. */
 export const MAX_HIGHLIGHT_CHARS = 200_000;
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 

@@ -33,3 +33,37 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
     </div>
   );
 });
+
+/** A line that can only start a new block: not indented, not a list item, a quote or a table row. */
+const STARTS_BLOCK = /^[^\s\-*+>|\d]/;
+
+/**
+ * Cuts a reply that is still being written into the blocks that are complete and the one that
+ * grows. The cut is the last blank line outside a code fence with a new block after it.
+ */
+function splitDraft(text: string): [done: string, growing: string] {
+  let fence: string | null = null;
+  let afterBlank = false;
+  let cut = 0;
+  let offset = 0;
+  for (const line of text.split("\n")) {
+    if (fence === null && afterBlank && STARTS_BLOCK.test(line)) cut = offset;
+    const mark = /^\s*(```|~~~)/.exec(line)?.[1];
+    if (mark && fence === null) fence = mark;
+    else if (mark === fence) fence = null;
+    afterBlank = line.trim() === "";
+    offset += line.length + 1;
+  }
+  return [text.slice(0, cut), text.slice(cut)];
+}
+
+/** A reply while it is written: only the block that grows is parsed again with every word. */
+export function StreamingMarkdown({ text }: { text: string }) {
+  const [done, growing] = splitDraft(text);
+  return (
+    <div className="md-stream">
+      {done && <Markdown text={done} />}
+      <Markdown text={growing} />
+    </div>
+  );
+}

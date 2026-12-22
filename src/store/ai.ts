@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
+import { sameJson } from "../lib/equal";
 import type { ClaudeStatus, GrokStatus, ModelInfo } from "../lib/types";
 import { reportError } from "./toasts";
 
@@ -11,6 +12,8 @@ interface AiState {
   grokStatus: GrokStatus | null;
   grokChecking: boolean;
   load: () => Promise<void>;
+  /** Syncs the model list with the CLI in the background; Rust throttles it. */
+  refreshModels: () => Promise<void>;
   /** Looks at the local Claude Code again. */
   refresh: () => Promise<void>;
   /** Looks at the local Grok CLI again. */
@@ -30,7 +33,17 @@ export const useAi = create<AiState>((set, get) => ({
     } catch (e) {
       reportError(e);
     }
+    void get().refreshModels();
     await Promise.all([get().refresh(), get().refreshGrok()]);
+  },
+  refreshModels: async () => {
+    try {
+      const models = await api.refreshModels();
+      // The same list keeps the same objects, so nothing renders for it.
+      if (!sameJson(models, get().models)) set({ models });
+    } catch (e) {
+      reportError(e);
+    }
   },
   refresh: async () => {
     if (get().checking) return;

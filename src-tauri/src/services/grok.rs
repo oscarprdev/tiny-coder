@@ -10,8 +10,8 @@ use std::time::Duration;
 use crate::error::{AppError, AppResult};
 use crate::models::{GrokStatus, ModelInfo, Provider, ProviderState, TurnEvent};
 use crate::services::claude::{
-    command, first_line, locate_with_login_shell, run_streaming, run_with_timeout, RunError,
-    TurnConfig, TurnError, TurnOutput,
+    command, first_line, locate_with_login_shell, run_streaming, run_with_timeout, Deadline,
+    RunError, TurnConfig, TurnEnd, TurnError,
 };
 
 const MODEL_PREFIX: &str = "grok:";
@@ -20,7 +20,8 @@ pub const DEFAULT_MODEL: &str = "grok:default";
 
 const MODELS: &[(&str, &str)] = &[(DEFAULT_MODEL, "Grok")];
 
-const TURN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// How long a turn may stay silent.
+const TURN_SILENCE: Duration = Duration::from_secs(5 * 60);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -31,6 +32,8 @@ pub fn models() -> Vec<ModelInfo> {
             id: (*id).to_string(),
             name: (*name).to_string(),
             provider: Provider::Grok,
+            efforts: Some(Vec::new()),
+            overflow: false,
         })
         .collect()
 }
@@ -97,15 +100,20 @@ impl GrokCli {
         config: TurnConfig<'_>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
-    ) -> Result<TurnOutput, TurnError> {
-        let bin = self.locate().ok_or(TurnError::NotInstalled)?;
+    ) -> TurnEnd {
+        let Some(bin) = self.locate() else {
+            return TurnEnd::failed(TurnError::NotInstalled);
+        };
         let mut streamed = false;
         let first = run_once(&bin, cwd, config, prompt, &mut |event| {
             streamed = true;
             on_event(event);
         });
         // A session that cannot be resumed fails before anything is written; start a fresh one.
-        if config.session_id.is_some() && !streamed && matches!(first, Err(TurnError::Failed(_))) {
+        if config.session_id.is_some()
+            && !streamed
+            && matches!(first.answer, Err(TurnError::Failed(_)))
+        {
             let fresh = TurnConfig {
                 session_id: None,
                 ..config
@@ -128,7 +136,7 @@ fn run_once(
     config: TurnConfig<'_>,
     prompt: &str,
     on_event: &mut dyn FnMut(TurnEvent),
-) -> Result<TurnOutput, TurnError> {
+) -> TurnEnd {
     let mut cmd = command(bin);
     // A prompt that starts with a dash would read as a flag.
     let prompt = if prompt.starts_with('-') {
@@ -158,7 +166,8 @@ fn run_once(
     let mut text = String::new();
     let mut session_id = None;
     let mut error = None;
-    let out = match run_streaming(cmd, None, TURN_TIMEOUT, config.cancel, |line| {
+    let limit = Deadline::Silence(TURN_SILENCE);
+    let run = run_streaming(cmd, None, limit, config.cancel, |line| {
         let parsed = parse_line(line);
         if let Some(delta) = parsed.text {
             text.push_str(&delta);
@@ -166,25 +175,15 @@ fn run_once(
         }
         session_id = parsed.session_id.or(session_id.take());
         error = parsed.error.or(error.take());
-    }) {
-        Ok(out) => out,
-        Err(RunError::Spawn(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(TurnError::NotInstalled)
-        }
-        Err(RunError::Spawn(e)) => return Err(TurnError::Failed(e.to_string())),
-        Err(RunError::TimedOut) => return Err(TurnError::TimedOut),
-        Err(RunError::Cancelled) => return Err(TurnError::Cancelled),
+    });
+    let answer = match run {
+        Ok(end) if end.success => Ok(text.trim().to_string()),
+        Ok(end) => Err(TurnError::Failed(
+            error.unwrap_or_else(|| first_line(&end.stderr)),
+        )),
+        Err(e) => Err(e.into()),
     };
-    if out.success {
-        Ok(TurnOutput {
-            text: text.trim().to_string(),
-            session_id,
-        })
-    } else {
-        Err(TurnError::Failed(
-            error.unwrap_or_else(|| first_line(&out.stderr)),
-        ))
-    }
+    TurnEnd { answer, session_id }
 }
 
 /// What one `streaming-json` line says. Unknown lines and fields are ignored.
@@ -246,7 +245,8 @@ impl GrokAuth {
         self.swap(Some(cancel.clone()));
         let mut cmd = command(&bin);
         cmd.arg("login");
-        let result = run_streaming(cmd, None, LOGIN_TIMEOUT, &cancel, |_| {});
+        let limit = Deadline::Total(LOGIN_TIMEOUT);
+        let result = run_streaming(cmd, None, limit, &cancel, |_| {});
         // Only clear the slot when no newer login took it.
         if self.current_is(&cancel) {
             self.swap(None);

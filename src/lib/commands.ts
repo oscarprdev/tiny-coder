@@ -12,9 +12,9 @@ import type {
   DeviceFlowInfo,
   DirEntry,
   FileContent,
-  FileDiff,
   FileMatch,
   GitOverview,
+  GitSnapshot,
   GithubResult,
   LinkInfo,
   Message,
@@ -37,6 +37,8 @@ export const openProject = () => call<Project | null>("open_project");
 export const removeProject = (projectId: string) => call<void>("remove_project", { projectId });
 
 // Worktrees
+/** Fetches what a new worktree starts from, so creating it right after does not wait for the network. */
+export const prepareWorktree = (projectId: string) => call<void>("prepare_worktree", { projectId });
 export const createWorktree = (projectId: string, name: string) =>
   call<Worktree>("create_worktree", { projectId, name });
 /** Rejects with kind `needsForce` when the worktree has uncommitted work and `force` is off. */
@@ -125,6 +127,8 @@ export const githubDisconnect = () => call<Profile>("github_disconnect");
 
 // AI
 export const listModels = () => call<ModelInfo[]>("list_models");
+/** Asks Claude Code again (throttled in Rust) and resolves to the list after it. */
+export const refreshModels = () => call<ModelInfo[]>("refresh_models");
 export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
 export const getGrokStatus = () => call<GrokStatus>("get_grok_status");
 /** Opens the browser sign-in and resolves when it ends. */
@@ -137,13 +141,12 @@ export const openLink = (url: string) => call<void>("open_link", { url });
 export const linkInfo = (url: string) => call<LinkInfo | null>("link_info", { url });
 
 // Git
+/** The branch and its state only; `gitSnapshot` also reads the changes. */
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });
-export const gitDiff = (projectId: string) => call<FileDiff[]>("git_diff", { projectId });
+export const gitSnapshot = (projectId: string) => call<GitSnapshot>("git_snapshot", { projectId });
 /** The pull requests opened from `branch`; empty without a GitHub remote or when GitHub can't be read. */
 export const gitPullRequests = (projectId: string, branch: string) =>
   call<PullRequest[]>("git_pull_requests", { projectId, branch });
-/** Uncommitted work only; `gitDiff` also counts the branch's commits. */
-export const gitWorkingDiff = (projectId: string) => call<FileDiff[]>("git_working_diff", { projectId });
 export const gitSwitchBranch = (projectId: string, branch: string) =>
   call<void>("git_switch_branch", { projectId, branch });
 export const gitCreateBranch = (projectId: string, name: string) =>

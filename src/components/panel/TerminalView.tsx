@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Channel } from "@tauri-apps/api/core";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -13,7 +13,7 @@ import { useActiveRoot } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 
-export function TerminalView({ visible }: { visible: boolean }) {
+export const TerminalView = memo(function TerminalView({ visible }: { visible: boolean }) {
   const project = useActiveRoot();
   const terminals = useUi((s) => s.terminals);
   const activeKey = useUi((s) => (project ? s.activeTerminal[project.id] : undefined));
@@ -64,7 +64,10 @@ export function TerminalView({ visible }: { visible: boolean }) {
       </div>
     </div>
   );
-}
+});
+
+/** A shell is refitted at most this often while its size changes: each time reflows its whole history. */
+const FIT_MS = 50;
 
 const DARK = {
   background: "#181818",
@@ -174,29 +177,36 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
     api
       .terminalOpen(tab.projectId, term.cols, term.rows, output)
       .then((id) => {
-        if (disposed) void api.terminalClose(id);
-        else shellId = id;
+        if (disposed) return void api.terminalClose(id);
+        shellId = id;
+        // It may have been resized while the shell was starting.
+        api.terminalResize(id, term.cols, term.rows).catch(() => {});
       })
       .catch((e) => {
         term.write(`\x1b[31mCouldn't start a shell.\x1b[0m\r\n`);
         reportError(e);
       });
 
-    let resizeTimer = 0;
+    let fitTimer = 0;
     const observer = new ResizeObserver(() => {
-      if (host.offsetWidth === 0 || host.offsetHeight === 0) return;
-      fit.fit();
-      window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(() => {
-        if (shellId !== null) api.terminalResize(shellId, term.cols, term.rows).catch(() => {});
-      }, 60);
+      if (fitTimer) return;
+      fitTimer = window.setTimeout(() => {
+        fitTimer = 0;
+        if (host.offsetWidth === 0 || host.offsetHeight === 0) return;
+        fit.fit();
+      }, FIT_MS);
+    });
+    // Only a change of columns or rows concerns the shell.
+    const resized = term.onResize(({ cols, rows }) => {
+      if (shellId !== null) api.terminalResize(shellId, cols, rows).catch(() => {});
     });
     observer.observe(host);
 
     return () => {
       disposed = true;
       observer.disconnect();
-      window.clearTimeout(resizeTimer);
+      window.clearTimeout(fitTimer);
+      resized.dispose();
       input.dispose();
       if (shellId !== null) void api.terminalClose(shellId);
       shellId = null;

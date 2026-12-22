@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
+import { sameJson } from "../lib/equal";
 import { toAppError, type AppError } from "../lib/ipc";
 import type { FileDiff, GitOverview } from "../lib/types";
 import { reportError, useToasts } from "./toasts";
@@ -18,7 +19,10 @@ export interface GitProjectState {
 
 interface GitState {
   byProject: Record<string, GitProjectState>;
+  /** Reads the branch and every change. */
   refresh: (projectId: string) => Promise<void>;
+  /** Reads only the branch and its state: enough for a sidebar row, and it opens no files. */
+  refreshOverview: (projectId: string) => Promise<void>;
   switchBranch: (projectId: string, branch: string) => Promise<boolean>;
   createBranch: (projectId: string, name: string) => Promise<boolean>;
   /** `needsForce` means git refused an unmerged branch; ask, then call again with `force`. */
@@ -44,11 +48,27 @@ const empty: GitProjectState = {
 
 const inFlight = new Map<string, Promise<void>>();
 
+/** `next`, with the objects of `prev` wherever nothing changed, so what shows them stays still. */
+function reuseFiles(prev: FileDiff[], next: FileDiff[]): FileDiff[] {
+  const known = new Map(prev.map((f) => [f.path, f]));
+  const files = next.map((file) => {
+    const old = known.get(file.path);
+    return old && sameJson(old, file) ? old : file;
+  });
+  return files.length === prev.length && files.every((f, i) => f === prev[i]) ? prev : files;
+}
+
 export const useGit = create<GitState>((set, get) => {
   const patch = (projectId: string, next: Partial<GitProjectState>) =>
     set((s) => ({
       byProject: { ...s.byProject, [projectId]: { ...(s.byProject[projectId] ?? empty), ...next } },
     }));
+
+  /** Reads again after an action. A read already running may have started before it, so it does not count. */
+  const reread = async (projectId: string) => {
+    await inFlight.get(projectId);
+    await get().refresh(projectId);
+  };
 
   /** Runs a git action, toasts the outcome and re-reads the checkout, which may have changed even on failure. */
   const act = async (rootId: string, work: () => Promise<void>, done: string) => {
@@ -60,7 +80,7 @@ export const useGit = create<GitState>((set, get) => {
       reportError(e);
       return false;
     } finally {
-      await get().refresh(rootId);
+      await reread(rootId);
     }
   };
 
@@ -74,13 +94,13 @@ export const useGit = create<GitState>((set, get) => {
       const work = (async () => {
         patch(projectId, { loading: true });
         try {
-          const [overview, files, working] = await Promise.all([
-            api.gitOverview(projectId),
-            api.gitDiff(projectId),
-            api.gitWorkingDiff(projectId),
-          ]);
+          const next = await api.gitSnapshot(projectId);
+          const known = get().byProject[projectId] ?? empty;
+          const files = reuseFiles(known.files, [...(next.branch ?? next.working), ...next.untracked]);
+          // Without commits of its own the branch's list is the uncommitted one.
+          const working = next.branch ? reuseFiles(known.working, [...next.working, ...next.untracked]) : files;
           patch(projectId, {
-            overview,
+            overview: sameJson(known.overview, next.overview) ? known.overview : next.overview,
             files,
             working,
             additions: files.reduce((n, f) => n + f.additions, 0),
@@ -99,10 +119,22 @@ export const useGit = create<GitState>((set, get) => {
       return work;
     },
 
+    refreshOverview: async (projectId) => {
+      // A full read is on its way and brings this too.
+      const running = inFlight.get(projectId);
+      if (running) return running;
+      try {
+        const overview = await api.gitOverview(projectId);
+        if (!sameJson(get().byProject[projectId]?.overview, overview)) patch(projectId, { overview, error: null });
+      } catch (e) {
+        patch(projectId, { ...empty, error: toAppError(e) });
+      }
+    },
+
     switchBranch: async (projectId, branch) => {
       try {
         await api.gitSwitchBranch(projectId, branch);
-        await get().refresh(projectId);
+        await reread(projectId);
         return true;
       } catch (e) {
         reportError(e);
@@ -113,7 +145,7 @@ export const useGit = create<GitState>((set, get) => {
     createBranch: async (projectId, name) => {
       try {
         await api.gitCreateBranch(projectId, name);
-        await get().refresh(projectId);
+        await reread(projectId);
         return true;
       } catch (e) {
         reportError(e);
@@ -125,7 +157,7 @@ export const useGit = create<GitState>((set, get) => {
       try {
         await api.deleteBranch(projectId, branch, force);
         useToasts.getState().show(`Deleted ${branch}`);
-        await get().refresh(projectId);
+        await reread(projectId);
         return "deleted";
       } catch (e) {
         if (toAppError(e).kind === "needsForce") return "needsForce";
@@ -145,7 +177,7 @@ export const useGit = create<GitState>((set, get) => {
       } catch (e) {
         reportError(e);
       }
-      await get().refresh(projectId);
+      await reread(projectId);
     },
   };
 });

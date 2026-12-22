@@ -1,5 +1,7 @@
 import { EFFORTS, effortName } from "../../lib/effort";
+import { effortFor } from "../../lib/models";
 import { useAi } from "../../store/ai";
+import { useModelFor } from "../../store/models";
 import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
@@ -31,15 +33,17 @@ function EffortIcon({ level }: { level: string }) {
 export function EffortPicker() {
   const thread = useActiveThread();
   const lastEffort = useUi((s) => s.lastEffort);
-  const lastModel = useUi((s) => s.lastModel);
   const touchEffort = useUi((s) => s.touchEffort);
   const setThreadEffort = useWorkspace((s) => s.setThreadEffort);
   const menu = useMenuAnchor();
 
-  const current = thread?.effort ?? lastEffort;
-  const model = thread?.model ?? lastModel;
-  // Only Claude takes an effort level.
-  const hidden = useAi((s) => s.models.find((m) => m.id === model)?.provider === "grok");
+  const modelId = useModelFor(thread);
+  const model = useAi((s) => s.models.find((m) => m.id === modelId));
+  // What the turn will run with, which for some models is not what was picked elsewhere.
+  const current = effortFor(thread?.effort ?? lastEffort, model);
+  // Unknown (`null`) offers every level; an empty list (Grok, some Claude models) offers none.
+  const taken = model?.efforts;
+  const levels: readonly (typeof EFFORTS)[number][] = taken ? EFFORTS.filter((e) => taken.includes(e.id)) : EFFORTS;
 
   const pick = (id: string) => {
     menu.close();
@@ -47,7 +51,7 @@ export function EffortPicker() {
     if (thread) void setThreadEffort(thread.id, id);
   };
 
-  if (hidden) return null;
+  if (levels.length === 0) return null;
 
   return (
     <>
@@ -62,7 +66,7 @@ export function EffortPicker() {
       </button>
       {menu.anchor && (
         <Menu anchor={menu.anchor} align="end" width={188} className="chat-menu" onClose={menu.close}>
-          {EFFORTS.map((e) => (
+          {levels.map((e) => (
             <MenuItem
               key={e.id}
               icon={<EffortIcon level={e.id} />}

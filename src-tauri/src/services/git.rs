@@ -2,15 +2,18 @@
 //! All commands run inside the project root and use `--relative` paths, so a
 //! project that is a subfolder of a bigger repository only sees its own files.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{LazyLock, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOverview,
+    DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOverview, GitSnapshot,
 };
 use crate::services::files::{is_binary, resolve_existing, validate_relative};
 
@@ -19,7 +22,13 @@ const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const MAX_LINES_PER_FILE: usize = 4000;
 const MAX_UNTRACKED_FILES: usize = 300;
 const MAX_UNTRACKED_BYTES: u64 = 512 * 1024;
-const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
+const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+/// A fetch this recent is good enough to start a worktree from.
+const FETCH_FRESH: Duration = Duration::from_secs(5 * 60);
+/// Names the folder of a removed worktree while it waits to be deleted.
+const REMOVED_PREFIX: &str = ".removed-";
+/// Writes a checkout's files on every core; git uses one by default.
+const FAST_CHECKOUT: [&str; 2] = ["-c", "checkout.workers=0"];
 
 fn command(root: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
@@ -102,62 +111,142 @@ pub fn origin_url(root: &Path) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-pub fn overview(root: &Path) -> AppResult<GitOverview> {
-    ensure_repo(root)?;
-    let branch = head_branch(root);
-    let head_short = git(root, &["rev-parse", "--short", "HEAD"])
-        .ok()
-        .map(|s| s.trim().to_string());
-    let branches = git(
+/// The default branch and which copies of it exist.
+struct DefaultBranch {
+    name: String,
+    local: bool,
+    remote: bool,
+}
+
+/// What the refs say about a checkout, read with one `git` call.
+struct Checkout {
+    /// `None` when HEAD is detached.
+    branch: Option<String>,
+    /// The full and short id of HEAD, `None` before the first commit.
+    commit: Option<(String, String)>,
+    /// The checked-out branch is set to track a remote one, which may be gone.
+    tracks: bool,
+    /// Local branches, last committed first.
+    branches: Vec<String>,
+    default: Option<DefaultBranch>,
+}
+
+fn read_checkout(root: &Path) -> AppResult<Checkout> {
+    let refs = git(
         root,
         &[
             "for-each-ref",
             "--sort=-committerdate",
-            "--format=%(refname:short)",
+            "--format=%(HEAD)%00%(refname)%00%(objectname)%00%(objectname:short)%00%(upstream)%00%(symref)",
             "refs/heads",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+            "refs/remotes/origin/master",
         ],
-    )?
-    .lines()
-    .map(str::to_string)
-    .filter(|s| !s.is_empty())
-    .collect();
-    let has_upstream = branch.is_some() && ref_exists(root, "@{upstream}");
-    Ok(GitOverview {
-        branch,
-        branches,
-        head_short,
-        default_branch: default_branch(root),
-        ahead: ahead_count(root, has_upstream),
-        has_upstream,
-    })
+    )?;
+    let mut checkout = Checkout {
+        branch: None,
+        commit: None,
+        tracks: false,
+        branches: Vec::new(),
+        default: None,
+    };
+    let mut origin_head = None;
+    let mut origin = Vec::new();
+    for line in refs.lines() {
+        let fields: Vec<&str> = line.split('\0').collect();
+        let [head, name, id, short, upstream, symref] = fields[..] else {
+            continue;
+        };
+        if let Some(branch) = name.strip_prefix("refs/heads/") {
+            if head == "*" {
+                checkout.branch = Some(branch.to_string());
+                checkout.commit = Some((id.to_string(), short.to_string()));
+                checkout.tracks = !upstream.is_empty();
+            }
+            checkout.branches.push(branch.to_string());
+        } else if name == "refs/remotes/origin/HEAD" {
+            origin_head = symref.strip_prefix("refs/remotes/origin/");
+        } else if let Some(branch) = name.strip_prefix("refs/remotes/origin/") {
+            origin.push(branch);
+        }
+    }
+    // No branch is marked when HEAD is detached or its branch has no commits yet.
+    if checkout.branch.is_none() {
+        checkout.branch = head_branch(root);
+        checkout.commit = git(root, &["log", "-1", "--format=%H%x00%h"])
+            .ok()
+            .and_then(|out| {
+                let (id, short) = out.trim().split_once('\0')?;
+                Some((id.to_string(), short.to_string()))
+            });
+    }
+    // Origin's default branch, else `main`, else `master`.
+    let has_local = |name: &str| checkout.branches.iter().any(|b| b == name);
+    let default = origin_head
+        .or_else(|| {
+            ["main", "master"]
+                .into_iter()
+                .find(|b| has_local(b) || origin.contains(b))
+        })
+        .map(|name| DefaultBranch {
+            name: name.to_string(),
+            local: has_local(name),
+            remote: origin_head.is_some() || origin.contains(&name),
+        });
+    checkout.default = default;
+    Ok(checkout)
 }
 
-/// Commits on HEAD that are not pushed: past the upstream, or past the default branch
-/// when the branch has no upstream yet. 0 without an `origin` remote to push to.
-fn ahead_count(root: &Path, has_upstream: bool) -> u32 {
-    if !has_head(root) {
-        return 0;
+/// The checkout's branch, branches and unpushed commits. Cheap: it reads no files.
+pub fn overview(root: &Path) -> AppResult<GitOverview> {
+    let checkout = read_checkout(root)?;
+    let unpushed = unpushed(root, &checkout);
+    Ok(overview_of(checkout, unpushed))
+}
+
+fn overview_of(checkout: Checkout, unpushed: Unpushed) -> GitOverview {
+    GitOverview {
+        branch: checkout.branch,
+        branches: checkout.branches,
+        head_short: checkout.commit.map(|(_, short)| short),
+        default_branch: checkout.default.map(|d| d.name),
+        ahead: unpushed.ahead,
+        has_upstream: unpushed.has_upstream,
     }
-    let from = if has_upstream {
-        "@{upstream}".to_string()
-    } else {
-        if git(root, &["remote", "get-url", "origin"]).is_err() {
-            return 0;
-        }
-        let Some(default) = default_branch(root) else {
-            return 0;
-        };
-        let remote = format!("origin/{default}");
-        if ref_exists(root, &format!("refs/remotes/{remote}")) {
-            remote
-        } else {
-            default
-        }
+}
+
+struct Unpushed {
+    /// Commits on HEAD that are not pushed: past the upstream, or past the default branch when
+    /// the branch has no upstream yet. 0 without an `origin` remote to push to.
+    ahead: u32,
+    has_upstream: bool,
+}
+
+fn unpushed(root: &Path, checkout: &Checkout) -> Unpushed {
+    let count = |from: &str| -> Option<u32> {
+        git(root, &["rev-list", "--count", &format!("{from}..HEAD")])
+            .ok()
+            .and_then(|n| n.trim().parse().ok())
     };
-    git(root, &["rev-list", "--count", &format!("{from}..HEAD")])
-        .ok()
-        .and_then(|n| n.trim().parse().ok())
-        .unwrap_or(0)
+    if checkout.commit.is_some() && checkout.tracks {
+        // Fails when the remote branch is gone, which is like never having had one.
+        if let Some(ahead) = count("@{upstream}") {
+            return Unpushed {
+                ahead,
+                has_upstream: true,
+            };
+        }
+    }
+    let ahead = match (&checkout.commit, &checkout.default) {
+        (Some(_), Some(d)) if d.remote => count(&format!("origin/{}", d.name)),
+        (Some(_), Some(d)) if origin_url(root).is_some() => count(&d.name),
+        _ => None,
+    };
+    Unpushed {
+        ahead: ahead.unwrap_or(0),
+        has_upstream: false,
+    }
 }
 
 fn validate_branch_name(root: &Path, name: &str) -> AppResult<String> {
@@ -173,7 +262,7 @@ fn validate_branch_name(root: &Path, name: &str) -> AppResult<String> {
 pub fn switch_branch(root: &Path, name: &str) -> AppResult<()> {
     ensure_repo(root)?;
     let name = validate_branch_name(root, name)?;
-    git(root, &["switch", &name]).map(|_| ())
+    git(root, &fast_checkout(&["switch", &name])).map(|_| ())
 }
 
 pub fn create_branch(root: &Path, name: &str) -> AppResult<()> {
@@ -295,26 +384,6 @@ pub fn delete_branch(root: &Path, branch: &str, force: bool) -> AppResult<()> {
 
 // ---------- Thread branches and worktrees ----------
 
-/// Origin's default branch, else `main`, else `master`.
-fn default_branch(root: &Path) -> Option<String> {
-    let from_origin = git(
-        root,
-        &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"],
-    )
-    .ok()
-    .and_then(|s| s.trim().strip_prefix("origin/").map(str::to_string))
-    .filter(|s| !s.is_empty());
-    from_origin.or_else(|| {
-        ["main", "master"]
-            .into_iter()
-            .find(|b| {
-                ref_exists(root, &format!("refs/heads/{b}"))
-                    || ref_exists(root, &format!("refs/remotes/origin/{b}"))
-            })
-            .map(str::to_string)
-    })
-}
-
 /// Best-effort `git fetch origin <branch>`: never prompts, gives up after a few seconds.
 fn fetch_branch(root: &Path, branch: &str) -> bool {
     if git(root, &["remote", "get-url", "origin"]).is_err() {
@@ -341,22 +410,50 @@ fn fetch_branch(root: &Path, branch: &str) -> bool {
 
 /// What a new worktree branch starts from: `origin/<default>` once refreshed, else the
 /// local default branch, else the current commit when the repo has no main or master.
-fn base_ref(root: &Path) -> String {
-    let Some(default) = default_branch(root) else {
-        return "HEAD".to_string();
+fn base_ref(root: &Path) -> AppResult<String> {
+    let Some(default) = read_checkout(root)?.default else {
+        return Ok("HEAD".to_string());
     };
-    let remote = format!("origin/{default}");
-    let remote_ref = format!("refs/remotes/{remote}");
-    if fetch_branch(root, &default) && ref_exists(root, &remote_ref) {
-        return remote;
+    let remote = format!("origin/{}", default.name);
+    if refresh_default(root, &default.name) && ref_exists(root, &format!("refs/remotes/{remote}")) {
+        return Ok(remote);
     }
-    if ref_exists(root, &format!("refs/heads/{default}")) {
-        return default;
+    Ok(if default.local { default.name } else { remote })
+}
+
+/// When each repository's default branch was last fetched here. Held while fetching: a worktree
+/// created while `prepare_worktree` still fetches waits for that fetch, not for its own.
+static FETCHED: LazyLock<Mutex<HashMap<(PathBuf, String), Instant>>> =
+    LazyLock::new(Mutex::default);
+
+/// Fetches origin's default branch, unless it was just fetched. False when it could not.
+fn refresh_default(root: &Path, default: &str) -> bool {
+    // Times have no invariant a panic could break, so a poisoned lock is still usable.
+    let mut fetched = FETCHED.lock().unwrap_or_else(|e| e.into_inner());
+    let key = (root.to_path_buf(), default.to_string());
+    if fetched
+        .get(&key)
+        .is_some_and(|at| at.elapsed() < FETCH_FRESH)
+    {
+        return true;
     }
-    if ref_exists(root, &remote_ref) {
-        return remote;
+    let done = fetch_branch(root, default);
+    if done {
+        fetched.insert(key, Instant::now());
     }
-    "HEAD".to_string()
+    done
+}
+
+/// Refreshes what a new worktree starts from ahead of time, while the user types its name.
+pub fn prepare_worktree(root: &Path) -> AppResult<()> {
+    if let Some(default) = read_checkout(root)?.default {
+        refresh_default(root, &default.name);
+    }
+    Ok(())
+}
+
+fn fast_checkout<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    [&FAST_CHECKOUT[..], args].concat()
 }
 
 /// Folder name for a branch: `feat/login` becomes `feat-login`.
@@ -386,29 +483,56 @@ pub fn add_worktree(root: &Path, dir: &Path, branch: &str) -> AppResult<PathBuf>
     fs::create_dir_all(dir)?;
     let path = folder.to_string_lossy().to_string();
     if ref_exists(root, &format!("refs/heads/{branch}")) {
-        git(root, &["worktree", "add", &path, &branch])?;
+        git(root, &fast_checkout(&["worktree", "add", &path, &branch]))?;
     } else {
         if !has_head(root) {
             return Err(AppError::InvalidInput(
                 "Make a first commit before adding a worktree".into(),
             ));
         }
-        let base = base_ref(root);
-        git(
-            root,
-            &["worktree", "add", "--no-track", "-b", &branch, &path, &base],
-        )?;
+        let base = base_ref(root)?;
+        let args = ["worktree", "add", "--no-track", "-b", &branch, &path, &base];
+        git(root, &fast_checkout(&args))?;
     }
     Ok(folder.canonicalize()?)
 }
 
 /// Removes a worktree. Without `force`, git refuses when it has uncommitted or
 /// untracked files, which comes back as `NeedsForce`.
+///
+/// Deleting a big folder (`node_modules`) takes a while, so it is only moved aside here and
+/// deleted in the background; `sweep_removed` finishes the job if the app quits before.
 pub fn remove_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
     ensure_repo(root)?;
     if !path.exists() {
         return git(root, &["worktree", "prune"]).map(|_| ());
     }
+    // Git checks for submodules itself, but only while the folder is where it expects it.
+    if !force && path.join(".gitmodules").exists() {
+        return forget_worktree(root, path, force);
+    }
+    // Untracked files count even when the user's git config hides them.
+    let status = ["status", "--porcelain", "--untracked-files=normal"];
+    if !force && !git(path, &status)?.trim().is_empty() {
+        return Err(AppError::NeedsForce(
+            "This worktree has changes that are not committed".into(),
+        ));
+    }
+    let aside = path.with_file_name(format!("{REMOVED_PREFIX}{}", uuid::Uuid::new_v4()));
+    if fs::rename(path, &aside).is_err() {
+        return forget_worktree(root, path, force);
+    }
+    if let Err(e) = forget_worktree(root, path, force) {
+        // Git kept it (it is locked, say): put it back as it was.
+        fs::rename(&aside, path)?;
+        return Err(e);
+    }
+    thread::spawn(move || fs::remove_dir_all(aside));
+    Ok(())
+}
+
+/// `git worktree remove`, which also deletes the folder when it is still there.
+fn forget_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
     let path = path.to_string_lossy();
     let mut args = vec!["worktree", "remove"];
     if force {
@@ -421,56 +545,77 @@ pub fn remove_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
     })
 }
 
+/// Deletes the folders of removed worktrees that were left behind under `dir`
+/// (`<dir>/<project>/<folder>`).
+pub fn sweep_removed(dir: &Path) {
+    let folders = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten();
+    for project in folders(dir) {
+        for folder in folders(&project.path()) {
+            if folder
+                .file_name()
+                .to_string_lossy()
+                .starts_with(REMOVED_PREFIX)
+            {
+                let _ = fs::remove_dir_all(folder.path());
+            }
+        }
+    }
+}
+
 /// The commit the Changes view compares against: where HEAD left the default branch
 /// (`origin/<default>` when it exists, else the local one). On the default branch that is
-/// HEAD itself, or an older commit when it has unpushed work. HEAD when there is no default
+/// HEAD itself, or an older commit when it has unpushed work. `head` when there is no default
 /// branch to compare with.
-fn diff_base(root: &Path) -> String {
-    let Some(default) = default_branch(root) else {
-        return "HEAD".to_string();
+fn diff_base(root: &Path, checkout: &Checkout, head: &str) -> String {
+    let Some(default) = &checkout.default else {
+        return head.to_string();
     };
     let candidates = [
-        (
-            format!("refs/remotes/origin/{default}"),
-            format!("origin/{default}"),
-        ),
-        (format!("refs/heads/{default}"), default),
+        (default.remote, format!("origin/{}", default.name)),
+        (default.local, default.name.clone()),
     ];
-    for (full, short) in candidates {
-        if !ref_exists(root, &full) {
-            continue;
-        }
-        if let Ok(out) = git(root, &["merge-base", "HEAD", &short]) {
+    for (_, name) in candidates.iter().filter(|(exists, _)| *exists) {
+        if let Ok(out) = git(root, &["merge-base", "HEAD", name]) {
             let sha = out.trim();
             if !sha.is_empty() {
                 return sha.to_string();
             }
         }
     }
-    "HEAD".to_string()
+    head.to_string()
 }
 
-/// Everything this checkout changed against the default branch: the branch's commits plus
-/// staged, unstaged and untracked work.
-pub fn diff(root: &Path) -> AppResult<Vec<FileDiff>> {
-    ensure_repo(root)?;
-    let base = if has_head(root) {
-        diff_base(root)
-    } else {
-        EMPTY_TREE.to_string()
+/// The checkout's overview and everything it changed. The parts do not depend on each other,
+/// so their `git` calls run at the same time.
+pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
+    let checkout = read_checkout(root)?;
+    let head = match &checkout.commit {
+        Some((id, _)) => id.clone(),
+        None => EMPTY_TREE.to_string(),
     };
-    diff_since(root, &base)
+    let (unpushed, untracked, working, branch) = thread::scope(|scope| {
+        let unpushed = scope.spawn(|| unpushed(root, &checkout));
+        let untracked = scope.spawn(|| untracked_files(root));
+        let working = scope.spawn(|| tracked_diff(root, &head));
+        let base = match checkout.commit {
+            Some(_) => diff_base(root, &checkout, &head),
+            None => head.clone(),
+        };
+        // On the default branch with nothing unpushed both diffs are the same one.
+        let branch = (base != head).then(|| tracked_diff(root, &base));
+        (unpushed.join(), untracked.join(), working.join(), branch)
+    });
+    let panicked = |_| AppError::internal("a git thread panicked");
+    Ok(GitSnapshot {
+        overview: overview_of(checkout, unpushed.map_err(panicked)?),
+        working: working.map_err(panicked)??,
+        branch: branch.transpose()?,
+        untracked: untracked.map_err(panicked)??,
+    })
 }
 
-/// Only the work no commit holds yet: staged, unstaged and untracked changes.
-pub fn working_diff(root: &Path) -> AppResult<Vec<FileDiff>> {
-    ensure_repo(root)?;
-    let base = if has_head(root) { "HEAD" } else { EMPTY_TREE };
-    diff_since(root, base)
-}
-
-/// `base` against the working tree, plus the untracked files.
-fn diff_since(root: &Path, base: &str) -> AppResult<Vec<FileDiff>> {
+/// `base` against the working tree, without the untracked files.
+fn tracked_diff(root: &Path, base: &str) -> AppResult<Vec<FileDiff>> {
     let raw = git(
         root,
         &[
@@ -484,17 +629,17 @@ fn diff_since(root: &Path, base: &str) -> AppResult<Vec<FileDiff>> {
             base,
         ],
     )?;
-    let mut files = parse_unified_diff(&raw);
+    Ok(parse_unified_diff(&raw))
+}
 
-    let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-    for rel in untracked
+fn untracked_files(root: &Path) -> AppResult<Vec<FileDiff>> {
+    let paths = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    Ok(paths
         .split('\0')
         .filter(|s| !s.is_empty())
         .take(MAX_UNTRACKED_FILES)
-    {
-        files.push(untracked_diff(root, rel));
-    }
-    Ok(files)
+        .map(|rel| untracked_diff(root, rel))
+        .collect())
 }
 
 fn untracked_diff(root: &Path, rel: &str) -> FileDiff {
@@ -744,4 +889,166 @@ pub fn parse_unified_diff(raw: &str) -> Vec<FileDiff> {
         files.push(done);
     }
     files
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A repository with one commit on `main`, in a folder of its own that goes with it.
+    struct Repo {
+        dir: PathBuf,
+    }
+
+    impl Repo {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("tiny-coder-git-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(dir.join("repo")).expect("temp dir");
+            let repo = Repo {
+                dir: dir.canonicalize().expect("temp dir"),
+            };
+            repo.git(&["init", "-q", "-b", "main"]);
+            for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com")] {
+                repo.git(&["config", key, value]);
+            }
+            repo.git(&["config", "commit.gpgsign", "false"]);
+            repo.write("a.txt", "one\n");
+            repo.commit("first");
+            repo
+        }
+
+        fn root(&self) -> PathBuf {
+            self.dir.join("repo")
+        }
+
+        fn git(&self, args: &[&str]) -> String {
+            git(&self.root(), args).expect("git works")
+        }
+
+        fn write(&self, name: &str, text: &str) {
+            fs::write(self.root().join(name), text).expect("file written");
+        }
+
+        fn commit(&self, message: &str) {
+            self.git(&["add", "-A"]);
+            self.git(&["commit", "-q", "-m", message]);
+        }
+    }
+
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn paths(files: &[FileDiff]) -> Vec<&str> {
+        files.iter().map(|f| f.path.as_str()).collect()
+    }
+
+    #[test]
+    fn a_snapshot_tells_the_branch_from_what_is_not_committed() {
+        let repo = Repo::new();
+        repo.write("a.txt", "two\n");
+        repo.write("new.txt", "hi\n");
+        // On the default branch both lists are the same, so only one comes back.
+        let snap = snapshot(&repo.root()).expect("snapshot");
+        assert_eq!(snap.overview.branch.as_deref(), Some("main"));
+        assert_eq!(snap.overview.default_branch.as_deref(), Some("main"));
+        assert!(snap.branch.is_none());
+        assert_eq!(paths(&snap.working), ["a.txt"]);
+        assert_eq!(paths(&snap.untracked), ["new.txt"]);
+
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.commit("second");
+        repo.write("a.txt", "three\n");
+        let snap = snapshot(&repo.root()).expect("snapshot");
+        assert_eq!(snap.overview.branch.as_deref(), Some("feat/x"));
+        assert_eq!(snap.overview.branches.len(), 2);
+        assert_eq!(paths(&snap.working), ["a.txt"]);
+        assert_eq!(
+            snap.branch.as_deref().map(paths),
+            Some(vec!["a.txt", "new.txt"])
+        );
+        assert!(snap.untracked.is_empty());
+    }
+
+    #[test]
+    fn unpushed_commits_count_from_origin() {
+        let repo = Repo::new();
+        let remote = repo.dir.join("remote.git").to_string_lossy().to_string();
+        repo.git(&["init", "-q", "--bare", "-b", "main", &remote]);
+        repo.git(&["remote", "add", "origin", &remote]);
+        repo.git(&["push", "-q", "-u", "origin", "main"]);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        let seen = overview(&repo.root()).expect("overview");
+        assert!(seen.has_upstream);
+        assert_eq!(seen.ahead, 1);
+        // A new branch has no upstream: it counts from origin's default branch.
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        let seen = overview(&repo.root()).expect("overview");
+        assert!(!seen.has_upstream);
+        assert_eq!(seen.ahead, 1);
+    }
+
+    #[test]
+    fn empty_detached_and_missing_repos_are_told_apart() {
+        let repo = Repo::new();
+        repo.git(&["switch", "-q", "--detach"]);
+        let seen = overview(&repo.root()).expect("overview");
+        assert_eq!(seen.branch, None);
+        assert!(seen.head_short.is_some());
+
+        repo.git(&["switch", "-q", "--orphan", "fresh"]);
+        repo.write("b.txt", "x\n");
+        let snap = snapshot(&repo.root()).expect("snapshot");
+        assert_eq!(snap.overview.branch.as_deref(), Some("fresh"));
+        assert_eq!(snap.overview.head_short, None);
+        assert_eq!(paths(&snap.untracked), ["b.txt"]);
+
+        assert!(matches!(overview(&repo.dir), Err(AppError::NotGitRepo)));
+    }
+
+    #[test]
+    fn a_worktree_with_changes_is_only_removed_by_force() {
+        let repo = Repo::new();
+        let dir = repo.dir.join("worktrees").join("project");
+        let path = add_worktree(&repo.root(), &dir, "feat/x").expect("worktree");
+        // New files count, also for someone who keeps them out of `git status`.
+        repo.git(&["config", "status.showUntrackedFiles", "no"]);
+        fs::write(path.join("draft.txt"), "x").expect("file written");
+        assert!(matches!(
+            remove_worktree(&repo.root(), &path, false),
+            Err(AppError::NeedsForce(_))
+        ));
+        assert!(path.join("draft.txt").exists());
+
+        remove_worktree(&repo.root(), &path, true).expect("removed");
+        assert!(!path.exists());
+        assert_eq!(repo.git(&["worktree", "list"]).lines().count(), 1);
+    }
+
+    #[test]
+    fn a_locked_worktree_stays_where_it_was() {
+        let repo = Repo::new();
+        let dir = repo.dir.join("worktrees").join("project");
+        let path = add_worktree(&repo.root(), &dir, "feat/x").expect("worktree");
+        repo.git(&["worktree", "lock", &path.to_string_lossy()]);
+        assert!(remove_worktree(&repo.root(), &path, false).is_err());
+        assert!(path.join("a.txt").exists());
+    }
+
+    #[test]
+    fn only_leftovers_of_removed_worktrees_are_swept() {
+        let repo = Repo::new();
+        let dir = repo.dir.join("worktrees");
+        let left = dir.join("project").join(format!("{REMOVED_PREFIX}1"));
+        let kept = dir.join("project").join("feat-x");
+        for folder in [&left, &kept] {
+            fs::create_dir_all(folder).expect("folder");
+        }
+        sweep_removed(&dir);
+        assert!(!left.exists());
+        assert!(kept.exists());
+    }
 }

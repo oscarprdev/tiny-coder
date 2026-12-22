@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
@@ -11,43 +11,50 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ClaudeStatus, ModelInfo, Provider, ProviderState, TurnEvent};
+use crate::models::{ClaudeStatus, ProviderState, TurnEvent};
+use crate::services::claude_models::{parse_models, ClaudeModel};
 use crate::services::claude_stream::StreamParser;
 
-/// Model aliases the `claude` CLI accepts, with the names the picker shows.
-const MODELS: &[(&str, &str)] = &[
-    ("sonnet", "Claude Sonnet 5.5"),
-    ("opus", "Claude Opus 5.5"),
-    ("haiku", "Claude Haiku 4.5"),
-];
-
 /// Effort levels `claude --effort` accepts, lowest first.
-const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+pub(crate) const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
-const TURN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
-pub fn models() -> Vec<ModelInfo> {
-    MODELS
-        .iter()
-        .map(|(id, name)| ModelInfo {
-            id: (*id).to_string(),
-            name: (*name).to_string(),
-            provider: Provider::Claude,
-        })
-        .collect()
-}
+const MODELS_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The name the picker shows for a model alias; the alias itself when it is unknown.
-pub fn model_name(id: &str) -> String {
-    MODELS
-        .iter()
-        .find(|(alias, _)| *alias == id)
-        .map_or_else(|| id.to_string(), |(_, name)| (*name).to_string())
-}
+/// How long a turn may stay silent. Not a limit on the turn: a long one keeps writing lines.
+/// Above the 10 minutes Claude Code itself waits for background work before it gives up.
+const TURN_SILENCE: Duration = Duration::from_secs(15 * 60);
 
-pub fn is_known_model(id: &str) -> bool {
-    MODELS.iter().any(|(known, _)| *known == id)
+/// How long a stopped process gets to end by itself, so it can stop its own commands.
+const STOP_GRACE: Duration = Duration::from_secs(2);
+
+/// How often a run looks at its deadline and whether it was stopped.
+const TICK: Duration = Duration::from_millis(100);
+
+/// Asks the CLI what it offers, without sending a prompt.
+const INITIALIZE: &str =
+    "{\"type\":\"control_request\",\"request_id\":\"1\",\"request\":{\"subtype\":\"initialize\"}}\n";
+
+/// Runs `cmd`, sends it `initialize` and returns the models it answers with, ending the
+/// process as soon as they are read.
+fn read_models(cmd: Command, timeout: Duration) -> Option<Vec<ClaudeModel>> {
+    let read = AtomicBool::new(false);
+    let mut models = None;
+    // Stopping a run is how it is ended early, so its result is not an error here.
+    let _ = run_streaming(
+        cmd,
+        Some(INITIALIZE),
+        Deadline::Total(timeout),
+        &read,
+        |line| {
+            if let Some(list) = parse_models(line) {
+                models = Some(list);
+                read.store(true, Ordering::SeqCst);
+            }
+        },
+    );
+    models
 }
 
 /// What the agent may do on a turn. Only Claude takes one; Grok has its own flags.
@@ -101,11 +108,22 @@ pub fn is_known_effort(level: &str) -> bool {
     EFFORTS.contains(&level)
 }
 
-/// What one turn produced.
+/// How one turn ended.
 #[derive(Debug, PartialEq, Eq)]
-pub struct TurnOutput {
-    pub text: String,
+pub struct TurnEnd {
+    /// The answer, or why there is none.
+    pub answer: Result<String, TurnError>,
+    /// The conversation to resume next turn, when the agent got as far as opening one.
     pub session_id: Option<String>,
+}
+
+impl TurnEnd {
+    pub fn failed(error: TurnError) -> Self {
+        TurnEnd {
+            answer: Err(error),
+            session_id: None,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -122,8 +140,8 @@ pub enum TurnError {
 #[derive(Debug, Clone, Copy)]
 pub struct TurnConfig<'a> {
     pub model: &'a str,
-    /// Reasoning effort; only Claude takes one.
-    pub effort: &'a str,
+    /// Reasoning effort, `None` to leave the CLI's own; only Claude takes one.
+    pub effort: Option<&'a str>,
     /// What the agent may do; only Claude takes one.
     pub permission: Permission,
     /// Folders outside the working one the agent may read.
@@ -163,10 +181,27 @@ impl ClaudeCli {
         let mut cmd = command(&bin);
         cmd.args(["auth", "status"]);
         match run_with_timeout(cmd, None, STATUS_TIMEOUT) {
-            Ok(out) => parse_status(&out.stdout),
+            Ok(stdout) => parse_status(&stdout),
             Err(RunError::Spawn(_)) => status_only(ProviderState::NotInstalled),
             Err(RunError::TimedOut | RunError::Cancelled) => status_only(ProviderState::LoggedOut),
         }
+    }
+
+    /// The models this account can use, or `None` when the CLI can't say. Safe mode keeps
+    /// the user's hooks, plugins and MCP servers out of a run that only reads a list.
+    pub fn models(&self, cwd: &Path) -> Option<Vec<ClaudeModel>> {
+        let mut cmd = command(&self.locate()?);
+        cmd.current_dir(cwd).args([
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--no-session-persistence",
+            "--safe-mode",
+        ]);
+        read_models(cmd, MODELS_TIMEOUT)
     }
 
     /// Runs one prompt in `cwd` and returns the final answer, reporting the reply
@@ -178,11 +213,13 @@ impl ClaudeCli {
         config: TurnConfig<'_>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
-    ) -> Result<TurnOutput, TurnError> {
-        let bin = self.locate().ok_or(TurnError::NotInstalled)?;
+    ) -> TurnEnd {
+        let Some(bin) = self.locate() else {
+            return TurnEnd::failed(TurnError::NotInstalled);
+        };
         let first = self.run_once(&bin, cwd, config, prompt, &mut *on_event);
         // A deleted or unknown session cannot be resumed; start a fresh one instead.
-        if let (Some(_), Err(TurnError::Failed(msg))) = (config.session_id, &first) {
+        if let (Some(_), Err(TurnError::Failed(msg))) = (config.session_id, &first.answer) {
             if msg.to_lowercase().contains("no conversation found") {
                 let fresh = TurnConfig {
                     session_id: None,
@@ -201,8 +238,12 @@ impl ClaudeCli {
         config: TurnConfig<'_>,
         prompt: &str,
         on_event: &mut dyn FnMut(TurnEvent),
-    ) -> Result<TurnOutput, TurnError> {
+    ) -> TurnEnd {
         let mut cmd = command(bin);
+        // The checklist tools, which newer models only get on request, and what sub-agents
+        // write, which is their report. Older versions ignore both.
+        cmd.env("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
+            .env("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1");
         cmd.current_dir(cwd).args([
             "-p",
             "--output-format",
@@ -211,9 +252,10 @@ impl ClaudeCli {
             "--include-partial-messages",
             "--model",
             config.model,
-            "--effort",
-            config.effort,
         ]);
+        if let Some(effort) = config.effort {
+            cmd.args(["--effort", effort]);
+        }
         cmd.args(config.permission.args());
         if let Some(id) = config.session_id {
             cmd.args(["--resume", id]);
@@ -223,26 +265,21 @@ impl ClaudeCli {
             cmd.arg("--add-dir").args(config.extra_dirs);
         }
         let mut parser = StreamParser::default();
-        let out = match run_streaming(cmd, Some(prompt), TURN_TIMEOUT, config.cancel, |line| {
+        let limit = Deadline::Silence(TURN_SILENCE);
+        let run = run_streaming(cmd, Some(prompt), limit, config.cancel, |line| {
             for event in parser.feed(line) {
                 on_event(event);
             }
-        }) {
-            Ok(out) => out,
-            Err(RunError::Spawn(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(TurnError::NotInstalled)
-            }
-            Err(RunError::Spawn(e)) => return Err(TurnError::Failed(e.to_string())),
-            Err(RunError::TimedOut) => return Err(TurnError::TimedOut),
-            Err(RunError::Cancelled) => return Err(TurnError::Cancelled),
+        });
+        let answer = match (run, parser.result()) {
+            (Err(e), _) => Err(e.into()),
+            (Ok(_), Some(r)) if !r.is_error => Ok(r.text.clone()),
+            (Ok(_), Some(r)) => Err(TurnError::Failed(r.text.clone())),
+            (Ok(end), None) => Err(TurnError::Failed(first_line(&end.stderr))),
         };
-        match parse_result(&out.stdout) {
-            Some(r) if !r.is_error => Ok(TurnOutput {
-                text: r.text,
-                session_id: r.session_id,
-            }),
-            Some(r) => Err(TurnError::Failed(r.text)),
-            None => Err(TurnError::Failed(first_line(&out.stderr))),
+        TurnEnd {
+            answer,
+            session_id: parser.session_id(),
         }
     }
 }
@@ -264,8 +301,8 @@ pub(crate) fn locate_with_login_shell(name: &str) -> Option<PathBuf> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let mut cmd = Command::new(shell);
     cmd.args(["-l", "-c", &format!("command -v {name}")]);
-    let out = run_with_timeout(cmd, None, Duration::from_secs(5)).ok()?;
-    let path = PathBuf::from(out.stdout.lines().last()?.trim());
+    let stdout = run_with_timeout(cmd, None, Duration::from_secs(5)).ok()?;
+    let path = PathBuf::from(stdout.lines().last()?.trim());
     path.is_file().then_some(path)
 }
 
@@ -293,25 +330,6 @@ fn parse_status(stdout: &str) -> ClaudeStatus {
     }
 }
 
-struct ParsedResult {
-    text: String,
-    is_error: bool,
-    session_id: Option<String>,
-}
-
-/// Finds the final `result` event in the CLI's stream-json output.
-fn parse_result(stdout: &str) -> Option<ParsedResult> {
-    stdout
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .rfind(|v| v["type"] == "result")
-        .map(|v| ParsedResult {
-            text: v["result"].as_str().unwrap_or_default().trim().to_string(),
-            is_error: v["is_error"].as_bool().unwrap_or(false),
-            session_id: v["session_id"].as_str().map(String::from),
-        })
-}
-
 pub(crate) fn first_line(text: &str) -> String {
     text.lines()
         .map(str::trim)
@@ -320,11 +338,20 @@ pub(crate) fn first_line(text: &str) -> String {
         .to_string()
 }
 
-pub(crate) struct Captured {
-    pub stdout: String,
+/// How a streamed run ended. Its stdout is gone: each line was handed over as it came.
+pub(crate) struct Finished {
     pub stderr: String,
     /// The process exited with status 0.
     pub success: bool,
+}
+
+/// When a run has taken too long.
+#[derive(Clone, Copy)]
+pub(crate) enum Deadline {
+    /// After this long, whatever it is doing.
+    Total(Duration),
+    /// After this long without a line on stdout.
+    Silence(Duration),
 }
 
 pub(crate) enum RunError {
@@ -333,27 +360,44 @@ pub(crate) enum RunError {
     Cancelled,
 }
 
+impl From<RunError> for TurnError {
+    fn from(e: RunError) -> Self {
+        match e {
+            RunError::Spawn(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                TurnError::NotInstalled
+            }
+            RunError::Spawn(e) => TurnError::Failed(e.to_string()),
+            RunError::TimedOut => TurnError::TimedOut,
+            RunError::Cancelled => TurnError::Cancelled,
+        }
+    }
+}
+
 /// For runs the user cannot stop.
 static NEVER: AtomicBool = AtomicBool::new(false);
 
-/// Runs `cmd` with optional stdin and a deadline, capturing both streams.
+/// Runs `cmd` with optional stdin and a deadline and returns what it printed.
 pub(crate) fn run_with_timeout(
     cmd: Command,
     input: Option<&str>,
     timeout: Duration,
-) -> Result<Captured, RunError> {
-    run_streaming(cmd, input, timeout, &NEVER, |_| {})
+) -> Result<String, RunError> {
+    let mut stdout = String::new();
+    run_streaming(cmd, input, Deadline::Total(timeout), &NEVER, |line| {
+        stdout.push_str(line)
+    })?;
+    Ok(stdout)
 }
 
-/// Like `run_with_timeout`, and hands each stdout line (newline included) to
-/// `on_line` as soon as the process writes it. Setting `cancel` kills the process.
+/// Hands each stdout line (newline included) to `on_line` as soon as the process writes it,
+/// keeping none of them. Setting `cancel` stops the process.
 pub(crate) fn run_streaming(
     mut cmd: Command,
     input: Option<&str>,
-    timeout: Duration,
+    deadline: Deadline,
     cancel: &AtomicBool,
     mut on_line: impl FnMut(&str),
-) -> Result<Captured, RunError> {
+) -> Result<Finished, RunError> {
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -368,7 +412,7 @@ pub(crate) fn run_streaming(
     }
     let (lines, incoming) = mpsc::channel::<String>();
     let stdout_pipe = child.stdout.take();
-    let out = thread::spawn(move || {
+    thread::spawn(move || {
         let Some(pipe) = stdout_pipe else { return };
         let mut reader = BufReader::new(pipe);
         let mut buf = Vec::new();
@@ -388,56 +432,80 @@ pub(crate) fn run_streaming(
         }
     });
     let stderr_pipe = child.stderr.take();
-    let err = thread::spawn(move || {
+    let (errors, stderr) = mpsc::channel::<String>();
+    thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut pipe) = stderr_pipe {
             let _ = pipe.read_to_end(&mut buf);
         }
-        String::from_utf8_lossy(&buf).into_owned()
+        let _ = errors.send(String::from_utf8_lossy(&buf).into_owned());
     });
 
-    let started = Instant::now();
-    let mut stdout = String::new();
+    // The clock restarts with each line when only silence counts.
+    let mut since = Instant::now();
+    let (limit, restarts) = match deadline {
+        Deadline::Total(limit) => (limit, false),
+        Deadline::Silence(limit) => (limit, true),
+    };
+    let mut open = true;
+    let mut exited = None;
     // The deadline is checked between lines, so a silent process still times out.
-    loop {
+    let status = loop {
         if cancel.load(Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
+            stop(&mut child);
             return Err(RunError::Cancelled);
         }
-        if started.elapsed() > timeout {
-            let _ = child.kill();
-            let _ = child.wait();
+        if since.elapsed() > limit {
+            stop(&mut child);
             return Err(RunError::TimedOut);
         }
-        match incoming.recv_timeout(Duration::from_millis(100)) {
-            Ok(line) => {
-                on_line(&line);
-                stdout.push_str(&line);
+        if open {
+            match incoming.recv_timeout(TICK) {
+                Ok(line) => {
+                    on_line(&line);
+                    if restarts {
+                        since = Instant::now();
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => open = false,
             }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
         }
-    }
-    // Stdout is closed; the process is exiting.
-    let success = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.success(),
-            Ok(None) if started.elapsed() > timeout => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(RunError::TimedOut);
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(RunError::Spawn(e)),
+        // It is over once it exited and has nothing more to say. A command it left running can
+        // hold its pipes open for as long as it likes, so a quiet tick after the exit counts too.
+        match exited {
+            Some(status) => break status,
+            None => exited = child.try_wait().map_err(RunError::Spawn)?,
+        }
+        if !open && exited.is_none() {
+            thread::sleep(Duration::from_millis(10));
         }
     };
-    let _ = out.join();
-    Ok(Captured {
-        stdout,
-        stderr: err.join().unwrap_or_default(),
-        success,
+    Ok(Finished {
+        stderr: stderr.recv_timeout(TICK).unwrap_or_default(),
+        success: status.success(),
     })
+}
+
+/// Asks the process to end (SIGTERM) and kills it when it does not. A CLI killed outright
+/// leaves the commands it was running behind, still using the machine.
+fn stop(child: &mut Child) {
+    let asked = Command::new("/bin/kill")
+        .args(["-TERM", &child.id().to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let since = Instant::now();
+    while asked && since.elapsed() < STOP_GRACE {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(test)]
@@ -486,14 +554,27 @@ mod tests {
     }
 
     #[test]
-    fn result_event_is_taken_from_the_stream() {
-        let out = r#"{"type":"system","subtype":"init"}
-{"type":"assistant","message":{}}
-{"type":"result","is_error":false,"result":" Hi there ","session_id":"abc"}"#;
-        let r = parse_result(out).expect("result event");
-        assert_eq!(r.text, "Hi there");
-        assert_eq!(r.session_id.as_deref(), Some("abc"));
-        assert!(parse_result("not json").is_none());
+    fn models_are_read_without_waiting_for_the_process_to_end() {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            r#"read request
+            case "$request" in *initialize*) ;; *) exit 1 ;; esac
+            echo '{"type":"system","subtype":"hook_started"}'
+            echo '{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"opus","displayName":"Opus"}]}}}'
+            exec sleep 30"#,
+        ]);
+        let started = Instant::now();
+        let models = read_models(cmd, Duration::from_secs(20)).expect("a list");
+        assert_eq!(models[0].id, "opus");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_cli_that_never_answers_gives_no_models() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "exec sleep 30"]);
+        assert_eq!(read_models(cmd, Duration::from_millis(300)), None);
     }
 
     #[test]
@@ -501,12 +582,53 @@ mod tests {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "printf 'one\\ntwo\\n'"]);
         let mut lines = Vec::new();
-        let out = run_streaming(cmd, None, Duration::from_secs(5), &NEVER, |l| {
-            lines.push(l.to_string())
-        })
-        .ok()
-        .expect("sh runs");
+        let limit = Deadline::Total(Duration::from_secs(5));
+        let end = run_streaming(cmd, None, limit, &NEVER, |l| lines.push(l.to_string()))
+            .ok()
+            .expect("sh runs");
         assert_eq!(lines, ["one\n", "two\n"]);
-        assert_eq!(out.stdout, "one\ntwo\n");
+        assert!(end.success);
+    }
+
+    #[test]
+    fn a_command_left_running_does_not_hold_the_run() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 5 & echo done"]);
+        let started = Instant::now();
+        let limit = Duration::from_secs(20);
+        let out = run_with_timeout(cmd, None, limit).ok();
+        assert_eq!(out.as_deref(), Some("done\n"));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_silence_limit_does_not_end_a_run_that_keeps_writing() {
+        let run = |script: &str| {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", script]);
+            let limit = Deadline::Silence(Duration::from_millis(400));
+            run_streaming(cmd, None, limit, &NEVER, |_| {})
+        };
+        assert!(run("for i in 1 2 3 4 5 6; do echo $i; sleep 0.1; done").is_ok());
+        assert!(matches!(run("sleep 5"), Err(RunError::TimedOut)));
+    }
+
+    #[test]
+    fn a_stopped_run_gets_to_clean_up() {
+        let note = std::env::temp_dir().join(format!("tiny-coder-stop-{}", uuid::Uuid::new_v4()));
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            "trap 'echo bye > \"$NOTE\"; exit' TERM; echo ready; while :; do sleep 0.05; done",
+        ])
+        .env("NOTE", &note);
+        let cancel = AtomicBool::new(false);
+        let limit = Deadline::Total(Duration::from_secs(10));
+        let run = run_streaming(cmd, None, limit, &cancel, |_| {
+            cancel.store(true, Ordering::SeqCst)
+        });
+        assert!(matches!(run, Err(RunError::Cancelled)));
+        assert_eq!(std::fs::read_to_string(&note).unwrap_or_default(), "bye\n");
+        let _ = std::fs::remove_file(note);
     }
 }

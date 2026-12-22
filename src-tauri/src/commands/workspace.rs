@@ -10,11 +10,12 @@ use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::models::{
     AttachmentInfo, AttachmentPreview, Message, MessageRole, Project, Provider, ThreadSummary,
-    TurnEvent, Workspace, Worktree,
+    Thread, TurnEvent, Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
-use crate::services::claude::{self, is_known_effort, Permission};
+use crate::services::claude::{is_known_effort, Permission};
+use crate::services::claude_models::ModelCatalog;
 use crate::services::git;
 use crate::services::grok;
 use crate::services::references::{self, ReferenceInput};
@@ -142,6 +143,16 @@ pub async fn create_worktree(
     workspace.lock()?.add_worktree(&project_id, &name, &path)
 }
 
+/// Refreshes what a new worktree starts from, so creating it does not wait for the network.
+#[tauri::command]
+pub async fn prepare_worktree(
+    project_id: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::prepare_worktree(&root)).await
+}
+
 /// Fails with `needsForce` when the worktree has uncommitted work and `force` is off.
 #[tauri::command]
 pub async fn remove_worktree(
@@ -191,9 +202,11 @@ pub async fn set_thread_model(
     thread_id: String,
     model: String,
     workspace: State<'_, WorkspaceState>,
+    catalog: State<'_, Arc<ModelCatalog>>,
 ) -> AppResult<ThreadSummary> {
-    check_model(&model)?;
-    workspace.lock()?.set_thread_model(&thread_id, &model)
+    let mut store = workspace.lock()?;
+    check_model(&catalog, &model, store.thread(&thread_id)?)?;
+    store.set_thread_model(&thread_id, &model)
 }
 
 #[tauri::command]
@@ -223,19 +236,18 @@ fn check_effort(effort: &str) -> AppResult<()> {
     }
 }
 
-fn is_known_model(model: &str) -> bool {
-    claude::is_known_model(model) || grok::is_known_model(model)
-}
-
-fn model_name(model: &str) -> String {
+fn model_name(catalog: &ModelCatalog, model: &str) -> String {
     match Provider::of_model(model) {
-        Provider::Claude => claude::model_name(model),
+        Provider::Claude => catalog.name(model),
         Provider::Grok => grok::model_name(model),
     }
 }
 
-fn check_model(model: &str) -> AppResult<()> {
-    if is_known_model(model) {
+/// The model must be listed, or the one the thread already has: a model that left the list
+/// does not lock its threads.
+fn check_model(catalog: &ModelCatalog, model: &str, thread: &Thread) -> AppResult<()> {
+    let saved = [thread.model.as_deref(), thread.turn_model.as_deref()];
+    if grok::is_known_model(model) || catalog.accepts(model, &saved) {
         Ok(())
     } else {
         Err(AppError::InvalidInput("Unknown model".into()))
@@ -281,6 +293,7 @@ pub async fn send_message(
     agent: State<'_, Agent>,
     attachments: State<'_, Arc<AttachmentStore>>,
     turns: State<'_, TurnRegistry>,
+    catalog: State<'_, Arc<ModelCatalog>>,
 ) -> AppResult<SendMessageResult> {
     let SendRequest {
         thread_id,
@@ -291,7 +304,7 @@ pub async fn send_message(
         attachment_ids,
         references: reference_inputs,
     } = request;
-    check_model(&model)?;
+    check_model(&catalog, &model, workspace.lock()?.thread(&thread_id)?)?;
     check_effort(&effort)?;
     let text = text.trim().to_string();
     if text.is_empty() {
@@ -313,7 +326,7 @@ pub async fn send_message(
     // worktree runs there, not in the project folder.
     let (thread, project, cwd) = {
         let store = workspace.lock()?;
-        let mut thread = store.thread(&thread_id)?.clone();
+        let mut thread = store.thread(&thread_id)?.without_messages();
         // A session belongs to the agent that made it; another agent starts fresh.
         if thread
             .turn_model
@@ -338,8 +351,9 @@ pub async fn send_message(
         step: None,
         duration_ms: None,
     };
-    // Registered before the message is saved, so a stop from now on reaches this turn.
-    let cancel = turns.begin(&thread_id);
+    // Registered before the message is saved, so a stop from now on reaches this turn, and
+    // until the reply is.
+    let turn = turns.begin(&thread_id);
     // A thread that last ran with another model shows a divider before this message.
     let mut saved = Vec::new();
     if thread
@@ -350,7 +364,7 @@ pub async fn send_message(
         saved.push(Message {
             id: new_id(),
             role: MessageRole::Model,
-            text: model_name(&model),
+            text: model_name(&catalog, &model),
             created_at: now_millis(),
             references: Vec::new(),
             attachments: Vec::new(),
@@ -371,7 +385,7 @@ pub async fn send_message(
     );
     let turn_model = model.clone();
     let turn_effort = effort.clone();
-    let turn_cancel = cancel.clone();
+    let turn_cancel = turn.cancel.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
         provider.respond(
             AgentRequest {
@@ -392,7 +406,6 @@ pub async fn send_message(
         )
     })
     .await;
-    turns.finish(&thread_id, &cancel);
     let reply = joined.map_err(AppError::internal)??;
 
     let thread = workspace.lock()?.append_messages(
@@ -433,6 +446,7 @@ pub async fn summarize_thread(
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
     turns: State<'_, TurnRegistry>,
+    catalog: State<'_, Arc<ModelCatalog>>,
 ) -> AppResult<ThreadSummary> {
     let SummarizeRequest {
         thread_id,
@@ -440,7 +454,7 @@ pub async fn summarize_thread(
         effort,
         permission,
     } = request;
-    check_model(&model)?;
+    check_model(&catalog, &model, workspace.lock()?.thread(&thread_id)?)?;
     check_effort(&effort)?;
     if Provider::of_model(&model) == Provider::Grok {
         return Err(AppError::InvalidInput("Commands need Claude Code".into()));
@@ -448,7 +462,7 @@ pub async fn summarize_thread(
 
     let (thread, project, cwd) = {
         let store = workspace.lock()?;
-        let thread = store.thread(&thread_id)?.clone();
+        let thread = store.thread(&thread_id)?.without_messages();
         if thread.session_id.is_none() {
             return Err(AppError::InvalidInput("Nothing to summarize yet".into()));
         }
@@ -458,7 +472,7 @@ pub async fn summarize_thread(
         (thread, project, cwd)
     };
 
-    let cancel = turns.begin(&thread_id);
+    let turn = turns.begin(&thread_id);
     let divider = Message {
         id: new_id(),
         role: MessageRole::Summary,
@@ -478,7 +492,8 @@ pub async fn summarize_thread(
         None,
     )?;
     let provider = agent.for_model(&model);
-    let (turn_model, turn_effort, turn_cancel) = (model.clone(), effort.clone(), cancel.clone());
+    let (turn_model, turn_effort) = (model.clone(), effort.clone());
+    let turn_cancel = turn.cancel.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
         provider.respond(
             AgentRequest {
@@ -498,7 +513,6 @@ pub async fn summarize_thread(
         )
     })
     .await;
-    turns.finish(&thread_id, &cancel);
     let reply = match joined.map_err(AppError::internal) {
         Ok(Ok(reply)) => reply,
         Ok(Err(e)) | Err(e) => {
@@ -515,7 +529,8 @@ pub async fn summarize_thread(
         &divider.id,
         SUMMARIZED,
         reply.messages,
-        reply.session_id,
+        // A stopped or failed run has a session too, but no summary.
+        reply.session_id.filter(|_| reply.completed),
     )
 }
 

@@ -5,12 +5,15 @@ mod services;
 mod state;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tauri::{Manager, RunEvent};
 
 use services::agent::{Agent, ClaudeCodeAgent, GrokAgent};
 use services::attachments::AttachmentStore;
 use services::claude::ClaudeCli;
+use services::claude_models::ModelCatalog;
+use services::git;
 use services::github::GithubAuth;
 use services::grok::{GrokAuth, GrokCli};
 use services::link_info::{GithubLinkInfo, Links};
@@ -20,6 +23,9 @@ use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
 use services::workspace::WorkspaceStore;
 use state::{ProfileState, WorkspaceState, WorktreesDir};
+
+/// How long quitting waits for running turns: what a stopped agent gets to end, and to be saved.
+const QUIT_LIMIT: Duration = Duration::from_secs(3);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -37,7 +43,9 @@ pub fn run() {
             let store = WorkspaceStore::load(data_dir.join("workspace.json"))?;
             app.manage(WorkspaceState(Mutex::new(store)));
             let home = app.path().home_dir()?;
-            app.manage(WorktreesDir(home.join(".tiny-coder").join("worktrees")));
+            let worktrees = home.join(".tiny-coder").join("worktrees");
+            app.manage(WorktreesDir(worktrees.clone()));
+            std::thread::spawn(move || git::sweep_removed(&worktrees));
             let profile = ProfileStore::load(data_dir.join("profile.json"))?;
             app.manage(ProfileState(Mutex::new(profile)));
             app.manage(Arc::new(AttachmentStore::new(data_dir.join("attachments"))));
@@ -48,11 +56,13 @@ pub fn run() {
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
             app.manage(claude.clone());
+            let catalog = Arc::new(ModelCatalog::load(data_dir.join("models.json")));
+            app.manage(catalog.clone());
             let grok = Arc::new(GrokCli);
             app.manage(grok.clone());
             app.manage(Arc::new(GrokAuth::default()));
             app.manage(Agent::new(
-                Arc::new(ClaudeCodeAgent::new(claude)),
+                Arc::new(ClaudeCodeAgent::new(claude, catalog)),
                 Arc::new(GrokAgent::new(grok)),
             ));
             Ok(())
@@ -62,6 +72,7 @@ pub fn run() {
             commands::workspace::open_project,
             commands::workspace::remove_project,
             commands::workspace::create_thread,
+            commands::workspace::prepare_worktree,
             commands::workspace::create_worktree,
             commands::workspace::remove_worktree,
             commands::workspace::rename_branch,
@@ -79,6 +90,7 @@ pub fn run() {
             commands::workspace::stop_turn,
             commands::workspace::send_message,
             commands::ai::list_models,
+            commands::ai::refresh_models,
             commands::ai::get_claude_status,
             commands::ai::get_grok_status,
             commands::ai::grok_login,
@@ -94,8 +106,7 @@ pub fn run() {
             commands::github::github_cancel,
             commands::github::github_disconnect,
             commands::git::git_overview,
-            commands::git::git_diff,
-            commands::git::git_working_diff,
+            commands::git::git_snapshot,
             commands::git::git_pull_requests,
             commands::git::git_switch_branch,
             commands::git::git_create_branch,
@@ -125,6 +136,7 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
+            handle.state::<TurnRegistry>().stop_all(QUIT_LIMIT);
             handle.state::<TerminalManager>().close_all();
         }
     });

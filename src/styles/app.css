@@ -70,6 +70,9 @@
   --radius: 8px;
   --radius-lg: 12px;
 
+  /* Space between the items of a list: menus, pickers, sidebar rows, results. */
+  --list-gap: 2px;
+
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   --mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
   --topbar-h: 46px;
@@ -335,6 +338,27 @@ body.is-resizing .sidebar-slot {
   width: 72px;
   flex: none;
   align-self: stretch;
+}
+
+/* ---------- Lists of items ----------
+   Every list of rows is one column with the same gap. A grid, so rows never shrink inside a
+   scrolling list. The file explorer (`.files-tree-scroll`) is the exception: its rows touch. */
+.sidebar-scroll,
+.tree,
+.menu:not(.selection-tip),
+.menu-scroll,
+.model-scroll,
+.skill-list,
+.list-section,
+.settings-menu,
+.overview-list,
+.changes-card-list,
+.recent-list,
+.search-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--list-gap);
 }
 
 /* ---------- Sliding hover highlight ----------
@@ -615,36 +639,39 @@ body.is-resizing .sidebar-slot {
   color: var(--text-3);
   font-size: 13px;
 }
-/* Tree lines: every thread and worktree has a vertical guide; only a worktree has an elbow. */
-.tree {
-  --guide-x: 18px;
-  --elbow: 11px;
+/* The gap under the row a tree hangs from is part of the tree, so it closes with it. */
+.tree:not(:empty) {
+  padding-top: var(--list-gap);
 }
-/* The threads of a worktree hang from their own guide, under its label. */
-.tree .tree {
-  --guide-x: 39px;
-}
+/* Tree lines only tie a project to its worktrees: a guide down from the folder, past the project's
+   own threads, with an elbow into each worktree. Without worktrees there is no line. */
 .tree-item {
   position: relative;
 }
-.project-group .tree > .tree-item::before,
-.project-group > .tree-collapse > .tree-collapse-inner > .tree > .tree-item.is-worktree::after {
+.tree-item:has(~ .is-worktree)::before,
+.tree-item.is-worktree::before,
+.tree-item.is-worktree::after {
   content: "";
   position: absolute;
+  left: 18px;
   background: var(--border-strong);
   pointer-events: none;
 }
-.project-group .tree > .tree-item::before {
-  left: var(--guide-x);
-  top: 0;
+.tree-item:has(~ .is-worktree)::before,
+.tree-item.is-worktree::before {
+  top: calc(-1 * var(--list-gap));
   bottom: 0;
   width: 1px;
 }
-.project-group > .tree-collapse > .tree-collapse-inner > .tree > .tree-item.is-worktree::after {
-  left: var(--guide-x);
+.tree-item.is-worktree::after {
   top: 17px;
-  width: var(--elbow);
+  width: 11px;
   height: 1px;
+}
+/* The last worktree's guide stops at its own elbow. */
+.tree-item.is-worktree:not(:has(~ .is-worktree))::before {
+  bottom: auto;
+  height: calc(17px + var(--list-gap));
 }
 /* Children slide open and shut; each row fades in a little after the one above it. */
 .tree-collapse {
@@ -686,11 +713,6 @@ body.is-reordering .hover-pill {
   border-radius: var(--radius);
   background: var(--bg-pop);
   box-shadow: 0 6px 18px var(--shadow);
-}
-/* The last child's guide stops at its own elbow. */
-.project-group .tree > .tree-item:not(:has(~ .tree-item))::before {
-  bottom: auto;
-  height: 17px;
 }
 /* A worktree has no icon: its label starts where a thread's does. */
 .worktree-row {
@@ -884,15 +906,18 @@ body.is-reordering .hover-pill {
   display: flex;
 }
 
+/* The messages take what the sub-agent cards and the composer leave. A sub-agent's window lies
+   over the messages, in the same row. */
 .chat-column {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
 }
 
 .chat-scroll {
-  flex: 1;
+  grid-area: 1 / 1;
   overflow-y: auto;
   padding: 16px 40px 24px;
 }
@@ -900,6 +925,8 @@ body.is-reordering .hover-pill {
 .messages {
   max-width: 780px;
   margin: 0 auto;
+  /* Room between the last message and the composer. */
+  padding-bottom: 32px;
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -1022,9 +1049,11 @@ body.is-reordering .hover-pill {
 [aria-expanded="true"] > .fold-chevron {
   transform: rotate(90deg);
 }
-.step-list {
+.step-list,
+.task-rows {
   display: flex;
   flex-direction: column;
+  gap: var(--list-gap);
   padding-top: 4px;
 }
 .step-line {
@@ -1068,6 +1097,68 @@ body.is-reordering .hover-pill {
   flex: none;
   color: var(--red-text);
   font-size: 12px;
+}
+/* How much and how long, at the end of a row. */
+.step-meta {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.step-meta > span + span::before {
+  content: "·";
+  margin: 0 5px;
+}
+/* What a running sub-agent is on, under its row. */
+.step-now {
+  padding: 0 0 6px 26px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 13px;
+}
+/* A sub-agent's own thread, under its row or in its window. */
+.agent-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.agent-thread .message {
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.agent-thread .message.is-error {
+  color: var(--red-text);
+}
+.step-about {
+  margin-bottom: 6px;
+  color: var(--text-3);
+  font-family: var(--font);
+}
+/* The agent's checklist. */
+.task-rows {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.task-row.is-inProgress {
+  color: var(--text);
+}
+.task-row.is-completed {
+  color: var(--text-3);
+}
+.task-row.is-completed .step-icon {
+  color: var(--done);
 }
 .step-details {
   display: flex;
@@ -1175,6 +1266,10 @@ body.is-reordering .hover-pill {
 .md > :last-child {
   margin-bottom: 0;
 }
+/* A reply being written is two parts: the finished blocks and the one that grows. */
+.md-stream > .md + .md {
+  margin-top: 0.75em;
+}
 .md p,
 .md ul,
 .md ol,
@@ -1242,8 +1337,6 @@ body.is-reordering .hover-pill {
 .changes-card-list {
   --hover-radius: var(--radius-sm);
   --hover-bg: var(--bg-hover);
-  display: flex;
-  flex-direction: column;
 }
 .changes-card-row {
   display: flex;
@@ -1422,13 +1515,19 @@ body.is-reordering .hover-pill {
   gap: 8px;
   color: var(--text-2);
 }
+.thinking .elapsed {
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
 .shimmer {
   color: transparent;
   background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%, var(--text-3) 100%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: shimmer 1.8s linear infinite;
+  /* Clipped text repaints on every frame, for as long as a turn runs: 20 a second is plenty. */
+  animation: shimmer 1.8s steps(36) infinite;
 }
 @keyframes shimmer {
   from {
@@ -1462,9 +1561,114 @@ body.is-reordering .hover-pill {
   text-wrap: pretty;
 }
 
+/* The sub-agents of the last turn: a card each above the composer, and the window a card opens. */
+.agent-dock {
+  grid-row: 2;
+  padding: 0 40px 8px;
+}
+.agent-cards {
+  max-width: 780px;
+  /* Three rows; more than that scrolls. */
+  max-height: 172px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 6px;
+  overflow-y: auto;
+}
+.agent-card {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  height: 52px;
+  padding: 0 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  text-align: left;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease);
+  animation: menu-in var(--t-move) var(--ease);
+}
+.agent-card:hover,
+.agent-card.is-active {
+  border-color: var(--border-hover);
+}
+.agent-card:focus-visible {
+  outline-offset: -2px;
+}
+.agent-card .agent-icon {
+  grid-row: 1 / 3;
+}
+.agent-card-title,
+.agent-card-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-card-title {
+  align-self: end;
+  font-weight: 500;
+}
+.agent-card-status {
+  align-self: start;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.agent-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-2);
+}
+.agent-icon.is-done {
+  color: var(--done);
+}
+.agent-icon.is-failed {
+  color: var(--amber);
+}
+.agent-window {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: center;
+  z-index: 10;
+  width: min(780px, 100% - 80px);
+  height: min(560px, 100% - 16px);
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
+  animation: menu-in var(--t-fast) var(--ease);
+}
+.agent-window-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.agent-window-head .agent-card-title {
+  align-self: auto;
+}
+.agent-window-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 16px 24px;
+  outline-offset: -2px;
+}
+
 /* Composer */
 .composer-wrap {
-  flex: none;
+  grid-row: 3;
   padding: 0 40px 16px;
 }
 .branch-banner {
@@ -1645,9 +1849,43 @@ body.is-reordering .hover-pill {
   gap: 4px;
   color: var(--text-2);
 }
+/* A fixed height: the menu is placed once, so opening a section scrolls instead of growing it. */
 .model-scroll {
-  height: 244px;
+  height: min(320px, 50vh);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+}
+/* A subscription's header, and its rows fading in one after another and out in reverse. */
+.chat-menu .menu-item.model-heading {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.model-caret {
+  flex: none;
+  transition: transform var(--t-move) var(--ease);
+}
+.model-heading[aria-expanded="false"] .model-caret {
+  transform: rotate(-90deg);
+}
+/* Inside the clipped part, so a closed section leaves no gap. */
+.model-fold-list {
+  padding-top: var(--list-gap);
+}
+.model-fold .model-item {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease);
+  transition-delay: calc(var(--r, 0) * 16ms), calc(var(--r, 0) * 16ms), 0ms;
+}
+.model-fold.is-open .model-item {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--t-move), var(--t-move), var(--t-fast);
+  transition-delay: calc(var(--i, 0) * 24ms), calc(var(--i, 0) * 24ms), 0ms;
 }
 .model-item.is-cursor {
   background: var(--bg-active);
@@ -1706,14 +1944,9 @@ body.is-reordering .hover-pill {
   padding: 10px 16px 16px 8px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--list-gap);
   overflow-y: auto;
   --hover-radius: var(--radius-sm);
-}
-.overview-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 .overview-title {
   color: var(--text-2);
@@ -2042,6 +2275,15 @@ body.is-resizing .panel-resize::after {
   font-size: 12.5px;
 }
 
+/* Only shows when it takes a while, so quick loads do not flash it. */
+.panel-empty.is-late {
+  animation: late-in var(--t-fast) var(--ease) 250ms both;
+}
+@keyframes late-in {
+  from {
+    opacity: 0;
+  }
+}
 .changes-scroll {
   flex: 1;
   min-height: 0;
@@ -2110,6 +2352,7 @@ body.is-resizing .panel-resize::after {
 
 .diff-body {
   overflow-x: auto;
+  content-visibility: auto;
 }
 .diff-table {
   border-collapse: collapse;
@@ -2321,10 +2564,6 @@ button.crumb:hover {
 .recent-empty {
   padding: 6px 8px;
   color: var(--text-3);
-}
-.recent-list {
-  display: flex;
-  flex-direction: column;
 }
 .recent-row {
   display: flex;
@@ -2613,7 +2852,7 @@ pre code.hljs {
 /* The selection tooltip: two actions side by side, above the pointer. */
 .selection-tip {
   display: flex;
-  gap: 2px;
+  gap: var(--list-gap);
   white-space: nowrap;
 }
 .selection-tip .menu-item {
@@ -2799,7 +3038,7 @@ pre code.hljs {
 }
 .menu-separator {
   height: 1px;
-  margin: 5px 4px;
+  margin: 3px 4px;
   background: var(--border-strong);
 }
 .menu-label {
@@ -3143,9 +3382,6 @@ pre code.hljs {
   font-weight: 600;
 }
 .settings-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   --hover-radius: var(--radius);
 }
 .settings-nav-heading {
@@ -3308,6 +3544,47 @@ pre code.hljs {
 }
 .settings-card-text {
   flex: 1;
+}
+/* A provider's models, one switch a row. */
+.settings-card.model-settings {
+  gap: var(--list-gap);
+  padding: 6px;
+}
+.model-setting {
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.model-setting:hover {
+  background: var(--bg-hover);
+}
+.switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.switch[aria-checked="true"] {
+  background: var(--text);
+}
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform var(--t-move) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.switch[aria-checked="true"] .switch-thumb {
+  background: var(--bg);
+  transform: translateX(12px);
 }
 .settings-card .btn:disabled {
   opacity: 0.5;
@@ -3517,6 +3794,16 @@ pre code.hljs {
   .tree-collapse,
   .tree-collapse > .tree-collapse-inner > .tree > .tree-item {
     transition: none !important;
+  }
+  /* Not 0: `transitionend` must still fire, it scrolls the opened section into view. */
+  .model-fold {
+    transition-duration: 1ms !important;
+  }
+  .model-fold .model-item {
+    transition-delay: 0ms !important;
+  }
+  .model-scroll {
+    scroll-behavior: auto;
   }
   .spinner > i {
     animation: none;

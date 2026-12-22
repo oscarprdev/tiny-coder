@@ -9,6 +9,7 @@ import { reportError, useToasts } from "../../store/toasts";
 import { GrokIcon } from "../ui/GrokIcon";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
+import { ModelSwitches } from "./ModelSwitches";
 
 const INSTALL_COMMAND = "curl -fsSL https://x.ai/cli/install.sh | bash";
 
@@ -125,6 +126,8 @@ export function GrokSection() {
           )}
         </div>
       </div>
+
+      <ModelSwitches provider="grok" />
     </section>
   );
 }

@@ -6,6 +6,7 @@ import { useUi } from "../store/ui";
 /** Used while there is no composer to measure. Keep in step with `minWidth` and `minHeight` in tauri.conf.json. */
 const FALLBACK_MIN_WIDTH = 960;
 const MIN_HEIGHT = 600;
+const SETTLE_MS = 100;
 
 const cssPx = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
 
@@ -24,12 +25,16 @@ export function useWindowMinWidth() {
   const composerMinWidth = useUi((s) => s.composerMinWidth);
 
   useEffect(() => {
-    const sides = (sidebarOpen ? sidebarSlotWidth() : 0) + (overviewOpen ? cssPx("--overview-w") : 0);
-    const width = composerMinWidth === null ? FALLBACK_MIN_WIDTH : Math.ceil(sides + composerMinWidth);
-    getCurrentWindow()
-      .setMinSize(new LogicalSize(width, MIN_HEIGHT))
-      .catch(() => {
-        // Not running inside Tauri (a plain browser tab): nothing to size.
-      });
+    // Once the drag of an edge settles, not for every pixel of it.
+    const timer = window.setTimeout(() => {
+      const sides = (sidebarOpen ? sidebarSlotWidth() : 0) + (overviewOpen ? cssPx("--overview-w") : 0);
+      const width = composerMinWidth === null ? FALLBACK_MIN_WIDTH : Math.ceil(sides + composerMinWidth);
+      getCurrentWindow()
+        .setMinSize(new LogicalSize(width, MIN_HEIGHT))
+        .catch(() => {
+          // Not running inside Tauri (a plain browser tab): nothing to size.
+        });
+    }, SETTLE_MS);
+    return () => window.clearTimeout(timer);
   }, [sidebarOpen, sidebarWidth, overviewOpen, composerMinWidth]);
 }

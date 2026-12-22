@@ -90,6 +90,66 @@ pub struct ToolStep {
     /// A second piece of context: a command's description, a sub-agent's type, where a search looked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// How much a sub-agent has done, updated while it works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<StepProgress>,
+    /// What a sub-agent was asked to do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// Something a sub-agent said. Such a step has no tool call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The agent's checklist. Set only on the turn's one checklist step, which has no tool call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tasks: Option<Vec<SubTask>>,
+}
+
+impl ToolStep {
+    /// A step that just started and has nothing to show yet but its name and target.
+    pub fn new(id: String, kind: StepKind, name: String, target: String) -> Self {
+        ToolStep {
+            id,
+            kind,
+            name,
+            target,
+            old_text: None,
+            new_text: None,
+            output: None,
+            is_error: false,
+            duration_ms: None,
+            parent_id: None,
+            detail: None,
+            progress: None,
+            prompt: None,
+            text: None,
+            tasks: None,
+        }
+    }
+}
+
+/// How much a sub-agent has done so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepProgress {
+    pub tool_uses: u64,
+    pub tokens: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubTaskStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+/// One line of the agent's checklist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubTask {
+    pub id: String,
+    pub title: String,
+    pub status: SubTaskStatus,
 }
 
 /// Code the user selected and sent with a message: a file and a span of lines.
@@ -139,7 +199,7 @@ pub enum TurnEvent {
     /// text written so far starts over.
     Text { text: String },
     /// The agent started a step (a tool call, a thought).
-    Step { step: ToolStep },
+    Step { step: Box<ToolStep> },
     /// What a step returned.
     #[serde(rename_all = "camelCase")]
     StepResult {
@@ -149,6 +209,12 @@ pub enum TurnEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         duration_ms: Option<u64>,
     },
+    /// How much a sub-agent has done so far.
+    StepProgress { id: String, progress: StepProgress },
+    /// The agent's checklist changed; this is all of it.
+    Tasks { tasks: Vec<SubTask> },
+    /// Why nothing is coming right now (a retry, a context summary). Never saved.
+    Notice { text: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,6 +248,27 @@ pub struct Thread {
     /// tells whether the next message switches models.
     #[serde(default)]
     pub turn_model: Option<String>,
+}
+
+impl Thread {
+    /// A copy for running a turn: the agent keeps the conversation itself, and a long history
+    /// is not worth holding twice for as long as the turn lasts.
+    pub fn without_messages(&self) -> Self {
+        Thread {
+            id: self.id.clone(),
+            project_id: self.project_id.clone(),
+            title: self.title.clone(),
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            worktree_id: self.worktree_id.clone(),
+            messages: Vec::new(),
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            permission: self.permission,
+            session_id: self.session_id.clone(),
+            turn_model: self.turn_model.clone(),
+        }
+    }
 }
 
 /// The local user. Persisted in `profile.json`; the GitHub token lives in the Keychain, never here.
@@ -345,6 +432,10 @@ pub struct ModelInfo {
     pub id: String,
     pub name: String,
     pub provider: Provider,
+    /// The effort levels it takes: `None` when unknown, empty when it takes none.
+    pub efforts: Option<Vec<String>>,
+    /// An older model: off until switched on in Settings.
+    pub overflow: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -395,6 +486,19 @@ pub struct GitOverview {
     pub ahead: u32,
     /// Whether the checked-out branch tracks a remote branch.
     pub has_upstream: bool,
+}
+
+/// Everything the app shows about a checkout, read in one go.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSnapshot {
+    pub overview: GitOverview,
+    /// Staged and unstaged changes to tracked files.
+    pub working: Vec<FileDiff>,
+    /// Those plus the branch's own commits; `None` when it has none, so it is the same list.
+    pub branch: Option<Vec<FileDiff>>,
+    /// Files git does not track yet. They belong to both lists.
+    pub untracked: Vec<FileDiff>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

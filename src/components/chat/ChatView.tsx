@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import { groupTurns } from "../../lib/turns";
 import type { Message } from "../../lib/types";
@@ -9,13 +9,13 @@ import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
+import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
 import { CopyButton } from "./CopyButton";
-import { Markdown } from "./Markdown";
+import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
 import { ReferenceChip } from "./ReferenceChip";
 import { Turn } from "./Steps";
-import { Thinking } from "./Thinking";
 import { TurnActions } from "./TurnActions";
 
 const EMPTY: Message[] = [];
@@ -26,10 +26,9 @@ export function ChatView() {
   const thread = useActiveThread();
   const projectCount = useWorkspace((s) => s.projects.length);
   const loaded = useWorkspace((s) => s.loaded);
-  const messages = useWorkspace((s) => (thread ? (s.messages[thread.id] ?? EMPTY) : EMPTY));
+  const saved = useWorkspace((s) => (thread ? s.messages[thread.id] : undefined));
+  const messages = saved ?? EMPTY;
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
-  const draft = useWorkspace((s) => (thread ? (s.drafts[thread.id] ?? "") : ""));
-  const live = useWorkspace((s) => (thread ? (s.live[thread.id] ?? EMPTY) : EMPTY));
   const openProject = useWorkspace((s) => s.openProject);
   const createThread = useWorkspace((s) => s.createThread);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -44,38 +43,44 @@ export function ChatView() {
   const toggleOverview = useUi((s) => s.toggleOverview);
   const anyWorking = useWorkspace((s) => Object.values(s.sending).some(Boolean));
   const scrollRef = useRef<HTMLDivElement>(null);
-  /** Follow new content only while the user is at the bottom, so reading back up is not interrupted. */
+  /** Follow the end only while the user is at the bottom, so reading back up is not interrupted. */
   const stickRef = useRef(true);
+  const lastTopRef = useRef(0);
   const lastRole = messages[messages.length - 1]?.role;
-  const items = useMemo(() => groupTurns(live.length > 0 ? [...messages, ...live] : messages, sending), [messages, live, sending]);
+  const items = useMemo(() => groupTurns(messages), [messages]);
   const lastItem = items[items.length - 1];
-  const showActions = !sending && lastRole !== "user";
-  // A step still running says so itself; "Thinking…" is for the gaps between them.
-  const stepRunning = live.some((m) => m.step && m.step.output == null);
-  const liveTail = sending
-    ? draft
-      ? (
-        <div className="message message-assistant">
-          <Markdown text={draft} />
-        </div>
-      )
-      : !stepRunning && (
-        <div className="message message-activity" role="status">
-          <Thinking />
-        </div>
-      )
-    : null;
+  const actions = !sending && lastRole !== "user" ? <TurnActions messages={messages} /> : null;
 
+  const followEnd = useCallback(() => {
+    const el = scrollRef.current;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+  }, []);
+  /**
+   * Keeps the end in view while the element changes size: the messages (streaming, folds opening
+   * and closing) or the scroll area itself (the composer growing). Runs before paint.
+   */
+  const followResize = useCallback(
+    (node: HTMLDivElement) => {
+      const observer = new ResizeObserver(followEnd);
+      observer.observe(node);
+      return () => observer.disconnect();
+    },
+    [followEnd],
+  );
+  const attachScroll = useCallback(
+    (node: HTMLDivElement) => {
+      scrollRef.current = node;
+      return followResize(node);
+    },
+    [followResize],
+  );
   useEffect(() => {
     stickRef.current = true;
   }, [thread?.id]);
   useEffect(() => {
     if (lastRole === "user") stickRef.current = true;
   }, [messages.length, lastRole]);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [messages.length, live, draft, sending, thread?.id]);
+  useEffect(followEnd, [messages.length, sending, thread?.id, followEnd]);
 
   return (
     <main className="chat">
@@ -119,10 +124,13 @@ export function ChatView() {
         <div className="chat-column">
           <div
             className="chat-scroll"
-            ref={scrollRef}
+            ref={attachScroll}
             onScroll={(e) => {
               const el = e.currentTarget;
-              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              // Only scrolling up lets go: content can grow again before this event arrives.
+              if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stickRef.current = true;
+              else if (el.scrollTop < lastTopRef.current) stickRef.current = false;
+              lastTopRef.current = el.scrollTop;
             }}
           >
             {!loaded ? null : projectCount === 0 ? (
@@ -141,25 +149,25 @@ export function ChatView() {
                 hint={newThreadKey}
                 onAction={() => void createThread()}
               />
-            ) : messages.length === 0 ? (
+            ) : !saved ? null : messages.length === 0 ? (
               <EmptyState title={thread.title} body="Ask anything about this project." />
             ) : (
-              <div className="messages">
+              <div className="messages" ref={followResize}>
                 {items.map((item) =>
                   item.kind === "turn" ? (
-                    <Turn
-                      key={item.id}
-                      item={item}
-                      after={item === lastItem ? (item.live ? liveTail : showActions ? <TurnActions messages={messages} /> : null) : null}
-                    />
+                    <Turn key={item.id} item={item} after={item === lastItem ? actions : null} />
                   ) : (
                     <MessageItem key={item.message.id} message={item.message} />
                   ),
                 )}
-                {lastItem?.kind !== "turn" && (showActions ? <TurnActions messages={messages} /> : liveTail)}
+                {lastItem?.kind !== "turn" && actions}
+                {sending && <LiveTurn threadId={thread.id} />}
               </div>
             )}
           </div>
+          {thread && (
+            <AgentDock key={thread.id} threadId={thread.id} saved={lastItem?.kind === "turn" ? lastItem.work : null} live={sending} />
+          )}
           {project && <Composer />}
         </div>
         {project && (
@@ -172,20 +180,24 @@ export function ChatView() {
   );
 }
 
-function MessageItem({ message }: { message: Message }) {
-  const modelProvider = useAi((s) => s.models.find((m) => m.name === message.text)?.provider ?? "claude");
-  if (message.role === "model") {
-    return (
-      <div className="model-switch" role="separator">
-        <span className="model-switch-line" />
-        <span className="model-switch-label">
-          <ProviderIcon provider={modelProvider} size={14} />
-          Switched to {message.text}
-        </span>
-        <span className="model-switch-line" />
-      </div>
-    );
-  }
+/** "Switched to <model>" between two messages. */
+function ModelSwitch({ name }: { name: string }) {
+  const provider = useAi((s) => s.models.find((m) => m.name === name)?.provider ?? "claude");
+  return (
+    <div className="model-switch" role="separator">
+      <span className="model-switch-line" />
+      <span className="model-switch-label">
+        <ProviderIcon provider={provider} size={14} />
+        Switched to {name}
+      </span>
+      <span className="model-switch-line" />
+    </div>
+  );
+}
+
+/** What is not the agent's: the user's messages and the dividers. */
+const MessageItem = memo(function MessageItem({ message }: { message: Message }) {
+  if (message.role === "model") return <ModelSwitch name={message.text} />;
   if (message.role === "summary") {
     // "Summarizing thread..." while /compact runs, "Summarized thread" once it is done.
     const running = message.text.endsWith("...");
@@ -200,29 +212,22 @@ function MessageItem({ message }: { message: Message }) {
       </div>
     );
   }
-  if (message.role === "user") {
-    return (
-      <div className="message message-user">
-        <div className="bubble">
-          {message.references.length > 0 && (
-            <div className="bubble-refs">
-              {message.references.map((r, i) => (
-                <ReferenceChip key={i} reference={r} />
-              ))}
-            </div>
-          )}
-          {message.text}
-        </div>
-        <CopyButton text={message.text} label="Copy message" className="user-copy" />
-      </div>
-    );
-  }
   return (
-    <div className={`message message-${message.role}`}>
-      {message.role === "assistant" ? <Markdown text={message.text} /> : message.text}
+    <div className="message message-user">
+      <div className="bubble">
+        {message.references.length > 0 && (
+          <div className="bubble-refs">
+            {message.references.map((r, i) => (
+              <ReferenceChip key={i} reference={r} />
+            ))}
+          </div>
+        )}
+        {message.text}
+      </div>
+      <CopyButton text={message.text} label="Copy message" className="user-copy" />
     </div>
   );
-}
+});
 
 interface EmptyStateProps {
   title: string;

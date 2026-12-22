@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, type PersistStorage } from "zustand/middleware";
 
 export type PanelTab = "changes" | "files" | "terminal";
 
@@ -9,10 +9,10 @@ export type ChangesScope = "branch" | "uncommitted";
 export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "claude" | "grok";
 
 import { DEFAULT_EFFORT } from "../lib/effort";
+import { DEFAULT_MODEL } from "../lib/models";
 import { DEFAULT_PERMISSION } from "../lib/permission";
 import type { Permission } from "../lib/types";
 
-export const DEFAULT_MODEL = "sonnet";
 const RECENT_MODELS_MAX = 3;
 
 export interface TerminalTab {
@@ -103,6 +103,36 @@ export const SIDEBAR_MAX = 480;
 export const PANEL_MIN = 380;
 export const PANEL_MAX = 1100;
 const RECENT_MAX = 12;
+
+const SAVE_MS = 250;
+
+/**
+ * localStorage, written at most every `SAVE_MS`: dragging an edge changes the state for every
+ * pixel, and each write blocks the page. A single change is saved at once, so quitting keeps it.
+ */
+function throttledStorage<T>(): PersistStorage<T> {
+  let busy = false;
+  let waiting: (() => void) | null = null;
+  const save = (write: () => void) => {
+    if (busy) {
+      waiting = write;
+      return;
+    }
+    write();
+    busy = true;
+    window.setTimeout(() => {
+      busy = false;
+      const next = waiting;
+      waiting = null;
+      if (next) save(next);
+    }, SAVE_MS);
+  };
+  return {
+    getItem: (name) => JSON.parse(localStorage.getItem(name) ?? "null"),
+    setItem: (name, value) => save(() => localStorage.setItem(name, JSON.stringify(value))),
+    removeItem: (name) => localStorage.removeItem(name),
+  };
+}
 
 export const useUi = create<UiState>()(
   persist(
@@ -233,6 +263,7 @@ export const useUi = create<UiState>()(
     {
       name: "tiny-coder:ui",
       version: 3,
+      storage: throttledStorage(),
       // Terminals are live processes and the side panel starts closed; never restore them.
       partialize: (s) => ({
         sidebarOpen: s.sidebarOpen,

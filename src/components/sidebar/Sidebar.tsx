@@ -11,10 +11,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { revealInFinder } from "../../lib/commands";
+import { prepareWorktree, revealInFinder } from "../../lib/commands";
 import type { Project, ThreadSummary } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
-import { isNotRepo, useGitProject } from "../../store/git";
+import { useGit } from "../../store/git";
 import { initials, useProfile } from "../../store/profile";
 import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
@@ -182,7 +182,7 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
   const removeProject = useWorkspace((s) => s.removeProject);
   const allWorktrees = useWorkspace((s) => s.worktrees);
   const threadCount = useWorkspace((s) => s.threads.filter((t) => t.projectId === project.id).length);
-  const noGit = isNotRepo(useGitProject(project.id));
+  const noGit = useGit((s) => s.byProject[project.id]?.error?.kind === "notGitRepo");
   const branch = useFolderBranch(project.id);
   const menu = useMenuAnchor();
   const [naming, setNaming] = useState(false);
@@ -309,7 +309,11 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
                 label="New worktree"
                 hint={noGit ? "Needs git" : undefined}
                 disabled={noGit}
-                onSelect={() => setNaming(true)}
+                onSelect={() => {
+                  setNaming(true);
+                  // Only a head start: creating it fetches again if this one failed.
+                  prepareWorktree(project.id).catch(() => {});
+                }}
               />
               <MenuItem
                 icon={<FolderOpen size={14} />}

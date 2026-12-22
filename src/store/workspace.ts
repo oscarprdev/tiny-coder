@@ -1,9 +1,11 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
-import type { AttachmentInfo, CodeSelection, Message, Permission, Project, Root, ThreadSummary, TurnEvent, Worktree } from "../lib/types";
+import type { AttachmentInfo, CodeSelection, Message, Permission, Project, Root, ThreadSummary, Worktree } from "../lib/types";
 import { useAi } from "./ai";
 import { useGit } from "./git";
+import { beginTurn, endTurn, pushTurnEvent } from "./live";
+import { modelFor } from "./models";
 import { reportError, useToasts } from "./toasts";
 import { providerOf } from "./skills";
 import { useUi } from "./ui";
@@ -29,10 +31,6 @@ interface WorkspaceState {
   sending: Record<string, boolean>;
   /** A turn ended and the thread has not been opened or sent to since: the sidebar shows a tick. */
   finished: Record<string, boolean>;
-  /** The reply being written, per thread with a turn running. Saved as a message when the turn ends. */
-  drafts: Record<string, string>;
-  /** What the running turn has done so far (text blocks and steps), per thread. Replaced by the saved messages when it ends. */
-  live: Record<string, Message[]>;
 
   load: () => Promise<void>;
   openProject: () => Promise<void>;
@@ -64,6 +62,19 @@ interface WorkspaceState {
 /** The turn running per thread, so a new message can wait for the one it stopped. */
 const inflight = new Map<string, Promise<unknown>>();
 
+/** Stops the turns running in these threads and waits until what they wrote is saved. */
+async function settleTurns(threadIds: string[]) {
+  const { sending, stopTurn } = useWorkspace.getState();
+  await Promise.all(
+    threadIds
+      .filter((id) => sending[id])
+      .map(async (id) => {
+        await stopTurn(id);
+        await inflight.get(id);
+      }),
+  );
+}
+
 const LAST_SELECTION_KEY = "tiny-coder:selection";
 
 function rememberSelection(projectId: string | null, worktreeId: string | null, threadId: string | null) {
@@ -75,40 +86,14 @@ function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
   return exists ? threads.map((t) => (t.id === thread.id ? thread : t)) : [...threads, thread];
 }
 
-/** The turn of a thread is over: it is no longer sending and its draft is gone. */
-function turnEnded(s: WorkspaceState, threadId: string) {
-  const { [threadId]: _draft, ...drafts } = s.drafts;
-  const { [threadId]: _live, ...live } = s.live;
-  return { sending: { ...s.sending, [threadId]: false }, drafts, live };
-}
+/** Threads whose messages stay loaded, last opened first. Rust has them all, and opening one is quick. */
+let recentThreads: string[] = [];
+const KEEP_THREADS = 6;
 
-let liveSeq = 0;
-
-/** A turn event applied to the thread's live messages and draft. */
-function applyEvent(s: WorkspaceState, threadId: string, event: TurnEvent): Partial<WorkspaceState> {
-  const draft = s.drafts[threadId] ?? "";
-  const live = s.live[threadId] ?? [];
-  switch (event.kind) {
-    case "reset":
-      return { drafts: { ...s.drafts, [threadId]: "" } };
-    case "delta":
-      return { drafts: { ...s.drafts, [threadId]: draft ? draft + event.text : event.text.trimStart() } };
-    case "text": {
-      const message: Message = { id: `live-${++liveSeq}`, role: "assistant", text: event.text, createdAt: Date.now(), references: [], attachments: [] };
-      return { drafts: { ...s.drafts, [threadId]: "" }, live: { ...s.live, [threadId]: [...live, message] } };
-    }
-    case "step": {
-      const message: Message = { id: `live-${++liveSeq}`, role: "step", text: "", createdAt: Date.now(), references: [], attachments: [], step: event.step };
-      return { live: { ...s.live, [threadId]: [...live, message] } };
-    }
-    case "stepResult":
-      return {
-        live: {
-          ...s.live,
-          [threadId]: live.map((m) => (m.step?.id === event.id ? { ...m, step: { ...m.step, output: event.output, isError: event.isError, ...(event.durationMs != null && { durationMs: event.durationMs }) } } : m)),
-        },
-      };
-  }
+/** The loaded messages without those of threads opened long ago. A thread with a turn running keeps its own. */
+function trimMessages(s: WorkspaceState, opened: string) {
+  recentThreads = [opened, ...recentThreads.filter((id) => id !== opened)].slice(0, KEEP_THREADS);
+  return Object.fromEntries(Object.entries(s.messages).filter(([id]) => recentThreads.includes(id) || s.sending[id]));
 }
 
 /** State without the given threads and their messages; clears the selection if it was one of them. */
@@ -120,11 +105,12 @@ function withoutThreads(s: WorkspaceState, gone: Set<string>) {
   };
 }
 
-/** Re-reads git for a project's folder and its worktrees, which share their branches. */
+/** Re-reads git for a project's folder and its worktrees, which share their branches. Only the open one shows its changes. */
 function refreshProjectGit(projectId: string) {
-  const { worktrees } = useWorkspace.getState();
+  const { worktrees, activeProjectId, activeWorktreeId } = useWorkspace.getState();
   const ids = [projectId, ...worktrees.filter((w) => w.projectId === projectId).map((w) => w.id)];
-  for (const id of ids) void useGit.getState().refresh(id);
+  const { refresh, refreshOverview } = useGit.getState();
+  for (const id of ids) void (id === (activeWorktreeId ?? activeProjectId) ? refresh(id) : refreshOverview(id));
 }
 
 /** Tells the user right after adding a folder that git features need a repository. */
@@ -147,8 +133,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   messages: {},
   sending: {},
   finished: {},
-  drafts: {},
-  live: {},
 
   load: async () => {
     try {
@@ -204,6 +188,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   removeProject: async (projectId) => {
     try {
+      await settleTurns(get().threads.filter((t) => t.projectId === projectId).map((t) => t.id));
       await api.removeProject(projectId);
       set((s) => {
         const projects = s.projects.filter((p) => p.id !== projectId);
@@ -279,6 +264,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   removeWorktree: async (worktreeId, force) => {
     try {
+      // An agent still at work would write into the folder while it goes away.
+      await settleTurns(get().threads.filter((t) => t.worktreeId === worktreeId).map((t) => t.id));
       await api.removeWorktree(worktreeId, force);
     } catch (e) {
       if (toAppError(e).kind === "needsForce") return "needsForce";
@@ -344,12 +331,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       activeProjectId: thread.projectId,
       activeWorktreeId: thread.worktreeId,
       finished: { ...s.finished, [threadId]: false },
+      messages: trimMessages(s, threadId),
     }));
     rememberSelection(thread.projectId, thread.worktreeId, threadId);
     if (get().messages[threadId]) return;
     try {
-      const messages = await api.getThreadMessages(threadId);
-      set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
+      const saved = await api.getThreadMessages(threadId);
+      set((s) => {
+        // A message sent while this loaded is there already: what was saved before it goes above.
+        const sent = s.messages[threadId] ?? [];
+        const before = saved.filter((m) => !sent[0] || m.createdAt < sent[0].createdAt);
+        return { messages: { ...s.messages, [threadId]: [...before, ...sent] } };
+      });
     } catch (e) {
       reportError(e);
     }
@@ -366,6 +359,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   deleteThread: async (threadId) => {
     try {
+      await settleTurns([threadId]);
       await api.deleteThread(threadId);
       set((s) => {
         const { [threadId]: _removed, ...messages } = s.messages;
@@ -417,10 +411,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   cleanThread: async (threadId) => {
     // The stopped turn saves its messages first; clearing before that would let them land after.
-    if (get().sending[threadId]) {
-      await get().stopTurn(threadId);
-      await inflight.get(threadId);
-    }
+    await settleTurns([threadId]);
     try {
       const thread = await api.cleanThread(threadId);
       set((s) => ({
@@ -435,7 +426,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   summarizeThread: async (threadId) => {
     const thread = get().threads.find((t) => t.id === threadId);
-    const model = thread?.model ?? useUi.getState().lastModel;
+    const model = modelFor(thread);
     if (providerOf(model) === "grok") {
       useToasts.getState().show("Commands need Claude Code");
       return;
@@ -444,10 +435,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       useToasts.getState().show("Nothing to summarize yet");
       return;
     }
-    if (get().sending[threadId]) {
-      await get().stopTurn(threadId);
-      await inflight.get(threadId);
-    }
+    await settleTurns([threadId]);
     const effort = thread?.effort ?? useUi.getState().lastEffort;
     const permission = thread?.permission ?? useUi.getState().lastPermission;
     const pending: Message = {
@@ -461,7 +449,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       sending: { ...s.sending, [threadId]: true },
       finished: { ...s.finished, [threadId]: false },
-      drafts: { ...s.drafts, [threadId]: "" },
       messages: { ...s.messages, [threadId]: [...(s.messages[threadId] ?? []), pending] },
     }));
     let turnDone = () => {};
@@ -472,7 +459,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const summary = await api.summarizeThread(threadId, model, effort, permission, () => {});
       const saved = await api.getThreadMessages(threadId);
       set((s) => ({
-        ...turnEnded(s, threadId),
+        sending: { ...s.sending, [threadId]: false },
         finished: { ...s.finished, [threadId]: true },
         threads: upsertThread(s.threads, summary),
         messages: { ...s.messages, [threadId]: saved },
@@ -481,7 +468,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       reportError(e);
       const saved = await api.getThreadMessages(threadId).catch(() => null);
       set((s) => ({
-        ...turnEnded(s, threadId),
+        sending: { ...s.sending, [threadId]: false },
         messages: { ...s.messages, [threadId]: saved ?? (s.messages[threadId] ?? []).filter((m) => m.id !== pending.id) },
       }));
     } finally {
@@ -499,12 +486,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const id = threadId;
     // A turn still running is stopped first; its saved messages must land before this one.
-    if (get().sending[id]) {
-      await get().stopTurn(id);
-      await inflight.get(id);
-    }
+    await settleTurns([id]);
     const thread = get().threads.find((t) => t.id === id);
-    const model = thread?.model ?? useUi.getState().lastModel;
+    const model = modelFor(thread);
     const effort = thread?.effort ?? useUi.getState().lastEffort;
     const permission = thread?.permission ?? useUi.getState().lastPermission;
     // Show the message at once; the saved copy replaces it when the turn ends.
@@ -534,21 +518,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       sending: { ...s.sending, [id]: true },
       finished: { ...s.finished, [id]: false },
-      drafts: { ...s.drafts, [id]: "" },
       messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...(switched ? [switched] : []), pending] },
     }));
+    beginTurn(id);
     // Resolves once this turn's messages are in the store, for a message that stops it.
     let turnDone = () => {};
     const turn = new Promise<void>((resolve) => (turnDone = resolve));
     inflight.set(id, turn);
     try {
-      const result = await api.sendMessage(id, text, model, effort, permission, attachments.map((a) => a.id), references, (event) => {
-        if (!get().sending[id]) return; // arrived after the turn ended
-        set((s) => applyEvent(s, id, event));
-      });
+      const result = await api.sendMessage(id, text, model, effort, permission, attachments.map((a) => a.id), references, (event) =>
+        pushTurnEvent(id, event),
+      );
       useUi.getState().touchModel(model);
       set((s) => ({
-        ...turnEnded(s, id),
+        sending: { ...s.sending, [id]: false },
         finished: { ...s.finished, [id]: true },
         threads: upsertThread(s.threads, result.thread),
         messages: {
@@ -562,12 +545,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       // The message may have been saved before the failure: the saved thread is the truth.
       const saved = await api.getThreadMessages(id).catch(() => null);
       set((s) => ({
-        ...turnEnded(s, id),
+        sending: { ...s.sending, [id]: false },
         messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => !isPending(m)) },
       }));
       // Saved: it stays in the chat, so the composer must not take the text back.
       return (saved?.length ?? 0) > known;
     } finally {
+      endTurn(id);
       if (inflight.get(id) === turn) inflight.delete(id);
       turnDone();
     }
