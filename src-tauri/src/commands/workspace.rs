@@ -14,6 +14,7 @@ use crate::models::{
 };
 use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
+use crate::services::builtin_skills::BuiltinSkills;
 use crate::services::claude::{is_known_effort, Permission};
 use crate::services::claude_models::ModelCatalog;
 use crate::services::comments::{self, CommentInput};
@@ -290,6 +291,8 @@ pub async fn pick_attachments(
 /// text arrives on `on_event` while it is written, and the saved messages come back
 /// when the turn ends.
 #[tauri::command]
+// Every argument past the request is injected state.
+#[allow(clippy::too_many_arguments)]
 pub async fn send_message(
     request: SendRequest,
     on_event: Channel<TurnEvent>,
@@ -298,6 +301,7 @@ pub async fn send_message(
     attachments: State<'_, Arc<AttachmentStore>>,
     turns: State<'_, TurnRegistry>,
     catalog: State<'_, Arc<ModelCatalog>>,
+    builtins: State<'_, Arc<BuiltinSkills>>,
 ) -> AppResult<SendMessageResult> {
     let SendRequest {
         thread_id,
@@ -396,11 +400,14 @@ pub async fn send_message(
     let turn_effort = effort.clone();
     let turn_cancel = turn.cancel.clone();
     let home = std::env::var_os("HOME").map(PathBuf::from);
+    let shipped = builtins.of(Provider::Claude).list();
     let joined = tauri::async_runtime::spawn_blocking(move || {
         // Only the user's own text asks for skills, never the code or comments sent with it.
         // Grok only streams text, so there would be nothing to show of what it loads.
         let requested = match Provider::of_model(&turn_model) {
-            Provider::Claude => skills::requested(&text, Provider::Claude, &cwd, home.as_deref()),
+            Provider::Claude => {
+                skills::requested(&text, Provider::Claude, &cwd, home.as_deref(), &shipped)
+            }
             Provider::Grok => Vec::new(),
         };
         provider.respond(

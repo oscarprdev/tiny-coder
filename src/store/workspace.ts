@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
+import { once } from "../lib/once";
 import { omit } from "../lib/omit";
 import type {
   AttachmentInfo,
@@ -71,6 +72,8 @@ interface WorkspaceState {
     attachments?: AttachmentInfo[],
     references?: CodeSelection[],
     comments?: CommentSelection[],
+    /** Runs once the message is known to be saved, which may be long before the turn ends. */
+    onSaved?: () => void,
   ) => Promise<boolean>;
   /** The `clean` command: stops the turn, then empties the thread and forgets its session. */
   cleanThread: (threadId: string) => Promise<void>;
@@ -506,7 +509,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  sendMessage: async (text, attachments = [], references = [], comments = []) => {
+  sendMessage: async (text, attachments = [], references = [], comments = [], onSaved = () => {}) => {
+    // Rust saves the message before the agent runs: its first event says so.
+    const markSaved = once(onSaved);
     let threadId = get().activeThreadId;
     if (!threadId) {
       const created = await get().createThread();
@@ -557,9 +562,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     inflight.set(id, turn);
     try {
       const files = attachments.map((a) => a.id);
-      const result = await api.sendMessage(id, text, model, effort, permission, files, references, comments, (event) =>
-        pushTurnEvent(id, event),
-      );
+      const result = await api.sendMessage(id, text, model, effort, permission, files, references, comments, (event) => {
+        markSaved();
+        pushTurnEvent(id, event);
+      });
+      markSaved();
       useUi.getState().touchModel(model);
       set((s) => ({
         sending: { ...s.sending, [id]: false },
@@ -580,7 +587,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => !isPending(m)) },
       }));
       // Saved: it stays in the chat, so the composer must not take the text back.
-      return (saved?.length ?? 0) > known;
+      const kept = (saved?.length ?? 0) > known;
+      if (kept) markSaved();
+      return kept;
     } finally {
       endTurn(id);
       if (inflight.get(id) === turn) inflight.delete(id);

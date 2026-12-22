@@ -8,7 +8,17 @@ import { useModelFor } from "../../store/models";
 import { useReferences, useThreadComments, useThreadReferences } from "../../store/references";
 import { useSkillPreview } from "../../store/skillPreview";
 import { providerOf, slashToken, useRootSkills, useSkills } from "../../store/skills";
-import { flattenSections, slashSections, type CommandId, type SlashItem } from "../../lib/slash";
+import {
+  holdHighlight,
+  recordSkills,
+  sentSkills,
+  slashSections,
+  visibleRows,
+  type CommandId,
+  type Highlight,
+  type SlashItem,
+  type SlashRow,
+} from "../../lib/slash";
 import { removeChip, segmentText, typingAfterEdit, type Chip } from "../../lib/composerText";
 import { useUi } from "../../store/ui";
 import { useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
@@ -99,7 +109,8 @@ export function Composer() {
   const [focused, setFocused] = useState(false);
   /** Start of the token Esc closed; the list stays closed until that token is gone. */
   const [dismissed, setDismissed] = useState<number | null>(null);
-  const [active, setActive] = useState(0);
+  /** The highlighted row of the list; null for the first one. */
+  const [held, setHeld] = useState<Highlight | null>(null);
   /** The `/usage` popover. */
   const [usageOpen, setUsageOpen] = useState(false);
   const closeUsage = useCallback(() => setUsageOpen(false), []);
@@ -129,11 +140,22 @@ export function Composer() {
     if (!thread) return "Open a thread first";
     return providerOf(model) === "grok" ? "Commands need Claude Code" : null;
   };
-  const sections = listOpen && token ? slashSections(skills ?? [], token.query, true) : [];
-  const matches = flattenSections(sections);
-  const activeIndex = Math.min(active, Math.max(matches.length - 1, 0));
+  const recent = useUi((s) => s.recentSkills);
+  const folded = useUi((s) => s.foldedSkills);
+  const toggleSection = useUi((s) => s.toggleSkillSection);
+  const sections = listOpen && token ? slashSections(skills ?? [], token.query, { commands: true, recent, folded }) : [];
+  const rows = visibleRows(sections);
+  const query = token?.query ?? "";
+  const highlight = holdHighlight(rows, query, held);
+  // Kept while rendering, so rows that arrive late can't move the highlight to another skill.
+  if (highlight.held !== held) setHeld(highlight.held);
+  const activeIndex = highlight.index;
+  const highlightRow = (index: number) => {
+    const row = rows[index];
+    if (row) setHeld({ query, key: row.key });
+  };
   // Only keyboard keys the list uses are taken while it has rows; otherwise Enter still sends.
-  const listKeys = listOpen && matches.length > 0;
+  const listKeys = listOpen && rows.length > 0;
 
   // Read the folder when the list opens (the cached one shows meanwhile) and when the folder or provider changes.
   useEffect(() => {
@@ -178,7 +200,7 @@ export function Composer() {
     setTyping(open === null ? null : { key: draftKey, text: value, at: open });
     setText(value);
     setCaret(at);
-    setActive(0);
+    setHeld(null);
     closePreview();
   };
 
@@ -201,7 +223,7 @@ export function Composer() {
     ref.current?.placeCaret(token.start);
     setText(text.slice(0, token.start) + text.slice(pos));
     setCaret(token.start);
-    setActive(0);
+    setHeld(null);
     if (id === "usage") setUsageOpen(true);
     else if (thread) void (id === "clean" ? cleanThread(thread.id) : summarizeThread(thread.id));
   };
@@ -212,6 +234,12 @@ export function Composer() {
     } else {
       insertSkill(item.name);
     }
+  };
+
+  /** Enter or Tab on a row of the list: a title row folds, the others are picked. */
+  const activateRow = (row: SlashRow) => {
+    if (row.kind === "heading") toggleSection(row.section);
+    else selectItem(row.item);
   };
 
   const insertSkill = (name: string) => {
@@ -228,7 +256,7 @@ export function Composer() {
     setTyping(null);
     setText(next);
     setCaret(at);
-    setActive(0);
+    setHeld(null);
   };
 
   // The field grows by itself; an empty one goes back to one row.
@@ -281,7 +309,12 @@ export function Composer() {
       setReferences(threadId, []);
       setComments(threadId, []);
     }
-    const ok = await sendMessage(value, files, refs, linked);
+    const sent = sentSkills(value, skills ?? []);
+    // Recorded once the message is saved, so a failed send leaves the recents alone.
+    const ok = await sendMessage(value, files, refs, linked, () => {
+      const { recentSkills, setRecentSkills } = useUi.getState();
+      setRecentSkills(recordSkills(recentSkills, sent));
+    });
     if (!ok) {
       setText(value);
       setAttachments(files);
@@ -316,9 +349,12 @@ export function Composer() {
         {listOpen && (
           <SkillPopover
             sections={sections}
+            rows={rows}
             active={activeIndex}
-            onActive={setActive}
+            provider={providerOf(model)}
+            onActive={highlightRow}
             onSelect={selectItem}
+            onToggle={toggleSection}
             commandOff={commandOff}
           />
         )}
@@ -380,13 +416,13 @@ export function Composer() {
               if (listKeys && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 e.preventDefault();
                 const step = e.key === "ArrowDown" ? 1 : -1;
-                setActive((activeIndex + step + matches.length) % matches.length);
+                highlightRow((activeIndex + step + rows.length) % rows.length);
                 return;
               }
               if (listKeys && !e.shiftKey && (e.key === "Enter" || e.key === "Tab")) {
                 e.preventDefault();
-                const item = matches[activeIndex];
-                if (item) selectItem(item);
+                const row = rows[activeIndex];
+                if (row) activateRow(row);
                 return;
               }
             }

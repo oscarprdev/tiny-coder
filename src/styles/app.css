@@ -2276,7 +2276,8 @@ button.status-chip:hover:not(:disabled) {
 .model-fold-list {
   padding-top: var(--list-gap);
 }
-.model-fold .model-item {
+.model-fold .model-item,
+.skill-fold .skill-item {
   opacity: 0;
   transform: translateY(-4px);
   transition:
@@ -2285,7 +2286,8 @@ button.status-chip:hover:not(:disabled) {
     background-color var(--t-fast) var(--ease);
   transition-delay: calc(var(--r, 0) * 16ms), calc(var(--r, 0) * 16ms), 0ms;
 }
-.model-fold.is-open .model-item {
+.model-fold.is-open .model-item,
+.skill-fold.is-open .skill-item {
   opacity: 1;
   transform: none;
   transition-duration: var(--t-move), var(--t-move), var(--t-fast);
@@ -5015,6 +5017,33 @@ button.stage-bubble:hover {
   opacity: 0.45;
   cursor: default;
 }
+/* A section's title as a row that folds it. */
+.chat-menu .menu-item.skill-heading {
+  height: 26px;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+/* While a query is typed it only names the section. */
+.chat-menu .menu-item.skill-heading[aria-disabled="true"] {
+  cursor: default;
+}
+.skill-provider {
+  font-weight: 400;
+  opacity: 0.65;
+}
+.skill-caret {
+  margin-left: auto;
+}
+.skill-heading[aria-expanded="false"] .skill-caret {
+  transform: rotate(-90deg);
+}
+/* Inside the clipped part, so a folded section leaves no gap. */
+.skill-fold-list {
+  padding-top: var(--list-gap);
+}
 .skill-name {
   flex: none;
   max-width: 45%;
@@ -6130,10 +6159,12 @@ button.stage-bubble:hover {
     transition: none !important;
   }
   /* Not 0: `transitionend` must still fire, it scrolls the opened section into view. */
-  .model-fold {
+  .model-fold,
+  .skill-fold {
     transition-duration: 1ms !important;
   }
-  .model-fold .model-item {
+  .model-fold .model-item,
+  .skill-fold .skill-item {
     transition-delay: 0ms !important;
   }
   .model-scroll {

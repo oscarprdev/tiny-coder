@@ -15,6 +15,7 @@ import { DEFAULT_EFFORT } from "../lib/effort";
 import { DEFAULT_MODEL } from "../lib/models";
 import { omit } from "../lib/omit";
 import { DEFAULT_PERMISSION } from "../lib/permission";
+import { type FoldableSection, toggleFold } from "../lib/slash";
 import type { Permission } from "../lib/types";
 
 const RECENT_MODELS_MAX = 3;
@@ -64,6 +65,10 @@ interface UiState {
   lastPermission: Permission;
   /** The user confirmed Full access once; it is not asked again. */
   fullAccessAck: boolean;
+  /** Names of the skills sent, most recent first. */
+  recentSkills: string[];
+  /** The `/` list's sections the user folded. */
+  foldedSkills: FoldableSection[];
   /** Width of the composer stacked (text on top, controls below), the narrowest it gets, with the chat column's padding. Null while there is no composer. */
   composerMinWidth: number | null;
 
@@ -98,6 +103,8 @@ interface UiState {
   touchEffort: (effort: string) => void;
   touchPermission: (permission: Permission) => void;
   acknowledgeFullAccess: () => void;
+  setRecentSkills: (names: string[]) => void;
+  toggleSkillSection: (section: FoldableSection) => void;
   setComposerMinWidth: (width: number | null) => void;
   forgetFile: (projectId: string, path: string) => void;
   renameFile: (projectId: string, from: string, to: string) => void;
@@ -171,6 +178,8 @@ export const useUi = create<UiState>()(
       lastEffort: DEFAULT_EFFORT,
       lastPermission: DEFAULT_PERMISSION,
       fullAccessAck: false,
+      recentSkills: [],
+      foldedSkills: [],
       composerMinWidth: null,
 
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
@@ -265,6 +274,8 @@ export const useUi = create<UiState>()(
       touchEffort: (effort) => set({ lastEffort: effort }),
       touchPermission: (permission) => set({ lastPermission: permission }),
       acknowledgeFullAccess: () => set({ fullAccessAck: true }),
+      setRecentSkills: (recentSkills) => set({ recentSkills }),
+      toggleSkillSection: (section) => set((s) => ({ foldedSkills: toggleFold(s.foldedSkills, section) })),
       setComposerMinWidth: (composerMinWidth) => set({ composerMinWidth }),
       forgetFile: (projectId, path) =>
         set((s) => ({
@@ -302,6 +313,8 @@ export const useUi = create<UiState>()(
         lastEffort: s.lastEffort,
         lastPermission: s.lastPermission,
         fullAccessAck: s.fullAccessAck,
+        recentSkills: s.recentSkills,
+        foldedSkills: s.foldedSkills,
       }),
       migrate: (persisted) => {
         const { panelOpen: _open, panelExpanded: _expanded, showDone: _showDone, ...rest } = (persisted ?? {}) as Record<string, unknown>;

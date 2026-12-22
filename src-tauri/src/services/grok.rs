@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{GrokStatus, ModelInfo, ModelUsage, Provider, ProviderState, TurnEvent};
+use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkillSource};
 use crate::services::claude::{
     command, first_line, locate_with_login_shell, run_streaming, run_with_timeout, Deadline,
     RunError, TurnConfig, TurnEnd, TurnError,
@@ -52,6 +53,14 @@ pub fn is_known_model(id: &str) -> bool {
 
 /// The `grok` command line tool.
 pub struct GrokCli;
+
+/// No verified way to ask `grok` which skills it ships with, so it reports none. Implement
+/// this once there is one; the menu shows the group as soon as it returns skills.
+impl BuiltinSkillSource for GrokCli {
+    fn fetch(&self, _cwd: &Path) -> Option<Vec<BuiltinSkill>> {
+        None
+    }
+}
 
 impl GrokCli {
     /// Finds `grok`: known install locations first, then the user's login shell,

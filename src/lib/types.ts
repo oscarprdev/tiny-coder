@@ -661,8 +661,8 @@ export interface TextMatch {
 
 // ---------- Skills ----------
 
-/** `global` skills live in the home folder, `project` ones in the thread's folder. */
-export type SkillScope = "global" | "project";
+/** `global` skills live in the home folder, `project` ones in the thread's folder, `builtin` ones ship with the provider's CLI. */
+export type SkillScope = "global" | "project" | "builtin";
 
 export interface Skill {
   name: string;

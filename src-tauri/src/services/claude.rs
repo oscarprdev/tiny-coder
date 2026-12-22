@@ -12,8 +12,10 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{ClaudeStatus, ModelUsage, PlanUsage, ProviderState, TurnEvent};
+use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkillSource};
 use crate::services::claude_models::{parse_models, ClaudeModel};
 use crate::services::claude_plan::parse_plan_usage;
+use crate::services::claude_skills::parse_skills;
 use crate::services::claude_stream::StreamParser;
 
 /// Effort levels `claude --effort` accepts, lowest first.
@@ -41,6 +43,10 @@ const INITIALIZE: &str =
 /// Asks for the subscription's limits, without sending a prompt.
 const GET_USAGE: &str =
     "{\"type\":\"control_request\",\"request_id\":\"1\",\"request\":{\"subtype\":\"get_usage\"}}\n";
+
+/// Asks for the skills, without sending a prompt.
+const RELOAD_SKILLS: &str =
+    "{\"type\":\"control_request\",\"request_id\":\"1\",\"request\":{\"subtype\":\"reload_skills\"}}\n";
 
 /// Runs `cmd`, sends it `request` and returns the first answer `parse` reads in its lines,
 /// ending the process as soon as it is read.
@@ -74,6 +80,17 @@ fn read_models(cmd: Command, timeout: Duration) -> Option<Vec<ClaudeModel>> {
 
 fn read_plan(cmd: Command, timeout: Duration) -> Option<PlanUsage> {
     control_request(cmd, GET_USAGE, timeout, parse_plan_usage).flatten()
+}
+
+fn read_skills(cmd: Command, timeout: Duration) -> Option<Vec<BuiltinSkill>> {
+    control_request(cmd, RELOAD_SKILLS, timeout, parse_skills).flatten()
+}
+
+/// Safe mode leaves out the user's, project's and plugins' skills and keeps every built-in one.
+impl BuiltinSkillSource for ClaudeCli {
+    fn fetch(&self, cwd: &Path) -> Option<Vec<BuiltinSkill>> {
+        read_skills(self.control_command(cwd)?, CONTROL_TIMEOUT)
+    }
 }
 
 /// What the agent may do on a turn. Only Claude takes one; Grok has its own flags.
@@ -638,6 +655,22 @@ mod tests {
         ]);
         let started = Instant::now();
         assert_eq!(read_plan(cmd, Duration::from_secs(20)), None);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn built_in_skills_are_asked_with_a_control_request_and_no_prompt() {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            r#"read request
+            case "$request" in *control_request*reload_skills*) ;; *) exit 1 ;; esac
+            echo '{"type":"control_response","response":{"subtype":"success","response":{"skills":[{"name":"verify","builtin":true}]}}}'
+            exec sleep 30"#,
+        ]);
+        let started = Instant::now();
+        let skills = read_skills(cmd, Duration::from_secs(20)).expect("a list");
+        assert_eq!(skills[0].name, "verify");
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 

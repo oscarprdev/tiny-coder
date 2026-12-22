@@ -260,7 +260,9 @@ export const searchText = (projectId: string, query: string) =>
 // Skills
 /** The skills the provider of `model` offers in a folder (project or worktree id). */
 export const listSkills = (projectId: string, model: string) => call<Skill[]>("list_skills", { projectId, model });
-/** A skill's markdown without its frontmatter; the global one when two share the name. */
+/** `listSkills` once the provider's CLI was asked for its built-in ones again (throttled). */
+export const refreshSkills = (projectId: string, model: string) => call<Skill[]>("refresh_skills", { projectId, model });
+/** A skill's markdown without its frontmatter (a built-in one's description); the global one when two share the name. */
 export const readSkill = (projectId: string, model: string, name: string) =>
   call<string>("read_skill", { projectId, model, name });
 

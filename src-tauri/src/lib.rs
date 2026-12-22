@@ -11,6 +11,7 @@ use tauri::{Manager, RunEvent};
 
 use services::agent::{Agent, ClaudeCodeAgent, GrokAgent, MeteredAgent};
 use services::attachments::AttachmentStore;
+use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
 use services::claude_models::ModelCatalog;
 use services::git;
@@ -68,6 +69,10 @@ pub fn run() {
             app.manage(Arc::new(GrokAuth::default()));
             let usage = Arc::new(UsageStore::load(data_dir.join("usage.json"))?);
             app.manage(usage.clone());
+            app.manage(Arc::new(BuiltinSkills::new(
+                BuiltinSkillCatalog::load(claude.clone(), data_dir.join("claude-skills.json")),
+                BuiltinSkillCatalog::load(grok.clone(), data_dir.join("grok-skills.json")),
+            )));
             let claude = ClaudeCodeAgent::new(claude, catalog);
             let grok = GrokAgent::new(grok);
             app.manage(Agent::new(
@@ -157,6 +162,7 @@ pub fn run() {
             commands::search::search_files,
             commands::search::search_text,
             commands::skills::list_skills,
+            commands::skills::refresh_skills,
             commands::skills::read_skill,
             commands::terminal::terminal_open,
             commands::terminal::terminal_write,

@@ -862,6 +862,8 @@ pub enum SkillScope {
     Global,
     /// The thread's folder (project or worktree).
     Project,
+    /// The provider's CLI ships it: it has no file.
+    Builtin,
 }
 
 /// A skill the agent CLI can run, offered when the composer starts a `/` token.

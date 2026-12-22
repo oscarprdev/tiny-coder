@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown, Plug, Search } from "lucide-react";
 import { isEnabled } from "../../lib/models";
+import { reveal } from "../../lib/reveal";
 import type { ModelInfo, Provider } from "../../lib/types";
 import { useAi } from "../../store/ai";
 import { useModelFor, useModels } from "../../store/models";
@@ -66,16 +67,6 @@ type Row = { key: string; model: ModelInfo } | { key: string; provider: Provider
 
 /** Rows after this many appear together, so a long list does not trail behind its fold. */
 const STAGGER_MAX = 6;
-
-/** Scrolls the list so a section that just opened is in view, without pushing its header out. */
-function reveal(section: HTMLElement) {
-  const scroller = section.closest(".model-scroll");
-  if (!scroller) return;
-  const box = section.getBoundingClientRect();
-  const view = scroller.getBoundingClientRect();
-  const hidden = box.bottom - view.bottom;
-  if (hidden > 0) scroller.scrollBy({ top: Math.min(hidden, box.top - view.top) });
-}
 
 interface ModelListProps {
   current: string;
@@ -276,7 +267,8 @@ function Subscription({ id, label, open, cursor, onToggle, children }: Subscript
         inert={!open}
         // Once it has its full height there is something to scroll to.
         onTransitionEnd={(e) => {
-          if (open && e.target === e.currentTarget) reveal(e.currentTarget.parentElement!);
+          const scroller = e.currentTarget.closest(".model-scroll");
+          if (open && scroller && e.target === e.currentTarget) reveal(e.currentTarget.parentElement!, scroller);
         }}
       >
         <div className="collapse-inner">
