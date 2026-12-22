@@ -512,7 +512,9 @@ pub fn remove_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
     if !force && path.join(".gitmodules").exists() {
         return forget_worktree(root, path, force);
     }
-    if !force && !git(path, &["status", "--porcelain"])?.trim().is_empty() {
+    // Untracked files count even when the user's git config hides them.
+    let status = ["status", "--porcelain", "--untracked-files=normal"];
+    if !force && !git(path, &status)?.trim().is_empty() {
         return Err(AppError::NeedsForce(
             "This worktree has changes that are not committed".into(),
         ));
