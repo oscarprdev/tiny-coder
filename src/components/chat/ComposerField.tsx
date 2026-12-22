@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { chipBeside, sameSegments, segmentsText, type Chip, type Segment } from "../../lib/composerText";
 import { CHIP_ATTRIBUTE, offsetAt, positionAt, readField } from "../../lib/fieldDom";
+import { useFonts } from "../../store/fonts";
 import { SkillChip } from "./ReferenceChip";
 
 /** Height of the field with one line of text; taller content means the text outgrew its row. */
@@ -169,11 +170,13 @@ export function ComposerField({
     );
   }, [segments, sync]);
 
+  // A wider font can wrap the same text.
+  const font = useFonts((s) => s.overrides.interface);
   // After the chips are drawn, since they take room too.
   useLayoutEffect(() => {
     const el = fieldRef.current;
     if (el && value && !stacked && el.scrollHeight > ONE_LINE_HEIGHT) onOutgrow();
-  }, [value, stacked, hosts]);
+  }, [value, stacked, hosts, font]);
 
   const report = useRef(onCaret);
   useEffect(() => {

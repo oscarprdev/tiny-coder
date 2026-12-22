@@ -1,10 +1,12 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { Channel } from "@tauri-apps/api/core";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { SquareTerminal, X } from "lucide-react";
 import * as api from "../../lib/commands";
+import { openMeasurable, terminalFont } from "../../lib/terminalFont";
+import { useFonts } from "../../store/fonts";
 import { scheduleGitRefresh } from "../../store/git";
 import { reportError } from "../../store/toasts";
 import { type Palette, type Theme, useTheme } from "../../store/theme";
@@ -160,11 +162,31 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
   const fitRef = useRef<FitAddon | null>(null);
   const theme = useTheme((s) => s.theme);
   const palette = useTheme((s) => s.palette);
+  const fonts = useFonts((s) => s.overrides);
 
   // An open shell follows the theme live.
   useEffect(() => {
     if (termRef.current) termRef.current.options.theme = terminalTheme(theme, palette);
   }, [theme, palette]);
+
+  // And the font. A hidden host measures glyphs as 0 wide, so its font waits until it shows.
+  const syncFont = useCallback(() => {
+    const term = termRef.current;
+    const shown = () => termRef.current === term && (hostRef.current?.offsetWidth ?? 0) > 0;
+    if (!term || !shown()) return;
+    const family = terminalFont();
+    if (term.options.fontFamily === family) return;
+    term.options.fontFamily = family;
+    fitRef.current?.fit();
+    // Cells measured before the font was ready are measured again: xterm only does on a change.
+    void document.fonts.load(`12px ${family}`).then(() => {
+      if (!shown() || term.options.fontFamily !== family) return;
+      term.options.fontFamily = "monospace";
+      term.options.fontFamily = family;
+      fitRef.current?.fit();
+    });
+  }, []);
+  useEffect(syncFont, [fonts, syncFont]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -176,7 +198,7 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
     let shellId: number | null = null;
 
     const term = new Terminal({
-      fontFamily: '"SF Mono", ui-monospace, Menlo, monospace',
+      fontFamily: terminalFont(),
       fontSize: 12,
       lineHeight: 1.25,
       cursorBlink: true,
@@ -187,7 +209,7 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
-    term.open(host);
+    const removeMeasure = openMeasurable(term, host);
     termRef.current = term;
     fitRef.current = fit;
     if (host.offsetWidth > 0) fit.fit();
@@ -229,6 +251,7 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
       fitTimer = window.setTimeout(() => {
         fitTimer = 0;
         if (host.offsetWidth === 0 || host.offsetHeight === 0) return;
+        syncFont();
         fit.fit();
       }, FIT_MS);
     });
@@ -247,19 +270,21 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
       if (shellId !== null) void api.terminalClose(shellId);
       shellId = null;
       term.dispose();
+      removeMeasure();
       termRef.current = null;
       fitRef.current = null;
     };
-  }, [tab.projectId]);
+  }, [tab.projectId, syncFont]);
 
   useEffect(() => {
     if (!visible) return;
     const raf = requestAnimationFrame(() => {
+      syncFont();
       fitRef.current?.fit();
       termRef.current?.focus();
     });
     return () => cancelAnimationFrame(raf);
-  }, [visible]);
+  }, [visible, syncFont]);
 
   return <div ref={hostRef} className="terminal-host" style={{ display: visible ? undefined : "none" }} />;
 }

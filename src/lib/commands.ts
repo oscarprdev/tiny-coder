@@ -9,6 +9,7 @@ import type {
   ClaudeStatus,
   CommentSelection,
   Conversation,
+  FontFamily,
   Permission,
   PipelineGroup,
   PipelineRun,
@@ -146,6 +147,10 @@ export const githubWait = () => call<GithubResult>("github_wait");
 export const githubConnectCli = () => call<Profile>("github_connect_cli");
 export const githubCancel = () => call<void>("github_cancel");
 export const githubDisconnect = () => call<Profile>("github_disconnect");
+
+// Fonts
+/** The families installed on this machine, cached for a minute in Rust. */
+export const listFonts = () => call<FontFamily[]>("list_fonts");
 
 // AI
 export const listModels = () => call<ModelInfo[]>("list_models");

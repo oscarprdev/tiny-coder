@@ -14,6 +14,7 @@ use services::attachments::AttachmentStore;
 use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
 use services::claude_models::ModelCatalog;
+use services::fonts::FontCatalog;
 use services::git;
 use services::github::GithubAuth;
 use services::grok::{GrokAuth, GrokCli};
@@ -28,6 +29,9 @@ use state::{ProfileState, WorkspaceState, WorktreesDir};
 
 /// How long quitting waits for running turns: what a stopped agent gets to end, and to be saved.
 const QUIT_LIMIT: Duration = Duration::from_secs(3);
+
+/// How long the list of installed fonts is served before the folders are read again.
+const FONTS_MAX_AGE: Duration = Duration::from_secs(60);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -58,6 +62,7 @@ pub fn run() {
             app.manage(Links(Arc::new(GithubLinkInfo::default())));
             app.manage(Pulls(Arc::new(GithubPullRequests)));
             app.manage(TerminalManager::default());
+            app.manage(Arc::new(FontCatalog::new(FONTS_MAX_AGE)));
             app.manage(TurnRegistry::default());
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
@@ -159,6 +164,7 @@ pub fn run() {
             commands::files::create_folder,
             commands::files::rename_path,
             commands::files::delete_path,
+            commands::fonts::list_fonts,
             commands::search::search_files,
             commands::search::search_text,
             commands::skills::list_skills,

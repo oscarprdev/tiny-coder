@@ -101,9 +101,18 @@
 
   /* Space between the items of a list: menus, pickers, sidebar rows, results. */
   --list-gap: 2px;
+  /* Settings: space between the blocks of a section, and before each titled section. */
+  --settings-gap: 12px;
+  --settings-section-gap: 20px;
 
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-  --mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+  /* Fonts. A family picked in Settings goes on <html> in front of a default (`lib/fonts.ts`).
+     Every font-family in the app is one of these three tokens. */
+  --font-default: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --mono-default: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+  --font: var(--font-default);
+  --mono: var(--mono-default);
+  /* Read by xterm, not by a rule. */
+  --terminal-font: var(--mono);
   --topbar-h: 46px;
   --sidebar-w: 280px;
   /* Space between the sidebar and the chat; the window's minimum width counts it too. */
@@ -1182,21 +1191,30 @@ button.status-chip:hover:not(:disabled) {
   gap: 6px;
   margin-bottom: 8px;
 }
-/* A long message folds to 5 lines, the last one fading out. The fade is a mask, so it needs no
-   colour of its own, and `--fade` is registered so it can animate away while opening. */
+/* "There is more below": the last stretch fades out. The fade is a mask, so it needs no colour of
+   its own, and `--fade` is registered so it can animate. Shared by a folded message and the
+   scrollers that say they go on (`.scroll-fade`, `lib/useScrollFade.ts`). */
 @property --fade {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
 }
+.expandable.is-expandable,
+.scroll-fade {
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--fade)), transparent);
+}
+.scroll-fade {
+  transition: --fade var(--t-move) var(--ease);
+}
+.scroll-fade.has-more {
+  --fade: 1.6em;
+}
+/* A long message folds to 5 lines, the last one fading out until it is opened. */
 .expandable {
   --fade: 1.6em;
   max-height: calc(5 * 1.6em);
   overflow: clip;
   transition: max-height var(--t-move) var(--ease), --fade var(--t-move) var(--ease);
-}
-.expandable.is-expandable {
-  mask-image: linear-gradient(to bottom, black calc(100% - var(--fade)), transparent);
 }
 .expandable.is-open {
   --fade: 0px;
@@ -4846,11 +4864,13 @@ button.stage-bubble:hover {
 .terminal-host {
   flex: 1;
   min-height: 0;
-  padding: 8px 4px 4px 12px;
   background: var(--bg-panel);
 }
+/* The padding goes here, not on the host: xterm's fit addon subtracts only this element's from the
+   host's height, so padding on the host would be counted as room for rows. */
 .terminal-host .xterm {
   height: 100%;
+  padding: 8px 4px 12px 12px;
 }
 .terminal-host .xterm-viewport {
   background-color: var(--bg-panel) !important;
@@ -5497,8 +5517,18 @@ button.stage-bubble:hover {
 .settings-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--settings-gap);
   padding: 24px 28px;
+}
+/* A titled section of a page (Models, Themes, Fonts). */
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-gap);
+}
+/* It stands apart from the block above it; right under the page's lead it needs nothing extra. */
+.settings-section > :not(h2, .settings-lead) + .settings-panel {
+  margin-top: calc(var(--settings-section-gap) - var(--settings-gap));
 }
 .settings-section h2 {
   margin: 0;
@@ -5506,7 +5536,7 @@ button.stage-bubble:hover {
   font-weight: 600;
 }
 .settings-section h3 {
-  margin: 8px 0 0;
+  margin: 0;
   font-size: 13px;
   font-weight: 600;
 }
@@ -5733,6 +5763,46 @@ button.stage-bubble:hover {
 }
 
 /* Appearance */
+.font-setting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.font-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 220px;
+  flex: none;
+}
+.font-button .truncate {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+/* A fixed height, so the menu stays put while the search narrows the list. Relative: rows are
+   scrolled to by their offset in it. */
+.font-list {
+  position: relative;
+  height: 280px;
+  overflow-y: auto;
+}
+/* Rows out of view are not laid out, so hundreds of families cost no font loading. */
+.font-list .menu-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 28px;
+}
+/* One highlight for the pointer and the arrow keys. */
+.font-list .menu-item.is-active {
+  background: var(--bg-hover);
+}
+.font-sample {
+  flex: none;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
 .theme-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 220px));
@@ -6263,6 +6333,8 @@ button.stage-bubble:hover {
   tab-size: 4;
   letter-spacing: 0;
   word-spacing: 0;
+  /* A made-up bold is wider than the text under it: a font without one stays regular. */
+  font-synthesis-weight: none;
 }
 .editor-gutter {
   flex: none;

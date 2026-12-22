@@ -22,6 +22,7 @@ import { sameJson } from "../../lib/equal";
 import { toAppError } from "../../lib/ipc";
 import type { DirEntry, FileContent, Root } from "../../lib/types";
 import { useLeave } from "../../lib/useLeave";
+import { useScrollFade } from "../../lib/useScrollFade";
 import { scheduleGitRefresh } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
@@ -41,6 +42,9 @@ function ancestors(path: string): string[] {
 function parentOf(path: string): string {
   return path.split("/").slice(0, -1).join("/");
 }
+
+/** The bottom padding of `.files-tree-scroll`: not content to scroll to. */
+const TREE_PADDING = 4;
 
 // A stable fallback: a selector that returns a fresh `[]` re-renders forever.
 const NO_RECENTS: string[] = [];
@@ -65,6 +69,8 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
   const [open, setOpen] = useState<TreeState["open"]>(() => trees.get(project.id)?.open ?? {});
   const [createDialog, setCreateDialog] = useState<{ parent: string; type: "file" | "folder"; name: string } | null>(null);
   const [renameDialog, setRenameDialog] = useState<{ path: string; name: string } | null>(null);
+  const tree = useRef<HTMLDivElement>(null);
+  const moreBelow = useScrollFade(tree, TREE_PADDING);
 
   const loadDir = useCallback(
     async (path: string) => {
@@ -202,7 +208,7 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
               </IconButton>
             </div>
           </div>
-          <HoverList className="files-tree-scroll">
+          <HoverList ref={tree} className={`files-tree-scroll scroll-fade${moreBelow ? " has-more" : ""}`}>
             <TreeLevel path="" depth={0} dirs={dirs} open={open} selected={selected} actions={actions} />
           </HoverList>
         </div>

@@ -11,7 +11,7 @@ export function ModelSwitches({ provider }: { provider: Provider }) {
   const setEnabled = useModels((s) => s.setEnabled);
 
   return (
-    <>
+    <div className="settings-panel">
       <h3>Models</h3>
       <div className="settings-card is-column model-settings">
         {models
@@ -24,6 +24,6 @@ export function ModelSwitches({ provider }: { provider: Provider }) {
             </label>
           ))}
       </div>
-    </>
+    </div>
   );
 }

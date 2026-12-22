@@ -1,9 +1,12 @@
 import { useDeferredValue, useEffect, useMemo, useRef } from "react";
 import { escapeHtml, highlightToHtml } from "../../lib/highlight";
 import { selectedLines } from "../../lib/selection";
+import { useScrollFade } from "../../lib/useScrollFade";
 import { onSelectionEnd, useSelectionTooltip } from "../chat/SelectionTooltip";
 
 const LINE_HEIGHT = 20;
+/** The bottom padding of `.editor-input`: not content to scroll to. */
+const INPUT_PADDING_BOTTOM = 30;
 
 /** A longer file opens as plain text first and gets its colours right after. */
 const PLAIN_FIRST_CHARS = 30_000;
@@ -28,6 +31,8 @@ export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange
   const highlightRef = useRef<HTMLPreElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const tip = useSelectionTooltip();
+  // On the layers that show the text, not on the textarea, so its scrollbars never fade.
+  const fade = `scroll-fade${useScrollFade(inputRef, INPUT_PADDING_BOTTOM, value) ? " has-more" : ""}`;
 
   // Highlighting can lag a frame behind typing on big files; the textarea never does.
   const deferred = useDeferredValue(value, value.length > PLAIN_FIRST_CHARS ? null : value);
@@ -67,11 +72,11 @@ export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange
 
   return (
     <div className="editor">
-      <pre className="editor-gutter" ref={gutterRef} aria-hidden>
+      <pre className={`editor-gutter ${fade}`} ref={gutterRef} aria-hidden>
         {gutter}
       </pre>
       <div className="editor-code">
-        <pre className="editor-highlight" ref={highlightRef} aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
+        <pre className={`editor-highlight ${fade}`} ref={highlightRef} aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
         <textarea
           ref={inputRef}
           className="editor-input"

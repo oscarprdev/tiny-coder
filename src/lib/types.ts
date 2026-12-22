@@ -254,6 +254,12 @@ export interface GithubResult {
 /** The agent CLI that runs a model. */
 export type Provider = "claude" | "grok";
 
+/** A font family installed on this machine, as CSS names it. */
+export interface FontFamily {
+  name: string;
+  monospace: boolean;
+}
+
 export interface ModelInfo {
   /** The alias the agent accepts; Grok ids start with `grok:`. */
   id: string;

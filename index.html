@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
     <script>
+      // The chosen fonts, before the first paint too. The same as `src/lib/fonts.ts`.
+      try {
+        var fonts = JSON.parse(localStorage.getItem("tiny-coder:fonts")) || {};
+        [
+          ["interface", "--font", "var(--font-default)"],
+          ["code", "--mono", "var(--mono-default)"],
+          ["terminal", "--terminal-font", "var(--mono)"],
+        ].forEach(function (font) {
+          var name = fonts[font[0]];
+          if (typeof name !== "string" || !name.trim() || /\p{Cc}/u.test(name)) return;
+          var family = '"' + name.replace(/["\\]/g, "\\$&") + '"';
+          document.documentElement.style.setProperty(font[1], family + ", " + font[2]);
+        });
+      } catch (e) {
+        // A damaged value is no choice at all.
+      }
       // Set the theme before the first paint, so another one never flashes first.
       try {
         document.documentElement.dataset.theme = localStorage.getItem("tiny-coder:theme") === "light" ? "light" : "dark";

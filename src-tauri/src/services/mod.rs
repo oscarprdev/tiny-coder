@@ -11,6 +11,7 @@ pub mod claude_usage;
 pub mod comments;
 pub mod conversation;
 pub mod files;
+pub mod fonts;
 pub mod git;
 pub mod github;
 pub mod github_api;
