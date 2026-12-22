@@ -129,3 +129,54 @@ fn text(input: &Value, keys: &[&str]) -> Option<String> {
         .find(|t| !t.is_empty())
         .map(String::from)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn shown(tasks: Option<Vec<SubTask>>) -> Vec<(String, SubTaskStatus)> {
+        tasks
+            .expect("the list changed")
+            .into_iter()
+            .map(|t| (t.title, t.status))
+            .collect()
+    }
+
+    #[test]
+    fn todo_write_replaces_the_list() {
+        let mut list = TaskList::default();
+        let input = json!({ "todos": [
+            { "content": "Read", "status": "completed" },
+            { "content": "Write", "status": "in_progress" },
+        ] });
+        assert_eq!(
+            shown(list.call("c", "TodoWrite", &input)),
+            [
+                ("Read".to_string(), SubTaskStatus::Completed),
+                ("Write".to_string(), SubTaskStatus::InProgress)
+            ]
+        );
+        let input = json!({ "todos": [{ "content": "Test", "status": "pending" }] });
+        assert_eq!(
+            shown(list.call("c", "TodoWrite", &input)),
+            [("Test".to_string(), SubTaskStatus::Pending)]
+        );
+    }
+
+    #[test]
+    fn deleted_and_failed_tasks_leave_the_list() {
+        let mut list = TaskList::default();
+        for call in ["a", "b"] {
+            list.call(call, "TaskCreate", &json!({ "subject": call }));
+        }
+        assert_eq!(list.result("a", true, &Value::Null), None);
+        // Without an id in the result it takes its place in the list.
+        assert_eq!(shown(list.result("b", false, &Value::Null)).len(), 1);
+        let gone = json!({ "taskId": 1, "status": "deleted" });
+        assert!(shown(list.call("c", "TaskUpdate", &gone)).is_empty());
+        // A task of an earlier turn has no title to show.
+        let unknown = json!({ "taskId": "9", "status": "completed" });
+        assert_eq!(list.call("d", "TaskUpdate", &unknown), None);
+    }
+}

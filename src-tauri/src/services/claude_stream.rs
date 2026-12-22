@@ -496,6 +496,7 @@ fn clip_at(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::{SubTask, SubTaskStatus};
 
     fn feed(parser: &mut StreamParser, line: &str) -> Vec<TurnEvent> {
         parser.feed(line)
@@ -614,6 +615,113 @@ mod tests {
         );
         assert_eq!(p.result().map(|r| r.text.as_str()), Some("Hi there"));
         assert_eq!(p.session_id().as_deref(), Some("abc"));
+    }
+
+    /// A parser that already saw the agent launch the sub-agent `toolu_a` as task `task_1`.
+    fn with_sub_agent() -> StreamParser {
+        let mut p = StreamParser::default();
+        let call = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"Map the store","subagent_type":"Explore"}}]}}"#;
+        let events = feed(&mut p, call);
+        let [TurnEvent::Step { step }] = events.as_slice() else {
+            panic!("one step, got {events:?}");
+        };
+        assert_eq!(step.kind, StepKind::Agent);
+        assert_eq!(step.detail.as_deref(), Some("Explore"));
+        let launched = r#"{"type":"user","message":{"content":[{"tool_use_id":"toolu_a","type":"tool_result","content":"Launched"}]},"tool_use_result":{"status":"async_launched","agentId":"task_1"}}"#;
+        // Launching it is not finishing it.
+        assert!(feed(&mut p, launched).is_empty());
+        p
+    }
+
+    #[test]
+    fn a_background_sub_agent_ends_with_its_report() {
+        let mut p = with_sub_agent();
+        let read = r#"{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"content":[{"type":"text","text":"Looking."},{"type":"tool_use","id":"toolu_b","name":"Read","input":{"file_path":"/a.ts"}}]}}"#;
+        let events = feed(&mut p, read);
+        let [TurnEvent::Step { step }] = events.as_slice() else {
+            panic!("its text is not the reply, got {events:?}");
+        };
+        assert_eq!(step.parent_id.as_deref(), Some("toolu_a"));
+
+        let progress = r#"{"type":"system","subtype":"task_progress","task_id":"task_1","usage":{"total_tokens":1200,"tool_uses":3,"duration_ms":10}}"#;
+        assert_eq!(
+            feed(&mut p, progress),
+            [TurnEvent::StepProgress {
+                id: "toolu_a".into(),
+                progress: StepProgress {
+                    tool_uses: 3,
+                    tokens: 1200
+                }
+            }]
+        );
+
+        let answer = r#"{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"content":[{"type":"text","text":"The store has three slices."}]}}"#;
+        assert!(feed(&mut p, answer).is_empty());
+        let over = r#"{"type":"system","subtype":"task_notification","task_id":"task_1","status":"completed","summary":"Agent completed"}"#;
+        assert_eq!(
+            results(&feed(&mut p, over)),
+            [(
+                "toolu_a".to_string(),
+                "The store has three slices.".to_string(),
+                false
+            )]
+        );
+    }
+
+    #[test]
+    fn a_report_handed_over_wins_and_shows_no_step() {
+        let mut p = with_sub_agent();
+        let handback = r#"{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"content":[{"type":"tool_use","id":"toolu_h","name":"SubagentHandback","input":{"message":"Full report"}}]}}"#;
+        assert!(feed(&mut p, handback).is_empty());
+        let remark = r#"{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"content":[{"type":"text","text":"Done."}]}}"#;
+        feed(&mut p, remark);
+        let over = r#"{"type":"system","subtype":"task_notification","task_id":"task_1","tool_use_id":"toolu_a","status":"completed","summary":"Agent completed"}"#;
+        assert_eq!(
+            results(&feed(&mut p, over)),
+            [("toolu_a".to_string(), "Full report".to_string(), false)]
+        );
+    }
+
+    #[test]
+    fn a_failed_sub_agent_says_why() {
+        let mut p = with_sub_agent();
+        let over = r#"{"type":"system","subtype":"task_notification","task_id":"task_1","status":"failed","summary":"Out of tokens"}"#;
+        assert_eq!(
+            results(&feed(&mut p, over)),
+            [("toolu_a".to_string(), "Out of tokens".to_string(), true)]
+        );
+    }
+
+    #[test]
+    fn the_checklist_follows_task_calls_and_shows_no_step() {
+        let mut p = StreamParser::default();
+        let create = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"TaskCreate","input":{"subject":"Write the parser"}}]}}"#;
+        assert!(feed(&mut p, create).is_empty());
+        let created = r#"{"type":"user","message":{"content":[{"tool_use_id":"toolu_1","type":"tool_result","content":"ok"}]},"tool_use_result":{"task":{"id":"7","subject":"Write the parser"}}}"#;
+        let task = |status| SubTask {
+            id: "7".into(),
+            title: "Write the parser".into(),
+            status,
+        };
+        assert_eq!(
+            feed(&mut p, created),
+            [TurnEvent::Tasks {
+                tasks: vec![task(SubTaskStatus::Pending)]
+            }]
+        );
+        let update = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"TaskUpdate","input":{"taskId":"7","status":"in_progress"}}]}}"#;
+        assert_eq!(
+            feed(&mut p, update),
+            [TurnEvent::Tasks {
+                tasks: vec![task(SubTaskStatus::InProgress)]
+            }]
+        );
+        // A sub-agent keeps its own list.
+        let nested = update.replace("toolu_2", "toolu_3").replace(
+            r#""message""#,
+            r#""parent_tool_use_id":"toolu_x","message""#,
+        );
+        assert!(feed(&mut p, &nested).is_empty());
     }
 
     #[test]

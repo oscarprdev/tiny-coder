@@ -202,3 +202,26 @@ fn next_batch(incoming: &Receiver<Vec<u8>>) -> Option<Vec<u8>> {
     }
     Some(batch)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_burst_becomes_one_batch_and_typing_does_not_wait() {
+        let (tx, rx) = mpsc::sync_channel(8);
+        for chunk in [
+            vec![b'a'; BUSY_READ],
+            vec![b'b'; BUSY_READ],
+            b"$ ".to_vec(),
+            b"x".to_vec(),
+        ] {
+            tx.send(chunk).expect("room for it");
+        }
+        // Full reads bring the next one along; the short one ends the burst.
+        assert_eq!(next_batch(&rx).map(|b| b.len()), Some(2 * BUSY_READ + 2));
+        assert_eq!(next_batch(&rx), Some(b"x".to_vec()));
+        drop(tx);
+        assert_eq!(next_batch(&rx), None);
+    }
+}

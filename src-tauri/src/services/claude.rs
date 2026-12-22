@@ -544,4 +544,35 @@ mod tests {
         assert_eq!(lines, ["one\n", "two\n"]);
         assert!(end.success);
     }
+
+    #[test]
+    fn a_silence_limit_does_not_end_a_run_that_keeps_writing() {
+        let run = |script: &str| {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", script]);
+            let limit = Deadline::Silence(Duration::from_millis(400));
+            run_streaming(cmd, None, limit, &NEVER, |_| {})
+        };
+        assert!(run("for i in 1 2 3 4 5 6; do echo $i; sleep 0.1; done").is_ok());
+        assert!(matches!(run("sleep 5"), Err(RunError::TimedOut)));
+    }
+
+    #[test]
+    fn a_stopped_run_gets_to_clean_up() {
+        let note = std::env::temp_dir().join(format!("tiny-coder-stop-{}", uuid::Uuid::new_v4()));
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            "trap 'echo bye > \"$NOTE\"; exit' TERM; echo ready; while :; do sleep 0.05; done",
+        ])
+        .env("NOTE", &note);
+        let cancel = AtomicBool::new(false);
+        let limit = Deadline::Total(Duration::from_secs(10));
+        let run = run_streaming(cmd, None, limit, &cancel, |_| {
+            cancel.store(true, Ordering::SeqCst)
+        });
+        assert!(matches!(run, Err(RunError::Cancelled)));
+        assert_eq!(std::fs::read_to_string(&note).unwrap_or_default(), "bye\n");
+        let _ = std::fs::remove_file(note);
+    }
 }

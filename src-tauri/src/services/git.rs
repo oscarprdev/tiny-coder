@@ -891,3 +891,165 @@ pub fn parse_unified_diff(raw: &str) -> Vec<FileDiff> {
     }
     files
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A repository with one commit on `main`, in a folder of its own that goes with it.
+    struct Repo {
+        dir: PathBuf,
+    }
+
+    impl Repo {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("tiny-coder-git-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(dir.join("repo")).expect("temp dir");
+            let repo = Repo {
+                dir: dir.canonicalize().expect("temp dir"),
+            };
+            repo.git(&["init", "-q", "-b", "main"]);
+            for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com")] {
+                repo.git(&["config", key, value]);
+            }
+            repo.git(&["config", "commit.gpgsign", "false"]);
+            repo.write("a.txt", "one\n");
+            repo.commit("first");
+            repo
+        }
+
+        fn root(&self) -> PathBuf {
+            self.dir.join("repo")
+        }
+
+        fn git(&self, args: &[&str]) -> String {
+            git(&self.root(), args).expect("git works")
+        }
+
+        fn write(&self, name: &str, text: &str) {
+            fs::write(self.root().join(name), text).expect("file written");
+        }
+
+        fn commit(&self, message: &str) {
+            self.git(&["add", "-A"]);
+            self.git(&["commit", "-q", "-m", message]);
+        }
+    }
+
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn paths(files: &[FileDiff]) -> Vec<&str> {
+        files.iter().map(|f| f.path.as_str()).collect()
+    }
+
+    #[test]
+    fn a_snapshot_tells_the_branch_from_what_is_not_committed() {
+        let repo = Repo::new();
+        repo.write("a.txt", "two\n");
+        repo.write("new.txt", "hi\n");
+        // On the default branch both lists are the same, so only one comes back.
+        let snap = snapshot(&repo.root()).expect("snapshot");
+        assert_eq!(snap.overview.branch.as_deref(), Some("main"));
+        assert_eq!(snap.overview.default_branch.as_deref(), Some("main"));
+        assert!(snap.branch.is_none());
+        assert_eq!(paths(&snap.working), ["a.txt"]);
+        assert_eq!(paths(&snap.untracked), ["new.txt"]);
+
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.commit("second");
+        repo.write("a.txt", "three\n");
+        let snap = snapshot(&repo.root()).expect("snapshot");
+        assert_eq!(snap.overview.branch.as_deref(), Some("feat/x"));
+        assert_eq!(snap.overview.branches.len(), 2);
+        assert_eq!(paths(&snap.working), ["a.txt"]);
+        assert_eq!(
+            snap.branch.as_deref().map(paths),
+            Some(vec!["a.txt", "new.txt"])
+        );
+        assert!(snap.untracked.is_empty());
+    }
+
+    #[test]
+    fn unpushed_commits_count_from_origin() {
+        let repo = Repo::new();
+        let remote = repo.dir.join("remote.git").to_string_lossy().to_string();
+        repo.git(&["init", "-q", "--bare", "-b", "main", &remote]);
+        repo.git(&["remote", "add", "origin", &remote]);
+        repo.git(&["push", "-q", "-u", "origin", "main"]);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        let seen = overview(&repo.root()).expect("overview");
+        assert!(seen.has_upstream);
+        assert_eq!(seen.ahead, 1);
+        // A new branch has no upstream: it counts from origin's default branch.
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        let seen = overview(&repo.root()).expect("overview");
+        assert!(!seen.has_upstream);
+        assert_eq!(seen.ahead, 1);
+    }
+
+    #[test]
+    fn empty_detached_and_missing_repos_are_told_apart() {
+        let repo = Repo::new();
+        repo.git(&["switch", "-q", "--detach"]);
+        let seen = overview(&repo.root()).expect("overview");
+        assert_eq!(seen.branch, None);
+        assert!(seen.head_short.is_some());
+
+        repo.git(&["switch", "-q", "--orphan", "fresh"]);
+        repo.write("b.txt", "x\n");
+        let snap = snapshot(&repo.root()).expect("snapshot");
+        assert_eq!(snap.overview.branch.as_deref(), Some("fresh"));
+        assert_eq!(snap.overview.head_short, None);
+        assert_eq!(paths(&snap.untracked), ["b.txt"]);
+
+        assert!(matches!(overview(&repo.dir), Err(AppError::NotGitRepo)));
+    }
+
+    #[test]
+    fn a_worktree_with_changes_is_only_removed_by_force() {
+        let repo = Repo::new();
+        let dir = repo.dir.join("worktrees").join("project");
+        let path = add_worktree(&repo.root(), &dir, "feat/x").expect("worktree");
+        // New files count, also for someone who keeps them out of `git status`.
+        repo.git(&["config", "status.showUntrackedFiles", "no"]);
+        fs::write(path.join("draft.txt"), "x").expect("file written");
+        assert!(matches!(
+            remove_worktree(&repo.root(), &path, false),
+            Err(AppError::NeedsForce(_))
+        ));
+        assert!(path.join("draft.txt").exists());
+
+        remove_worktree(&repo.root(), &path, true).expect("removed");
+        assert!(!path.exists());
+        assert_eq!(repo.git(&["worktree", "list"]).lines().count(), 1);
+    }
+
+    #[test]
+    fn a_locked_worktree_stays_where_it_was() {
+        let repo = Repo::new();
+        let dir = repo.dir.join("worktrees").join("project");
+        let path = add_worktree(&repo.root(), &dir, "feat/x").expect("worktree");
+        repo.git(&["worktree", "lock", &path.to_string_lossy()]);
+        assert!(remove_worktree(&repo.root(), &path, false).is_err());
+        assert!(path.join("a.txt").exists());
+    }
+
+    #[test]
+    fn only_leftovers_of_removed_worktrees_are_swept() {
+        let repo = Repo::new();
+        let dir = repo.dir.join("worktrees");
+        let left = dir.join("project").join(format!("{REMOVED_PREFIX}1"));
+        let kept = dir.join("project").join("feat-x");
+        for folder in [&left, &kept] {
+            fs::create_dir_all(folder).expect("folder");
+        }
+        sweep_removed(&dir);
+        assert!(!left.exists());
+        assert!(kept.exists());
+    }
+}

@@ -382,6 +382,7 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::{StepProgress, SubTaskStatus};
 
     #[test]
     fn auth_failures_ask_for_login() {
@@ -395,5 +396,73 @@ mod tests {
         let msg = describe_grok_error(&TurnError::Failed("Unauthorized".into()));
         assert!(msg.contains("Settings > Grok"));
         assert!(describe_grok_error(&TurnError::Failed("boom".into())).starts_with("Grok failed"));
+    }
+
+    fn end(answer: Result<String, TurnError>, log: TurnLog) -> AgentReply {
+        let end = TurnEnd {
+            answer,
+            session_id: Some("s1".into()),
+        };
+        reply_from(end, log, Instant::now(), "Claude Code", describe_error)
+    }
+
+    #[test]
+    fn a_stopped_or_failed_turn_keeps_its_work_and_its_session() {
+        for (error, note) in [
+            (TurnError::Cancelled, "Stopped"),
+            (
+                TurnError::Failed("Overloaded".into()),
+                "Interrupted. Claude Code failed: Overloaded",
+            ),
+        ] {
+            let mut log = TurnLog::default();
+            log.record(&TurnEvent::Delta { text: "Half".into() });
+            let reply = end(Err(error), log);
+            let texts: Vec<&str> = reply.messages.iter().map(|m| m.text.as_str()).collect();
+            assert_eq!(texts, ["Half", note]);
+            assert_eq!(reply.session_id.as_deref(), Some("s1"));
+            assert!(!reply.completed);
+        }
+    }
+
+    #[test]
+    fn a_turn_saves_one_checklist_and_a_step_with_its_progress() {
+        let task = |status| SubTask {
+            id: "1".into(),
+            title: "Write it".into(),
+            status,
+        };
+        let progress = StepProgress {
+            tool_uses: 2,
+            tokens: 900,
+        };
+        let mut log = TurnLog::default();
+        for event in [
+            TurnEvent::Tasks {
+                tasks: vec![task(SubTaskStatus::InProgress)],
+            },
+            TurnEvent::Step {
+                step: ToolStep::new("a".into(), StepKind::Agent, "Agent".into(), "Look".into()),
+            },
+            TurnEvent::StepProgress {
+                id: "a".into(),
+                progress,
+            },
+            TurnEvent::Tasks {
+                tasks: vec![task(SubTaskStatus::Completed)],
+            },
+        ] {
+            log.record(&event);
+        }
+        let reply = end(Ok("Done.".into()), log);
+        let steps: Vec<&ToolStep> = reply
+            .messages
+            .iter()
+            .filter_map(|m| m.step.as_ref())
+            .collect();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].tasks, Some(vec![task(SubTaskStatus::Completed)]));
+        assert_eq!(steps[1].progress, Some(progress));
+        assert!(reply.completed);
     }
 }
