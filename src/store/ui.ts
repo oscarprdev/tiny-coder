@@ -15,6 +15,8 @@ import { DEFAULT_EFFORT } from "../lib/effort";
 import { DEFAULT_MODEL } from "../lib/models";
 import { omit } from "../lib/omit";
 import { DEFAULT_PERMISSION } from "../lib/permission";
+import { moveViews, readView } from "../lib/editorViews";
+import { NO_PLACES, type Places, rewritePlaces, step, visit } from "../lib/places";
 import { type FoldableSection, toggleFold } from "../lib/slash";
 import type { Permission } from "../lib/types";
 
@@ -49,6 +51,8 @@ interface UiState {
   filesTreeWidth: number;
   /** A line to scroll to once the selected file loads, per project. */
   fileLine: Record<string, number | null>;
+  /** Back and forward through the files, per project. */
+  places: Record<string, Places>;
   changesScope: ChangesScope;
   /** A file the chat asked the Changes tab to show; `seq` makes repeat requests distinct. */
   diffFocus: { projectId: string; path: string; seq: number } | null;
@@ -94,6 +98,8 @@ interface UiState {
   selectTerminal: (projectId: string, key: string) => void;
   selectFile: (projectId: string, path: string | null, line?: number) => void;
   clearFileLine: (projectId: string) => void;
+  /** Back (-1) or forward (1) to a place visited before. */
+  travel: (projectId: string, delta: -1 | 1) => void;
   setSearchOpen: (open: boolean) => void;
   openSettings: (section?: SettingsSection) => void;
   closeSettings: () => void;
@@ -177,6 +183,7 @@ export const useUi = create<UiState>()(
       filesTreeOpen: true,
       filesTreeWidth: FILES_TREE_DEFAULT,
       fileLine: {},
+      places: {},
       changesScope: "branch",
       diffFocus: null,
       searchOpen: false,
@@ -250,6 +257,7 @@ export const useUi = create<UiState>()(
           selectedFile: omit(s.selectedFile, rootIds),
           recentFiles: omit(s.recentFiles, rootIds),
           fileLine: omit(s.fileLine, rootIds),
+          places: omit(s.places, rootIds),
           diffFocus: s.diffFocus && rootIds.includes(s.diffFocus.projectId) ? null : s.diffFocus,
         })),
       selectTerminal: (projectId, key) => set((s) => ({ activeTerminal: { ...s.activeTerminal, [projectId]: key } })),
@@ -260,13 +268,39 @@ export const useUi = create<UiState>()(
           const recentFiles = path
             ? { ...s.recentFiles, [projectId]: [path, ...recent.filter((p) => p !== path)].slice(0, RECENT_MAX) }
             : s.recentFiles;
+          let places = s.places;
+          const current = s.selectedFile[projectId];
+          // Picking the open file again moves nowhere, so what is ahead stays.
+          if (path && (path !== current || line !== undefined)) {
+            // A file that never showed its text (binary, gone) has no line to come back to.
+            const left = current ? readView(projectId, current)?.line : undefined;
+            const from = current && left !== undefined ? { path: current, line: left } : null;
+            const to = { path, line: line ?? readView(projectId, path)?.line ?? 1 };
+            places = { ...places, [projectId]: visit(places[projectId] ?? NO_PLACES, from, to) };
+          }
           return {
             selectedFile: { ...s.selectedFile, [projectId]: path },
             fileLine: { ...s.fileLine, [projectId]: line ?? null },
             recentFiles,
+            places,
           };
         }),
       clearFileLine: (projectId) => set((s) => ({ fileLine: { ...s.fileLine, [projectId]: null } })),
+      travel: (projectId, delta) =>
+        set((s) => {
+          const current = s.selectedFile[projectId] ?? null;
+          const left = current ? readView(projectId, current)?.line : undefined;
+          const next = step(s.places[projectId] ?? NO_PLACES, delta, current, left);
+          const place = next?.list[next.index];
+          if (!next || !place) return {};
+          // Left where it was, the file comes back with its exact scroll; else it jumps.
+          const line = readView(projectId, place.path)?.line === place.line ? null : place.line;
+          return {
+            places: { ...s.places, [projectId]: next },
+            selectedFile: { ...s.selectedFile, [projectId]: place.path },
+            fileLine: { ...s.fileLine, [projectId]: line },
+          };
+        }),
       // Search and Settings lie on the same layer, so opening one closes the other.
       setSearchOpen: (open) => set(open ? { searchOpen: true, settings: null } : { searchOpen: false }),
       // Arriving on the Usage page starts on All.
@@ -286,22 +320,33 @@ export const useUi = create<UiState>()(
       setRecentSkills: (recentSkills) => set({ recentSkills }),
       toggleSkillSection: (section) => set((s) => ({ foldedSkills: toggleFold(s.foldedSkills, section) })),
       setComposerMinWidth: (composerMinWidth) => set({ composerMinWidth }),
-      forgetFile: (projectId, path) =>
+      forgetFile: (projectId, path) => {
+        moveViews(projectId, path, null);
+        const gone = (p: string) => p === path || p.startsWith(`${path}/`);
         set((s) => ({
           recentFiles: {
             ...s.recentFiles,
-            [projectId]: (s.recentFiles[projectId] ?? []).filter((p) => p !== path && !p.startsWith(`${path}/`)),
+            [projectId]: (s.recentFiles[projectId] ?? []).filter((p) => !gone(p)),
           },
-        })),
-      renameFile: (projectId, from, to) =>
-        set((s) => ({
-          recentFiles: {
-            ...s.recentFiles,
-            [projectId]: (s.recentFiles[projectId] ?? []).map((p) =>
-              p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p,
-            ),
+          places: {
+            ...s.places,
+            [projectId]: rewritePlaces(s.places[projectId] ?? NO_PLACES, (p) => (gone(p) ? null : p)),
           },
-        })),
+        }));
+      },
+      renameFile: (projectId, from, to) => {
+        moveViews(projectId, from, to);
+        const renamed = (p: string) => (p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
+        set((s) => {
+          const open = s.selectedFile[projectId];
+          return {
+            recentFiles: { ...s.recentFiles, [projectId]: (s.recentFiles[projectId] ?? []).map(renamed) },
+            places: { ...s.places, [projectId]: rewritePlaces(s.places[projectId] ?? NO_PLACES, renamed) },
+            // Here too, so nothing is recorded under the old name.
+            selectedFile: open ? { ...s.selectedFile, [projectId]: renamed(open) } : s.selectedFile,
+          };
+        });
+      },
       toggleFilesTree: () => set((s) => ({ filesTreeOpen: !s.filesTreeOpen })),
       setFilesTreeWidth: (width) =>
         set({ filesTreeWidth: Math.round(Math.min(FILES_TREE_MAX, Math.max(FILES_TREE_MIN, width))) }),

@@ -13,12 +13,24 @@ use crate::models::{FileMatch, TextMatch};
 use crate::services::files::is_binary;
 
 /// Files visited per walk, so a huge tree can't stall the app.
-const MAX_WALK: usize = 60_000;
+pub const MAX_WALK: usize = 60_000;
 /// Files larger than this are not searched for text.
 const MAX_TEXT_BYTES: u64 = 1024 * 1024;
 const MAX_LINE_CHARS: usize = 240;
 
-fn walker(root: &Path) -> ignore::Walk {
+/// The text of a file worth searching: not too large, not binary.
+pub fn read_text(path: &Path) -> Option<String> {
+    if fs::metadata(path).ok()?.len() > MAX_TEXT_BYTES {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    if is_binary(&bytes) {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+pub fn walker(root: &Path) -> ignore::Walk {
     WalkBuilder::new(root)
         .hidden(true)
         .git_ignore(true)
@@ -28,7 +40,7 @@ fn walker(root: &Path) -> ignore::Walk {
         .build()
 }
 
-fn rel_path(root: &Path, full: &Path) -> String {
+pub fn rel_path(root: &Path, full: &Path) -> String {
     full.strip_prefix(root)
         .unwrap_or(full)
         .components()

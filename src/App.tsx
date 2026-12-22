@@ -10,6 +10,7 @@ import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
 import { isNotRepo, useGit } from "./store/git";
 import { useProfile } from "./store/profile";
+import { usePullDialog } from "./store/pullDialog";
 import { usePulls } from "./store/pulls";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
 import { type PanelTab, useUi } from "./store/ui";
@@ -102,7 +103,19 @@ const ACTIONS: Record<CommandId, () => void> = {
     togglePanelTab("changes");
   },
   toggleFiles: () => togglePanelTab("files"),
+  goBack: () => travel(-1),
+  goForward: () => travel(1),
 };
+
+/** Through the files visited, only while the Files tab shows and no dialog covers it. */
+function travel(delta: -1 | 1) {
+  const ui = useUi.getState();
+  // Moving would focus the editor behind the dialog.
+  if (ui.settings || ui.searchOpen || usePullDialog.getState().open) return;
+  const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
+  const rootId = activeWorktreeId ?? activeProjectId;
+  if (rootId && ui.panelOpen && ui.panelTab === "files") ui.travel(rootId, delta);
+}
 
 /** Shows a tab of the side panel, or hides the panel when that tab is the one showing. */
 function togglePanelTab(tab: PanelTab) {

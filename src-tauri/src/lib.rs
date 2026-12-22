@@ -167,6 +167,7 @@ pub fn run() {
             commands::fonts::list_fonts,
             commands::search::search_files,
             commands::search::search_text,
+            commands::search::find_definition,
             commands::skills::list_skills,
             commands::skills::refresh_skills,
             commands::skills::read_skill,

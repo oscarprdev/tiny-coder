@@ -1048,6 +1048,18 @@ pub struct TextMatch {
     pub text: String,
 }
 
+/// A place go to definition may open.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Definition {
+    /// Path relative to the project root, `/`-separated.
+    pub path: String,
+    /// 1-based line number.
+    pub line: u32,
+    /// That line, trimmed and clipped.
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileContent {

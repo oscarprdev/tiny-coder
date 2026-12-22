@@ -25,6 +25,8 @@
   --text-3: #6f6f6f;
   /* The label of the selected sidebar row. */
   --text-selected: #fff;
+  /* The band behind the code viewer's current line; a mix of the text, so it suits every theme. */
+  --editor-line: color-mix(in srgb, var(--text) 6%, transparent);
 
   --green: #3fb950;
   --red: #f85149;
@@ -6443,6 +6445,7 @@ button.stage-bubble:hover {
   overflow: hidden;
 }
 .editor-gutter,
+.editor-line-number,
 .editor-highlight,
 .editor-input {
   margin: 0;
@@ -6466,10 +6469,74 @@ button.stage-bubble:hover {
   -webkit-user-select: none;
   user-select: none;
 }
+.editor-gutter-pane {
+  position: relative;
+  display: flex;
+  flex: none;
+  min-height: 0;
+  overflow: hidden;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* The current line's number, brighter, over its dim one. */
+.editor-line-number {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 20px;
+  padding-right: 10px;
+  text-align: right;
+  color: var(--text);
+  background: linear-gradient(var(--editor-line), var(--editor-line)), var(--bg-panel);
+}
 .editor-code {
   position: relative;
   flex: 1;
   min-width: 0;
+}
+/* What is drawn under the text and the selection (`panel/editorView.ts`). */
+.editor-marks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.editor-marks > div {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.editor-current-line {
+  right: 0;
+  height: 20px;
+  background: var(--editor-line);
+}
+.editor-bracket {
+  height: 20px;
+  border-radius: 3px;
+  background: var(--bg-active);
+  box-shadow: inset 0 0 0 1px var(--border-hover);
+}
+.editor-link {
+  height: 1px;
+  background: var(--link);
+}
+.editor-input.is-linking {
+  cursor: pointer;
+}
+.file-nav {
+  display: flex;
+  flex: none;
+  margin-left: -6px;
+}
+.caret-status {
+  overflow: hidden;
+  min-width: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .editor-highlight,
 .editor-input {

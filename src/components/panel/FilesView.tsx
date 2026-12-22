@@ -1,5 +1,7 @@
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   ChevronRight,
   Copy,
   Edit2,
@@ -469,8 +471,25 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFil
   const [readKey, setReadKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const draftKey = path ? `${projectId}:${path}` : null;
+  /** The file (its `draftKey`) that `file` and `content` belong to: for one render after a switch they do not. */
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  const statusRef = useRef<HTMLSpanElement>(null);
+  const canBack = useUi((s) => {
+    const places = s.places[projectId];
+    // Off the current place (its file is gone), Back leads to it.
+    return places !== undefined && places.index >= 0 && (places.index > 0 || places.list[0]?.path !== s.selectedFile[projectId]);
+  });
+  const canForward = useUi((s) => {
+    const places = s.places[projectId];
+    return places !== undefined && places.index < places.list.length - 1;
+  });
+  const travel = useUi((s) => s.travel);
+  const backKey = useShortcutLabel("goBack");
+  const forwardKey = useShortcutLabel("goForward");
 
-  useEffect(() => {
+  // Before painting, so a known file shows at once, with its caret and scroll.
+  useLayoutEffect(() => {
+    setShownKey(draftKey);
     const known = draftKey ? openFiles.get(draftKey) : undefined;
     setFile(known ?? null);
     setError(null);
@@ -560,9 +579,18 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFil
   return (
     <div className="file-viewer">
       <div className="file-viewer-head">
+        <div className="file-nav">
+          <IconButton label="Go back" shortcut={backKey} size="sm" disabled={!canBack} onClick={() => travel(projectId, -1)}>
+            <ArrowLeft size={14} />
+          </IconButton>
+          <IconButton label="Go forward" shortcut={forwardKey} size="sm" disabled={!canForward} onClick={() => travel(projectId, 1)}>
+            <ArrowRight size={14} />
+          </IconButton>
+        </div>
         <Breadcrumb path={path} onOpenDir={onOpenDir} />
         {dirty && <span className="unsaved-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
         <div className="flex-1" />
+        <span ref={statusRef} className="caret-status text-3" />
         {file && !dirty && <span className="text-3 file-size">{formatSize(file.size)}</span>}
         {dirty && (
           <>
@@ -586,17 +614,20 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFil
       {readOnlyReason && <div className="diff-note">{readOnlyReason}</div>}
       {error ? (
         <div className="panel-empty">{error}</div>
-      ) : !file ? (
+      ) : !file || shownKey !== draftKey ? (
         <div className="panel-empty is-late">Loading…</div>
       ) : file.binary ? (
         <div className="panel-empty">Binary file</div>
       ) : (
         <ErrorBoundary key={path}>
           <CodeEditor
+            rootId={projectId}
             path={path}
             value={content}
             readOnly={readOnlyReason !== null}
             jumpLine={readKey === draftKey ? jumpLine : null}
+            restore={jumpLine === null}
+            statusRef={statusRef}
             onJumped={onJumped}
             onChange={change}
             onSave={() => void save()}

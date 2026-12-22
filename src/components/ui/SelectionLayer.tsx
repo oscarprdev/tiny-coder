@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, type Ref, type RefObject } from "react";
 import { createSelectionPainter, registerSelectionSurface, scheduleSelectionRead, type SelectionSurface } from "../../lib/selectionPainter";
 import { lineStarts, selectedSpans, type LineBox } from "../../lib/selectionShape";
+import { textIndex } from "../../lib/textIndex";
 import { useFonts } from "../../store/fonts";
 
 /** The drawn selection of the code viewer and of a diff. The native one is transparent under it (app.css). */
@@ -67,30 +68,6 @@ function watchLayout(element: Element, invalidate: () => void) {
     observer.disconnect();
     unsubscribe();
   };
-}
-
-/** Where each text node of the highlighted code starts, to find the node of an offset. */
-function textIndex(root: HTMLElement) {
-  const nodes: Text[] = [];
-  const starts: number[] = [];
-  let length = 0;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    nodes.push(node);
-    starts.push(length);
-    length += node.length;
-  }
-  const point = (offset: number): [Text, number] => {
-    let low = 0;
-    let high = starts.length - 1;
-    while (low < high) {
-      const mid = (low + high + 1) >> 1;
-      if (starts[mid]! <= offset) low = mid;
-      else high = mid - 1;
-    }
-    return [nodes[low]!, Math.min(offset - starts[low]!, nodes[low]!.length)];
-  };
-  return { first: root.firstChild, length, point };
 }
 
 /**

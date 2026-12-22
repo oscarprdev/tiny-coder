@@ -9,6 +9,7 @@ import type {
   ClaudeStatus,
   CommentSelection,
   Conversation,
+  Definition,
   FontFamily,
   Permission,
   PipelineGroup,
@@ -261,6 +262,12 @@ export const searchFiles = (projectId: string, query: string) =>
   call<FileMatch[]>("search_files", { projectId, query });
 export const searchText = (projectId: string, query: string) =>
   call<TextMatch[]>("search_text", { projectId, query });
+
+/** Where what was clicked in an open file is declared. `text` is the file as the editor has it. */
+export const findDefinition = (
+  projectId: string,
+  lookup: { path: string; text: string; line: number; name: string | null; candidates: string[] },
+) => call<Definition[]>("find_definition", { projectId, ...lookup });
 
 // Skills
 /** The skills the provider of `model` offers in a folder (project or worktree id). */

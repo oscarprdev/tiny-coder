@@ -665,6 +665,14 @@ export interface TextMatch {
   text: string;
 }
 
+/** A place go to definition may open. */
+export interface Definition {
+  path: string;
+  /** 1-based. */
+  line: number;
+  text: string;
+}
+
 // ---------- Skills ----------
 
 /** `global` skills live in the home folder, `project` ones in the thread's folder, `builtin` ones ship with the provider's CLI. */

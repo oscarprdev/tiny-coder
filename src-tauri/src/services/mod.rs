@@ -10,6 +10,7 @@ pub mod claude_tasks;
 pub mod claude_usage;
 pub mod comments;
 pub mod conversation;
+pub mod definition;
 pub mod files;
 pub mod fonts;
 pub mod git;

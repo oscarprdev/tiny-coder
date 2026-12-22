@@ -1,8 +1,8 @@
 use tauri::State;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{FileMatch, TextMatch};
-use crate::services::search;
+use crate::models::{Definition, FileMatch, TextMatch};
+use crate::services::{definition, search};
 use crate::state::WorkspaceState;
 
 const FILE_LIMIT: usize = 60;
@@ -17,6 +17,30 @@ pub async fn search_files(
 ) -> AppResult<Vec<FileMatch>> {
     let root = workspace.project_root(&project_id)?;
     tauri::async_runtime::spawn_blocking(move || search::search_files(&root, &query, FILE_LIMIT))
+        .await
+        .map_err(AppError::internal)?
+}
+
+/// Where what was clicked in an open file is declared.
+#[tauri::command]
+pub async fn find_definition(
+    project_id: String,
+    path: String,
+    text: String,
+    line: u32,
+    name: Option<String>,
+    candidates: Vec<String>,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<Vec<Definition>> {
+    let root = workspace.project_root(&project_id)?;
+    let lookup = definition::Lookup {
+        path,
+        text,
+        line,
+        name,
+        candidates,
+    };
+    tauri::async_runtime::spawn_blocking(move || definition::find_definition(&root, &lookup))
         .await
         .map_err(AppError::internal)?
 }
