@@ -121,10 +121,19 @@ pub fn prefix(root: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Whether commit `sha` is on this machine.
+pub fn has_commit(root: &Path, sha: &str) -> bool {
+    is_sha(sha) && ref_exists(root, &format!("{sha}^{{commit}}"))
+}
+
+/// A commit's full id.
+pub fn is_sha(sha: &str) -> bool {
+    sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// A workflow file as it was at `sha`, `None` when the commit or the file is not here.
 pub fn workflow_at(root: &Path, sha: &str, path: &str) -> Option<String> {
-    let is_sha = !sha.is_empty() && sha.chars().all(|c| c.is_ascii_hexdigit());
-    if !is_sha || !path.starts_with(".github/workflows/") {
+    if !is_sha(sha) || !path.starts_with(".github/workflows/") {
         return None;
     }
     git(root, &["show", &format!("{sha}:{path}")]).ok()
@@ -752,13 +761,12 @@ fn diff(root: &Path, args: &[&str]) -> AppResult<Vec<FileDiff>> {
 /// commit, as GitHub shows it, also when the project is a folder of the repository. One that
 /// isn't here, such as someone else's, is fetched first.
 pub fn pull_commit_diff(root: &Path, number: u64, sha: &str) -> AppResult<Vec<FileDiff>> {
-    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !is_sha(sha) {
         return Err(AppError::InvalidInput("Invalid commit".into()));
     }
-    let commit = format!("{sha}^{{commit}}");
-    if !ref_exists(root, &commit) {
+    if !has_commit(root, sha) {
         fetch_branch(root, &format!("refs/pull/{number}/head"));
-        if !ref_exists(root, &commit) {
+        if !has_commit(root, sha) {
             return Err(AppError::Git("Can't get that commit from GitHub".into()));
         }
     }

@@ -6,6 +6,7 @@ import { toAppError } from "../../lib/ipc";
 import type { DeviceFlowInfo } from "../../lib/types";
 import { reportError, useToasts } from "../../store/toasts";
 import { useProfile } from "../../store/profile";
+import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 
 export function GithubSection() {
@@ -92,9 +93,9 @@ function GithubBlock() {
           <span className="settings-card-title">@{profile.githubLogin}</span>
           <span className="text-3">Connected</span>
         </div>
-        <button type="button" className="btn btn-sm" disabled={disconnecting} onClick={() => void disconnect()}>
+        <Button className="btn btn-sm" busy={disconnecting} onClick={() => void disconnect()}>
           Disconnect
-        </button>
+        </Button>
       </div>
     );
   }
@@ -145,14 +146,9 @@ function GithubBlock() {
             {profile.githubConfigured ? "Link your GitHub account." : "Uses your GitHub CLI sign-in."}
           </span>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={flow.phase === "starting"}
-          onClick={() => void connect()}
-        >
+        <Button className="btn btn-sm" busy={flow.phase === "starting"} onClick={() => void connect()}>
           {flow.phase === "error" ? "Try again" : "Connect GitHub"}
-        </button>
+        </Button>
       </div>
       {flow.phase === "error" && <span className="field-error">{flow.message}</span>}
     </div>

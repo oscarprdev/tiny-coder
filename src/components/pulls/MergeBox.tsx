@@ -2,6 +2,7 @@ import { GitPullRequestClosed, GitPullRequestDraft, TriangleAlert, type LucideIc
 import type { ChecksState, MessageCount, PullAction, PullRequestDetails, Reviewer } from "../../lib/types";
 import type { PullTab } from "../../store/pullDialog";
 import { plural } from "../git/GitActionDialog";
+import { Button } from "../ui/Button";
 import { Loading, Skeleton } from "../ui/Skeleton";
 import { StatusMark, type Status, type Tone } from "../ui/StatusMark";
 import { mergeBlocker, PULL_ACTIONS } from "./usePullActions";
@@ -93,12 +94,14 @@ export function MergeBox({ pull, checks, messages, busy, act, onTab }: MergeBoxP
         <span className="text-2">{detail}</span>
       </div>
       {action && (
-        <button type="button" className={`btn${isNext ? " btn-primary" : ""}`} disabled={isOff} onClick={() => act(action)}>
-          {isMerge ? "Merge pull request" : PULL_ACTIONS[action].label}
-        </button>
+        <span className={isMerge ? "merge-glow" : undefined}>
+          <Button className={`btn${isNext ? " btn-primary" : ""}`} busy={busy === action} disabled={isOff} onClick={() => act(action)}>
+            {isMerge ? "Merge pull request" : PULL_ACTIONS[action].label}
+          </Button>
+        </span>
       )}
       <div className="merge-chips">
-        <Chip status={checks ? CHECKS[checks] : { tone: "none", label: "No checks" }} opens="Pipeline" onOpen={() => onTab("pipeline")} />
+        <Chip status={checks ? CHECKS[checks] : { tone: "none", label: "No checks" }} opens="Pipelines" onOpen={() => onTab("pipeline")} />
         <Chip status={reviewsOf(pull.reviewers)} />
         {/* Unknown until GitHub is connected. */}
         {messages && <Chip status={commentsOf(messages)} opens="Messages" onOpen={() => onTab("messages")} />}

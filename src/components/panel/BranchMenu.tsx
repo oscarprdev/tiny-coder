@@ -5,6 +5,7 @@ import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { DeleteBranchDialog } from "./DeleteBranchDialog";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
+import { Spinner } from "../ui/Spinner";
 
 export interface BranchTriggerProps {
   label: string;
@@ -24,7 +25,8 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
   const switchBranch = useGit((s) => s.switchBranch);
   const menu = useMenuAnchor();
   const [filter, setFilter] = useState("");
-  const [busy, setBusy] = useState(false);
+  /** The branch being switched to or created. */
+  const [busy, setBusy] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const current = git.overview?.branch ?? null;
@@ -38,16 +40,17 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
     setFilter("");
   };
 
-  const run = async (work: () => Promise<boolean>) => {
-    setBusy(true);
+  const run = async (name: string, work: () => Promise<boolean>) => {
+    if (busy !== null) return;
+    setBusy(name);
     const ok = await work();
-    setBusy(false);
+    setBusy(null);
     if (ok) close();
   };
 
   const trigger: BranchTriggerProps = {
     label,
-    disabled: !git.overview || busy,
+    disabled: !git.overview || busy !== null,
     onClick: (e) => menu.openAt(e),
   };
 
@@ -79,10 +82,10 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
               onChange={(e) => setFilter(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
-                if (canCreate) void run(() => createBranch(projectId, query));
+                if (canCreate) void run(query, () => createBranch(projectId, query));
                 else if (branches[0]) {
                   const first = branches[0];
-                  void run(() => switchBranch(projectId, first));
+                  void run(first, () => switchBranch(projectId, first));
                 }
               }}
             />
@@ -90,10 +93,10 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
           {canCreate && (
             <>
               <MenuItem
-                icon={<Plus size={14} />}
+                icon={busy === query ? <Spinner size={14} /> : <Plus size={14} />}
                 label={`Create branch “${query}”`}
-                disabled={busy}
-                onSelect={() => void run(() => createBranch(projectId, query))}
+                disabled={busy !== null}
+                onSelect={() => void run(query, () => createBranch(projectId, query))}
               />
               <MenuSeparator />
             </>
@@ -106,10 +109,10 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
               branches.map((b) => (
                 <MenuItem
                   key={b}
-                  icon={b === current ? <Check size={14} /> : null}
+                  icon={busy === b ? <Spinner size={14} /> : b === current ? <Check size={14} /> : null}
                   label={b}
                   checked={b === current}
-                  disabled={busy}
+                  disabled={busy !== null}
                   action={
                     // Git cannot delete the checked-out branch.
                     b === current ? undefined : (
@@ -117,7 +120,7 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
                         size="sm"
                         label="Delete branch"
                         className="is-danger"
-                        disabled={busy}
+                        disabled={busy !== null}
                         onClick={() => {
                           close();
                           setDeleting(b);
@@ -127,7 +130,7 @@ export function BranchMenu({ projectId, git, renderTrigger }: BranchMenuProps) {
                       </IconButton>
                     )
                   }
-                  onSelect={() => void run(() => switchBranch(projectId, b))}
+                  onSelect={() => void run(b, () => switchBranch(projectId, b))}
                 />
               ))
             )}

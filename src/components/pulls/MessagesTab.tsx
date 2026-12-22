@@ -14,10 +14,12 @@ import { placeLabel, useWorkspace } from "../../store/workspace";
 import { Markdown } from "../chat/Markdown";
 import { MarkdownEditor } from "../git/MarkdownEditor";
 import { Avatar } from "../ui/Avatar";
+import { Button } from "../ui/Button";
 import { Collapse } from "../ui/Collapse";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { Loading, Skeleton, SkeletonText } from "../ui/Skeleton";
+import { Spinner } from "../ui/Spinner";
 import { StatusMark, type Tone } from "../ui/StatusMark";
 import { ROLE } from "./DescriptionTab";
 
@@ -86,9 +88,9 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
         <span className="field-error" role="alert">
           {error.message}
         </span>
-        <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void conversation.reload()}>
+        <Button className="btn btn-sm" busy={loading} onClick={() => void conversation.reload()}>
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
@@ -198,7 +200,7 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
   const [, setDraft] = useDraft(draftKey);
   /** The user's own fold; until then a resolved thread is closed. */
   const [unfolded, setUnfolded] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"link" | "resolve" | null>(null);
   const closeDialog = usePullDialog((s) => s.close);
   const threadIsHere = useWorkspace((s) => {
     const thread = s.threads.find((t) => t.id === s.activeThreadId);
@@ -233,14 +235,14 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
   const link = async (target: ReferenceTarget) => {
     const comment = branch && commentSelection(number, branch, item);
     if (!comment) return;
-    setBusy(true);
+    setBusy("link");
     const added = await addComment(rootId, comment, target);
-    setBusy(false);
+    setBusy(null);
     if (added) closeDialog();
   };
 
   const resolve = async () => {
-    setBusy(true);
+    setBusy("resolve");
     try {
       await gitResolveThread(item.id, !resolved);
       // Back to what its new state shows.
@@ -249,21 +251,21 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
       reportError(e, `${resolved ? "Unresolve" : "Resolve"} failed · ${placeLabel(rootId, `#${number}`)}`);
     }
     await reload();
-    setBusy(false);
+    setBusy(null);
   };
 
   const more = (
     <MoreMenu
       url={item.messages[0]?.url}
-      disabled={busy || !branch}
+      disabled={busy !== null || !branch}
       onNewThread={() => void link("new")}
       onAddToThread={threadIsHere ? () => void link("current") : undefined}
     />
   );
   const resolveButton = item.canResolve && (
-    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void resolve()}>
+    <Button className="btn btn-sm" busy={busy === "resolve"} disabled={busy !== null} onClick={() => void resolve()}>
       {resolved ? "Unresolve" : "Resolve"}
-    </button>
+    </Button>
   );
 
   const content = (
@@ -317,10 +319,10 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
             <IconButton
               label={resolved ? "Unresolve" : "Resolve"}
               size="sm"
-              disabled={busy}
+              disabled={busy !== null}
               onClick={() => void resolve()}
             >
-              {resolved ? <Undo2 size={14} /> : <CircleCheck size={14} />}
+              {busy === "resolve" ? <Spinner size={13} /> : resolved ? <Undo2 size={14} /> : <CircleCheck size={14} />}
             </IconButton>
           )}
           {more}
@@ -562,10 +564,10 @@ function CommentForm({ draftKey, label, placeholder, submitLabel, autoFocus, not
           </button>
         )}
         {children}
-        <button type="button" className="btn btn-sm btn-primary" disabled={busy || !text.trim()} onClick={() => void submit()}>
+        <Button className="btn btn-sm btn-primary" busy={busy} disabled={!text.trim()} onClick={() => void submit()}>
           {submitLabel}
           <kbd>⌘↩</kbd>
-        </button>
+        </Button>
       </div>
     </div>
   );

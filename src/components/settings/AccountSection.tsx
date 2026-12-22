@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
 import { initials, useProfile } from "../../store/profile";
+import { Button } from "../ui/Button";
 
 export function AccountSection() {
   const profile = useProfile((s) => s.profile);
@@ -80,9 +81,9 @@ export function AccountSection() {
           {error && <span className="field-error">{error}</span>}
         </label>
         <div className="settings-actions">
-          <button type="submit" className="btn btn-primary" disabled={!dirty || saving}>
+          <Button type="submit" className="btn btn-primary" busy={saving} disabled={!dirty}>
             Save
-          </button>
+          </Button>
         </div>
       </form>
     </section>

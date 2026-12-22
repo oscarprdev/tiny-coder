@@ -4,8 +4,8 @@ use super::blocking;
 use crate::error::AppResult;
 use crate::models::{
     BranchChanges, Conversation, FileDiff, GitOverview, GitSnapshot, MergeMethod, NewPullRequest,
-    Pipeline, PullAction, PullCommit, PullEdit, PullField, PullRequest, PullRequestDetails, PullRequestOptions,
-    PullRequestPlan, RerunTarget,
+    PipelineGroup, PipelineRun, PullAction, PullCommit, PullEdit, PullField, PullRequest, PullRequestDetails, PullRequestOptions,
+    PullRequestPlan, RunAction,
 };
 use crate::services::git;
 use crate::services::pulls::{self, Pulls};
@@ -310,25 +310,37 @@ pub async fn git_merge_pull_request(
 }
 
 #[tauri::command]
-pub async fn git_pipeline(
+pub async fn git_pipelines(
     project_id: String,
     number: u64,
     workspace: State<'_, WorkspaceState>,
     pulls: State<'_, Pulls>,
-) -> AppResult<Pipeline> {
+) -> AppResult<Vec<PipelineRun>> {
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
-    blocking(move || provider.pipeline(&root, number)).await
+    blocking(move || provider.pipelines(&root, number)).await
 }
 
 #[tauri::command]
-pub async fn git_rerun(
+pub async fn git_pipeline(
     project_id: String,
-    target: RerunTarget,
+    sha: String,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<Vec<PipelineGroup>> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.pipeline(&root, &sha)).await
+}
+
+#[tauri::command]
+pub async fn git_run_action(
+    project_id: String,
+    action: RunAction,
     workspace: State<'_, WorkspaceState>,
     pulls: State<'_, Pulls>,
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
-    blocking(move || provider.rerun(&root, target)).await
+    blocking(move || provider.act_on_run(&root, action)).await
 }

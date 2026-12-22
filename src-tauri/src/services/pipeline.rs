@@ -1,15 +1,19 @@
 //! The checks of a pull request: GitHub Actions runs plus third-party checks, rolled up for
-//! the list and laid out in columns for the pipeline dialog. Plain Rust, no Tauri types.
+//! the list, listed for each commit of it and laid out in columns for one of them. Plain Rust, no
+//! Tauri types.
 
 use std::collections::HashMap;
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{ChecksState, JobStatus, Pipeline, PipelineGroup, PipelineJob, PipelineStep};
-use crate::services::git;
+use crate::models::{
+    ChecksState, JobStatus, PipelineGroup, PipelineJob, PipelineRun, PipelineStep,
+};
+use crate::services::github_api::graphql;
 use crate::services::link_info::github_get;
+use crate::services::{git, github};
 
 const SUMMARY_MAX: usize = 2000;
 
@@ -85,10 +89,19 @@ fn roll_up(statuses: impl Iterator<Item = JobStatus>) -> Option<ChecksState> {
     state
 }
 
+/// GitHub's word for a state, in lowercase: GraphQL writes them in capitals, REST doesn't.
+fn word(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_ascii_lowercase)
+}
+
+fn is_word(v: &Value, expected: &str) -> bool {
+    word(v).as_deref() == Some(expected)
+}
+
 /// The status of an Actions run, job or step, or of a check run.
 fn run_status(v: &Value) -> JobStatus {
-    match v["status"].as_str() {
-        Some("completed") => match v["conclusion"].as_str() {
+    match word(&v["status"]).as_deref() {
+        Some("completed") => match word(&v["conclusion"]).as_deref() {
             Some("success") => JobStatus::Passed,
             Some("failure" | "timed_out" | "startup_failure") => JobStatus::Failed,
             Some("neutral" | "skipped") => JobStatus::Skipped,
@@ -104,7 +117,7 @@ fn run_status(v: &Value) -> JobStatus {
 
 /// The status of a legacy commit status (Vercel, CircleCI).
 fn commit_status(v: &Value) -> JobStatus {
-    match v["state"].as_str() {
+    match word(&v["state"]).as_deref() {
         Some("success") => JobStatus::Passed,
         Some("failure" | "error") => JobStatus::Failed,
         _ => JobStatus::Running,
@@ -126,70 +139,311 @@ fn read(path: &str) -> AppResult<Value> {
     github_get(path).map_err(|_| AppError::Network("Can't read the pipeline".into()))
 }
 
-/// The pipeline of pull request `number`. The order of the jobs comes from the workflow
-/// files of the local checkout.
-pub fn fetch(root: &Path, owner: &str, repo: &str, number: u64) -> AppResult<Pipeline> {
+/// The checks of commit `sha`: a group for each workflow run, and one for all the others. The
+/// order of the jobs comes from the workflow files of the local checkout.
+pub fn fetch(root: &Path, owner: &str, repo: &str, sha: &str) -> AppResult<Vec<PipelineGroup>> {
+    if !git::is_sha(sha) {
+        return Err(AppError::InvalidInput("Invalid commit".into()));
+    }
     let base = format!("/repos/{owner}/{repo}");
-    let pull = read(&format!("{base}/pulls/{number}"))?;
-    let (Some(sha), Some(url)) = (string(&pull["head"]["sha"]), string(&pull["html_url"])) else {
-        return Err(AppError::Network("Can't read the pipeline".into()));
-    };
-
-    let commit = read_commit(&base, &sha)?;
+    let commit = read_commit(&base, sha)?;
     let runs = newest_runs(items(&commit.runs, "workflow_runs"));
     let mut groups = Vec::with_capacity(runs.len() + 1);
     for run in &runs {
         let Some(id) = run["id"].as_u64() else {
             continue;
         };
-        let completed = run["status"].as_str() == Some("completed");
         let jobs = read(&format!(
             "{base}/actions/runs/{id}/jobs?filter=latest&per_page=100"
         ))?;
-        let mut jobs: Vec<PipelineJob> = items(&jobs, "jobs")
-            .filter_map(|j| action_job(j, completed))
-            .collect();
-        if jobs.is_empty() && run_status(run) == JobStatus::Failed {
-            jobs.push(unstarted_job(run, id));
-        }
-        let workflow = run["path"]
-            .as_str()
-            .and_then(|p| p.split('@').next())
-            .and_then(|p| git::workflow_at(root, &sha, p));
-        let mut name = string(&run["name"]).unwrap_or_else(|| "Workflow".into());
-        let events = runs
-            .iter()
-            .filter(|r| r["workflow_id"] == run["workflow_id"])
-            .count();
-        if events > 1 {
-            let event = run["event"].as_str().unwrap_or_default();
-            name = format!("{name} ({event})");
-        }
-        groups.push(PipelineGroup {
-            id: format!("run:{id}"),
-            name,
-            url: string(&run["html_url"]),
-            run_id: Some(id),
-            can_rerun: completed,
-            stages: stages(workflow.as_deref(), jobs),
-        });
+        let workflow = workflow_path(run).and_then(|p| git::workflow_at(root, sha, p));
+        groups.extend(run_group(run, &runs, &jobs, workflow.as_deref()));
     }
+    groups.extend(other_group(commit.others()));
+    Ok(groups)
+}
 
-    let others = commit.others();
-    if !others.is_empty() {
-        groups.push(PipelineGroup {
-            id: "checks".into(),
-            name: "Other checks".into(),
-            url: None,
-            run_id: None,
-            can_rerun: false,
-            stages: vec![others],
-        });
+/// Where the file of a run's workflow is in the repository.
+fn workflow_path(run: &Value) -> Option<&str> {
+    run["path"].as_str()?.split('@').next()
+}
+
+/// One of the `runs` of a commit, with its `jobs`.
+fn run_group(
+    run: &Value,
+    runs: &[&Value],
+    jobs: &Value,
+    workflow: Option<&str>,
+) -> Option<PipelineGroup> {
+    let id = run["id"].as_u64()?;
+    let status = run_status(run);
+    let completed = is_word(&run["status"], "completed");
+    let mut jobs: Vec<PipelineJob> = items(jobs, "jobs")
+        .filter_map(|j| action_job(j, completed))
+        .collect();
+    if jobs.is_empty() {
+        jobs.push(unstarted_job(run, id, status));
     }
+    let mut name = string(&run["name"]).unwrap_or_else(|| "Workflow".into());
+    let events = runs
+        .iter()
+        .filter(|r| r["workflow_id"] == run["workflow_id"])
+        .count();
+    if events > 1 {
+        let event = run["event"].as_str().unwrap_or_default();
+        name = format!("{name} ({event})");
+    }
+    Some(PipelineGroup {
+        id: format!("run:{id}"),
+        name,
+        number: run["run_number"].as_u64(),
+        url: string(&run["html_url"]),
+        run_id: Some(id),
+        can_rerun: completed,
+        stages: stages(workflow, jobs),
+    })
+}
 
-    Ok(Pipeline {
-        url: format!("{url}/checks"),
+fn other_group(jobs: Vec<PipelineJob>) -> Option<PipelineGroup> {
+    (!jobs.is_empty()).then(|| PipelineGroup {
+        id: "checks".into(),
+        name: "Other checks".into(),
+        number: None,
+        url: None,
+        run_id: None,
+        can_rerun: false,
+        stages: vec![jobs],
+    })
+}
+
+/// The checks of every commit in one request. A force push takes commits off the pull request, so
+/// the last one before each comes from its timeline. The aliases are the names of the REST API.
+const RUNS: &str = "
+query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      headRefOid
+      commits(last: 100) { nodes { commit { ...Checks } } }
+      timelineItems(itemTypes: HEAD_REF_FORCE_PUSHED_EVENT, last: 20) {
+        nodes { ... on HeadRefForcePushedEvent { beforeCommit { ...Checks } } }
+      }
+    }
+  }
+}
+fragment Checks on Commit {
+  oid
+  messageHeadline
+  url
+  author { name avatarUrl(size: 48) user { login } }
+  checkSuites(first: 20) {
+    nodes {
+      status
+      conclusion
+      createdAt
+      creator { login avatarUrl(size: 48) }
+      workflowRun {
+        id: databaseId
+        run_number: runNumber
+        event
+        html_url: url
+        file { path }
+        workflow { databaseId name }
+      }
+      checkRuns(first: 50, filterBy: { checkType: LATEST }) {
+        nodes {
+          id: databaseId
+          name
+          status
+          conclusion
+          started_at: startedAt
+          completed_at: completedAt
+          html_url: url
+          details_url: detailsUrl
+        }
+      }
+    }
+  }
+  status {
+    contexts {
+      context
+      state
+      createdAt
+      target_url: targetUrl
+      creator { login avatarUrl(size: 48) }
+    }
+  }
+}";
+
+/// What ran for each commit of pull request `number`, newest first. Reading every commit takes
+/// GraphQL, so only the last one is known while signed out.
+pub fn runs(root: &Path, owner: &str, repo: &str, number: u64) -> AppResult<Vec<PipelineRun>> {
+    if github::read_token().is_none() {
+        return Ok(last_run(root, owner, repo, number)?.into_iter().collect());
+    }
+    let variables = json!({ "owner": owner, "repo": repo, "number": number });
+    let data = graphql(RUNS, variables)?;
+    let pull = &data["repository"]["pullRequest"];
+    if pull.is_null() {
+        return Err(AppError::NotFound("Can't find that pull request".into()));
+    }
+    Ok(parse_runs(root, pull))
+}
+
+fn last_run(root: &Path, owner: &str, repo: &str, number: u64) -> AppResult<Option<PipelineRun>> {
+    let base = format!("/repos/{owner}/{repo}");
+    let pull = read(&format!("{base}/pulls/{number}"))?;
+    let sha = string(&pull["head"]["sha"])
+        .ok_or_else(|| AppError::Network("Can't read the pipeline".into()))?;
+    let groups = fetch(root, owner, repo, &sha)?;
+    if groups.is_empty() {
+        return Ok(None);
+    }
+    let commit = read(&format!("{base}/commits/{sha}"))?;
+    let message = commit["commit"]["message"].as_str().unwrap_or_default();
+    let author = string(&commit["author"]["login"])
+        .or_else(|| string(&commit["commit"]["author"]["name"]))
+        .unwrap_or_else(|| "ghost".into());
+    let avatar = string(&commit["author"]["avatar_url"]);
+    let jobs = groups.iter().flat_map(|g| g.stages.iter().flatten());
+    Ok(Some(PipelineRun {
+        title: message.lines().next().unwrap_or_default().trim().into(),
+        url: checks_page(&commit["html_url"]),
+        by: author.clone(),
+        by_avatar: avatar.clone(),
+        author,
+        avatar,
+        created_at: jobs.filter_map(|j| j.started_at.clone()).min(),
+        latest: true,
+        sha,
         groups,
+    }))
+}
+
+fn checks_page(commit_url: &Value) -> String {
+    format!("{}/checks", commit_url.as_str().unwrap_or_default())
+}
+
+fn nodes(connection: &Value) -> impl Iterator<Item = &Value> {
+    items(connection, "nodes")
+}
+
+fn parse_runs(root: &Path, pull: &Value) -> Vec<PipelineRun> {
+    let replaced = nodes(&pull["timelineItems"]).map(|n| &n["beforeCommit"]);
+    let listed = nodes(&pull["commits"]).map(|n| &n["commit"]);
+    let mut commits: Vec<&Value> = Vec::new();
+    for commit in replaced.chain(listed) {
+        if commit["oid"].is_string() && !commits.iter().any(|c| c["oid"] == commit["oid"]) {
+            commits.push(commit);
+        }
+    }
+
+    // The workflow files of the newest commit that is here stand for those of them all: reading
+    // each commit's own would take a `git` call per run. The pipeline itself reads its own.
+    let here = commits
+        .iter()
+        .rev()
+        .filter_map(|c| c["oid"].as_str())
+        .find(|sha| git::has_commit(root, sha));
+    let mut files: HashMap<String, Option<String>> = HashMap::new();
+    let mut workflow = |path: &str| {
+        files
+            .entry(path.to_string())
+            .or_insert_with(|| git::workflow_at(root, here?, path))
+            .clone()
+    };
+
+    let mut runs: Vec<PipelineRun> = commits
+        .into_iter()
+        .filter_map(|commit| commit_run(commit, &pull["headRefOid"], &mut workflow))
+        .collect();
+    runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    runs
+}
+
+/// What ran for a commit, `None` when nothing did.
+fn commit_run(
+    commit: &Value,
+    head: &Value,
+    workflow: &mut impl FnMut(&str) -> Option<String>,
+) -> Option<PipelineRun> {
+    // GitHub opens an empty suite for every app that could check a commit.
+    let suites: Vec<&Value> = nodes(&commit["checkSuites"])
+        .filter(|s| !s["workflowRun"].is_null() || nodes(&s["checkRuns"]).next().is_some())
+        .collect();
+    let contexts = || items(&commit["status"], "contexts");
+
+    let actions: Vec<Value> = suites.iter().filter_map(|s| suite_run(s)).collect();
+    let newest = newest_runs(actions.iter());
+    let mut groups: Vec<PipelineGroup> = newest
+        .iter()
+        .filter_map(|run| {
+            let file = workflow_path(run).and_then(&mut *workflow);
+            run_group(run, &newest, run, file.as_deref())
+        })
+        .collect();
+    let others = suites
+        .iter()
+        .filter(|s| s["workflowRun"].is_null())
+        .flat_map(|s| nodes(&s["checkRuns"]))
+        .filter_map(check_job)
+        .chain(contexts().filter_map(status_job))
+        .collect();
+    groups.extend(other_group(others));
+    if groups.is_empty() {
+        return None;
+    }
+
+    let author = string(&commit["author"]["user"]["login"])
+        .or_else(|| string(&commit["author"]["name"]))
+        .unwrap_or_else(|| "ghost".into());
+    let avatar = string(&commit["author"]["avatarUrl"]);
+    // Who started a workflow says more than who an app checks for.
+    let creator = suites
+        .iter()
+        .filter(|s| !s["workflowRun"].is_null())
+        .chain(&suites)
+        .copied()
+        .chain(contexts())
+        .map(|s| &s["creator"])
+        .find(|c| c["login"].is_string());
+    Some(PipelineRun {
+        sha: string(&commit["oid"])?,
+        title: string(&commit["messageHeadline"]).unwrap_or_default(),
+        url: checks_page(&commit["url"]),
+        by: creator
+            .and_then(|c| string(&c["login"]))
+            .unwrap_or_else(|| author.clone()),
+        by_avatar: creator.map_or_else(|| avatar.clone(), |c| string(&c["avatarUrl"])),
+        author,
+        avatar,
+        created_at: suites
+            .iter()
+            .copied()
+            .chain(contexts())
+            .filter_map(|s| string(&s["createdAt"]))
+            .min(),
+        latest: commit["oid"] == *head,
+        groups,
+    })
+}
+
+/// The Actions run of a check suite, as the REST API gives it and with its jobs. `None` for the
+/// suite of another app.
+fn suite_run(suite: &Value) -> Option<Value> {
+    let run = &suite["workflowRun"];
+    run.is_object().then(|| {
+        json!({
+            "id": run["id"],
+            "run_number": run["run_number"],
+            "event": run["event"],
+            "html_url": run["html_url"],
+            "path": run["file"]["path"],
+            "workflow_id": run["workflow"]["databaseId"],
+            "name": run["workflow"]["name"],
+            "status": suite["status"],
+            "conclusion": suite["conclusion"],
+            "jobs": suite["checkRuns"]["nodes"],
+        })
     })
 }
 
@@ -231,17 +485,19 @@ fn action_job(v: &Value, run_completed: bool) -> Option<PipelineJob> {
     })
 }
 
-/// Stands for a run that failed before any job, as with an invalid workflow file.
-fn unstarted_job(run: &Value, id: u64) -> PipelineJob {
+/// Stands for a run without jobs: one that waits for them, or that failed before any, as with an
+/// invalid workflow file.
+fn unstarted_job(run: &Value, id: u64, status: JobStatus) -> PipelineJob {
+    let failed = status == JobStatus::Failed;
     PipelineJob {
         id: format!("run:{id}"),
-        name: "Couldn't start".into(),
-        status: JobStatus::Failed,
+        name: if failed { "Couldn't start" } else { "No jobs" }.into(),
+        status,
         url: string(&run["html_url"]),
         started_at: None,
         completed_at: None,
         steps: Vec::new(),
-        summary: Some("The workflow failed before running any job.".into()),
+        summary: failed.then(|| "The workflow failed before running any job.".into()),
         rerun_id: None,
     }
 }
@@ -391,7 +647,6 @@ fn stages(workflow: Option<&str>, jobs: Vec<PipelineJob>) -> Vec<Vec<PipelineJob
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn job(name: &str) -> PipelineJob {
         PipelineJob {
@@ -449,6 +704,48 @@ mod tests {
 
         let invalid = commit(json!([run(1, "startup_failure")]), json!([]));
         assert_eq!(invalid.state(), Some(ChecksState::Failed));
+    }
+
+    #[test]
+    fn lists_what_ran_for_each_commit() {
+        let suite = |run: Value, checks: Value, at: &str| {
+            json!({ "status": "COMPLETED", "conclusion": "SUCCESS", "createdAt": at,
+                    "creator": { "login": "ana" }, "workflowRun": run, "checkRuns": { "nodes": checks } })
+        };
+        let actions = |id: u64| {
+            json!({ "id": id, "run_number": id, "event": "pull_request",
+                    "workflow": { "databaseId": 1, "name": "CI" } })
+        };
+        let check = |name: &str| json!({ "id": 9, "name": name, "status": "COMPLETED", "conclusion": "FAILURE" });
+        let commit = |sha: &str, suites: Value| {
+            json!({ "oid": sha, "messageHeadline": sha, "author": { "name": "Bo" },
+                    "checkSuites": { "nodes": suites }, "status": null })
+        };
+        let old = commit("old", json!([suite(actions(1), json!([check("test")]), "2026-01-01T00:00:00Z")]));
+        let quiet = commit("quiet", json!([suite(json!(null), json!([]), "2026-01-02T00:00:00Z")]));
+        let head = commit(
+            "head",
+            json!([
+                suite(actions(2), json!([check("test")]), "2026-01-03T00:00:00Z"),
+                suite(actions(3), json!([]), "2026-01-03T00:01:00Z"),
+                suite(json!(null), json!([check("preview")]), "2026-01-03T00:02:00Z"),
+            ]),
+        );
+        let pull = json!({
+            "headRefOid": "head",
+            "commits": { "nodes": [{ "commit": quiet }, { "commit": head }] },
+            "timelineItems": { "nodes": [{ "beforeCommit": old }, { "beforeCommit": null }] },
+        });
+
+        let runs = parse_runs(Path::new("/nowhere"), &pull);
+        let shas: Vec<_> = runs.iter().map(|r| (r.sha.as_str(), r.latest)).collect();
+        assert_eq!(shas, [("head", true), ("old", false)]);
+        let groups: Vec<_> = runs[0].groups.iter().map(|g| (g.name.as_str(), g.number)).collect();
+        assert_eq!(groups, [("CI", Some(3)), ("Other checks", None)]);
+        // The newest run has no job of its own yet.
+        assert_eq!(names(&runs[0].groups[0].stages), [vec!["No jobs"]]);
+        assert_eq!(runs[1].groups[0].stages[0][0].status, JobStatus::Failed);
+        assert_eq!((runs[1].by.as_str(), runs[1].author.as_str()), ("ana", "Bo"));
     }
 
     #[test]

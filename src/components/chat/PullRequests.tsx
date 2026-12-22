@@ -12,6 +12,7 @@ import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { PullRequestIcon } from "../ui/PullRequestIcon";
+import { Spinner } from "../ui/Spinner";
 
 /** The state changes offered for each state; a merged one has none. */
 const STATE_ACTIONS: Record<string, PullAction[]> = {
@@ -90,7 +91,7 @@ function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
     <>
       <div className={`pr-row hover-item${ready ? " is-ready" : ""}`} onContextMenu={(e) => menu.openAt(e, "pointer")}>
         <button type="button" className="overview-row" title={`#${pr.number} ${pr.title}`} onClick={() => show("description")}>
-          <PullRequestIcon state={pr.state} size={15} checks={pr.checks} ready={ready} />
+          {busy ? <Spinner size={15} /> : <PullRequestIcon state={pr.state} size={15} checks={pr.checks} ready={ready} />}
           <span className="truncate">{pr.title}</span>
         </button>
         {ready && (
@@ -129,7 +130,7 @@ function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
           <MenuItem icon={<FileText size={14} />} label="View description" onSelect={pick(() => show("description"))} />
           <MenuItem icon={<MessageSquare size={14} />} label="See messages" onSelect={pick(() => show("messages"))} />
           <MenuItem icon={<GitCommitHorizontal size={14} />} label="See commits" onSelect={pick(() => show("commits"))} />
-          <MenuItem icon={<Workflow size={14} />} label="View pipeline" onSelect={pick(() => show("pipeline"))} />
+          <MenuItem icon={<Workflow size={14} />} label="View pipelines" onSelect={pick(() => show("pipeline"))} />
           <MenuItem
             icon={<ExternalLink size={14} />}
             label="Open on GitHub"

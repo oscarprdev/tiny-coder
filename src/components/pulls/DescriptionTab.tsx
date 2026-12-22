@@ -20,6 +20,7 @@ import { reportError } from "../../store/toasts";
 import { placeLabel } from "../../store/workspace";
 import { Markdown } from "../chat/Markdown";
 import { MarkdownEditor } from "../git/MarkdownEditor";
+import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Loading, Skeleton, SkeletonText } from "../ui/Skeleton";
 import { StatusMark, type Status } from "../ui/StatusMark";
@@ -121,10 +122,10 @@ function Body({ rootId, pull, reload }: BodyProps) {
             <button type="button" className="btn btn-sm" disabled={busy} onClick={finish}>
               Cancel
             </button>
-            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void submit()}>
-              {busy ? "Saving…" : "Save"}
+            <Button className="btn btn-sm btn-primary" busy={busy} onClick={() => void submit()}>
+              Save
               <kbd>⌘↩</kbd>
-            </button>
+            </Button>
           </div>
         </div>
       ) : (

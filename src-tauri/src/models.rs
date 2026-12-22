@@ -689,13 +689,15 @@ pub enum PullAction {
     Reopen,
 }
 
-/// What to run again: one job, a whole run, or a run's failed jobs.
+/// What can be done to a workflow run. The ids are the run's, but for the one job run again.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub enum RerunTarget {
-    Job { id: u64 },
-    Run { id: u64 },
-    FailedJobs { id: u64 },
+pub enum RunAction {
+    Rerun { id: u64 },
+    RerunFailed { id: u64 },
+    RerunJob { id: u64 },
+    /// GitHub can't pause one, nor stop only one of its jobs.
+    Stop { id: u64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -741,6 +743,8 @@ pub struct PipelineJob {
 pub struct PipelineGroup {
     pub id: String,
     pub name: String,
+    /// Which run of its workflow it is, as GitHub counts them.
+    pub number: Option<u64>,
     pub url: Option<String>,
     pub run_id: Option<u64>,
     pub can_rerun: bool,
@@ -748,11 +752,26 @@ pub struct PipelineGroup {
     pub stages: Vec<Vec<PipelineJob>>,
 }
 
-/// The checks of a pull request's last commit.
+/// Everything that ran for one commit of a pull request.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Pipeline {
+pub struct PipelineRun {
+    pub sha: String,
+    /// The first line of the commit's message.
+    pub title: String,
+    /// The page of its checks.
     pub url: String,
+    /// Who wrote the commit.
+    pub author: String,
+    pub avatar: Option<String>,
+    /// Who set it off.
+    pub by: String,
+    pub by_avatar: Option<String>,
+    /// ISO 8601.
+    pub created_at: Option<String>,
+    /// It ran on the pull request's last commit.
+    pub latest: bool,
+    /// Its jobs, without their steps and summaries.
     pub groups: Vec<PipelineGroup>,
 }
 

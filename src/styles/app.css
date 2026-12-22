@@ -41,8 +41,14 @@
   --done: #59d499;
   /* A merged pull request: GitHub's purple, the same in every palette. */
   --merged: #a371f7;
+  /* The light behind the Merge button, in the order it passes. */
+  --glow-cool: #8b6cff;
+  --glow-warm: #ff6a3d;
+  --glow-soft: #ffc078;
   /* The "Draft:" tag of a thread with unsent text in its composer. */
   --draft: #ff6363;
+  /* What is still going, orange in every palette. */
+  --wait: #f0883e;
   --add-ln: #8ddb9d;
   --del-ln: #f3a19c;
   /* In a commit's diff: the cell of a line's number, and the words that changed. */
@@ -153,7 +159,11 @@
   --amber: #9a6700;
   --done: #2fa070;
   --merged: #8250df;
+  --glow-cool: #6a3df5;
+  --glow-warm: #ff4f1a;
+  --glow-soft: #ffae4a;
   --draft: #9d3127;
+  --wait: #c2560c;
   --add-ln: #116329;
   --del-ln: #a40e26;
   --add-num: #b1f0c1;
@@ -926,25 +936,35 @@ body.is-reordering .hover-pill {
 }
 
 /* A status: a filled circle in its colour (`ui/StatusMark.tsx`), and a pill that puts it beside
-   its text. Green, red, amber and purple are only for these; links and branches are blue, actions the accent. */
+   its text. Green, red, orange and purple are only for these; links and branches are blue, actions the accent. */
 .status-mark,
-.status-chip {
+.status-chip,
+.stage-bubble,
+.stage-job-status {
   --tone: var(--text-3);
 }
 .status-mark.is-good,
-.status-chip.is-good {
+.status-chip.is-good,
+.stage-bubble.is-good,
+.stage-job-status.is-good {
   --tone: var(--green);
 }
 .status-mark.is-bad,
-.status-chip.is-bad {
+.status-chip.is-bad,
+.stage-bubble.is-bad,
+.stage-job-status.is-bad {
   --tone: var(--red);
 }
 .status-mark.is-wait,
-.status-chip.is-wait {
-  --tone: var(--amber);
+.status-chip.is-wait,
+.stage-bubble.is-wait,
+.stage-job-status.is-wait {
+  --tone: var(--wait);
 }
 .status-mark.is-merged,
-.status-chip.is-merged {
+.status-chip.is-merged,
+.stage-bubble.is-merged,
+.stage-job-status.is-merged {
   --tone: var(--merged);
 }
 .status-mark {
@@ -3068,14 +3088,14 @@ pre code.hljs {
 .dialog-overlay.is-leaving > .dialog {
   animation: dialog-out 120ms ease-out forwards !important;
 }
-.dialog-overlay.is-leaving > .commit-dialog {
+.dialog-overlay.is-leaving > .sheet-dialog {
   animation-name: sheet-out !important;
 }
-/* The commit's dialog fades while still mounted (`CommitDialog`). It is large, so a bit slower. */
-.dialog-overlay.commit-overlay.is-closing {
+/* A sheet fades while still mounted (`Sheet`). It is large, so a bit slower. */
+.dialog-overlay.sheet-overlay.is-closing {
   animation: fade-out 180ms ease-out forwards;
 }
-.commit-overlay.is-closing > .dialog.commit-dialog {
+.sheet-overlay.is-closing > .dialog.sheet-dialog {
   animation: sheet-out 180ms ease-out forwards;
 }
 @keyframes fade-out {
@@ -3368,10 +3388,10 @@ pre code.hljs {
   outline: none;
 }
 /* Their usual background is the dialog's own in dark mode. */
-.pull-dialog .btn:not(.btn-primary) {
+:is(.pull-dialog, .sheet-dialog) .btn:not(.btn-primary) {
   background: var(--bg-active);
 }
-.pull-dialog .btn:not(.btn-primary):hover:not(:disabled) {
+:is(.pull-dialog, .sheet-dialog) .btn:not(.btn-primary):hover:not(:disabled) {
   background: var(--ov-5);
 }
 .pull-head {
@@ -3708,6 +3728,53 @@ pre code.hljs {
   font-size: 14px;
   font-weight: 600;
 }
+/* Under the pointer, a band of coloured light drifts from right to left behind the Merge button and
+   only its blur shows, as a glow around it with no line on the edge. The band's ends are transparent
+   past the slant's reach, so it repeats without a seam. The colour fills only the content box and the
+   padding leaves room for the blur: WebKit cuts a moving blur at the element's own box. */
+.merge-glow {
+  position: relative;
+  display: inline-flex;
+  isolation: isolate;
+}
+/* The grey one is see-through, so the light would show under its text. */
+.merge-glow > .btn:not(.btn-primary) {
+  background: linear-gradient(var(--bg-active) 0 0), var(--bg-input);
+}
+.merge-glow > .btn:not(.btn-primary):hover:not(:disabled) {
+  background: linear-gradient(var(--ov-5) 0 0), var(--bg-input);
+}
+.merge-glow::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -20px;
+  padding: 19px;
+  border-radius: calc(var(--radius) + 20px);
+  background: linear-gradient(
+      135deg,
+      transparent 10%,
+      var(--glow-cool) 35%,
+      var(--glow-warm) 55%,
+      var(--glow-soft) 72%,
+      transparent 90%
+    )
+    0 0 / 200% 100% content-box;
+  filter: blur(5px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-move) var(--ease);
+  animation: glow-drift 3s linear infinite paused;
+}
+.merge-glow:has(> .btn:enabled):hover::before {
+  opacity: 0.6;
+  animation-play-state: running;
+}
+@keyframes glow-drift {
+  to {
+    background-position: 200% 0;
+  }
+}
 .merge-chips {
   display: flex;
   flex-wrap: wrap;
@@ -3993,16 +4060,16 @@ pre code.hljs {
   font-size: 9px;
 }
 
-/* A commit, over the pull request's dialog: that one's corner stays in sight, 24px up and to the
+/* A commit or a pipeline, over the pull request's dialog: that one's corner stays in sight, 24px up and to the
    left, so it reads as a second sheet. Its size follows `.dialog.pull-dialog`. */
-.dialog-overlay.commit-overlay {
+.dialog-overlay.sheet-overlay {
   --below-w: min(960px, 100vw - 48px);
   --below-h: min(760px, 100vh - 80px);
   --left: calc((100vw - var(--below-w)) / 2 + 24px);
   display: block;
   background: var(--scrim);
 }
-.dialog.commit-dialog {
+.dialog.sheet-dialog {
   position: absolute;
   top: calc((100vh - var(--below-h)) / 2 + 24px);
   left: var(--left);
@@ -4082,6 +4149,27 @@ pre code.hljs {
   overflow-y: auto;
   overscroll-behavior: contain;
   --hover-radius: 5px;
+}
+/* The files a commit created or deleted. Only the name is tinted, so the row is left for
+   the hover and the selection. The text leans to the theme's own so it reads on the tint. */
+.commit-tree .is-added {
+  --tone: var(--green);
+}
+.commit-tree .is-deleted {
+  --tone: var(--red);
+}
+.commit-tree :is(.is-added, .is-deleted) {
+  color: color-mix(in srgb, var(--tone) 60%, var(--text));
+}
+.commit-tree .tree-name {
+  margin-left: -2px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  line-height: 18px;
+}
+.commit-tree .is-selected {
+  font-weight: 500;
 }
 .commit-files {
   display: flex;
@@ -4192,6 +4280,200 @@ pre code.hljs {
 @media (max-width: 860px) {
   .commit-body {
     --commit-side-w: 180px;
+  }
+}
+
+/* What ran for each commit of a pull request, as a table whose rows open. */
+.run-list {
+  gap: 5px;
+  font-size: 12.5px;
+}
+.run-row,
+.run-head {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr) 240px;
+  gap: 16px;
+  padding: 10px;
+}
+.run-head {
+  padding: 6px 10px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.run-row {
+  position: relative;
+  align-items: start;
+  border-radius: var(--radius);
+  line-height: 20px;
+  text-align: left;
+}
+/* In the middle of the gap, so the highlight of a row doesn't touch it. */
+.run-row::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: 10px;
+  left: 10px;
+  height: 1px;
+  background: var(--border);
+}
+.run-state,
+.run-about {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.run-open {
+  display: flex;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+/* The rest of the row opens it too. */
+.run-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.run-fact {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 20px;
+  color: var(--text-2);
+}
+.run-fact > svg {
+  flex: none;
+}
+.run-fact code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.run-fact .avatar {
+  width: 18px;
+  height: 18px;
+  font-size: 9px;
+}
+.run-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.run-tags > .badge {
+  max-width: 100%;
+  line-height: 16px;
+}
+/* The stages of every workflow, in one chain. They sit over what opens the row; the space between lets
+   a click through to it. */
+.run-stages {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 10px;
+  pointer-events: none;
+}
+/* A status in a lighter ring of its colour. */
+.stage-bubble {
+  --ring: color-mix(in srgb, var(--tone) 28%, transparent);
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--ring);
+  transition: background-color var(--t-fast) var(--ease);
+}
+button.stage-bubble {
+  pointer-events: auto;
+}
+button.stage-bubble:hover {
+  --ring: color-mix(in srgb, var(--tone) 48%, transparent);
+}
+/* On to the next one, in the colour of this one's ring: green once it passed. */
+.run-stages > .stage-bubble:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 100%;
+  width: 10px;
+  height: 2px;
+  background: var(--ring);
+  pointer-events: none;
+}
+/* The jobs of a stage, over the list. */
+.menu.stage-menu {
+  gap: 0;
+  padding: 0;
+  font-size: 12.5px;
+}
+.stage-menu > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.stage-menu > header > span {
+  flex: none;
+}
+.stage-jobs {
+  display: flex;
+  flex-direction: column;
+  max-height: 264px;
+  padding: 4px 0;
+  overflow-y: auto;
+}
+.stage-job {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+}
+.stage-job-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: 4px;
+  line-height: 18px;
+}
+.stage-job-status {
+  color: var(--tone);
+  font-size: 12px;
+}
+.stage-job .icon-btn {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}
+.stage-job .icon-btn.is-stop,
+.sheet-dialog .btn.is-stop {
+  color: var(--red);
+}
+.stage-job .icon-btn.is-stop {
+  border-color: color-mix(in srgb, var(--red) 50%, transparent);
+}
+.stage-job .icon-btn.is-stop:hover {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+@media (max-width: 760px) {
+  .run-row,
+  .run-head {
+    grid-template-columns: 118px minmax(0, 1fr) 128px;
+    gap: 12px;
   }
 }
 
@@ -5673,12 +5955,17 @@ pre code.hljs {
   .skeleton {
     animation: none;
   }
+  /* Still, and all the way round. */
+  .merge-glow::before {
+    animation: none;
+    background-size: 100% 100%;
+  }
   .is-leaving {
     display: none;
   }
   /* Not 0: it closes on `animationend`. */
-  .dialog-overlay.commit-overlay.is-closing,
-  .commit-overlay.is-closing > .dialog.commit-dialog {
+  .dialog-overlay.sheet-overlay.is-closing,
+  .sheet-overlay.is-closing > .dialog.sheet-dialog {
     animation-duration: 1ms;
   }
   .fade-list > * {
@@ -5724,6 +6011,11 @@ pre code.hljs {
 }
 .btn:disabled {
   opacity: 0.5;
+}
+/* At work, not off: it stays readable, with room for its spinner. */
+:is(.btn, .chip-btn)[aria-busy="true"]:disabled {
+  gap: 6px;
+  opacity: 0.85;
 }
 .unsaved-dot {
   width: 7px;

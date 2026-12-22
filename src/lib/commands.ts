@@ -10,11 +10,12 @@ import type {
   CommentSelection,
   Conversation,
   Permission,
-  Pipeline,
+  PipelineGroup,
+  PipelineRun,
   PullAction,
   PullEdit,
   PullField,
-  RerunTarget,
+  RunAction,
   GrokLoginResult,
   GrokStatus,
   DeviceFlowInfo,
@@ -212,8 +213,12 @@ export const gitPullRequestAction = (projectId: string, number: number, action: 
 export const gitMergePullRequest = (projectId: string, number: number, method: MergeMethod, sha: string) =>
   call<void>("git_merge_pull_request", { projectId, number, method, sha });
 /** The checks of a pull request's last commit. */
-export const gitPipeline = (projectId: string, number: number) => call<Pipeline>("git_pipeline", { projectId, number });
-export const gitRerun = (projectId: string, target: RerunTarget) => call<void>("git_rerun", { projectId, target });
+/** What ran for each commit of a pull request, newest first. */
+export const gitPipelines = (projectId: string, number: number) => call<PipelineRun[]>("git_pipelines", { projectId, number });
+
+/** The checks of one commit, with the steps of their jobs. */
+export const gitPipeline = (projectId: string, sha: string) => call<PipelineGroup[]>("git_pipeline", { projectId, sha });
+export const gitRunAction = (projectId: string, action: RunAction) => call<void>("git_run_action", { projectId, action });
 export const gitSwitchBranch = (projectId: string, branch: string) =>
   call<void>("git_switch_branch", { projectId, branch });
 export const gitCreateBranch = (projectId: string, name: string) =>

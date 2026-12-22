@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   ChevronDown,
   ChevronRight,
@@ -18,8 +17,6 @@ import { buildTree, treeRows } from "../../lib/fileTree";
 import { toAppError } from "../../lib/ipc";
 import { timeAgo } from "../../lib/links";
 import type { FileDiff, PullCommit } from "../../lib/types";
-import { useEscape } from "../../lib/useEscape";
-import { useLeave } from "../../lib/useLeave";
 import { reportError } from "../../store/toasts";
 import { CopyButton } from "../chat/CopyButton";
 import { plural } from "../git/GitActionDialog";
@@ -30,12 +27,11 @@ import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { Loading, Skeleton, SkeletonText } from "../ui/Skeleton";
 import { CommitFile, linesOf } from "./CommitFile";
 import { DiffStat } from "./DiffStat";
+import { Sheet } from "./Sheet";
 
 /** Files longer than this, and those after so many lines in all, wait to be opened. */
 const LONG_FILE_LINES = 600;
 const OPEN_LINES = 4000;
-/** It closes when its fade ends, or after this if that never comes. */
-const CLOSE_MAX_MS = 500;
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
 
@@ -78,133 +74,98 @@ export function CommitDialog({ rootId, number, commits, commit, onPick, onClose 
   const { sha, title, author, avatar, committedAt, url } = commit;
   const { files, error, retry } = useCommitDiff(rootId, number, sha);
   const [treeOpen, setTreeOpen] = useState(true);
-  const [closing, setClosing] = useState(false);
-  const overlay = useRef<HTMLDivElement>(null);
-  const dialog = useRef<HTMLDivElement>(null);
   const menu = useMenuAnchor();
-
-  // Thousands of lines are slow to put back on the page, as `useLeave` does, so this one fades
-  // while still mounted. The hook is for when the pull request's dialog goes and takes it along.
-  useLeave(overlay);
-  const close = () => setClosing(true);
-  useEscape(close, !closing);
-  const closed = useRef(onClose);
-  useEffect(() => {
-    closed.current = onClose;
-  });
-  useEffect(() => {
-    if (!closing) return;
-    const timer = window.setTimeout(() => closed.current(), CLOSE_MAX_MS);
-    return () => window.clearTimeout(timer);
-  }, [closing]);
-  useEffect(() => {
-    const before = document.activeElement;
-    dialog.current?.focus();
-    return () => {
-      if (before instanceof HTMLElement) before.focus();
-    };
-  }, []);
 
   const count = (key: "additions" | "deletions") => (files ?? []).reduce((n, file) => n + file[key], 0);
 
-  return createPortal(
-    <div
-      ref={overlay}
-      className={`dialog-overlay commit-overlay${closing ? " is-closing" : ""}`}
-      onAnimationEnd={(e) => {
-        if (closing && e.target === e.currentTarget) onClose();
-      }}
-      onMouseDown={(e) => {
-        // The pull request's dialog is its parent in React, and must stay open.
-        e.stopPropagation();
-        if (e.target === e.currentTarget) close();
-      }}
-    >
-      <div ref={dialog} className="dialog commit-dialog" role="dialog" aria-modal="true" aria-label={`Commit ${shortSha(sha)}`} tabIndex={-1}>
-        <header className="pull-head">
-          <div className="pull-title">
-            <h3 className="truncate" title={title}>
-              {title}
-            </h3>
-            <div className="flex-1" />
-            <IconButton label="Open on GitHub" onClick={() => void openLink(url).catch(reportError)}>
-              <ExternalLink size={14} />
-            </IconButton>
-            <IconButton label="Close" shortcut="Esc" onClick={close}>
-              <X size={15} />
-            </IconButton>
-          </div>
-          <div className="pull-meta">
-            <IconButton label={treeOpen ? "Hide files" : "Show files"} size="sm" active={treeOpen} onClick={() => setTreeOpen((on) => !on)}>
-              <ListTree size={14} />
-            </IconButton>
-            <button type="button" className="commit-picker" aria-haspopup="menu" title="Go to another commit" onClick={(e) => menu.openAt(e)}>
-              <GitCommitHorizontal size={14} />
-              Commit <code>{shortSha(sha)}</code>
-              <ChevronDown size={13} />
-            </button>
-            <CopyButton text={sha} label="Copy commit SHA" />
-            <span className="pull-opened text-2">
-              <Avatar name={author} url={avatar} />
-              <span className="truncate">
-                <b>{author}</b> committed{" "}
-                <time dateTime={committedAt} title={new Date(committedAt).toLocaleString()}>
-                  {timeAgo(committedAt)}
-                </time>
-              </span>
-            </span>
-            {files ? (
-              <span className="pull-size">
-                <span className="text-2">{plural(files.length, "file")}</span>
-                <DiffStat additions={count("additions")} deletions={count("deletions")} />
-              </span>
-            ) : (
-              !error && <Skeleton width={110} />
-            )}
-          </div>
-        </header>
-
-        {error ? (
-          <div className="commit-body">
-            <div className="commit-files fade-list">
-              <div className="pull-note">
-                <span className="field-error" role="alert">
-                  {error}
+  return (
+    <Sheet label={`Commit ${shortSha(sha)}`} onClose={onClose}>
+      {(close) => (
+        <>
+          <header className="pull-head">
+            <div className="pull-title">
+              <h3 className="truncate" title={title}>
+                {title}
+              </h3>
+              <div className="flex-1" />
+              <IconButton label="Open on GitHub" onClick={() => void openLink(url).catch(reportError)}>
+                <ExternalLink size={14} />
+              </IconButton>
+              <IconButton label="Close" shortcut="Esc" onClick={close}>
+                <X size={15} />
+              </IconButton>
+            </div>
+            <div className="pull-meta">
+              <IconButton label={treeOpen ? "Hide files" : "Show files"} size="sm" active={treeOpen} onClick={() => setTreeOpen((on) => !on)}>
+                <ListTree size={14} />
+              </IconButton>
+              <button type="button" className="commit-picker" aria-haspopup="menu" title="Go to another commit" onClick={(e) => menu.openAt(e)}>
+                <GitCommitHorizontal size={14} />
+                Commit <code>{shortSha(sha)}</code>
+                <ChevronDown size={13} />
+              </button>
+              <CopyButton text={sha} label="Copy commit SHA" />
+              <span className="pull-opened text-2">
+                <Avatar name={author} url={avatar} />
+                <span className="truncate">
+                  <b>{author}</b> committed{" "}
+                  <time dateTime={committedAt} title={new Date(committedAt).toLocaleString()}>
+                    {timeAgo(committedAt)}
+                  </time>
                 </span>
-                <button type="button" className="btn btn-sm" onClick={retry}>
-                  Retry
-                </button>
+              </span>
+              {files ? (
+                <span className="pull-size">
+                  <span className="text-2">{plural(files.length, "file")}</span>
+                  <DiffStat additions={count("additions")} deletions={count("deletions")} />
+                </span>
+              ) : (
+                !error && <Skeleton width={110} />
+              )}
+            </div>
+          </header>
+
+          {error ? (
+            <div className="commit-body">
+              <div className="commit-files fade-list">
+                <div className="pull-note">
+                  <span className="field-error" role="alert">
+                    {error}
+                  </span>
+                  <button type="button" className="btn btn-sm" onClick={retry}>
+                    Retry
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        ) : files ? (
-          // A new commit starts at its top, with its own folds.
-          <Changes key={sha} files={files} treeOpen={treeOpen} />
-        ) : (
-          <ChangesSkeleton treeOpen={treeOpen} />
-        )}
-      </div>
+          ) : files ? (
+            // A new commit starts at its top, with its own folds.
+            <Changes key={sha} files={files} treeOpen={treeOpen} />
+          ) : (
+            <ChangesSkeleton treeOpen={treeOpen} />
+          )}
 
-      {menu.anchor && (
-        <Menu anchor={menu.anchor} width={340} onClose={menu.close}>
-          <HoverList className="menu-scroll">
-            {commits.map((other) => (
-              <MenuItem
-                key={other.sha}
-                label={other.title}
-                hint={<code>{shortSha(other.sha)}</code>}
-                checked={other.sha === sha}
-                onSelect={() => {
-                  menu.close();
-                  onPick(other.sha);
-                }}
-              />
-            ))}
-          </HoverList>
-        </Menu>
+          {menu.anchor && (
+            <Menu anchor={menu.anchor} width={340} onClose={menu.close}>
+              <HoverList className="menu-scroll">
+                {commits.map((other) => (
+                  <MenuItem
+                    key={other.sha}
+                    label={other.title}
+                    hint={<code>{shortSha(other.sha)}</code>}
+                    checked={other.sha === sha}
+                    onSelect={() => {
+                      menu.close();
+                      onPick(other.sha);
+                    }}
+                  />
+                ))}
+              </HoverList>
+            </Menu>
+          )}
+        </>
       )}
-    </div>,
-    document.body,
+    </Sheet>
   );
 }
 
@@ -263,9 +224,15 @@ function Changes({ files, treeOpen }: { files: FileDiff[]; treeOpen: boolean }) 
   );
 }
 
+/** The colour of a file's row: green when new, red when gone, none when it only changed. */
+function rowTone(status: FileDiff["status"]): "is-added" | "is-deleted" | null {
+  if (status === "added" || status === "untracked") return "is-added";
+  return status === "deleted" ? "is-deleted" : null;
+}
+
 function StatusIcon({ status }: { status: FileDiff["status"] }) {
-  if (status === "added") return <FilePlus size={14} className="add" aria-label="Added" />;
-  if (status === "deleted") return <FileMinus size={14} className="del" aria-label="Deleted" />;
+  if (status === "added") return <FilePlus size={14} aria-label="Added" />;
+  if (status === "deleted") return <FileMinus size={14} aria-label="Deleted" />;
   return <FileDiffIcon size={14} className="text-2" aria-label={status === "renamed" ? "Renamed" : "Modified"} />;
 }
 
@@ -297,11 +264,12 @@ function FileTree({ files, picked, onPick }: FileTreeProps) {
       <HoverList className="commit-tree">
         {rows.map((row) => {
           const isOpen = query !== "" || !closed[row.path];
+          const tone = row.kind === "file" ? rowTone(row.file.status) : null;
           return (
             <button
               key={`${row.kind}:${row.path}`}
               type="button"
-              className={`tree-row hover-item${row.path === picked ? " is-selected" : ""}`}
+              className={`tree-row hover-item${tone ? ` ${tone}` : ""}${row.path === picked ? " is-selected" : ""}`}
               style={{ paddingLeft: 6 + row.depth * 12 }}
               title={row.path}
               aria-expanded={row.kind === "folder" ? isOpen : undefined}
@@ -318,7 +286,7 @@ function FileTree({ files, picked, onPick }: FileTreeProps) {
                   <StatusIcon status={row.file.status} />
                 </>
               )}
-              <span className="truncate">{row.name}</span>
+              <span className={`truncate${tone ? " tree-name" : ""}`}>{row.name}</span>
             </button>
           );
         })}

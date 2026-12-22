@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
+import { Button } from "./Button";
 
 interface ConfirmDialogProps {
   title: string;
@@ -11,6 +12,7 @@ interface ConfirmDialogProps {
   wide?: boolean;
   /** Styles the confirm button as destructive and focuses Cancel. */
   danger?: boolean;
+  /** Confirmed and still running: the confirm button shows a spinner. */
   busy?: boolean;
   /** Blocks confirming, e.g. while a required field is empty. */
   confirmDisabled?: boolean;
@@ -61,15 +63,15 @@ export function ConfirmDialog({
           <button type="button" className="btn" autoFocus={danger && !children} onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="button"
+          <Button
             className={`btn btn-primary${danger ? " btn-danger" : ""}`}
             autoFocus={!danger && !children}
-            disabled={busy || confirmDisabled}
+            busy={busy}
+            disabled={confirmDisabled}
             onClick={onConfirm}
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>,

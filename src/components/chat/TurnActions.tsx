@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { ArrowUpFromLine, FileText, GitCommitHorizontal } from "lucide-react";
-import { Spinner } from "../ui/Spinner";
 import { splitPath } from "../../lib/path";
 import type { FileDiff, Message } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
 import { useUi } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
+import { Button } from "../ui/Button";
 import { Collapse } from "../ui/Collapse";
 import { HoverList } from "../ui/HoverList";
 
@@ -57,42 +57,29 @@ export function TurnActions({ messages }: { messages: Message[] }) {
       {git.working.length > 0 && <ChangesCard rootId={rootId} files={git.working} />}
       <div className="turn-buttons">
         {git.working.length > 0 && (
-          <ActionButton
-            label="Commit"
+          <Button
+            className="chip-btn"
             icon={<GitCommitHorizontal size={14} />}
             busy={busy === "commit"}
             disabled={busy !== null}
             onClick={() => void run("commit")}
-          />
+          >
+            Commit
+          </Button>
         )}
         {ahead > 0 && (
-          <ActionButton
-            label="Push"
+          <Button
+            className="chip-btn"
             icon={<ArrowUpFromLine size={14} />}
             busy={busy === "push"}
             disabled={busy !== null}
             onClick={() => void run("push")}
-          />
+          >
+            Push
+          </Button>
         )}
       </div>
     </div>
-  );
-}
-
-interface ActionButtonProps {
-  label: string;
-  icon: React.ReactNode;
-  busy: boolean;
-  disabled: boolean;
-  onClick: () => void;
-}
-
-function ActionButton({ label, icon, busy, disabled, onClick }: ActionButtonProps) {
-  return (
-    <button type="button" className="chip-btn" disabled={disabled} onClick={onClick}>
-      {busy ? <Spinner size={14} /> : icon}
-      {label}
-    </button>
   );
 }
 

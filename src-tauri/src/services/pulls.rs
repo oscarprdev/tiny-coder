@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 use crate::error::{AppError, AppResult};
 use crate::models::{
     ChecksState, Conversation, Label, MergeMethod, MergeState, Mergeability, NewPullRequest,
-    Pipeline, PullAction, PullCommit, PullEdit, PullField, PullRequest, PullRequestDetails,
-    PullRequestOptions, PullRequestPlan, RerunTarget, ReviewState, Reviewer,
+    PipelineGroup, PipelineRun, PullAction, PullCommit, PullEdit, PullField, PullRequest, PullRequestDetails,
+    PullRequestOptions, PullRequestPlan, ReviewState, Reviewer, RunAction,
 };
 use crate::services::conversation::{self, MAX_BODY};
 use crate::services::github_api::{graphql, send, Verb};
@@ -66,10 +66,12 @@ pub trait PullRequestProvider: Send + Sync {
     fn act(&self, root: &Path, number: u64, action: PullAction) -> AppResult<()>;
     /// Merges pull request `number`, unless its last commit is no longer `sha`.
     fn merge(&self, root: &Path, number: u64, method: MergeMethod, sha: &str) -> AppResult<()>;
-    /// The checks of pull request `number`.
-    fn pipeline(&self, root: &Path, number: u64) -> AppResult<Pipeline>;
-    /// Runs a job or a run again.
-    fn rerun(&self, root: &Path, target: RerunTarget) -> AppResult<()>;
+    /// What ran for each commit of pull request `number`, newest first.
+    fn pipelines(&self, root: &Path, number: u64) -> AppResult<Vec<PipelineRun>>;
+    /// The checks of commit `sha`, with the steps of their jobs.
+    fn pipeline(&self, root: &Path, sha: &str) -> AppResult<Vec<PipelineGroup>>;
+    /// Runs a workflow run or its jobs again, or stops it.
+    fn act_on_run(&self, root: &Path, action: RunAction) -> AppResult<()>;
     /// What a pull request from the checked-out `branch` would start from, or why there can't
     /// be one. It only reads this machine.
     fn plan(&self, root: &Path, branch: &str) -> AppResult<PullRequestPlan>;
@@ -447,17 +449,23 @@ impl PullRequestProvider for GithubPullRequests {
         send(Verb::Put, &path, &body).map(|_| ())
     }
 
-    fn pipeline(&self, root: &Path, number: u64) -> AppResult<Pipeline> {
+    fn pipelines(&self, root: &Path, number: u64) -> AppResult<Vec<PipelineRun>> {
         let (owner, repo) = require_repo(root)?;
-        pipeline::fetch(root, &owner, &repo, number)
+        pipeline::runs(root, &owner, &repo, number)
     }
 
-    fn rerun(&self, root: &Path, target: RerunTarget) -> AppResult<()> {
+    fn pipeline(&self, root: &Path, sha: &str) -> AppResult<Vec<PipelineGroup>> {
         let (owner, repo) = require_repo(root)?;
-        let tail = match target {
-            RerunTarget::Job { id } => format!("jobs/{id}/rerun"),
-            RerunTarget::Run { id } => format!("runs/{id}/rerun"),
-            RerunTarget::FailedJobs { id } => format!("runs/{id}/rerun-failed-jobs"),
+        pipeline::fetch(root, &owner, &repo, sha)
+    }
+
+    fn act_on_run(&self, root: &Path, action: RunAction) -> AppResult<()> {
+        let (owner, repo) = require_repo(root)?;
+        let tail = match action {
+            RunAction::Rerun { id } => format!("runs/{id}/rerun"),
+            RunAction::RerunFailed { id } => format!("runs/{id}/rerun-failed-jobs"),
+            RunAction::RerunJob { id } => format!("jobs/{id}/rerun"),
+            RunAction::Stop { id } => format!("runs/{id}/cancel"),
         };
         let path = format!("/repos/{owner}/{repo}/actions/{tail}");
         send(Verb::Post, &path, &json!({})).map(|_| ())
@@ -857,10 +865,13 @@ mod tests {
         fn merge(&self, _: &Path, _: u64, _: MergeMethod, _: &str) -> AppResult<()> {
             unimplemented!()
         }
-        fn pipeline(&self, _: &Path, _: u64) -> AppResult<Pipeline> {
+        fn pipelines(&self, _: &Path, _: u64) -> AppResult<Vec<PipelineRun>> {
             unimplemented!()
         }
-        fn rerun(&self, _: &Path, _: RerunTarget) -> AppResult<()> {
+        fn pipeline(&self, _: &Path, _: &str) -> AppResult<Vec<PipelineGroup>> {
+            unimplemented!()
+        }
+        fn act_on_run(&self, _: &Path, _: RunAction) -> AppResult<()> {
             unimplemented!()
         }
         fn plan(&self, root: &Path, branch: &str) -> AppResult<PullRequestPlan> {

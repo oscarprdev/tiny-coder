@@ -20,6 +20,7 @@ import { reportError } from "../../store/toasts";
 import { CopyButton } from "../chat/CopyButton";
 import { plural } from "../git/GitActionDialog";
 import { Avatar } from "../ui/Avatar";
+import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
@@ -163,9 +164,9 @@ function TitleForm({ rootId, pull, draftKey, reload, onDone }: TitleFormProps) {
       <button type="button" className="btn btn-sm" disabled={busy} onClick={finish}>
         Cancel
       </button>
-      <button type="button" className="btn btn-sm btn-primary" disabled={busy || !title.trim()} onClick={() => void submit()}>
-        {busy ? "Saving…" : "Save"}
-      </button>
+      <Button className="btn btn-sm btn-primary" busy={busy} disabled={!title.trim()} onClick={() => void submit()}>
+        Save
+      </Button>
     </div>
   );
 }

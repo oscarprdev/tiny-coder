@@ -582,7 +582,8 @@ export type ChecksState = "failed" | "running" | "passed";
 
 export type PullAction = "ready" | "draft" | "close" | "reopen";
 
-export type RerunTarget = { kind: "job" | "run" | "failedJobs"; id: number };
+/** What can be done to a workflow run. The id is the run's, but for the one job run again. */
+export type RunAction = { kind: "rerun" | "rerunFailed" | "rerunJob" | "stop"; id: number };
 
 export type JobStatus = "queued" | "running" | "passed" | "failed" | "cancelled" | "skipped" | "manual";
 
@@ -610,6 +611,8 @@ export interface PipelineJob {
 export interface PipelineGroup {
   id: string;
   name: string;
+  /** Which run of its workflow it is, as GitHub counts them. */
+  number: number | null;
   url: string | null;
   runId: number | null;
   canRerun: boolean;
@@ -617,9 +620,23 @@ export interface PipelineGroup {
   stages: PipelineJob[][];
 }
 
-/** The checks of a pull request's last commit. */
-export interface Pipeline {
+/** Everything that ran for one commit of a pull request. */
+export interface PipelineRun {
+  sha: string;
+  /** The first line of the commit's message. */
+  title: string;
+  /** The page of its checks. */
   url: string;
+  /** Who wrote the commit. */
+  author: string;
+  avatar: string | null;
+  /** Who set it off. */
+  by: string;
+  byAvatar: string | null;
+  createdAt: string | null;
+  /** It ran on the pull request's last commit. */
+  latest: boolean;
+  /** Its jobs, without their steps and summaries. */
   groups: PipelineGroup[];
 }
 

@@ -1,24 +1,23 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { gitConversation, gitPullRequestDetails } from "../../lib/commands";
-import type { ChecksState, Conversation, MessageCount } from "../../lib/types";
+import { gitConversation, gitPipelines, gitPullRequestDetails } from "../../lib/commands";
+import type { Conversation, MessageCount } from "../../lib/types";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
 import { useRemote } from "../../lib/useRemote";
 import { useWhileChecking } from "../../lib/useWhileChecking";
 import { usePullDialog, type PullTab } from "../../store/pullDialog";
 import { usePulls } from "../../store/pulls";
-import { PipelineTab } from "../chat/PipelineDialog";
+import { Button } from "../ui/Button";
 import { Skeleton } from "../ui/Skeleton";
-import { StatusMark } from "../ui/StatusMark";
 import { CommitsTab } from "./CommitsTab";
 import { DescriptionSkeleton, DescriptionTab } from "./DescriptionTab";
-import { CHECKS } from "./MergeBox";
 import { MessagesTab } from "./MessagesTab";
+import { PipelinesTab } from "./PipelinesTab";
 import { usePullOptions } from "./PullFields";
 import { PullHeader, PullSize } from "./PullHeader";
 import { usePullActions } from "./usePullActions";
 
-/** Everything about one pull request: its description, its messages, its commits and its pipeline. */
+/** Everything about one pull request: its description, its messages, its commits and its pipelines. */
 export function PullRequestDialog() {
   const open = usePullDialog((s) => s.open);
   if (!open) return null;
@@ -48,12 +47,14 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
   const listed = usePulls((s) => s.byRoot[rootId]?.items.find((pr) => pr.number === number));
   const readDetails = useCallback(() => gitPullRequestDetails(rootId, number), [rootId, number]);
   const readMessages = useCallback(() => gitConversation(rootId, number), [rootId, number]);
+  const readRuns = useCallback(() => gitPipelines(rootId, number), [rootId, number]);
   const details = useRemote(readDetails);
   const conversation = useRemote(readMessages);
+  const runs = useRemote(readRuns);
   const options = usePullOptions(rootId);
   /** Tabs opened so far: they stay mounted, so going back finds them as they were. */
   const [visited, setVisited] = useState<PullTab[]>([tab]);
-  /** Bumped by Refresh, for the commits and the pipeline, which read themselves. */
+  /** Bumped by Refresh, for the commits, which read themselves. */
   const [refreshSeq, setRefreshSeq] = useState(0);
   const overlay = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -65,6 +66,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
 
   const { reload: reloadDetails } = details;
   const { reload: reloadConversation } = conversation;
+  const { reload: reloadRuns } = runs;
   const reload = useCallback(async () => {
     await Promise.all([reloadDetails(), reloadList(rootId)]);
   }, [reloadDetails, reloadList, rootId]);
@@ -72,7 +74,9 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
     // What can be merged depends on them too, when the repository asks for resolved threads.
     await Promise.all([reloadConversation(), reload()]);
   }, [reloadConversation, reload]);
-  const onPipelineRead = useCallback(() => void reloadList(rootId), [reloadList, rootId]);
+  const onPipelineChanged = useCallback(async () => {
+    await Promise.all([reloadRuns(), reload()]);
+  }, [reloadRuns, reload]);
 
   const { busy, act, dialogs } = usePullActions(rootId, pr, reload);
   useWhileChecking(pull?.merge?.state === "checking", pull, reload);
@@ -87,19 +91,19 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
 
   const refresh = () => {
     void reloadMessages();
+    void reloadRuns();
     setRefreshSeq((n) => n + 1);
   };
 
-  const loading = details.loading || conversation.loading;
+  const loading = details.loading || conversation.loading || runs.loading;
 
-  // The list is read again with every read of the pipeline, so its mark is the newest.
   const checks = (listed ?? pull)?.checks ?? null;
 
   const tabs: { id: PullTab; label: ReactNode }[] = [
     { id: "description", label: "Description" },
     { id: "messages", label: <MessagesLabel count={messages} /> },
-    { id: "commits", label: <CommitsLabel count={pull?.commits ?? 0} /> },
-    { id: "pipeline", label: <PipelineLabel checks={checks} /> },
+    { id: "commits", label: <CountLabel name="Commits" count={pull?.commits ?? 0} /> },
+    { id: "pipeline", label: <CountLabel name="Pipelines" count={runs.data?.length ?? 0} /> },
   ];
 
   const panel = (id: PullTab, content: ReactNode) =>
@@ -164,9 +168,9 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
                   <span className="field-error" role="alert">
                     {details.error.message}
                   </span>
-                  <button type="button" className="btn btn-sm" disabled={details.loading} onClick={() => void reload()}>
+                  <Button className="btn btn-sm" busy={details.loading} onClick={() => void reload()}>
                     Retry
-                  </button>
+                  </Button>
                 </div>
               )}
               {pull ? (
@@ -200,7 +204,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
             />,
           )}
           {panel("commits", <CommitsTab rootId={rootId} number={number} total={pull?.commits ?? null} refreshSeq={refreshSeq} />)}
-          {panel("pipeline", <PipelineTab rootId={rootId} number={number} refreshSeq={refreshSeq} onReloaded={onPipelineRead} />)}
+          {panel("pipeline", <PipelinesTab rootId={rootId} number={number} connected={pull?.canEdit ?? true} runs={runs} onChanged={onPipelineChanged} />)}
         </div>
       </div>
 
@@ -222,20 +226,11 @@ function MessagesLabel({ count }: { count: MessageCount | null }) {
   );
 }
 
-function CommitsLabel({ count }: { count: number }) {
+function CountLabel({ name, count }: { name: string; count: number }) {
   return (
     <>
-      Commits
+      {name}
       {count > 0 && <span className="tab-count">{count}</span>}
-    </>
-  );
-}
-
-function PipelineLabel({ checks }: { checks: ChecksState | null }) {
-  return (
-    <>
-      Pipeline
-      {checks && <StatusMark {...CHECKS[checks]} size={14} />}
     </>
   );
 }

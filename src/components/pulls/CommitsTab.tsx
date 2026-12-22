@@ -5,6 +5,7 @@ import type { PullCommit } from "../../lib/types";
 import { useRemote } from "../../lib/useRemote";
 import { CopyButton } from "../chat/CopyButton";
 import { Avatar } from "../ui/Avatar";
+import { Button } from "../ui/Button";
 import { HoverList } from "../ui/HoverList";
 import { Loading, Skeleton } from "../ui/Skeleton";
 import { CommitDialog, shortSha } from "./CommitDialog";
@@ -44,9 +45,9 @@ export function CommitsTab({ rootId, number, total, refreshSeq }: CommitsTabProp
           <span className="field-error" role="alert">
             {error.message}
           </span>
-          <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void reload()}>
+          <Button className="btn btn-sm" busy={loading} onClick={() => void reload()}>
             Retry
-          </button>
+          </Button>
         </div>
       )}
       {!data && !error && <CommitsSkeleton />}

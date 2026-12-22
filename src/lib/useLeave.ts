@@ -7,7 +7,7 @@ const LEAVE_MAX_MS = 600;
  * Lets something that floats fade out, whatever closed it. React takes it off the page at once;
  * its element is put back, out of reach, for as long as its `is-leaving` animation runs. So nobody
  * has to keep it mounted, and what closing it leads to does not wait. What already faded where it
- * was (`is-closing`, see `CommitDialog`) is left alone.
+ * was (`is-closing`, see `Sheet`) is left alone.
  */
 export function useLeave(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {

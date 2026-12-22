@@ -55,7 +55,7 @@ export function MergeDialog({ rootId, pr, merge, unpushed, onDone, onClose }: Me
       busy={busy}
       title={`Merge into ${merge.base}?`}
       body={`#${pr.number} ${pr.title}`}
-      confirmLabel={busy ? "Merging…" : "Merge"}
+      confirmLabel="Merge"
       onConfirm={() => void submit()}
       onClose={onClose}
     >

@@ -20,8 +20,8 @@ import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useWorkspace } from "../../store/workspace";
+import { Button } from "../ui/Button";
 import { HoverList } from "../ui/HoverList";
-import { Spinner } from "../ui/Spinner";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { useTooltip } from "../ui/Tooltip";
@@ -283,15 +283,9 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
                 />
               </div>
               <div className="menu-actions">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  disabled={!name.trim() || busy}
-                  onClick={() => void submitWorktree()}
-                >
-                  {busy && <Spinner size={12} />}
+                <Button className="btn btn-sm btn-primary" busy={busy} disabled={!name.trim()} onClick={() => void submitWorktree()}>
                   Create
-                </button>
+                </Button>
               </div>
             </>
           ) : (
