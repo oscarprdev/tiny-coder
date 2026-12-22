@@ -37,6 +37,14 @@
   --ov-4: color-mix(in srgb, var(--text) 12%, transparent);
   --ov-5: color-mix(in srgb, var(--text) 20%, transparent);
   --focus-ring: color-mix(in srgb, var(--text) 38%, transparent);
+
+  --chart-1: var(--blue);
+  --chart-2: var(--magenta);
+  --chart-3: var(--text);
+  --chart-4: var(--amber);
+  --chart-5: var(--cyan);
+  --chart-other: var(--text-3);
+  --chart-glyph: var(--bg);
 }
 
 /* One Dark Pro and Atom's One Light. */

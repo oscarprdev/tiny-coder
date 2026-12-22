@@ -69,6 +69,15 @@
   --hl-title: #61afef;
   --hl-builtin: #e6c07b;
 
+  /* The usage chart: its five biggest parts in order, the rest, and the icons on them. */
+  --chart-1: #6f97ea;
+  --chart-2: #7076ea;
+  --chart-3: #f2f2f2;
+  --chart-4: #c9a27f;
+  --chart-5: #5276c4;
+  --chart-other: #6e6e6e;
+  --chart-glyph: #ffffff;
+
   --radius-sm: 6px;
   --radius: 8px;
   --radius-lg: 12px;
@@ -156,6 +165,9 @@
   --hl-attr: #986801;
   --hl-title: #4078f2;
   --hl-builtin: #c18401;
+
+  --chart-3: #3a3a3a;
+  --chart-other: #b4b4b4;
 
   color-scheme: light;
 }
@@ -3757,6 +3769,121 @@ pre code.hljs {
 }
 .theme-preview-code > i:nth-child(3) {
   background: var(--hl-string);
+}
+
+/* Usage. A part's colour is `--part`, set by its place in the chart. */
+.usage {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 440px;
+  margin: 12px auto 0;
+}
+.usage-chart {
+  position: relative;
+}
+.usage-chart > svg {
+  display: block;
+  width: 100%;
+}
+.usage-arc {
+  stroke-linejoin: round;
+}
+.usage-arc-top {
+  stop-color: color-mix(in srgb, var(--part) 92%, white);
+}
+.usage-arc-bottom {
+  stop-color: color-mix(in srgb, var(--part) 74%, black);
+}
+.usage-total {
+  position: absolute;
+  inset: auto 0 6%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.usage-total > strong {
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.usage-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.usage-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 14px;
+}
+.usage-text.is-end {
+  flex: none;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.usage-text > :first-child {
+  font-weight: 500;
+}
+.usage-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius);
+  background: linear-gradient(color-mix(in srgb, var(--part) 92%, white), var(--part));
+  color: var(--chart-glyph);
+}
+/* The third part has the text's colour, which leaves no room for a light icon: the other way round. */
+.usage-icon.is-inverted {
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--part);
+}
+/* What the others used, then the model's part at the right end. */
+.usage-bar {
+  display: flex;
+  gap: 4px;
+  height: 4px;
+  margin-top: 14px;
+}
+.usage-bar > i {
+  min-width: 4px;
+  border-radius: 2px;
+  background: var(--border-hover);
+}
+.usage-bar > i:last-child {
+  background: var(--part);
+}
+.usage-others {
+  margin: 28px -14px 0;
+  padding: 18px 14px;
+  border: 1px dashed var(--border-hover);
+  border-radius: var(--radius-lg);
+}
+.usage-stack {
+  display: flex;
+  flex: none;
+}
+.usage-stack > .usage-icon {
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  color: var(--text-2);
+}
+.usage-stack > .usage-icon + .usage-icon {
+  margin-left: -17px;
 }
 
 /* ---------- Toasts ---------- */

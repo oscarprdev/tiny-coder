@@ -27,6 +27,7 @@ import type {
   TextMatch,
   ThreadSummary,
   TurnEvent,
+  UsageStats,
   Workspace,
   Worktree,
 } from "./types";
@@ -129,6 +130,8 @@ export const githubDisconnect = () => call<Profile>("github_disconnect");
 export const listModels = () => call<ModelInfo[]>("list_models");
 /** Asks Claude Code again (throttled in Rust) and resolves to the list after it. */
 export const refreshModels = () => call<ModelInfo[]>("refresh_models");
+/** The tokens every turn of the app used, per model. */
+export const getUsage = () => call<UsageStats>("get_usage");
 export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
 export const getGrokStatus = () => call<GrokStatus>("get_grok_status");
 /** Opens the browser sign-in and resolves when it ends. */

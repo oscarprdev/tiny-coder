@@ -233,6 +233,21 @@ export interface ModelInfo {
   overflow: boolean;
 }
 
+/** The tokens a model used: read, cached and written. */
+export interface ModelUsage {
+  /** The full model id the agent reports (`claude-opus-5-6`), not the alias a thread is set to. */
+  model: string;
+  provider: Provider;
+  tokens: number;
+}
+
+/** What every turn of the app used, and when the first and the last of them ended (ms). */
+export interface UsageStats {
+  since: number;
+  until: number;
+  models: ModelUsage[];
+}
+
 export type ProviderState = "connected" | "loggedOut" | "notInstalled";
 
 export interface ClaudeStatus {
