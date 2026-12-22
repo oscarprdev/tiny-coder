@@ -5,6 +5,7 @@ mod services;
 mod state;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tauri::{Manager, RunEvent};
 
@@ -21,6 +22,9 @@ use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
 use services::workspace::WorkspaceStore;
 use state::{ProfileState, WorkspaceState, WorktreesDir};
+
+/// How long quitting waits for running turns: what a stopped agent gets to end, and to be saved.
+const QUIT_LIMIT: Duration = Duration::from_secs(3);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -128,6 +132,7 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
+            handle.state::<TurnRegistry>().stop_all(QUIT_LIMIT);
             handle.state::<TerminalManager>().close_all();
         }
     });

@@ -348,8 +348,9 @@ pub async fn send_message(
         step: None,
         duration_ms: None,
     };
-    // Registered before the message is saved, so a stop from now on reaches this turn.
-    let cancel = turns.begin(&thread_id);
+    // Registered before the message is saved, so a stop from now on reaches this turn, and
+    // until the reply is.
+    let turn = turns.begin(&thread_id);
     // A thread that last ran with another model shows a divider before this message.
     let mut saved = Vec::new();
     if thread
@@ -381,7 +382,7 @@ pub async fn send_message(
     );
     let turn_model = model.clone();
     let turn_effort = effort.clone();
-    let turn_cancel = cancel.clone();
+    let turn_cancel = turn.cancel.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
         provider.respond(
             AgentRequest {
@@ -402,7 +403,6 @@ pub async fn send_message(
         )
     })
     .await;
-    turns.finish(&thread_id, &cancel);
     let reply = joined.map_err(AppError::internal)??;
 
     let thread = workspace.lock()?.append_messages(
@@ -468,7 +468,7 @@ pub async fn summarize_thread(
         (thread, project, cwd)
     };
 
-    let cancel = turns.begin(&thread_id);
+    let turn = turns.begin(&thread_id);
     let divider = Message {
         id: new_id(),
         role: MessageRole::Summary,
@@ -488,7 +488,8 @@ pub async fn summarize_thread(
         None,
     )?;
     let provider = agent.for_model(&model);
-    let (turn_model, turn_effort, turn_cancel) = (model.clone(), effort.clone(), cancel.clone());
+    let (turn_model, turn_effort) = (model.clone(), effort.clone());
+    let turn_cancel = turn.cancel.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
         provider.respond(
             AgentRequest {
@@ -508,7 +509,6 @@ pub async fn summarize_thread(
         )
     })
     .await;
-    turns.finish(&thread_id, &cancel);
     let reply = match joined.map_err(AppError::internal) {
         Ok(Ok(reply)) => reply,
         Ok(Err(e)) | Err(e) => {
