@@ -71,7 +71,11 @@ enum Poll {
 
 impl GithubAuth {
     pub fn start(&self, client_id: &str) -> AppResult<DeviceFlowInfo> {
-        let v = post_form(DEVICE_CODE_URL, &[("client_id", client_id), ("scope", "read:user")])?;
+        // `repo` is what changing pull requests and rerunning checks takes.
+        let v = post_form(
+            DEVICE_CODE_URL,
+            &[("client_id", client_id), ("scope", "read:user repo")],
+        )?;
         let text = |key: &str| v[key].as_str().map(String::from);
         let (Some(device_code), Some(user_code), Some(verification_uri)) = (
             text("device_code"),

@@ -2090,6 +2090,49 @@ body.is-reordering .hover-pill {
   font-variant-numeric: tabular-nums;
 }
 
+/* A pull request: the row and, in the slot at its right edge, the 3 dots. */
+.pr-row {
+  position: relative;
+}
+.pr-row .overview-row {
+  padding-right: 34px;
+}
+.pr-row .row-actions {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+}
+.pr-row:hover .row-actions,
+.pr-row:focus-within .row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.pr-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.pr-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bg);
+}
+.pr-mark.is-failed {
+  background: var(--red);
+}
+.pr-mark.is-running {
+  width: 6px;
+  height: 6px;
+  right: -2px;
+  bottom: -1px;
+  border: 0;
+  background: var(--amber);
+}
+
 /* ---------- Right panel ---------- */
 .panel {
   position: relative;
@@ -2869,6 +2912,183 @@ pre code.hljs {
 
 .dialog .btn:disabled {
   opacity: 0.5;
+}
+
+/* Pipeline: a column per stage, pill-shaped jobs, thin lines between the columns. */
+.dialog.pipeline-dialog {
+  max-width: min(960px, 100% - 48px);
+  width: 100%;
+  max-height: calc(100vh - 80px);
+  outline: none;
+}
+.pipeline-head,
+.pipeline-group-head,
+.pipeline-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pipeline-head h3 {
+  min-width: 0;
+}
+.pipeline-group-head {
+  flex: none;
+  min-height: 24px;
+}
+.pipeline-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow-y: auto;
+}
+.pipeline-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pipeline-graph {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 28px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.pipeline-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 8px;
+  width: 210px;
+}
+.pipeline-job {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding-right: 4px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.pipeline-job:hover,
+.pipeline-job.is-selected {
+  border-color: var(--border-hover);
+}
+.pipeline-job.is-selected {
+  background: var(--bg-selected);
+}
+.pipeline-job.is-failed {
+  border-color: var(--del-bar);
+}
+.pipeline-job-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  height: 100%;
+  min-width: 0;
+  padding-left: 7px;
+  border-radius: 999px;
+  text-align: left;
+}
+.pipeline-job .pipeline-rerun {
+  border-radius: 50%;
+  background: var(--ov-3);
+}
+/* Each side of a gap draws half: a stub per job and one line joining the column's stubs. */
+.pipeline-column:not(:first-child) > .pipeline-job::before,
+.pipeline-column:not(:last-child) > .pipeline-job::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 1px;
+  background: var(--border-strong);
+}
+.pipeline-column:not(:first-child) > .pipeline-job::before {
+  right: calc(100% + 1px);
+}
+.pipeline-column:not(:last-child) > .pipeline-job::after {
+  left: calc(100% + 1px);
+}
+.pipeline-column:not(:first-child)::before,
+.pipeline-column:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  width: 1px;
+  background: var(--border-strong);
+}
+/* Both halves land on the same pixel of the 28px gap. */
+.pipeline-column:not(:first-child)::before {
+  left: -15px;
+}
+.pipeline-column:not(:last-child)::after {
+  right: -14px;
+}
+.job-status {
+  display: flex;
+  flex: none;
+  color: var(--text-3);
+}
+.job-status.is-passed {
+  color: var(--green);
+}
+.job-status.is-failed {
+  color: var(--red);
+}
+.job-status.is-running,
+.job-status.is-manual {
+  color: var(--amber);
+}
+.pipeline-details {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  gap: 8px;
+  max-height: 35vh;
+  min-height: 64px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  background: var(--bg-card);
+  border-radius: var(--radius);
+}
+.pipeline-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--list-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pipeline-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  color: var(--text-2);
+}
+.pipeline-steps li.is-failed {
+  color: var(--red-text);
+  background: var(--del-bg);
+  border-radius: var(--radius-sm);
+}
+.pipeline-summary {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Terminal */

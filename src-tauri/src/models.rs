@@ -387,6 +387,94 @@ pub struct PullRequest {
     pub url: String,
     /// `open`, `closed`, `merged` or `draft`.
     pub state: String,
+    /// The checks of its last commit. `None` when there are none or they can't be read.
+    pub checks: Option<ChecksState>,
+}
+
+/// A pull request's checks rolled up into one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChecksState {
+    Failed,
+    Running,
+    Passed,
+}
+
+/// A change of a pull request's state.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PullAction {
+    Ready,
+    Draft,
+    Close,
+    Reopen,
+}
+
+/// What to run again: one job, a whole run, or a run's failed jobs.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RerunTarget {
+    Job { id: u64 },
+    Run { id: u64 },
+    FailedJobs { id: u64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JobStatus {
+    Queued,
+    Running,
+    Passed,
+    Failed,
+    Cancelled,
+    Skipped,
+    /// Waits for someone to act on it.
+    Manual,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineStep {
+    pub name: String,
+    pub status: JobStatus,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineJob {
+    pub id: String,
+    pub name: String,
+    pub status: JobStatus,
+    /// The job's page at whoever ran it.
+    pub url: Option<String>,
+    pub started_at: Option<String>,
+    pub completed_at: Option<String>,
+    pub steps: Vec<PipelineStep>,
+    /// What a third-party check says about itself.
+    pub summary: Option<String>,
+    /// Set when this job can run again.
+    pub rerun_id: Option<u64>,
+}
+
+/// One workflow run, or the third-party checks.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineGroup {
+    pub id: String,
+    pub name: String,
+    pub url: Option<String>,
+    pub run_id: Option<u64>,
+    pub can_rerun: bool,
+    /// Columns of jobs; a job only needs jobs of earlier columns.
+    pub stages: Vec<Vec<PipelineJob>>,
+}
+
+/// The checks of a pull request's last commit.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pipeline {
+    pub url: String,
+    pub groups: Vec<PipelineGroup>,
 }
 
 /// Which agent CLI runs a model.

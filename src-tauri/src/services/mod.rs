@@ -11,6 +11,7 @@ pub mod git;
 pub mod github;
 pub mod grok;
 pub mod link_info;
+pub mod pipeline;
 pub mod profile;
 pub mod pulls;
 pub mod references;

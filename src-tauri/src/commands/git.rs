@@ -2,7 +2,7 @@ use tauri::State;
 
 use super::blocking;
 use crate::error::AppResult;
-use crate::models::{GitOverview, GitSnapshot, PullRequest};
+use crate::models::{GitOverview, GitSnapshot, Pipeline, PullAction, PullRequest, RerunTarget};
 use crate::services::git;
 use crate::services::pulls::Pulls;
 use crate::state::WorkspaceState;
@@ -102,8 +102,8 @@ pub async fn git_discard_file(
     blocking(move || git::discard_file(&root, &path)).await
 }
 
-/// The pull requests opened from `branch`. Empty without a GitHub remote, and when GitHub
-/// can't be reached or the repo is private.
+/// The pull requests opened from `branch`. Empty without a GitHub remote; an error when GitHub
+/// can't be read, so the list keeps what it showed.
 #[tauri::command]
 pub async fn git_pull_requests(
     project_id: String,
@@ -113,5 +113,42 @@ pub async fn git_pull_requests(
 ) -> AppResult<Vec<PullRequest>> {
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
-    blocking(move || Ok(provider.for_branch(&root, &branch).unwrap_or_default())).await
+    blocking(move || provider.for_branch(&root, &branch)).await
+}
+
+#[tauri::command]
+pub async fn git_pull_request_action(
+    project_id: String,
+    number: u64,
+    action: PullAction,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.act(&root, number, action)).await
+}
+
+#[tauri::command]
+pub async fn git_pipeline(
+    project_id: String,
+    number: u64,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<Pipeline> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.pipeline(&root, number)).await
+}
+
+#[tauri::command]
+pub async fn git_rerun(
+    project_id: String,
+    target: RerunTarget,
+    workspace: State<'_, WorkspaceState>,
+    pulls: State<'_, Pulls>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let provider = pulls.0.clone();
+    blocking(move || provider.rerun(&root, target)).await
 }

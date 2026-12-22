@@ -360,6 +360,54 @@ export interface PullRequest {
   url: string;
   /** `open`, `closed`, `merged` or `draft`. */
   state: string;
+  /** The checks of its last commit. Null when there are none or they can't be read. */
+  checks: ChecksState | null;
+}
+
+/** A pull request's checks rolled up into one. */
+export type ChecksState = "failed" | "running" | "passed";
+
+export type PullAction = "ready" | "draft" | "close" | "reopen";
+
+export type RerunTarget = { kind: "job" | "run" | "failedJobs"; id: number };
+
+export type JobStatus = "queued" | "running" | "passed" | "failed" | "cancelled" | "skipped" | "manual";
+
+export interface PipelineStep {
+  name: string;
+  status: JobStatus;
+}
+
+export interface PipelineJob {
+  id: string;
+  name: string;
+  status: JobStatus;
+  /** The job's page at whoever ran it. */
+  url: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  steps: PipelineStep[];
+  /** What a third-party check says about itself. */
+  summary: string | null;
+  /** Set when this job can run again. */
+  rerunId: number | null;
+}
+
+/** One workflow run, or the third-party checks. */
+export interface PipelineGroup {
+  id: string;
+  name: string;
+  url: string | null;
+  runId: number | null;
+  canRerun: boolean;
+  /** Columns of jobs; a job only needs jobs of earlier columns. */
+  stages: PipelineJob[][];
+}
+
+/** The checks of a pull request's last commit. */
+export interface Pipeline {
+  url: string;
+  groups:PipelineGroup[];
 }
 
 // ---------- Files ----------

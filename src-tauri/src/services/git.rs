@@ -111,6 +111,15 @@ pub fn origin_url(root: &Path) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// A workflow file as it was at `sha`, `None` when the commit or the file is not here.
+pub fn workflow_at(root: &Path, sha: &str, path: &str) -> Option<String> {
+    let is_sha = !sha.is_empty() && sha.chars().all(|c| c.is_ascii_hexdigit());
+    if !is_sha || !path.starts_with(".github/workflows/") {
+        return None;
+    }
+    git(root, &["show", &format!("{sha}:{path}")]).ok()
+}
+
 /// The default branch and which copies of it exist.
 struct DefaultBranch {
     name: String,

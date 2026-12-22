@@ -11,28 +11,33 @@ interface FolderPulls {
 interface PullsState {
   /** The pull requests of the branch each folder (project or worktree) has checked out. */
   byRoot: Record<string, FolderPulls>;
-  /** Reads them from GitHub. Without `force`, a recent answer for the same branch is kept. */
+  /**
+   * Reads them from GitHub. Without `force`, a recent answer for the same branch is kept.
+   * With it, a new request starts and an older one still running is ignored.
+   */
   load: (rootId: string, branch: string, force?: boolean) => Promise<void>;
 }
 
 const FRESH_MS = 60_000;
-const inFlight = new Set<string>();
+/** The latest request of each folder; only its answer is kept. */
+const inFlight = new Map<string, { branch: string }>();
 
 export const usePulls = create<PullsState>((set, get) => ({
   byRoot: {},
   load: async (rootId, branch, force = false) => {
     const known = get().byRoot[rootId];
     if (!force && known?.branch === branch && Date.now() - known.loadedAt < FRESH_MS) return;
-    const key = `${rootId}\u0000${branch}`;
-    if (inFlight.has(key)) return;
-    inFlight.add(key);
+    if (!force && inFlight.get(rootId)?.branch === branch) return;
+    const request = { branch };
+    inFlight.set(rootId, request);
     try {
       const items = await api.gitPullRequests(rootId, branch);
+      if (inFlight.get(rootId) !== request) return;
       set((s) => ({ byRoot: { ...s.byRoot, [rootId]: { branch, items, loadedAt: Date.now() } } }));
     } catch {
       // Offline or unreadable: keep what the list showed.
     } finally {
-      inFlight.delete(key);
+      if (inFlight.get(rootId) === request) inFlight.delete(rootId);
     }
   },
 }));

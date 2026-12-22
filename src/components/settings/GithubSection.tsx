@@ -12,7 +12,9 @@ export function GithubSection() {
   return (
     <section className="settings-section">
       <h2>GitHub</h2>
-      <p className="settings-lead">Sign in to see pull requests and link previews from your repositories.</p>
+      <p className="settings-lead">
+        Sign in for pull requests and link previews. Asks for read and write access to your repositories.
+      </p>
       <GithubBlock />
     </section>
   );

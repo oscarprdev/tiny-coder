@@ -7,6 +7,9 @@ import type {
   CodeSelection,
   ClaudeStatus,
   Permission,
+  Pipeline,
+  PullAction,
+  RerunTarget,
   GrokLoginResult,
   GrokStatus,
   DeviceFlowInfo,
@@ -150,9 +153,14 @@ export const linkInfo = (url: string) => call<LinkInfo | null>("link_info", { ur
 /** The branch and its state only; `gitSnapshot` also reads the changes. */
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });
 export const gitSnapshot = (projectId: string) => call<GitSnapshot>("git_snapshot", { projectId });
-/** The pull requests opened from `branch`; empty without a GitHub remote or when GitHub can't be read. */
+/** The pull requests opened from `branch`; empty without a GitHub remote. Rejects when GitHub can't be read. */
 export const gitPullRequests = (projectId: string, branch: string) =>
   call<PullRequest[]>("git_pull_requests", { projectId, branch });
+export const gitPullRequestAction = (projectId: string, number: number, action: PullAction) =>
+  call<void>("git_pull_request_action", { projectId, number, action });
+/** The checks of a pull request's last commit. */
+export const gitPipeline = (projectId: string, number: number) => call<Pipeline>("git_pipeline", { projectId, number });
+export const gitRerun = (projectId: string, target: RerunTarget) => call<void>("git_rerun", { projectId, target });
 export const gitSwitchBranch = (projectId: string, branch: string) =>
   call<void>("git_switch_branch", { projectId, branch });
 export const gitCreateBranch = (projectId: string, name: string) =>
