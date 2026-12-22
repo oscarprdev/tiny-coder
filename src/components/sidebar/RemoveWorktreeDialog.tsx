@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 export function RemoveWorktreeDialog({ worktree, onClose }: { worktree: Worktree; onClose: () => void }) {
   const removeWorktree = useWorkspace((s) => s.removeWorktree);
   const threadCount = useWorkspace((s) => s.threads.filter((t) => t.worktreeId === worktree.id).length);
+  const working = useWorkspace((s) => s.threads.some((t) => t.worktreeId === worktree.id && s.sending[t.id]));
   const [needsForce, setNeedsForce] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -44,7 +45,7 @@ export function RemoveWorktreeDialog({ worktree, onClose }: { worktree: Worktree
       danger
       busy={busy}
       title="Remove worktree?"
-      body={`Deletes the folder for “${worktree.name}” and its ${threadCount === 1 ? "thread" : `${threadCount} threads`}. The branch stays.`}
+      body={`Deletes the folder for “${worktree.name}” and its ${threadCount === 1 ? "thread" : `${threadCount} threads`}. The branch stays.${working ? " The agent working in it stops." : ""}`}
       confirmLabel="Remove"
       onConfirm={() => void run(false)}
       onClose={onClose}

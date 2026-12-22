@@ -61,6 +61,19 @@ interface WorkspaceState {
 /** The turn running per thread, so a new message can wait for the one it stopped. */
 const inflight = new Map<string, Promise<unknown>>();
 
+/** Stops the turns running in these threads and waits until what they wrote is saved. */
+async function settleTurns(threadIds: string[]) {
+  const { sending, stopTurn } = useWorkspace.getState();
+  await Promise.all(
+    threadIds
+      .filter((id) => sending[id])
+      .map(async (id) => {
+        await stopTurn(id);
+        await inflight.get(id);
+      }),
+  );
+}
+
 const LAST_SELECTION_KEY = "tiny-coder:selection";
 
 function rememberSelection(projectId: string | null, worktreeId: string | null, threadId: string | null) {
@@ -174,6 +187,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   removeProject: async (projectId) => {
     try {
+      await settleTurns(get().threads.filter((t) => t.projectId === projectId).map((t) => t.id));
       await api.removeProject(projectId);
       set((s) => {
         const projects = s.projects.filter((p) => p.id !== projectId);
@@ -249,6 +263,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   removeWorktree: async (worktreeId, force) => {
     try {
+      // An agent still at work would write into the folder while it goes away.
+      await settleTurns(get().threads.filter((t) => t.worktreeId === worktreeId).map((t) => t.id));
       await api.removeWorktree(worktreeId, force);
     } catch (e) {
       if (toAppError(e).kind === "needsForce") return "needsForce";
@@ -337,6 +353,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   deleteThread: async (threadId) => {
     try {
+      await settleTurns([threadId]);
       await api.deleteThread(threadId);
       set((s) => {
         const { [threadId]: _removed, ...messages } = s.messages;
@@ -388,10 +405,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   cleanThread: async (threadId) => {
     // The stopped turn saves its messages first; clearing before that would let them land after.
-    if (get().sending[threadId]) {
-      await get().stopTurn(threadId);
-      await inflight.get(threadId);
-    }
+    await settleTurns([threadId]);
     try {
       const thread = await api.cleanThread(threadId);
       set((s) => ({
@@ -415,10 +429,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       useToasts.getState().show("Nothing to summarize yet");
       return;
     }
-    if (get().sending[threadId]) {
-      await get().stopTurn(threadId);
-      await inflight.get(threadId);
-    }
+    await settleTurns([threadId]);
     const effort = thread?.effort ?? useUi.getState().lastEffort;
     const permission = thread?.permission ?? useUi.getState().lastPermission;
     const pending: Message = {
@@ -469,10 +480,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const id = threadId;
     // A turn still running is stopped first; its saved messages must land before this one.
-    if (get().sending[id]) {
-      await get().stopTurn(id);
-      await inflight.get(id);
-    }
+    await settleTurns([id]);
     const thread = get().threads.find((t) => t.id === id);
     const model = thread?.model ?? useUi.getState().lastModel;
     const effort = thread?.effort ?? useUi.getState().lastEffort;
