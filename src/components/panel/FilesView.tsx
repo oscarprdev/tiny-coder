@@ -1,7 +1,6 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   ChevronRight,
-  Clock,
   Copy,
   Edit2,
   FilePlus,
@@ -14,6 +13,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
   X,
 } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
@@ -24,11 +24,13 @@ import type { DirEntry, FileContent, Root } from "../../lib/types";
 import { useLeave } from "../../lib/useLeave";
 import { useScrollFade } from "../../lib/useScrollFade";
 import { scheduleGitRefresh } from "../../store/git";
+import { useShortcutLabel } from "../../store/shortcuts";
 import { reportError, useToasts } from "../../store/toasts";
-import { useUi } from "../../store/ui";
+import { FILES_TREE_DEFAULT, FILES_VIEWER_MIN, useUi } from "../../store/ui";
 import { placeLabel } from "../../store/workspace";
 import { Button } from "../ui/Button";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
@@ -45,6 +47,8 @@ function parentOf(path: string): string {
 
 /** The bottom padding of `.files-tree-scroll`: not content to scroll to. */
 const TREE_PADDING = 4;
+/** The bottom padding of `.no-file-scroll`, likewise. */
+const NO_FILE_PADDING = 40;
 
 // A stable fallback: a selector that returns a fresh `[]` re-renders forever.
 const NO_RECENTS: string[] = [];
@@ -112,6 +116,8 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
     // Known ones too: they show at once and may have changed while closed.
     if (next) void loadDir(path);
   };
+
+  const newFile = () => setCreateDialog({ parent: "", type: "file", name: "" });
 
   /** Opens a folder and everything above it in the tree (breadcrumb clicks). */
   const openDir = (path: string) => {
@@ -187,32 +193,37 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
 
   return (
     <div className="files">
-      <FileViewer project={project} path={selected} treeOpen={treeOpen} onToggleTree={toggleTree} onOpenDir={openDir} />
+      <FileViewer
+        project={project}
+        path={selected}
+        treeOpen={treeOpen}
+        onToggleTree={toggleTree}
+        onOpenDir={openDir}
+        onNewFile={newFile}
+      />
 
-      <div className={`files-tree${treeOpen ? "" : " is-collapsed"}`} inert={!treeOpen}>
-        <div className="files-tree-inner">
-          <div className="files-tree-head">
-            <span className="truncate">Files</span>
-            <div className="files-tree-actions">
-              <IconButton label="New file" size="sm" onClick={() => setCreateDialog({ parent: "", type: "file", name: "" })}>
-                <FilePlus size={14} />
-              </IconButton>
-              <IconButton label="New folder" size="sm" onClick={() => setCreateDialog({ parent: "", type: "folder", name: "" })}>
-                <FolderPlus size={14} />
-              </IconButton>
-              <IconButton label="Reload" size="sm" onClick={reload}>
-                <RefreshCw size={13} />
-              </IconButton>
-              <IconButton label="Hide tree" size="sm" onClick={toggleTree}>
-                <PanelRightClose size={14} />
-              </IconButton>
-            </div>
+      <TreePane open={treeOpen}>
+        <div className="files-tree-head">
+          <span className="truncate">Files</span>
+          <div className="files-tree-actions">
+            <IconButton label="New file" size="sm" onClick={newFile}>
+              <FilePlus size={14} />
+            </IconButton>
+            <IconButton label="New folder" size="sm" onClick={() => setCreateDialog({ parent: "", type: "folder", name: "" })}>
+              <FolderPlus size={14} />
+            </IconButton>
+            <IconButton label="Reload" size="sm" onClick={reload}>
+              <RefreshCw size={13} />
+            </IconButton>
+            <IconButton label="Hide tree" size="sm" onClick={toggleTree}>
+              <PanelRightClose size={14} />
+            </IconButton>
           </div>
-          <HoverList ref={tree} className={`files-tree-scroll scroll-fade${moreBelow ? " has-more" : ""}`}>
-            <TreeLevel path="" depth={0} dirs={dirs} open={open} selected={selected} actions={actions} />
-          </HoverList>
         </div>
-      </div>
+        <HoverList ref={tree} className={`files-tree-scroll scroll-fade${moreBelow ? " has-more" : ""}`}>
+          <TreeLevel path="" depth={0} dirs={dirs} open={open} selected={selected} actions={actions} />
+        </HoverList>
+      </TreePane>
 
       {createDialog && (
         <CreateDialog
@@ -237,6 +248,60 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
     </div>
   );
 });
+
+/** The tree's side of the tab. Only it reads the width, so a drag renders neither the tree nor the editor. */
+function TreePane({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const width = useUi((s) => s.filesTreeWidth);
+  const style = { "--tree-w": `${width}px`, "--viewer-min": `${FILES_VIEWER_MIN}px` } as CSSProperties;
+
+  return (
+    <div className={`files-tree${open ? "" : " is-collapsed"}`} style={style} inert={!open}>
+      <TreeResize />
+      <div className="files-tree-inner">{children}</div>
+    </div>
+  );
+}
+
+/** `is-resizing-tree` keeps the sidebar's and the panel's grips from lighting up too. */
+const RESIZING = ["is-resizing", "is-resizing-tree"];
+
+/** The tree's left edge: drag to resize it, double-click to get the default width back. */
+function TreeResize() {
+  const setWidth = useUi((s) => s.setFilesTreeWidth);
+  const dragging = useRef(false);
+
+  const end = () => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    document.body.classList.remove(...RESIZING);
+  };
+  // A shortcut can leave the Files tab in the middle of a drag.
+  useEffect(() => end, []);
+
+  return (
+    <div
+      className="files-tree-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize file tree"
+      onDoubleClick={() => setWidth(FILES_TREE_DEFAULT)}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        dragging.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        document.body.classList.add(...RESIZING);
+      }}
+      onPointerMove={(e) => {
+        if (!dragging.current) return;
+        // The tree ends where the tab does, and takes no more than the file can give up.
+        const files = e.currentTarget.closest(".files")?.getBoundingClientRect();
+        if (files) setWidth(Math.min(files.right - e.clientX, files.width - FILES_VIEWER_MIN));
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+    />
+  );
+}
 
 /** What a row can ask the tree to do. */
 interface TreeActions {
@@ -389,9 +454,10 @@ interface FileViewerProps {
   treeOpen: boolean;
   onToggleTree: () => void;
   onOpenDir: (path: string) => void;
+  onNewFile: () => void;
 }
 
-function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileViewerProps) {
+function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFile }: FileViewerProps) {
   const projectId = project.id;
   const forgetFile = useUi((s) => s.forgetFile);
   const jumpLine = useUi((s) => s.fileLine[projectId] ?? null);
@@ -490,7 +556,7 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir }: FileVi
     </IconButton>
   );
 
-  if (!path) return <RecentFiles project={project} trailing={treeToggle} />;
+  if (!path) return <NoFile project={project} trailing={treeToggle} onNewFile={onNewFile} />;
 
   return (
     <div className="file-viewer">
@@ -567,50 +633,60 @@ function Breadcrumb({ path, onOpenDir }: { path: string; onOpenDir: (path: strin
   );
 }
 
-function RecentFiles({ project, trailing }: { project: Root; trailing: React.ReactNode }) {
+interface NoFileProps {
+  project: Root;
+  /** The Show tree button, while the tree is hidden. */
+  trailing: React.ReactNode;
+  onNewFile: () => void;
+}
+
+/** Nothing is open: what to do next, and the files open lately. */
+function NoFile({ project, trailing, onNewFile }: NoFileProps) {
   const recent = useUi((s) => s.recentFiles[project.id] ?? NO_RECENTS);
   const selectFile = useUi((s) => s.selectFile);
   const forgetFile = useUi((s) => s.forgetFile);
+  const setSearchOpen = useUi((s) => s.setSearchOpen);
+  const searchKey = useShortcutLabel("search");
+  const scroller = useRef<HTMLDivElement>(null);
+  const moreBelow = useScrollFade(scroller, NO_FILE_PADDING);
 
   return (
-    <div className="file-viewer">
-      <div className="file-viewer-head">
-        <span className="text-2">No file</span>
-        <div className="flex-1" />
-        {trailing}
-      </div>
-      <div className="recent">
-        <div className="recent-title">
-          <Clock size={13} />
-          Recent
-        </div>
-        {recent.length === 0 ? (
-          <div className="recent-empty">Open a file from the tree.</div>
-        ) : (
-          <HoverList className="recent-list">
-            {recent.map((p) => {
-              const dir = parentOf(p);
-              return (
-                <div key={p} className="recent-row hover-item" onClick={() => selectFile(project.id, p)} title={p}>
-                  <FileText size={14} className="text-3" />
-                  <span className="recent-name truncate">{p.split("/").pop()}</span>
-                  {dir && <span className="recent-dir truncate">{dir}</span>}
-                  <IconButton
-                    label="Remove"
-                    size="sm"
-                    className="recent-remove"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      forgetFile(project.id, p);
-                    }}
-                  >
-                    <X size={12} />
-                  </IconButton>
-                </div>
-              );
-            })}
-          </HoverList>
-        )}
+    <div className="file-viewer no-file">
+      {trailing && <div className="no-file-toggle">{trailing}</div>}
+      <div ref={scroller} className={`no-file-scroll scroll-fade${moreBelow ? " has-more" : ""}`}>
+        <HoverList className="no-file-column">
+          <div className="list-section">
+            <button type="button" className="no-file-row hover-item" onClick={() => setSearchOpen(true)}>
+              <Search size={15} className="text-2" />
+              <span className="truncate">Search files</span>
+              <kbd>{searchKey}</kbd>
+            </button>
+            <button type="button" className="no-file-row hover-item" onClick={onNewFile}>
+              <FilePlus size={15} className="text-2" />
+              <span className="truncate">New file</span>
+            </button>
+          </div>
+          {recent.length > 0 && (
+            <section className="list-section" aria-label="Recent files">
+              <div className="no-file-title">Recent</div>
+              {recent.map((p) => {
+                const name = p.split("/").pop() ?? p;
+                return (
+                  <div key={p} className="no-file-row is-recent hover-item">
+                    <button type="button" className="no-file-open" title={p} onClick={() => selectFile(project.id, p)}>
+                      <FileTypeIcon name={name} size={15} className="text-2" />
+                      <span className="no-file-name truncate">{name}</span>
+                      <span className="no-file-dir truncate">{parentOf(p)}</span>
+                    </button>
+                    <IconButton label="Remove" size="sm" className="no-file-remove" onClick={() => forgetFile(project.id, p)}>
+                      <X size={12} />
+                    </IconButton>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+        </HoverList>
       </div>
     </div>
   );

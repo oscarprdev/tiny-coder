@@ -1,10 +1,12 @@
 import { useEffect } from "react";
 import { ChevronDown, CodeXml, FolderTree, GitBranch, SquareTerminal } from "lucide-react";
 import { isNotRepo, useGit, useGitProject } from "../../store/git";
+import { useShortcutLabel } from "../../store/shortcuts";
 import { useUi, type PanelTab } from "../../store/ui";
 import { useActiveProject, useActiveRoot, useActiveWorktree } from "../../store/workspace";
 import { BranchMenu } from "../panel/BranchMenu";
 import { HoverList } from "../ui/HoverList";
+import { useTooltip } from "../ui/Tooltip";
 import { PullRequests } from "./PullRequests";
 import { QuickActions } from "./QuickActions";
 
@@ -18,6 +20,9 @@ export function Overview() {
   const openPanel = useUi((s) => s.openPanel);
   const panelOpen = useUi((s) => s.panelOpen);
   const panelTab = useUi((s) => s.panelTab);
+  const changesTip = useTooltip("Changes", useShortcutLabel("toggleChanges"));
+  const filesTip = useTooltip("Files", useShortcutLabel("toggleFiles"));
+  const terminalTip = useTooltip("Terminal", useShortcutLabel("toggleTerminal"));
 
   useEffect(() => {
     if (root && !git.loadedAt) void refresh(root.id);
@@ -59,6 +64,7 @@ export function Overview() {
           disabled={notRepo}
           title={notRepo ? "Requires a git repository" : undefined}
           onClick={() => openPanel("changes")}
+          {...(notRepo ? {} : changesTip.handlers)}
         >
           <CodeXml size={15} />
           <span>Changes</span>
@@ -68,18 +74,27 @@ export function Overview() {
             </span>
           )}
         </button>
-        <button type="button" className={`overview-row hover-item${isOn("files") ? " is-on" : ""}`} onClick={() => openPanel("files")}>
+        {!notRepo && changesTip.tooltip}
+        <button
+          type="button"
+          className={`overview-row hover-item${isOn("files") ? " is-on" : ""}`}
+          onClick={() => openPanel("files")}
+          {...filesTip.handlers}
+        >
           <FolderTree size={15} />
           <span>Files</span>
         </button>
+        {filesTip.tooltip}
         <button
           type="button"
           className={`overview-row hover-item${isOn("terminal") ? " is-on" : ""}`}
           onClick={() => openPanel("terminal")}
+          {...terminalTip.handlers}
         >
           <SquareTerminal size={15} />
           <span>Terminal</span>
         </button>
+        {terminalTip.tooltip}
         <QuickActions projectId={project.id} worktreeId={worktree?.id ?? null} />
       </HoverList>
       {!notRepo && <PullRequests rootId={root.id} />}

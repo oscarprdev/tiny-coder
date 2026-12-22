@@ -7,7 +7,9 @@ export type CommandId =
   | "newThread"
   | "toggleSidebar"
   | "togglePanel"
-  | "toggleTerminal";
+  | "toggleTerminal"
+  | "toggleChanges"
+  | "toggleFiles";
 
 export interface CommandInfo {
   id: CommandId;
@@ -24,6 +26,9 @@ export const COMMANDS: CommandInfo[] = [
   { id: "toggleSidebar", label: "Toggle sidebar", default: "meta+b" },
   { id: "togglePanel", label: "Toggle side panel", default: "alt+meta+b" },
   { id: "toggleTerminal", label: "Toggle terminal", default: "meta+j" },
+  // VS Code's keys for source control and the explorer. Last, so a combo saved for a command above keeps winning.
+  { id: "toggleChanges", label: "Toggle changes", default: "shift+meta+g" },
+  { id: "toggleFiles", label: "Toggle files", default: "shift+meta+e" },
 ];
 
 /** Overrides the user saved; a command without one keeps its default. */

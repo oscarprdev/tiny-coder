@@ -38,6 +38,7 @@ export function Sidebar() {
   const sidebarKey = useShortcutLabel("toggleSidebar");
   const newThreadKey = useShortcutLabel("newThread");
   const openProjectKey = useShortcutLabel("openProject");
+  const emptyTip = useTooltip("Open project", openProjectKey);
   const search = useUi((s) => s.search);
   const setSearch = useUi((s) => s.setSearch);
 
@@ -116,10 +117,13 @@ export function Sidebar() {
         </div>
 
         {projects.length === 0 ? (
-          <button type="button" className="sidebar-empty" onClick={() => void openProject()}>
-            <FolderOpen size={16} />
-            <span>Open a project</span>
-          </button>
+          <>
+            <button type="button" className="sidebar-empty" onClick={() => void openProject()} {...emptyTip.handlers}>
+              <FolderOpen size={16} />
+              <span>Open a project</span>
+            </button>
+            {emptyTip.tooltip}
+          </>
         ) : (
           shownProjects.map((project) => (
             <ProjectGroup
@@ -184,6 +188,9 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
   const threadCount = useWorkspace((s) => s.threads.filter((t) => t.projectId === project.id).length);
   const noGit = useGit((s) => s.byProject[project.id]?.error?.kind === "notGitRepo");
   const branch = useFolderBranch(project.id);
+  // ⌘N starts a thread in the active folder, so only that folder's menu names it.
+  const isActiveFolder = useWorkspace((s) => s.activeProjectId === project.id && s.activeWorktreeId === null);
+  const newThreadKey = useShortcutLabel("newThread");
   const menu = useMenuAnchor();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
@@ -294,6 +301,7 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
               <MenuItem
                 icon={<SquarePen size={14} />}
                 label="New thread"
+                shortcut={isActiveFolder ? newThreadKey : undefined}
                 onSelect={() => {
                   closeMenu();
                   void createThread({ projectId: project.id });

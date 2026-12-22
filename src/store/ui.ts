@@ -45,6 +45,8 @@ interface UiState {
   recentFiles: Record<string, string[]>;
   /** Whether the file tree next to the file viewer is shown. */
   filesTreeOpen: boolean;
+  /** Width of the file tree in px; dragged from its left edge. */
+  filesTreeWidth: number;
   /** A line to scroll to once the selected file loads, per project. */
   fileLine: Record<string, number | null>;
   changesScope: ChangesScope;
@@ -109,6 +111,7 @@ interface UiState {
   forgetFile: (projectId: string, path: string) => void;
   renameFile: (projectId: string, from: string, to: string) => void;
   toggleFilesTree: () => void;
+  setFilesTreeWidth: (width: number) => void;
 }
 
 let terminalSeq = 0;
@@ -119,6 +122,11 @@ export const SIDEBAR_MIN = 220;
 export const SIDEBAR_MAX = 480;
 export const PANEL_MIN = 380;
 export const PANEL_MAX = 1100;
+export const FILES_TREE_DEFAULT = 240;
+export const FILES_TREE_MIN = 180;
+export const FILES_TREE_MAX = 480;
+/** What the file viewer keeps beside the tree. With the tree's minimum it adds up to the panel's. */
+export const FILES_VIEWER_MIN = 200;
 const RECENT_MAX = 12;
 
 const SAVE_MS = 250;
@@ -167,6 +175,7 @@ export const useUi = create<UiState>()(
       selectedFile: {},
       recentFiles: {},
       filesTreeOpen: true,
+      filesTreeWidth: FILES_TREE_DEFAULT,
       fileLine: {},
       changesScope: "branch",
       diffFocus: null,
@@ -294,6 +303,8 @@ export const useUi = create<UiState>()(
           },
         })),
       toggleFilesTree: () => set((s) => ({ filesTreeOpen: !s.filesTreeOpen })),
+      setFilesTreeWidth: (width) =>
+        set({ filesTreeWidth: Math.round(Math.min(FILES_TREE_MAX, Math.max(FILES_TREE_MIN, width))) }),
     }),
     {
       name: "tiny-coder:ui",
@@ -308,6 +319,7 @@ export const useUi = create<UiState>()(
         overviewOpen: s.overviewOpen,
         recentFiles: s.recentFiles,
         filesTreeOpen: s.filesTreeOpen,
+        filesTreeWidth: s.filesTreeWidth,
         recentModels: s.recentModels,
         lastModel: s.lastModel,
         lastEffort: s.lastEffort,

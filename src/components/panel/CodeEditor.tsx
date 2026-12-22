@@ -3,6 +3,7 @@ import { escapeHtml, highlightToHtml } from "../../lib/highlight";
 import { selectedLines } from "../../lib/selection";
 import { useScrollFade } from "../../lib/useScrollFade";
 import { onSelectionEnd, useSelectionTooltip } from "../chat/SelectionTooltip";
+import { EditorSelectionLayer, type SelectionFx } from "../ui/SelectionLayer";
 
 const LINE_HEIGHT = 20;
 /** The bottom padding of `.editor-input`: not content to scroll to. */
@@ -31,6 +32,7 @@ export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange
   const highlightRef = useRef<HTMLPreElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const tip = useSelectionTooltip();
+  const selectionFx = useRef<SelectionFx>(null);
   // On the layers that show the text, not on the textarea, so its scrollbars never fade.
   const fade = `scroll-fade${useScrollFade(inputRef, INPUT_PADDING_BOTTOM, value) ? " has-more" : ""}`;
 
@@ -76,6 +78,8 @@ export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange
         {gutter}
       </pre>
       <div className="editor-code">
+        {/* First, so the selection sits under the text. */}
+        <EditorSelectionLayer ref={selectionFx} inputRef={inputRef} textRef={highlightRef} html={html} className={fade} />
         <pre className={`editor-highlight ${fade}`} ref={highlightRef} aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
         <textarea
           ref={inputRef}
@@ -93,8 +97,10 @@ export function CodeEditor({ path, value, readOnly, jumpLine, onJumped, onChange
             onSelectionEnd(e, (x, y) => {
               const el = inputRef.current;
               const lines = el && selectedLines(el.value, el.selectionStart, el.selectionEnd);
-              if (lines) tip.show(x, y, { path, ...lines });
-              else tip.hide();
+              if (lines) {
+                tip.show(x, y, { path, ...lines });
+                selectionFx.current?.sweep();
+              } else tip.hide();
             })
           }
           onKeyDown={(e) => {

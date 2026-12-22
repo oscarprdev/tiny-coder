@@ -77,15 +77,22 @@ interface MenuItemProps {
   disabled?: boolean;
   /** Turns the item off and says why in a tooltip. */
   disabledReason?: string;
+  /** The app shortcut that does the same, shown in a tooltip beside the row. */
+  shortcut?: string;
   /** An icon button shown at the row's right edge on hover. Sits beside the item, not inside it. */
   action?: ReactNode;
   onSelect: () => void;
 }
 
-export function MenuItem({ icon, label, hint, danger, checked, disabled, disabledReason, action, onSelect }: MenuItemProps) {
-  const tip = useTooltip(disabledReason ?? "");
+export function MenuItem({ icon, label, hint, danger, checked, disabled, disabledReason, shortcut, action, onSelect }: MenuItemProps) {
   // A `disabled` button gets no pointer events, so one with a reason is only marked as off.
   const explained = Boolean(disabledReason);
+  const tip = useTooltip(
+    disabledReason ?? (typeof label === "string" ? label : ""),
+    explained ? undefined : shortcut,
+    { side: explained ? undefined : "right" },
+  );
+  const tipped = explained || Boolean(shortcut);
   const item = (
     <>
       <button
@@ -95,13 +102,13 @@ export function MenuItem({ icon, label, hint, danger, checked, disabled, disable
         disabled={disabled && !explained}
         aria-disabled={explained || undefined}
         onClick={() => !explained && onSelect()}
-        {...(explained ? tip.handlers : {})}
+        {...(tipped ? tip.handlers : {})}
       >
         <span className="menu-item-icon">{icon}</span>
         <span className="menu-item-label">{label}</span>
         {hint ? <span className="menu-item-hint">{hint}</span> : null}
       </button>
-      {explained && tip.tooltip}
+      {tipped && tip.tooltip}
     </>
   );
   if (!action) return item;

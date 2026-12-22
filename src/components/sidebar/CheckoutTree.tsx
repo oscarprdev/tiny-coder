@@ -6,6 +6,7 @@ import { type Reorder, useReorder } from "../../lib/useReorder";
 import { useGit } from "../../store/git";
 import { sortBy, useOrder } from "../../store/order";
 import { useMergedPull, usePulls } from "../../store/pulls";
+import { useShortcutLabel } from "../../store/shortcuts";
 import { reportError } from "../../store/toasts";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
@@ -125,6 +126,9 @@ export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, re
   const toggleGroup = useWorkspace((s) => s.toggleGroup);
   const createThread = useWorkspace((s) => s.createThread);
   const branch = useFolderBranch(worktree.id);
+  // ⌘N starts a thread in the active folder, so only that folder's menu names it.
+  const isActiveFolder = useWorkspace((s) => s.activeWorktreeId === worktree.id);
+  const newThreadKey = useShortcutLabel("newThread");
   const menu = useMenuAnchor();
   const [removing, setRemoving] = useState(false);
   const open = expanded || forceOpen;
@@ -170,6 +174,7 @@ export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, re
           <MenuItem
             icon={<SquarePen size={14} />}
             label="New thread"
+            shortcut={isActiveFolder ? newThreadKey : undefined}
             onSelect={() => {
               menu.close();
               newThread();

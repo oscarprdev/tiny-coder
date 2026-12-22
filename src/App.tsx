@@ -8,11 +8,11 @@ import { Toasts } from "./components/ui/Toasts";
 import { type CommandId, commandFor, comboFromEvent } from "./lib/shortcuts";
 import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
-import { useGit } from "./store/git";
+import { isNotRepo, useGit } from "./store/git";
 import { useProfile } from "./store/profile";
 import { usePulls } from "./store/pulls";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
-import { useUi } from "./store/ui";
+import { type PanelTab, useUi } from "./store/ui";
 import { useWorkspace } from "./store/workspace";
 
 export function App() {
@@ -92,12 +92,24 @@ const ACTIONS: Record<CommandId, () => void> = {
   newThread: () => void useWorkspace.getState().createThread(),
   toggleSidebar: () => useUi.getState().toggleSidebar(),
   togglePanel: () => useUi.getState().togglePanel(),
-  toggleTerminal: () => {
-    const ui = useUi.getState();
-    if (ui.panelOpen && ui.panelTab === "terminal") ui.togglePanel();
-    else ui.openPanel("terminal");
+  toggleTerminal: () => togglePanelTab("terminal"),
+  toggleChanges: () => {
+    const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
+    const rootId = activeWorktreeId ?? activeProjectId;
+    const git = rootId ? useGit.getState().byProject[rootId] : undefined;
+    // Without a repository the tab is disabled, and so is its shortcut.
+    if (git && isNotRepo(git)) return;
+    togglePanelTab("changes");
   },
+  toggleFiles: () => togglePanelTab("files"),
 };
+
+/** Shows a tab of the side panel, or hides the panel when that tab is the one showing. */
+function togglePanelTab(tab: PanelTab) {
+  const ui = useUi.getState();
+  if (ui.panelOpen && ui.panelTab === tab) ui.togglePanel();
+  else ui.openPanel(tab);
+}
 
 /** Files change outside the app; re-read git state when the window comes back. */
 function useRefreshOnFocus() {

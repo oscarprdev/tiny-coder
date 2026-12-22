@@ -10,13 +10,15 @@ interface TooltipOptions {
    * element, outside it and as wide as it, instead of centered below the trigger.
    */
   over?: string;
+  /** Beside the trigger, so it does not cover the next item of a menu. */
+  side?: "right";
 }
 
 /**
  * Hover and keyboard-focus tooltip for icon-only controls. Spread `handlers`
  * on the trigger and render `tooltip` next to it.
  */
-export function useTooltip(label: string, shortcut?: string, { over }: TooltipOptions = {}) {
+export function useTooltip(label: string, shortcut?: string, { over, side }: TooltipOptions = {}) {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const timer = useRef(0);
 
@@ -41,7 +43,9 @@ export function useTooltip(label: string, shortcut?: string, { over }: TooltipOp
     onBlur: hide,
   };
 
-  const tooltip: ReactNode = anchor ? <Tooltip anchor={anchor} label={label} shortcut={shortcut} wide={Boolean(over)} /> : null;
+  const tooltip: ReactNode = anchor ? (
+    <Tooltip anchor={anchor} label={label} shortcut={shortcut} wide={Boolean(over)} side={side} />
+  ) : null;
   return { handlers, tooltip };
 }
 
@@ -51,9 +55,10 @@ interface TooltipProps {
   shortcut?: string;
   /** Above the anchor and as wide as it. */
   wide: boolean;
+  side?: "right";
 }
 
-function Tooltip({ anchor, label, shortcut, wide }: TooltipProps) {
+function Tooltip({ anchor, label, shortcut, wide, side }: TooltipProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: -9999, left: -9999 });
 
@@ -66,11 +71,18 @@ function Tooltip({ anchor, label, shortcut, wide }: TooltipProps) {
       setPos({ top: Math.max(8, anchor.top - h - 8), left: anchor.left });
       return;
     }
+    if (side === "right") {
+      // Past the menu's own padding; on the left when the window ends first.
+      const right = anchor.right + 10;
+      const left = right + w > window.innerWidth - 8 ? anchor.left - w - 10 : right;
+      setPos({ top: anchor.top + (anchor.height - h) / 2, left: Math.max(8, left) });
+      return;
+    }
     let top = anchor.bottom + 6;
     if (top + h > window.innerHeight - 8) top = anchor.top - h - 6;
     const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - w / 2, window.innerWidth - w - 8));
     setPos({ top, left });
-  }, [anchor, wide]);
+  }, [anchor, wide, side]);
 
   useLeave(ref);
 

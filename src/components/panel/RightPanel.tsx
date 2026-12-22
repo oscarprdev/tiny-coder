@@ -6,6 +6,7 @@ import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveRoot } from "../../store/workspace";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { IconButton } from "../ui/IconButton";
+import { useTooltip } from "../ui/Tooltip";
 import { ChangesView } from "./ChangesView";
 
 // xterm and the file tree stay out of startup and load right after it, so their first use does not wait.
@@ -37,6 +38,11 @@ export function RightPanel() {
   const openPanel = useUi((s) => s.openPanel);
   const togglePanel = useUi((s) => s.togglePanel);
   const panelKey = useShortcutLabel("togglePanel");
+  const tabKeys: Record<PanelTab, string> = {
+    changes: useShortcutLabel("toggleChanges"),
+    files: useShortcutLabel("toggleFiles"),
+    terminal: useShortcutLabel("toggleTerminal"),
+  };
   const toggleExpanded = useUi((s) => s.toggleExpanded);
   const addTerminal = useUi((s) => s.addTerminal);
   const refresh = useGit((s) => s.refresh);
@@ -92,19 +98,15 @@ export function RightPanel() {
             {/* Only the tabs scroll when the panel is narrow; the icon buttons stay put. */}
             <div className="panel-tabs-scroll" role="tablist" ref={tabsRef}>
               {TABS.map((t) => (
-                <button
+                <PanelTabButton
                   key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === t.id}
-                  className={`panel-tab${tab === t.id ? " is-active" : ""}`}
+                  label={t.label}
+                  icon={t.icon}
+                  active={tab === t.id}
                   disabled={t.id === "changes" && noGit}
-                  title={t.id === "changes" && noGit ? "Requires a git repository" : undefined}
+                  shortcut={tabKeys[t.id]}
                   onClick={() => openPanel(t.id)}
-                >
-                  {t.icon}
-                  <span>{t.label}</span>
-                </button>
+                />
               ))}
               <span className="tab-indicator" aria-hidden />
             </div>
@@ -151,6 +153,38 @@ export function RightPanel() {
         </div>
       </div>
     </section>
+  );
+}
+
+interface PanelTabButtonProps {
+  label: string;
+  icon: React.ReactNode;
+  active: boolean;
+  disabled: boolean;
+  shortcut: string;
+  onClick: () => void;
+}
+
+/** The tooltip names the tab's shortcut. A disabled tab says why instead. */
+function PanelTabButton({ label, icon, active, disabled, shortcut, onClick }: PanelTabButtonProps) {
+  const tip = useTooltip(label, shortcut);
+  return (
+    <>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={active}
+        className={`panel-tab${active ? " is-active" : ""}`}
+        disabled={disabled}
+        title={disabled ? "Requires a git repository" : undefined}
+        onClick={onClick}
+        {...(disabled ? {} : tip.handlers)}
+      >
+        {icon}
+        <span>{label}</span>
+      </button>
+      {!disabled && tip.tooltip}
+    </>
   );
 }
 
