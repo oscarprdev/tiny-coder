@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
+import { omit } from "../lib/omit";
 import type { PullRequest } from "../lib/types";
 import { useGit } from "./git";
 
@@ -37,6 +38,8 @@ interface PullsState {
   checkMerged: (rootId: string, force?: boolean) => Promise<void>;
   /** Checks again every folder checked so far, when the window comes back. */
   recheckMerged: () => void;
+  /** Drops removed folders. A request of one that is still running is ignored. */
+  forget: (rootIds: string[]) => void;
 }
 
 const FRESH_MS = 60_000;
@@ -96,6 +99,13 @@ export const usePulls = create<PullsState>((set, get) => ({
   },
   recheckMerged: () => {
     for (const rootId of Object.keys(get().merged)) void get().checkMerged(rootId);
+  },
+  forget: (rootIds) => {
+    for (const id of rootIds) {
+      inFlight.delete(id);
+      checking.delete(id);
+    }
+    set((s) => ({ byRoot: omit(s.byRoot, rootIds), merged: omit(s.merged, rootIds) }));
   },
 }));
 

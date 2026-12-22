@@ -2,6 +2,7 @@ import { create } from "zustand";
 import * as api from "../lib/commands";
 import { sameJson } from "../lib/equal";
 import { toAppError, type AppError } from "../lib/ipc";
+import { omit } from "../lib/omit";
 import type { FileDiff, GitOverview, NewPullRequest } from "../lib/types";
 import { reportError, useToasts } from "./toasts";
 import { placeLabel } from "./workspace";
@@ -29,6 +30,8 @@ interface GitState {
   /** `needsForce` means git refused an unmerged branch; ask, then call again with `force`. */
   deleteBranch: (projectId: string, branch: string, force: boolean) => Promise<"deleted" | "needsForce" | "failed">;
   discardFile: (projectId: string, path: string) => Promise<void>;
+  /** Drops removed folders. A read of one that is still running is ignored. */
+  forget: (rootIds: string[]) => void;
   /** These act on a checkout, all but `syncDefault` on its checked-out `branch`. They report their own errors and a success toast. */
   commit: (rootId: string, branch: string, message: string) => Promise<boolean>;
   pull: (rootId: string, branch: string) => Promise<boolean>;
@@ -51,6 +54,8 @@ const empty: GitProjectState = {
 };
 
 const inFlight = new Map<string, Promise<void>>();
+/** Removed folders. Their ids are never used again. */
+const removed = new Set<string>();
 
 /** `next`, with the objects of `prev` wherever nothing changed, so what shows them stays still. */
 function reuseFiles(prev: FileDiff[], next: FileDiff[]): FileDiff[] {
@@ -63,10 +68,12 @@ function reuseFiles(prev: FileDiff[], next: FileDiff[]): FileDiff[] {
 }
 
 export const useGit = create<GitState>((set, get) => {
-  const patch = (projectId: string, next: Partial<GitProjectState>) =>
+  const patch = (projectId: string, next: Partial<GitProjectState>) => {
+    if (removed.has(projectId)) return;
     set((s) => ({
       byProject: { ...s.byProject, [projectId]: { ...(s.byProject[projectId] ?? empty), ...next } },
     }));
+  };
 
   /** Reads again after an action. A read already running may have started before it, so it does not count. */
   const reread = async (projectId: string) => {
@@ -93,6 +100,15 @@ export const useGit = create<GitState>((set, get) => {
 
   return {
     byProject: {},
+
+    forget: (rootIds) => {
+      for (const id of rootIds) {
+        removed.add(id);
+        window.clearTimeout(scheduled.get(id));
+        scheduled.delete(id);
+      }
+      set((s) => ({ byProject: omit(s.byProject, rootIds) }));
+    },
 
     refresh: (projectId) => {
       // Coalesce overlapping refreshes for the same project.

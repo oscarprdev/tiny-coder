@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { omit } from "../lib/omit";
 
 /** The order the user dragged the sidebar into. Only ids that were moved are listed; new ones fall in by `sortBy`. */
 interface OrderState {
@@ -11,6 +12,8 @@ interface OrderState {
   setProjects: (ids: string[]) => void;
   setWorktrees: (projectId: string, ids: string[]) => void;
   setThreads: (rootId: string, ids: string[]) => void;
+  /** Drops a removed project and its folders. */
+  forget: (projectId: string, rootIds: string[]) => void;
 }
 
 export const useOrder = create<OrderState>()(
@@ -22,6 +25,12 @@ export const useOrder = create<OrderState>()(
       setProjects: (projects) => set({ projects }),
       setWorktrees: (projectId, ids) => set((s) => ({ worktrees: { ...s.worktrees, [projectId]: ids } })),
       setThreads: (rootId, ids) => set((s) => ({ threads: { ...s.threads, [rootId]: ids } })),
+      forget: (projectId, rootIds) =>
+        set((s) => ({
+          projects: s.projects.filter((id) => id !== projectId),
+          worktrees: omit(s.worktrees, [projectId]),
+          threads: omit(s.threads, rootIds),
+        })),
     }),
     { name: "tiny-coder:order", version: 1 },
   ),

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
+import { omit } from "../lib/omit";
 import type {
   AttachmentInfo,
   CodeSelection,
@@ -17,7 +18,10 @@ import { useGit } from "./git";
 import { beginTurn, endTurn, pushTurnEvent } from "./live";
 import { modelFor } from "./models";
 import { reportError, useToasts } from "./toasts";
-import { providerOf } from "./skills";
+import { useOrder } from "./order";
+import { forgetDrafts } from "./pullDrafts";
+import { usePulls } from "./pulls";
+import { providerOf, useSkills } from "./skills";
 import { useUi } from "./ui";
 
 /** Where a new thread goes: a project folder, or one of its worktrees. */
@@ -203,20 +207,30 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   removeProject: async (projectId) => {
     try {
+      const rootIds = [projectId, ...get().worktrees.filter((w) => w.projectId === projectId).map((w) => w.id)];
       await settleTurns(get().threads.filter((t) => t.projectId === projectId).map((t) => t.id));
       await api.removeProject(projectId);
       set((s) => {
         const projects = s.projects.filter((p) => p.id !== projectId);
         const removedActive = s.activeProjectId === projectId;
+        const gone = new Set(s.threads.filter((t) => t.projectId === projectId).map((t) => t.id));
         return {
+          ...withoutThreads(s, gone),
+          expanded: omit(s.expanded, rootIds),
           projects,
           worktrees: s.worktrees.filter((w) => w.projectId !== projectId),
-          threads: s.threads.filter((t) => t.projectId !== projectId),
           activeProjectId: removedActive ? (projects[0]?.id ?? null) : s.activeProjectId,
           activeWorktreeId: removedActive ? null : s.activeWorktreeId,
           activeThreadId: removedActive ? null : s.activeThreadId,
         };
       });
+      // Same tick as the above, so the Terminal tab never opens a new shell for a folder on its way out.
+      useUi.getState().forgetFolders(rootIds);
+      useGit.getState().forget(rootIds);
+      usePulls.getState().forget(rootIds);
+      useSkills.getState().forget(rootIds);
+      useOrder.getState().forget(projectId, rootIds);
+      forgetDrafts(rootIds);
     } catch (e) {
       reportError(e);
     }
