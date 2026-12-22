@@ -21,5 +21,21 @@ export default defineConfig({
     // Vite 8 minifies with Oxc by default; esbuild is no longer bundled
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    rolldownOptions: {
+      output: {
+        // The libraries the chat needs at launch, apart from the app's own code
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 2 },
+            { name: "highlight", test: /node_modules[\\/]highlight\.js[\\/]/, priority: 2 },
+            {
+              name: "markdown",
+              test: /node_modules[\\/](react-markdown|remark-|micromark|mdast-|hast-|unist-|unified|vfile)/,
+              priority: 1,
+            },
+          ],
+        },
+      },
+    },
   },
 });
