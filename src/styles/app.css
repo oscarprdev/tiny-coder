@@ -922,6 +922,8 @@ body.is-reordering .hover-pill {
 .messages {
   max-width: 780px;
   margin: 0 auto;
+  /* Room between the last message and the composer. */
+  padding-bottom: 32px;
   display: flex;
   flex-direction: column;
   gap: 22px;

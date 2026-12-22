@@ -42,8 +42,9 @@ export function ChatView() {
   const toggleOverview = useUi((s) => s.toggleOverview);
   const anyWorking = useWorkspace((s) => Object.values(s.sending).some(Boolean));
   const scrollRef = useRef<HTMLDivElement>(null);
-  /** Follow new content only while the user is at the bottom, so reading back up is not interrupted. */
+  /** Follow the end only while the user is at the bottom, so reading back up is not interrupted. */
   const stickRef = useRef(true);
+  const lastTopRef = useRef(0);
   const lastRole = messages[messages.length - 1]?.role;
   const items = useMemo(() => groupTurns(messages), [messages]);
   const lastItem = items[items.length - 1];
@@ -53,6 +54,25 @@ export function ChatView() {
     const el = scrollRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
   }, []);
+  /**
+   * Keeps the end in view while the element changes size: the messages (streaming, folds opening
+   * and closing) or the scroll area itself (the composer growing). Runs before paint.
+   */
+  const followResize = useCallback(
+    (node: HTMLDivElement) => {
+      const observer = new ResizeObserver(followEnd);
+      observer.observe(node);
+      return () => observer.disconnect();
+    },
+    [followEnd],
+  );
+  const attachScroll = useCallback(
+    (node: HTMLDivElement) => {
+      scrollRef.current = node;
+      return followResize(node);
+    },
+    [followResize],
+  );
   useEffect(() => {
     stickRef.current = true;
   }, [thread?.id]);
@@ -103,10 +123,13 @@ export function ChatView() {
         <div className="chat-column">
           <div
             className="chat-scroll"
-            ref={scrollRef}
+            ref={attachScroll}
             onScroll={(e) => {
               const el = e.currentTarget;
-              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              // Only scrolling up lets go: content can grow again before this event arrives.
+              if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stickRef.current = true;
+              else if (el.scrollTop < lastTopRef.current) stickRef.current = false;
+              lastTopRef.current = el.scrollTop;
             }}
           >
             {!loaded ? null : projectCount === 0 ? (
@@ -128,7 +151,7 @@ export function ChatView() {
             ) : !saved ? null : messages.length === 0 ? (
               <EmptyState title={thread.title} body="Ask anything about this project." />
             ) : (
-              <div className="messages">
+              <div className="messages" ref={followResize}>
                 {items.map((item) =>
                   item.kind === "turn" ? (
                     <Turn key={item.id} item={item} after={item === lastItem ? actions : null} />
@@ -137,7 +160,7 @@ export function ChatView() {
                   ),
                 )}
                 {lastItem?.kind !== "turn" && actions}
-                {sending && <LiveTurn threadId={thread.id} onGrow={followEnd} />}
+                {sending && <LiveTurn threadId={thread.id} />}
               </div>
             )}
           </div>

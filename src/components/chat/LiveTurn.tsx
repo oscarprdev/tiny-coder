@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { buildWork, type TurnWork } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useLive } from "../../store/live";
@@ -9,22 +9,14 @@ import { Thinking } from "./Thinking";
 
 const EMPTY: Message[] = [];
 
-interface LiveTurnProps {
-  threadId: string;
-  /** Called when the turn shows more, to keep the end in view. */
-  onGrow: () => void;
-}
-
 /**
  * The turn that is running: what the agent did so far, its checklist and what it is on now. It
  * is the only part of the chat that follows the stream, so the history stays still meanwhile.
  */
-export function LiveTurn({ threadId, onGrow }: LiveTurnProps) {
+export function LiveTurn({ threadId }: { threadId: string }) {
   const turn = useLive((s) => s.turns[threadId]);
   const messages = turn?.messages ?? EMPTY;
   const work = useMemo(() => buildWork(messages), [messages]);
-
-  useLayoutEffect(onGrow, [turn, onGrow]);
 
   // A summary run has no live turn: its divider is the whole feedback.
   if (!turn) return null;
