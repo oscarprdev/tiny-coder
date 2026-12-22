@@ -589,6 +589,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 }));
 
+const rootOf = (s: WorkspaceState) => s.activeWorktreeId ?? s.activeProjectId;
+
+/** The id of the folder on screen, outside React. */
+export const activeRootId = () => rootOf(useWorkspace.getState());
+
+// Diffs are large: only the folder on screen keeps them.
+useWorkspace.subscribe((state, prev) => {
+  const left = rootOf(prev);
+  if (left && left !== rootOf(state)) useGit.getState().release(left);
+});
+
 export function useActiveProject() {
   return useWorkspace((s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null);
 }

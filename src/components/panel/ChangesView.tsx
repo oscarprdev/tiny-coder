@@ -32,7 +32,8 @@ export const ChangesView = memo(function ChangesView({ project, git }: ChangesVi
   const additions = uncommitted ? git.working.reduce((n, f) => n + f.additions, 0) : git.additions;
   const deletions = uncommitted ? git.working.reduce((n, f) => n + f.deletions, 0) : git.deletions;
 
-  const firstLoad = git.loading && !git.loadedAt;
+  // Not read yet, or let go while another folder was open.
+  const firstLoad = !git.loadedAt && !git.error;
   // Changes are measured against the default branch, so a thread branch shows all its work.
   const base = git.overview?.defaultBranch ?? null;
   const vsBase = base !== null && git.overview?.branch !== base ? base : null;
@@ -87,7 +88,8 @@ export const ChangesView = memo(function ChangesView({ project, git }: ChangesVi
       </div>
     </div>
   );
-}, (prev, next) => !next.visible || (prev.visible && prev.project === next.project && prev.git === next.git));
+  // A change of folder renders even out of view, else the last one's diffs would stay in memory.
+}, (prev, next) => prev.project === next.project && (!next.visible || (prev.visible && prev.git === next.git)));
 
 const SCOPES: { id: ChangesScope; label: string }[] = [
   { id: "branch", label: "Branch" },

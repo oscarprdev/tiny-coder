@@ -5,7 +5,7 @@ import { toAppError, type AppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
 import type { FileDiff, GitOverview, NewPullRequest } from "../lib/types";
 import { reportError, useToasts } from "./toasts";
-import { placeLabel } from "./workspace";
+import { activeRootId, placeLabel } from "./workspace";
 
 export interface GitProjectState {
   overview: GitOverview | null;
@@ -30,6 +30,8 @@ interface GitState {
   /** `needsForce` means git refused an unmerged branch; ask, then call again with `force`. */
   deleteBranch: (projectId: string, branch: string, force: boolean) => Promise<"deleted" | "needsForce" | "failed">;
   discardFile: (projectId: string, path: string) => Promise<void>;
+  /** Lets go of a folder's diffs once it is no longer the open one. Its branch and totals stay. */
+  release: (projectId: string) => void;
   /** Drops removed folders. A read of one that is still running is ignored. */
   forget: (rootIds: string[]) => void;
   /** These act on a checkout, all but `syncDefault` on its checked-out `branch`. They report their own errors and a success toast. */
@@ -101,6 +103,10 @@ export const useGit = create<GitState>((set, get) => {
   return {
     byProject: {},
 
+    release: (projectId) => {
+      if (get().byProject[projectId]) patch(projectId, { files: [], working: [], loadedAt: 0 });
+    },
+
     forget: (rootIds) => {
       for (const id of rootIds) {
         removed.add(id);
@@ -122,15 +128,17 @@ export const useGit = create<GitState>((set, get) => {
           const files = reuseFiles(known.files, [...(next.branch ?? next.working), ...next.untracked]);
           // Without commits of its own the branch's list is the uncommitted one.
           const working = next.branch ? reuseFiles(known.working, [...next.working, ...next.untracked]) : files;
+          // A folder that is not open keeps no diffs, also when its read ends after the user left it.
+          const open = projectId === activeRootId();
           patch(projectId, {
             overview: sameJson(known.overview, next.overview) ? known.overview : next.overview,
-            files,
-            working,
+            files: open ? files : [],
+            working: open ? working : [],
             additions: files.reduce((n, f) => n + f.additions, 0),
             deletions: files.reduce((n, f) => n + f.deletions, 0),
             error: null,
             loading: false,
-            loadedAt: Date.now(),
+            loadedAt: open ? Date.now() : 0,
           });
         } catch (e) {
           patch(projectId, { ...empty, error: toAppError(e), loadedAt: Date.now() });
