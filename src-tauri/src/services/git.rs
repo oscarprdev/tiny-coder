@@ -414,9 +414,7 @@ fn base_ref(root: &Path) -> AppResult<String> {
         return Ok("HEAD".to_string());
     };
     let remote = format!("origin/{}", default.name);
-    if refresh_default(root, &default.name)
-        && ref_exists(root, &format!("refs/remotes/{remote}"))
-    {
+    if refresh_default(root, &default.name) && ref_exists(root, &format!("refs/remotes/{remote}")) {
         return Ok(remote);
     }
     Ok(if default.local { default.name } else { remote })
@@ -552,7 +550,11 @@ pub fn sweep_removed(dir: &Path) {
     let folders = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten();
     for project in folders(dir) {
         for folder in folders(&project.path()) {
-            if folder.file_name().to_string_lossy().starts_with(REMOVED_PREFIX) {
+            if folder
+                .file_name()
+                .to_string_lossy()
+                .starts_with(REMOVED_PREFIX)
+            {
                 let _ = fs::remove_dir_all(folder.path());
             }
         }

@@ -108,7 +108,9 @@ impl GrokCli {
             on_event(event);
         });
         // A session that cannot be resumed fails before anything is written; start a fresh one.
-        if config.session_id.is_some() && !streamed && matches!(first.answer, Err(TurnError::Failed(_)))
+        if config.session_id.is_some()
+            && !streamed
+            && matches!(first.answer, Err(TurnError::Failed(_)))
         {
             let fresh = TurnConfig {
                 session_id: None,
