@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
-import { groupTurns } from "../../lib/turns";
+import { formatClock, groupTurns } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
@@ -12,10 +12,11 @@ import { Spinner } from "../ui/Spinner";
 import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
 import { CopyButton } from "./CopyButton";
+import { ExpandableText } from "./ExpandableText";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
 import { ReferenceChip } from "./ReferenceChip";
-import { Turn } from "./Steps";
+import { Turn } from "./Turn";
 import { TurnActions } from "./TurnActions";
 
 const EMPTY: Message[] = [];
@@ -166,7 +167,7 @@ export function ChatView() {
             )}
           </div>
           {thread && (
-            <AgentDock key={thread.id} threadId={thread.id} saved={lastItem?.kind === "turn" ? lastItem.work : null} live={sending} />
+            <AgentDock key={thread.id} threadId={thread.id} items={items} live={sending} />
           )}
           {project && <Composer />}
         </div>
@@ -222,9 +223,12 @@ const MessageItem = memo(function MessageItem({ message }: { message: Message })
             ))}
           </div>
         )}
-        {message.text}
+        <ExpandableText text={message.text} />
       </div>
-      <CopyButton text={message.text} label="Copy message" className="user-copy" />
+      <div className="user-meta">
+        <time dateTime={new Date(message.createdAt).toISOString()}>{formatClock(message.createdAt)}</time>
+        <CopyButton text={message.text} label="Copy message" />
+      </div>
     </div>
   );
 });

@@ -150,6 +150,9 @@ pub struct SubTask {
     pub id: String,
     pub title: String,
     pub status: SubTaskStatus,
+    /// How the agent words the task while on it ("Checking the current codebase").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<String>,
 }
 
 /// Code the user selected and sent with a message: a file and a span of lines.

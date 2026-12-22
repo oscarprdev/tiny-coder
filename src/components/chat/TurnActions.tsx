@@ -6,6 +6,7 @@ import type { FileDiff, Message } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
 import { useUi } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
+import { Collapse } from "../ui/Collapse";
 import { HoverList } from "../ui/HoverList";
 
 const VISIBLE_ROWS = 3;
@@ -100,8 +101,30 @@ function ChangesCard({ rootId, files }: { rootId: string; files: FileDiff[] }) {
   const openDiff = useUi((s) => s.openDiff);
   const additions = files.reduce((n, f) => n + f.additions, 0);
   const deletions = files.reduce((n, f) => n + f.deletions, 0);
-  const rows = all ? files : files.slice(0, VISIBLE_ROWS);
   const more = files.length - VISIBLE_ROWS;
+
+  const row = (file: FileDiff) => {
+    const { name, dir } = splitPath(file.path);
+    return (
+      <button
+        key={file.path}
+        type="button"
+        className="changes-card-row hover-item"
+        title={file.path}
+        onClick={() => openDiff(rootId, file.path)}
+      >
+        <FileText size={15} className="text-2" />
+        <span className="truncate">
+          <span className="text-2">{dir}</span>
+          {name}
+        </span>
+        <span className="stat">
+          <span className="add">+{file.additions}</span>
+          <span className="del">−{file.deletions}</span>
+        </span>
+      </button>
+    );
+  };
 
   return (
     <section className="changes-card" aria-label="Changes">
@@ -115,31 +138,15 @@ function ChangesCard({ rootId, files }: { rootId: string; files: FileDiff[] }) {
         </span>
       </header>
       <HoverList className="changes-card-list">
-        {rows.map((file) => {
-          const { name, dir } = splitPath(file.path);
-          return (
-            <button
-              key={file.path}
-              type="button"
-              className="changes-card-row hover-item"
-              title={file.path}
-              onClick={() => openDiff(rootId, file.path)}
-            >
-              <FileText size={15} className="text-2" />
-              <span className="truncate">
-                <span className="text-2">{dir}</span>
-                {name}
-              </span>
-              <span className="stat">
-                <span className="add">+{file.additions}</span>
-                <span className="del">−{file.deletions}</span>
-              </span>
-            </button>
-          );
-        })}
+        {files.slice(0, VISIBLE_ROWS).map(row)}
+        {more > 0 && (
+          <Collapse open={all}>
+            <div className="list-section">{files.slice(VISIBLE_ROWS).map(row)}</div>
+          </Collapse>
+        )}
       </HoverList>
       {more > 0 && (
-        <button type="button" className="changes-card-more" onClick={() => setAll((v) => !v)}>
+        <button type="button" className="changes-card-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
           {all ? "Show less" : `Show ${more} more`}
         </button>
       )}

@@ -23,6 +23,8 @@
   --text: #ececec;
   --text-2: #a3a3a3;
   --text-3: #6f6f6f;
+  /* The label of the selected sidebar row. */
+  --text-selected: #fff;
 
   --green: #3fb950;
   --red: #f85149;
@@ -69,13 +71,13 @@
   --hl-title: #61afef;
   --hl-builtin: #e6c07b;
 
-  /* The usage chart: its five biggest parts in order, the rest, and the icons on them. */
-  --chart-1: #6f97ea;
-  --chart-2: #7076ea;
-  --chart-3: #f2f2f2;
-  --chart-4: #c9a27f;
-  --chart-5: #5276c4;
+  /* The usage chart: each model is a shade of its provider's colour, the same in every theme.
+     Then the rest, the icons, and the edge of a colour too dark for a dark background. */
+  --provider-claude: #d97757;
+  --provider-openai: #34a4fa;
+  --provider-grok: #1e1d1d;
   --chart-other: #6e6e6e;
+  --chart-edge: color-mix(in srgb, var(--text) 35%, transparent);
   --chart-glyph: #ffffff;
 
   --radius-sm: 6px;
@@ -124,6 +126,8 @@
   --text: #222222;
   --text-2: #646464;
   --text-3: #8c8c8c;
+  /* White would vanish on a light row. */
+  --text-selected: var(--text);
 
   --green: #316951;
   --red: #9d3228;
@@ -166,7 +170,6 @@
   --hl-title: #4078f2;
   --hl-builtin: #c18401;
 
-  --chart-3: #3a3a3a;
   --chart-other: #b4b4b4;
 
   color-scheme: light;
@@ -639,6 +642,7 @@ body.is-resizing .sidebar-slot {
 }
 .sidebar-row.is-selected {
   background: var(--bg-selected);
+  color: var(--text-selected);
 }
 .sidebar-row .row-icon {
   color: var(--text-2);
@@ -962,13 +966,19 @@ body.is-reordering .hover-pill {
   align-items: flex-end;
   gap: 4px;
 }
-/* Copy shows under the bubble while the message is hovered or focused. */
-.message-user .user-copy {
+/* When it was sent and Copy show under the bubble while the message is hovered or reached by
+   keyboard. Not `:focus-within`: a click would leave them there after the pointer is gone. */
+.user-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 13px;
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.message-user:hover .user-copy,
-.message-user:focus-within .user-copy {
+.message-user:hover .user-meta,
+.message-user:has(:focus-visible) .user-meta {
   opacity: 1;
 }
 .message-user .bubble {
@@ -982,6 +992,37 @@ body.is-reordering .hover-pill {
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 8px;
+}
+/* A long message folds to 5 lines, the last one fading out. The fade is a mask, so it needs no
+   colour of its own, and `--fade` is registered so it can animate away while opening. */
+@property --fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.expandable {
+  --fade: 1.6em;
+  max-height: calc(5 * 1.6em);
+  overflow: clip;
+  transition: max-height var(--t-move) var(--ease), --fade var(--t-move) var(--ease);
+}
+.expandable.is-expandable {
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--fade)), transparent);
+}
+.expandable.is-open {
+  --fade: 0px;
+}
+.expandable-toggle {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: color var(--t-fast) var(--ease);
+}
+.expandable-toggle:hover {
+  color: var(--text);
 }
 .message-activity {
   color: var(--text-3);
@@ -1368,6 +1409,17 @@ body.is-reordering .hover-pill {
   flex: 1;
   min-width: 0;
 }
+/* Inside, so the fold's clipping does not cut the focus ring. */
+.changes-card-row:focus-visible {
+  outline-offset: -2px;
+}
+/* The folded rows: their gap is inside the fold, so a closed one adds none. */
+.changes-card-list > .collapse {
+  margin-top: calc(-1 * var(--list-gap));
+}
+.changes-card-list > .collapse .list-section {
+  padding-top: var(--list-gap);
+}
 .changes-card-more {
   width: 100%;
   height: 28px;
@@ -1528,28 +1580,37 @@ body.is-reordering .hover-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
   color: var(--text-2);
 }
+/* A long status stays on one line; the time next to it never gives way. */
+.thinking > .shimmer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .thinking .elapsed {
+  flex: none;
   color: var(--text-3);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 .shimmer {
   color: transparent;
-  background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%, var(--text-3) 100%);
+  background: linear-gradient(90deg, var(--text-3) 30%, var(--text) 50%, var(--text-3) 70%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  /* Clipped text repaints on every frame, for as long as a turn runs: 20 a second is plenty. */
-  animation: shimmer 1.8s steps(36) infinite;
+  animation: shimmer 2s linear infinite;
 }
+/* The position moves by exactly one tile of the gradient, so the loop has no jump. */
 @keyframes shimmer {
   from {
     background-position: 100% 0;
   }
   to {
-    background-position: 0% 0;
+    background-position: -100% 0;
   }
 }
 
@@ -1576,19 +1637,22 @@ body.is-reordering .hover-pill {
   text-wrap: pretty;
 }
 
-/* The sub-agents of the last turn: a card each above the composer, and the window a card opens. */
+/* Sub-agents: a card each, above the composer while their turn runs and in its message once it
+   ended, and the window a card opens. */
 .agent-dock {
   grid-row: 2;
   padding: 0 40px 8px;
 }
 .agent-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 6px;
+}
+.agent-dock .agent-cards {
   max-width: 780px;
   /* Three rows; more than that scrolls. */
   max-height: 172px;
   margin: 0 auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-  gap: 6px;
   overflow-y: auto;
 }
 .agent-card {
@@ -1605,6 +1669,9 @@ body.is-reordering .hover-pill {
   transition:
     background-color var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
+}
+/* Only in the dock: opening a thread must not animate its whole history. */
+.agent-dock .agent-card {
   animation: menu-in var(--t-move) var(--ease);
 }
 .agent-card:hover,
@@ -1643,6 +1710,20 @@ body.is-reordering .hover-pill {
 }
 .agent-icon.is-failed {
   color: var(--amber);
+}
+/* Fades the history back while a window is open. A veil of the background, so it has no visible
+   edge next to the composer. */
+.agent-backdrop {
+  grid-area: 1 / 1;
+  z-index: 9;
+  background: color-mix(in srgb, var(--bg) 50%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-move) var(--ease);
+}
+.agent-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
 }
 .agent-window {
   grid-area: 1 / 1;
@@ -3771,7 +3852,7 @@ pre code.hljs {
   background: var(--hl-string);
 }
 
-/* Usage. A part's colour is `--part`, set by its place in the chart. */
+/* Usage. A part's colour is `--part`, a shade of its provider's colour. */
 .usage {
   display: flex;
   flex-direction: column;
@@ -3795,8 +3876,16 @@ pre code.hljs {
 .usage-arc-bottom {
   stop-color: color-mix(in srgb, var(--part) 74%, black);
 }
+/* Over its part, unseen: it only takes the pointer. */
+.usage-arc-hit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-linejoin: round;
+}
+/* It lies over the ends of the ring, which must still take the pointer. */
 .usage-total {
   position: absolute;
+  pointer-events: none;
   inset: auto 0 6%;
   display: flex;
   flex-direction: column;
@@ -3846,11 +3935,31 @@ pre code.hljs {
   background: linear-gradient(color-mix(in srgb, var(--part) 92%, white), var(--part));
   color: var(--chart-glyph);
 }
-/* The third part has the text's colour, which leaves no room for a light icon: the other way round. */
-.usage-icon.is-inverted {
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
-  color: var(--part);
+/* Grok's black is close to the dark backgrounds: a faint edge keeps it visible. */
+.usage-arc-edge {
+  fill: var(--chart-edge);
+  stroke: var(--chart-edge);
+  stroke-linejoin: round;
+}
+.usage [data-provider="grok"] .usage-icon,
+.usage-tip[data-provider="grok"] .usage-icon,
+.usage [data-provider="grok"] .usage-bar > i:last-child {
+  box-shadow: 0 0 0 1px var(--chart-edge);
+}
+/* The chart's tooltip: the model under the pointer. */
+.usage-tip {
+  padding: 5px 10px 5px 6px;
+  color: var(--text-2);
+}
+.usage-tip > .usage-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.usage-tip > strong {
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 /* What the others used, then the model's part at the right end. */
 .usage-bar {

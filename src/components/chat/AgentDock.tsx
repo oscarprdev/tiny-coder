@@ -1,84 +1,58 @@
 import { useEffect, useMemo, useState } from "react";
-import { CircleCheck, CircleSlash, TriangleAlert, X } from "lucide-react";
+import { X } from "lucide-react";
 import { stickToBottom } from "../../lib/stickToBottom";
-import { buildWork, formatDuration, type StepNode, type TurnWork } from "../../lib/turns";
+import { buildWork, subAgents, type ChatItem, type StepNode } from "../../lib/turns";
+import { useAgentWindow } from "../../store/agentWindow";
 import { useLive } from "../../store/live";
 import { IconButton } from "../ui/IconButton";
-import { Spinner } from "../ui/Spinner";
+import { AgentCards, AgentIcon } from "./AgentCards";
 import { agentNow, AgentThread, StepMeta } from "./Steps";
 import { Thinking } from "./Thinking";
 
 interface AgentDockProps {
   threadId: string;
-  /** The thread's last turn, once it is saved. */
-  saved: TurnWork | null;
-  /** A turn is running: its sub-agents show instead. */
+  /** The thread's saved messages, grouped: where the sub-agents of finished turns are. */
+  items: ChatItem[];
+  /** A turn is running: its sub-agents show above the composer. */
   live: boolean;
 }
 
 /**
- * The sub-agents of the last turn as cards above the composer, until the next message. A card
- * opens a window over the chat with that sub-agent's own thread.
+ * The sub-agents of the running turn as cards above the composer (once it is over they show in
+ * its message, see `Turn`), and the window over the chat that any sub-agent card opens.
  */
-export function AgentDock({ threadId, saved, live }: AgentDockProps) {
+export function AgentDock({ threadId, items, live }: AgentDockProps) {
   const messages = useLive((s) => (live ? s.turns[threadId]?.messages : undefined));
-  const agents = useMemo(() => {
-    const work = messages ? buildWork(messages) : saved;
-    return (work?.blocks ?? []).flatMap((b) => (b.kind === "steps" ? b.steps : [])).filter((n) => n.step.kind === "agent");
-  }, [messages, saved]);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = agents.find((n) => n.step.id === openId);
+  const running = useMemo(() => (messages ? subAgents(buildWork(messages)) : []), [messages]);
+  const openId = useAgentWindow((s) => s.openId);
+  const close = useAgentWindow((s) => s.close);
+  const open = useMemo(() => {
+    if (!openId) return null;
+    const isOpen = (n: StepNode) => n.step.id === openId;
+    const current = running.find(isOpen);
+    if (current) return { node: current, live: true };
+    for (const item of items) {
+      const node = item.kind === "turn" ? subAgents(item.work).find(isOpen) : undefined;
+      if (node) return { node, live: false };
+    }
+    return null;
+  }, [openId, running, items]);
 
-  if (agents.length === 0) return null;
+  // Changing thread closes the window.
+  useEffect(() => close, [close]);
+
   return (
     <>
-      {open && <AgentWindow key={open.step.id} node={open} live={live} onClose={() => setOpenId(null)} />}
-      <div className="agent-dock">
-        <div className="agent-cards" role="group" aria-label="Sub-agents">
-          {agents.map((node) => {
-            const { id, target } = node.step;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`agent-card${id === openId ? " is-active" : ""}`}
-                aria-expanded={id === openId}
-                title={target}
-                // The composer keeps the focus.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setOpenId(id === openId ? null : id)}
-              >
-                <AgentIcon node={node} live={live} />
-                <span className="agent-card-title">{target || "Sub-agent"}</span>
-                <span className="agent-card-status">{statusText(node, live)}</span>
-              </button>
-            );
-          })}
+      {/* Always mounted, to fade both ways. */}
+      <div className={`agent-backdrop${open ? " is-open" : ""}`} aria-hidden onClick={close} />
+      {open && <AgentWindow key={open.node.step.id} node={open.node} live={open.live} onClose={close} />}
+      {running.length > 0 && (
+        <div className="agent-dock">
+          <AgentCards agents={running} live />
         </div>
-      </div>
+      )}
     </>
   );
-}
-
-/** Running, finished, failed, or cut off with its turn. */
-function AgentIcon({ node: { step }, live }: { node: StepNode; live: boolean }) {
-  if (step.output == null) return <span className="agent-icon">{live ? <Spinner size={16} /> : <CircleSlash size={16} />}</span>;
-  return step.isError ? (
-    <span className="agent-icon is-failed">
-      <TriangleAlert size={16} />
-    </span>
-  ) : (
-    <span className="agent-icon is-done">
-      <CircleCheck size={16} />
-    </span>
-  );
-}
-
-function statusText(node: StepNode, live: boolean): string {
-  const { output, isError, durationMs } = node.step;
-  if (output == null) return live ? agentNow(node) : "Not finished";
-  if (isError) return output.trim() || "Failed";
-  return durationMs != null ? `Completed in ${formatDuration(durationMs)}` : "Completed";
 }
 
 /** A sub-agent's thread over the chat. It follows the end while the sub-agent works. */
@@ -90,7 +64,8 @@ function AgentWindow({ node, live, onClose }: { node: StepNode; live: boolean; o
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     const onPointerDown = (e: PointerEvent) => {
-      if (!(e.target as Element).closest(".agent-window, .agent-dock")) onClose();
+      // The backdrop closes on click: closed on pointer down, the click would reach what is under it.
+      if (!(e.target as Element).closest(".agent-window, .agent-cards, .agent-backdrop")) onClose();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onPointerDown);

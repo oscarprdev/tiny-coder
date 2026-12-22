@@ -36,6 +36,7 @@ impl TaskList {
                     id: String::new(),
                     title: text(input, &["subject", "description"])?,
                     status: SubTaskStatus::Pending,
+                    active: text(input, &["activeForm"]),
                 };
                 self.creating.insert(call_id.to_string(), task);
                 None
@@ -51,6 +52,7 @@ impl TaskList {
                             id: i.to_string(),
                             title: text(todo, &["content"])?,
                             status: status(&todo["status"]).unwrap_or(SubTaskStatus::Pending),
+                            active: text(todo, &["activeForm"]),
                         })
                     })
                     .collect();
@@ -87,8 +89,14 @@ impl TaskList {
         }
         let title = text(input, &["subject"]);
         let status = status(&input["status"]);
+        let active = text(input, &["activeForm"]);
         match self.tasks.iter_mut().find(|t| t.id == id) {
             Some(task) => {
+                // A new subject makes the old wording stale.
+                if title.as_ref().is_some_and(|t| *t != task.title) {
+                    task.active = None;
+                }
+                task.active = active.or_else(|| task.active.take());
                 task.title = title.unwrap_or_else(|| task.title.clone());
                 task.status = status.unwrap_or(task.status);
             }
@@ -97,6 +105,7 @@ impl TaskList {
                 id,
                 title: title?,
                 status: status.unwrap_or(SubTaskStatus::Pending),
+                active,
             }),
         }
         Some(self.tasks.clone())
@@ -162,6 +171,57 @@ mod tests {
             shown(list.call("c", "TodoWrite", &input)),
             [("Test".to_string(), SubTaskStatus::Pending)]
         );
+    }
+
+    fn wording(tasks: Option<Vec<SubTask>>) -> Option<String> {
+        tasks.expect("the list changed").remove(0).active
+    }
+
+    #[test]
+    fn todo_write_and_task_create_read_the_active_wording() {
+        let mut list = TaskList::default();
+        let input = json!({ "todos": [
+            { "content": "Read", "status": "in_progress", "activeForm": "Reading" },
+        ] });
+        assert_eq!(
+            wording(list.call("a", "TodoWrite", &input)).as_deref(),
+            Some("Reading")
+        );
+        let mut list = TaskList::default();
+        let input = json!({ "subject": "Write", "activeForm": "Writing" });
+        list.call("b", "TaskCreate", &input);
+        assert_eq!(
+            wording(list.result("b", false, &Value::Null)).as_deref(),
+            Some("Writing")
+        );
+    }
+
+    #[test]
+    fn updates_keep_the_active_wording_until_it_goes_stale() {
+        let mut list = TaskList::default();
+        list.call(
+            "a",
+            "TaskCreate",
+            &json!({ "subject": "Write", "activeForm": "Writing" }),
+        );
+        list.result("a", false, &Value::Null);
+        let mut update = |input: Value| wording(list.call("u", "TaskUpdate", &input));
+        let status = json!({ "taskId": "1", "status": "in_progress" });
+        assert_eq!(update(status).as_deref(), Some("Writing"));
+        let same = json!({ "taskId": "1", "subject": "Write" });
+        assert_eq!(update(same).as_deref(), Some("Writing"));
+        let both = json!({ "taskId": "1", "subject": "Test", "activeForm": "Testing" });
+        assert_eq!(update(both).as_deref(), Some("Testing"));
+        let renamed = json!({ "taskId": "1", "subject": "Ship" });
+        assert_eq!(update(renamed), None);
+    }
+
+    #[test]
+    fn a_saved_task_without_active_wording_still_reads() {
+        let saved = json!({ "id": "1", "title": "Read", "status": "pending" });
+        let task: SubTask = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(task.active, None);
+        assert_eq!(serde_json::to_value(&task).unwrap(), saved);
     }
 
     #[test]

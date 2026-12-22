@@ -485,6 +485,7 @@ mod tests {
             id: "1".into(),
             title: "Write it".into(),
             status,
+            active: None,
         };
         let progress = StepProgress {
             tool_uses: 2,

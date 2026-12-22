@@ -37,14 +37,7 @@
   --ov-4: color-mix(in srgb, var(--text) 12%, transparent);
   --ov-5: color-mix(in srgb, var(--text) 20%, transparent);
   --focus-ring: color-mix(in srgb, var(--text) 38%, transparent);
-
-  --chart-1: var(--blue);
-  --chart-2: var(--magenta);
-  --chart-3: var(--text);
-  --chart-4: var(--amber);
-  --chart-5: var(--cyan);
   --chart-other: var(--text-3);
-  --chart-glyph: var(--bg);
 }
 
 /* One Dark Pro and Atom's One Light. */
@@ -60,9 +53,6 @@
   --green: #98c379;
   --red: #e06c75;
   --amber: #e5c07b;
-  --blue: #61afef;
-  --magenta: #c678dd;
-  --cyan: #56b6c2;
   --link: #61afef;
   --hl-comment: #7f848e;
   --hl-keyword: #c678dd;
@@ -85,9 +75,6 @@
   --green: #50a14f;
   --red: #e45649;
   --amber: #c18401;
-  --blue: #4078f2;
-  --magenta: #a626a4;
-  --cyan: #0184bc;
   --link: #4078f2;
   --hl-comment: #a0a1a7;
   --hl-keyword: #a626a4;
@@ -112,9 +99,6 @@
   --green: #3fb950;
   --red: #f85149;
   --amber: #d29922;
-  --blue: #58a6ff;
-  --magenta: #bc8cff;
-  --cyan: #39c5cf;
   --link: #58a6ff;
   --hl-comment: #8b949e;
   --hl-keyword: #ff7b72;
@@ -137,9 +121,6 @@
   --green: #1a7f37;
   --red: #cf222e;
   --amber: #9a6700;
-  --blue: #0969da;
-  --magenta: #8250df;
-  --cyan: #1b7c83;
   --link: #0969da;
   --hl-comment: #6e7781;
   --hl-keyword: #cf222e;
@@ -164,9 +145,6 @@
   --green: #50fa7b;
   --red: #ff5555;
   --amber: #ffb86c;
-  --blue: #bd93f9;
-  --magenta: #ff79c6;
-  --cyan: #8be9fd;
   --link: #8be9fd;
   --hl-comment: #6272a4;
   --hl-keyword: #ff79c6;
@@ -189,9 +167,6 @@
   --green: #14710a;
   --red: #cb3a2a;
   --amber: #a34d14;
-  --blue: #644ac9;
-  --magenta: #a3144d;
-  --cyan: #036a96;
   --link: #036a96;
   --hl-comment: #6c664b;
   --hl-keyword: #a3144d;
@@ -216,9 +191,6 @@
   --green: #9ece6a;
   --red: #f7768e;
   --amber: #e0af68;
-  --blue: #7aa2f7;
-  --magenta: #bb9af7;
-  --cyan: #7dcfff;
   --link: #7aa2f7;
   --hl-comment: #565f89;
   --hl-keyword: #bb9af7;
@@ -241,9 +213,6 @@
   --green: #587539;
   --red: #c64343;
   --amber: #8c6c3e;
-  --blue: #2e7de9;
-  --magenta: #9854f1;
-  --cyan: #007197;
   --link: #2467c9;
   --hl-comment: #848cb5;
   --hl-keyword: #9854f1;
@@ -268,9 +237,6 @@
   --green: #a6e3a1;
   --red: #f38ba8;
   --amber: #f9e2af;
-  --blue: #89b4fa;
-  --magenta: #cba6f7;
-  --cyan: #94e2d5;
   --link: #89b4fa;
   --hl-comment: #9399b2;
   --hl-keyword: #cba6f7;
@@ -293,9 +259,6 @@
   --green: #40a02b;
   --red: #d20f39;
   --amber: #b5700f;
-  --blue: #1e66f5;
-  --magenta: #8839ef;
-  --cyan: #179299;
   --link: #1e66f5;
   --hl-comment: #7c7f93;
   --hl-keyword: #8839ef;
@@ -320,9 +283,6 @@
   --green: #b8bb26;
   --red: #fb4934;
   --amber: #fabd2f;
-  --blue: #83a598;
-  --magenta: #d3869b;
-  --cyan: #8ec07c;
   --link: #83a598;
   --hl-comment: #928374;
   --hl-keyword: #fb4934;
@@ -345,9 +305,6 @@
   --green: #79740e;
   --red: #9d0006;
   --amber: #b57614;
-  --blue: #076678;
-  --magenta: #8f3f71;
-  --cyan: #427b58;
   --link: #076678;
   --hl-comment: #928374;
   --hl-keyword: #9d0006;
@@ -372,9 +329,6 @@
   --green: #859900;
   --red: #dc322f;
   --amber: #b58900;
-  --blue: #268bd2;
-  --magenta: #d33682;
-  --cyan: #2aa198;
   --link: #268bd2;
   --hl-comment: #586e75;
   --hl-keyword: #859900;
@@ -397,9 +351,6 @@
   --green: #859900;
   --red: #dc322f;
   --amber: #b58900;
-  --blue: #268bd2;
-  --magenta: #d33682;
-  --cyan: #2aa198;
   --link: #268bd2;
   --hl-comment: #93a1a1;
   --hl-keyword: #859900;

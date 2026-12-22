@@ -49,7 +49,7 @@ export function formatRange(since: number, until: number): string {
 const OUTER = 220;
 const INNER = 144;
 /** Space between two parts, and how round their corners are. */
-const GAP = 7;
+export const GAP = 7;
 export const CORNER = 4;
 /** The narrowest part, in degrees: less leaves no room between its rounded corners. */
 const MIN_ANGLE = 8;

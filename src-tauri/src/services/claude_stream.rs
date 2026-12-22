@@ -769,6 +769,7 @@ mod tests {
             id: "7".into(),
             title: "Write the parser".into(),
             status,
+            active: None,
         };
         assert_eq!(
             feed(&mut p, created),

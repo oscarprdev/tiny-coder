@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { buildWork, type TurnWork } from "../../lib/turns";
+import { buildWork, workStatus } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useLive } from "../../store/live";
 import { StreamingMarkdown } from "./Markdown";
@@ -30,18 +30,9 @@ export function LiveTurn({ threadId }: { threadId: string }) {
         </div>
       ) : (
         <div className="message message-activity" role="status">
-          <Thinking text={turn.notice ?? doing(work)} since={turn.startedAt} />
+          <Thinking text={turn.notice ?? workStatus(work)} since={turn.startedAt} />
         </div>
       )}
     </div>
   );
-}
-
-/** What the agent is on while it writes nothing. */
-function doing({ blocks }: TurnWork): string {
-  const running = blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])).filter((n) => n.step.output == null);
-  const agents = running.filter((n) => n.step.kind === "agent").length;
-  if (running.length > agents) return "Working";
-  if (agents > 0) return agents === 1 ? "Running a sub-agent" : `Running ${agents} sub-agents`;
-  return "Thinking";
 }

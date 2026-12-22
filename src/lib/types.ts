@@ -100,6 +100,8 @@ export interface SubTask {
   id: string;
   title: string;
   status: SubTaskStatus;
+  /** How the agent words the task while on it; missing in older saves. */
+  active?: string | null;
 }
 
 /** Code sent with a message: a file and a span of lines. */

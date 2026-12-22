@@ -1,3 +1,4 @@
+import { splitPath } from "./path";
 import type { Message, StepKind, SubTask, ToolStep } from "./types";
 
 /** A step and, when it is a sub-agent, what it did itself: its steps and the texts between them. */
@@ -78,6 +79,69 @@ export function agentBlocks({ step, children }: StepNode): WorkBlock[] {
   const last = blocks[blocks.length - 1];
   if (last?.kind === "text" && last.text === step.output?.trim()) blocks.pop();
   return blocks;
+}
+
+/** The sub-agents a turn launched, in order. */
+export function subAgents({ blocks }: TurnWork): StepNode[] {
+  return blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])).filter((n) => n.step.kind === "agent");
+}
+
+/**
+ * The last sentence of what the agent said, as plain text for a status line. Null when its last
+ * line does not read as one: a list, a heading, a table, a quote, code, a question, a fragment.
+ */
+export function saidLine(text: string): string | null {
+  const line = text.split("\n").map((l) => l.trim()).filter(Boolean).pop();
+  if (!line || /^([-*+]\s|\d+[.)]\s|#{1,6}\s|[>|]|```|~~~)/.test(line)) return null;
+  const plain = line
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    // Emphasis opens after a space or a bracket, so globs and products keep their stars.
+    .replace(/(^|[\s("'])(\*{1,3})(?![\s*])([^*]*[^\s*])\2/g, "$1$3")
+    .replace(/`/g, "");
+  // Split where a space follows the stop, so `app.css` stays whole.
+  const sentence = plain.replace(/([.!?…])\s+/g, "$1\n").split("\n").pop()!;
+  if (/\?["')\]]*$/.test(sentence)) return null;
+  const said = sentence.replace(/[\s.:!…]+$/, "");
+  return said.split(/\s+/).length < 3 || said.length > 90 ? null : said;
+}
+
+/** A running step by its kind, for the status line. */
+function stepLabel({ kind, name, target }: ToolStep): string {
+  if (kind === "run") return "Running a command";
+  if (kind === "web") return name === "WebSearch" ? "Searching the web" : "Fetching a page";
+  if (!target) return "Working";
+  switch (kind) {
+    case "read":
+      return `Reading ${splitPath(target).name}`;
+    case "edit":
+      return `Editing ${splitPath(target).name}`;
+    case "write":
+      return `Writing ${splitPath(target).name}`;
+    case "search":
+      return `Searching for ${target}`;
+    default:
+      return "Working";
+  }
+}
+
+/**
+ * What the agent is on while it writes nothing, the most telling first: the command it described,
+ * its checklist, its sub-agents, what it last said, the step that is running.
+ */
+export function workStatus({ blocks, tasks }: TurnWork): string {
+  const running = blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])).map((n) => n.step).filter((s) => s.output == null);
+  const own = running.filter((s) => s.kind !== "agent").pop();
+  if (own?.kind === "run" && own.detail) return own.detail;
+  const task = tasks.find((t) => t.status === "inProgress");
+  if (task) return task.active || task.title;
+  if (!own && running.length > 0) {
+    return running.length === 1 ? running[0]!.target || "Running a sub-agent" : `Running ${running.length} sub-agents`;
+  }
+  // A text that ends the blocks is right above the status line already.
+  const text = blocks.flatMap((b) => (b.kind === "text" ? [b] : [])).pop();
+  const said = text && text !== blocks[blocks.length - 1] ? saidLine(text.text) : null;
+  if (said) return said;
+  return own ? stepLabel(own) : "Thinking";
 }
 
 /** Whether two nodes show the same. Steps are replaced when they change, never edited. */
