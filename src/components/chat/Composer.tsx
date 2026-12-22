@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
 import type { AttachmentInfo } from "../../lib/types";
@@ -8,6 +8,7 @@ import { useModelFor } from "../../store/models";
 import { useReferences, useThreadComments, useThreadReferences } from "../../store/references";
 import { providerOf, slashToken, useRootSkills, useSkills } from "../../store/skills";
 import { flattenSections, slashSections, type CommandId, type SlashItem } from "../../lib/slash";
+import { removeSkill, skillNames } from "../../lib/skillTokens";
 import { useUi } from "../../store/ui";
 import { useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
@@ -15,8 +16,9 @@ import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
-import { CommentChip, ReferenceChip } from "./ReferenceChip";
+import { CommentChip, ReferenceChip, SkillChip } from "./ReferenceChip";
 import { SkillPopover } from "./SkillPopover";
+import { SkillPreview } from "./SkillPreview";
 import { UsagePopover } from "./UsagePopover";
 import { useTooltip } from "../ui/Tooltip";
 
@@ -102,6 +104,12 @@ export function Composer() {
   /** The `/usage` popover. */
   const [usageOpen, setUsageOpen] = useState(false);
   const closeUsage = useCallback(() => setUsageOpen(false), []);
+  // A chip per known skill written in the text, and the content of the one that is open.
+  const hasSlash = text.includes("/");
+  const chips = useMemo(() => (hasSlash ? skillNames(text, skills ?? []) : []), [hasSlash, text, skills]);
+  const [preview, setPreview] = useState<string | null>(null);
+  const closePreview = useCallback(() => setPreview(null), []);
+  const previewName = preview !== null && chips.includes(preview) ? preview : null;
   const token = focused ? slashToken(text, Math.min(caret ?? text.length, text.length)) : null;
   const wantsList = token !== null && token.start !== dismissed;
   const listOpen = wantsList && skills !== undefined;
@@ -122,6 +130,11 @@ export function Composer() {
     if (wantsList && root) void loadSkills(root.id, model);
   }, [wantsList, root?.id, model, loadSkills]);
 
+  // A draft may already hold a skill (another thread's, or pasted), which needs the list too.
+  useEffect(() => {
+    if (hasSlash && root) void loadSkills(root.id, model);
+  }, [hasSlash, root?.id, model, loadSkills]);
+
   // Esc only closes the token it was pressed in.
   useEffect(() => {
     if (!token) setDismissed(null);
@@ -131,12 +144,34 @@ export function Composer() {
   useEffect(() => {
     setCaret(null);
     closeUsage();
-  }, [draftKey, closeUsage]);
+    closePreview();
+  }, [draftKey, closeUsage, closePreview]);
 
-  // The list and the usage popover share the place above the composer.
+  // The list, the usage popover and a skill's content share the place above the composer.
   useEffect(() => {
-    if (wantsList) closeUsage();
-  }, [wantsList, closeUsage]);
+    if (!wantsList) return;
+    closeUsage();
+    closePreview();
+  }, [wantsList, closeUsage, closePreview]);
+
+  const togglePreview = (name: string) => {
+    if (previewName === name) return closePreview();
+    // The list of a token still being typed would be in the way.
+    if (token) setDismissed(token.start);
+    closeUsage();
+    setPreview(name);
+  };
+
+  const dropSkill = (name: string) => {
+    const next = removeSkill(text, name);
+    // The caret goes to the end, maybe right after another token: that must not open its list.
+    setDismissed(slashToken(next, next.length)?.start ?? null);
+    pendingCaret.current = next.length;
+    setText(next);
+    setCaret(next.length);
+    closePreview();
+    ref.current?.focus();
+  };
 
   const syncCaret = (el: HTMLTextAreaElement) => setCaret(el.selectionStart);
 
@@ -233,6 +268,7 @@ export function Composer() {
   const submit = async () => {
     if (!canSend) return;
     closeUsage();
+    closePreview();
     const value = text;
     const files = attachments;
     const refs = references;
@@ -286,8 +322,20 @@ export function Composer() {
           />
         )}
         {usageOpen && <UsagePopover onClose={closeUsage} />}
-        {(comments.length > 0 || references.length > 0 || attachments.length > 0) && (
+        {previewName !== null && root && (
+          <SkillPreview key={previewName} rootId={root.id} model={model} name={previewName} onClose={closePreview} />
+        )}
+        {(chips.length > 0 || comments.length > 0 || references.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
+            {chips.map((name) => (
+              <SkillChip
+                key={name}
+                name={name}
+                open={name === previewName}
+                onToggle={() => togglePreview(name)}
+                onRemove={() => dropSkill(name)}
+              />
+            ))}
             {comments.map((c) => (
               <CommentChip key={c.commentId} comment={c} onRemove={() => thread && removeComment(thread.id, c.commentId)} />
             ))}
@@ -317,6 +365,7 @@ export function Composer() {
             setText(e.target.value);
             syncCaret(e.target);
             setActive(0);
+            closePreview();
           }}
           onSelect={(e) => syncCaret(e.currentTarget)}
           onFocus={() => setFocused(true)}

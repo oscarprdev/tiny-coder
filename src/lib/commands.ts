@@ -260,6 +260,9 @@ export const searchText = (projectId: string, query: string) =>
 // Skills
 /** The skills the provider of `model` offers in a folder (project or worktree id). */
 export const listSkills = (projectId: string, model: string) => call<Skill[]>("list_skills", { projectId, model });
+/** A skill's markdown without its frontmatter; the global one when two share the name. */
+export const readSkill = (projectId: string, model: string, name: string) =>
+  call<string>("read_skill", { projectId, model, name });
 
 // Terminal
 export type TerminalMessage = ArrayBuffer | number[] | { exit: true };

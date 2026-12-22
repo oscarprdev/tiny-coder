@@ -1,4 +1,4 @@
-import { MessageSquare, X } from "lucide-react";
+import { MessageSquare, Sparkles, X } from "lucide-react";
 import { splitPath } from "../../lib/path";
 import type { CodeRef, CommentRef } from "../../lib/types";
 import { usePullDialog } from "../../store/pullDialog";
@@ -24,6 +24,38 @@ export function ReferenceChip({ reference, onRemove }: { reference: CodeRef; onR
           <X size={12} />
         </IconButton>
       )}
+    </span>
+  );
+}
+
+interface SkillChipProps {
+  name: string;
+  /** Its content is showing above the composer. */
+  open: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+}
+
+/** A skill written in the composer. A click shows what is in it. */
+export function SkillChip({ name, open, onToggle, onRemove }: SkillChipProps) {
+  return (
+    <span className="ref-chip is-removable">
+      <button
+        type="button"
+        className="ref-chip-open skill-chip-open"
+        title={`Open /${name}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        // The composer keeps the focus.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onToggle}
+      >
+        <Sparkles size={12} />
+        <span className="truncate">/{name}</span>
+      </button>
+      <IconButton label="Remove skill" size="sm" onClick={onRemove}>
+        <X size={12} />
+      </IconButton>
     </span>
   );
 }

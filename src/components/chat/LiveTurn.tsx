@@ -1,8 +1,9 @@
 import { useMemo } from "react";
-import { buildWork, workStatus } from "../../lib/turns";
+import { buildWork, skillsUsed, workStatus } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useLive } from "../../store/live";
 import { StreamingMarkdown } from "./Markdown";
+import { SkillCards } from "./SkillCards";
 import { WorkBlocks } from "./Steps";
 import { TaskList } from "./TaskList";
 import { Thinking } from "./Thinking";
@@ -17,6 +18,7 @@ export function LiveTurn({ threadId }: { threadId: string }) {
   const turn = useLive((s) => s.turns[threadId]);
   const messages = turn?.messages ?? EMPTY;
   const work = useMemo(() => buildWork(messages), [messages]);
+  const skills = useMemo(() => skillsUsed(work), [work]);
 
   // A summary run has no live turn: its divider is the whole feedback.
   if (!turn) return null;
@@ -24,6 +26,7 @@ export function LiveTurn({ threadId }: { threadId: string }) {
     <div className="turn">
       {work.blocks.length > 0 && <WorkBlocks blocks={work.blocks} live />}
       {work.tasks.length > 0 && <TaskList tasks={work.tasks} live />}
+      {skills.length > 0 && <SkillCards skills={skills} live />}
       {turn.draft ? (
         <div className="message message-assistant">
           <StreamingMarkdown text={turn.draft} />

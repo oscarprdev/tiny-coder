@@ -1,12 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
+import { useFitAbove } from "../../lib/useFitAbove";
 import { planLabel } from "../../store/ai";
 import { usePlanUsage } from "../../store/planUsage";
 import { useUi } from "../../store/ui";
 import { PlanView } from "../usage/PlanView";
-
-/** What stays free above the popover: the chat's topbar and the gaps around it. */
-const TOP_ROOM = 60;
-const MIN_HEIGHT = 120;
 
 /** `/usage`: the plan's limits above the composer. The textarea keeps focus. */
 export function UsagePopover({ onClose }: { onClose: () => void }) {
@@ -39,23 +36,7 @@ export function UsagePopover({ onClose }: { onClose: () => void }) {
     };
   }, [onClose]);
 
-  // As tall as the room above the composer, then it scrolls.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const composer = el?.parentElement;
-    if (!el || !composer) return;
-    const fit = () => {
-      el.style.maxHeight = `${Math.max(MIN_HEIGHT, composer.getBoundingClientRect().top - TOP_ROOM)}px`;
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(composer);
-    window.addEventListener("resize", fit);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", fit);
-    };
-  }, []);
+  useFitAbove(ref);
 
   return (
     // Clicks must not move focus out of the textarea.

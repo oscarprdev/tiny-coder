@@ -85,6 +85,8 @@ export interface ToolStep {
   text?: string | null;
   /** The agent's checklist. Set only on the turn's one checklist step, which has no tool call. */
   tasks?: SubTask[] | null;
+  /** The skill the agent loaded, on the step that loads one. */
+  skill?: string | null;
 }
 
 /** How much a sub-agent has done so far. */

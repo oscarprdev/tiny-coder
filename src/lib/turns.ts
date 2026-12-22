@@ -86,6 +86,30 @@ export function subAgents({ blocks }: TurnWork): StepNode[] {
   return blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])).filter((n) => n.step.kind === "agent");
 }
 
+/** A skill a turn used. `loading` with the turn over means it was cut off. */
+export interface SkillUse {
+  name: string;
+  state: "loading" | "loaded" | "failed";
+}
+
+/** Which state shows when a skill was asked for more than once: the best that happened. */
+const SKILL_RANK: Record<SkillUse["state"], number> = { failed: 0, loading: 1, loaded: 2 };
+
+/** The skills a turn loaded, its sub-agents' included, each once in the order it first came up. */
+export function skillsUsed({ blocks }: TurnWork): SkillUse[] {
+  const used = new Map<string, SkillUse["state"]>();
+  const visit = ({ step, children }: StepNode) => {
+    if (step.skill) {
+      const state = step.output == null ? "loading" : step.isError ? "failed" : "loaded";
+      const known = used.get(step.skill);
+      if (!known || SKILL_RANK[state] > SKILL_RANK[known]) used.set(step.skill, state);
+    }
+    children.forEach(visit);
+  };
+  for (const block of blocks) if (block.kind === "steps") block.steps.forEach(visit);
+  return [...used].map(([name, state]) => ({ name, state }));
+}
+
 /**
  * The last sentence of what the agent said, as plain text for a status line. Null when its last
  * line does not read as one: a list, a heading, a table, a quote, code, a question, a fragment.

@@ -1887,8 +1887,9 @@ button.status-chip:hover:not(:disabled) {
     background-color var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
 }
-/* Only in the dock: opening a thread must not animate its whole history. */
-.agent-dock .agent-card {
+/* Only in the dock and the running turn: opening a thread must not animate its whole history. */
+.agent-dock .agent-card,
+.skill-cards.is-live .skill-card {
   animation: menu-in var(--t-move) var(--ease);
 }
 .agent-card:hover,
@@ -1930,6 +1931,10 @@ button.status-chip:hover:not(:disabled) {
 }
 .agent-icon.is-merged {
   color: var(--merged);
+}
+/* A skill's card only reports: nothing to hover or click. */
+.skill-card:hover {
+  border-color: var(--border);
 }
 /* The same card with a button of its own, as wide as the composer: a new thread once the branch is merged. */
 .fresh-card {
@@ -4945,6 +4950,16 @@ button.stage-bubble:hover {
   padding: 8px 10px;
   color: var(--text-3);
   font-size: 13px;
+}
+/* What a skill says, opened from its chip. */
+.skill-preview {
+  padding: 10px 14px 12px;
+  overflow-y: auto;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
 }
 .menu-item-icon {
   width: 16px;
