@@ -1116,15 +1116,18 @@ body.is-reordering .hover-pill {
   color: var(--text-3);
   font-size: 13px;
 }
-.step-report {
-  padding: 2px 0;
-  max-height: 420px;
-  overflow: auto;
-  color: var(--text-2);
+/* A sub-agent's own thread, under its row or in its window. */
+.agent-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.agent-thread .message {
   font-size: 13.5px;
   line-height: 1.55;
-  -webkit-user-select: text;
-  user-select: text;
+}
+.agent-thread .message.is-error {
+  color: var(--red-text);
 }
 .step-about {
   margin-bottom: 6px;

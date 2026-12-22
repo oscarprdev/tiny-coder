@@ -1,6 +1,6 @@
 import type { Message, StepKind, SubTask, ToolStep } from "./types";
 
-/** A step and, when it is a sub-agent, the steps that ran inside it. */
+/** A step and, when it is a sub-agent, what it did itself: its steps and the texts between them. */
 export interface StepNode {
   step: ToolStep;
   /** When it started, to count while it runs. */
@@ -9,7 +9,7 @@ export interface StepNode {
 }
 
 /** What the agent did, in order: a text it wrote along the way, or a run of steps. */
-export type WorkBlock = { kind: "text"; message: Message } | { kind: "steps"; id: string; steps: StepNode[] };
+export type WorkBlock = { kind: "text"; id: string; text: string } | { kind: "steps"; id: string; steps: StepNode[] };
 
 export interface TurnWork {
   blocks: WorkBlock[];
@@ -44,7 +44,7 @@ export function buildWork(messages: Message[]): TurnWork {
   for (const message of messages) {
     const { step } = message;
     if (!step) {
-      blocks.push({ kind: "text", message });
+      blocks.push({ kind: "text", id: message.id, text: message.text });
       continue;
     }
     if (step.tasks) {
@@ -54,12 +54,30 @@ export function buildWork(messages: Message[]): TurnWork {
     const node: StepNode = { step, startedAt: message.createdAt, children: [] };
     nodes.set(step.id, node);
     const parent = step.parentId ? nodes.get(step.parentId) : undefined;
-    const tail = blocks[blocks.length - 1];
     if (parent) parent.children.push(node);
-    else if (tail?.kind === "steps") tail.steps.push(node);
-    else blocks.push({ kind: "steps", id: message.id, steps: [node] });
+    else addStep(blocks, node, message.id);
   }
   return { blocks, tasks };
+}
+
+/** Adds a step to the run of steps the blocks end with, or starts one. */
+function addStep(blocks: WorkBlock[], node: StepNode, id: string) {
+  const tail = blocks[blocks.length - 1];
+  if (tail?.kind === "steps") tail.steps.push(node);
+  else blocks.push({ kind: "steps", id, steps: [node] });
+}
+
+/** What a sub-agent did, as the blocks of a turn. Its last text is left out when it is its report, which shows apart. */
+export function agentBlocks({ step, children }: StepNode): WorkBlock[] {
+  const blocks: WorkBlock[] = [];
+  for (const node of children) {
+    const { id, text } = node.step;
+    if (text) blocks.push({ kind: "text", id, text });
+    else addStep(blocks, node, id);
+  }
+  const last = blocks[blocks.length - 1];
+  if (last?.kind === "text" && last.text === step.output?.trim()) blocks.pop();
+  return blocks;
 }
 
 /** Whether two nodes show the same. Steps are replaced when they change, never edited. */

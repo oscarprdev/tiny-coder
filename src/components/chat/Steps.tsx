@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import {
   Bot,
   Check,
@@ -13,7 +13,17 @@ import {
   X,
 } from "lucide-react";
 import { splitPath } from "../../lib/path";
-import { formatClock, formatCount, formatDuration, sameNode, summarizeSteps, type StepNode, type TurnItem, type WorkBlock } from "../../lib/turns";
+import {
+  agentBlocks,
+  formatClock,
+  formatCount,
+  formatDuration,
+  sameNode,
+  summarizeSteps,
+  type StepNode,
+  type TurnItem,
+  type WorkBlock,
+} from "../../lib/turns";
 import type { StepKind, ToolStep } from "../../lib/types";
 import { Collapse } from "../ui/Collapse";
 import { Spinner } from "../ui/Spinner";
@@ -70,8 +80,8 @@ export const WorkBlocks = memo(function WorkBlocks({ blocks, live }: { blocks: W
     <div className="work-blocks">
       {blocks.map((block, i) =>
         block.kind === "text" ? (
-          <div key={block.message.id} className="message message-assistant">
-            <Markdown text={block.message.text} />
+          <div key={block.id} className="message message-assistant">
+            <Markdown text={block.text} />
           </div>
         ) : (
           <StepGroup key={block.id} steps={block.steps} live={live} last={i === blocks.length - 1} />
@@ -154,6 +164,14 @@ function rowText(step: ToolStep): { verb: string; target: string } {
   }
 }
 
+/** What a running sub-agent is on. */
+export function agentNow({ children }: StepNode): string {
+  const last = children[children.length - 1]?.step;
+  if (!last || last.text) return "Thinking";
+  const { verb, target } = rowText(last);
+  return `${verb} ${target}`;
+}
+
 function pathLabel(path: string): string {
   const { dir, name } = splitPath(path);
   return `${dir}${name}`;
@@ -170,7 +188,7 @@ function hasDetails({ step, children }: StepNode): boolean {
     case "write":
       return Boolean(step.oldText || step.newText);
     case "agent":
-      return children.length > 0 || Boolean(step.output?.trim());
+      return children.length > 0 || Boolean(step.prompt || step.output?.trim());
     default:
       return Boolean(step.output?.trim()) && (step.isError || step.kind !== "read");
   }
@@ -185,14 +203,12 @@ interface StepRowProps {
 const StepRow = memo(
   function StepRow({ node, live }: StepRowProps) {
     const [open, setOpen] = useState(false);
-    const { step, children } = node;
+    const { step } = node;
     const Icon = ICONS[step.kind];
     const { verb, target } = rowText(step);
     const expandable = hasDetails(node);
     const unfinished = step.output == null;
     const running = live && unfinished;
-    // What a running sub-agent is on, without having to open it.
-    const current = running ? children[children.length - 1] : undefined;
     const content = (
       <>
         <span className="step-icon">{running ? <Spinner size={14} /> : <Icon size={16} />}</span>
@@ -215,7 +231,8 @@ const StepRow = memo(
             {content}
           </div>
         )}
-        {current && !open && <StepNow step={current.step} />}
+        {/* What a running sub-agent is on, without having to open it. */}
+        {running && step.kind === "agent" && !open && <div className="step-now">{agentNow(node)}</div>}
         {expandable && (
           <Collapse open={open}>
             <StepDetails node={node} live={running} />
@@ -228,7 +245,7 @@ const StepRow = memo(
 );
 
 /** The muted end of a row: how much a sub-agent did and how long the step took, or is taking. */
-function StepMeta({ node: { step, startedAt }, running }: { node: StepNode; running: boolean }) {
+export function StepMeta({ node: { step, startedAt }, running }: { node: StepNode; running: boolean }) {
   // A thought already says it in its verb.
   if (step.kind === "thought") return null;
   const parts: string[] = [];
@@ -251,17 +268,29 @@ function StepMeta({ node: { step, startedAt }, running }: { node: StepNode; runn
   );
 }
 
-/** The step a sub-agent is on, under its row. */
-function StepNow({ step }: { step: ToolStep }) {
-  const { verb, target } = rowText(step);
+/** A sub-agent's own thread: what it was asked, what it did and its report. */
+export function AgentThread({ node, live }: StepRowProps) {
+  const { step } = node;
+  const blocks = useMemo(() => agentBlocks(node), [node]);
   return (
-    <div className="step-now">
-      {verb} {target}
-    </div>
+    <>
+      {step.prompt && (
+        <div className="message message-user">
+          <div className="bubble">{step.prompt}</div>
+        </div>
+      )}
+      {blocks.length > 0 && <WorkBlocks blocks={blocks} live={live} />}
+      {step.output?.trim() && (
+        <div className={`message message-assistant${step.isError ? " is-error" : ""}`}>
+          <Markdown text={step.output} />
+        </div>
+      )}
+    </>
   );
 }
 
-function StepDetails({ node: { step, children }, live }: StepRowProps) {
+function StepDetails({ node, live }: StepRowProps) {
+  const { step } = node;
   if (step.kind === "run") {
     return (
       <div className="step-details">
@@ -292,13 +321,8 @@ function StepDetails({ node: { step, children }, live }: StepRowProps) {
   }
   if (step.kind === "agent") {
     return (
-      <div className="step-details">
-        {children.length > 0 && <StepList steps={children} live={live} />}
-        {step.output?.trim() && (
-          <div className="step-report message-assistant">
-            <Markdown text={step.output} />
-          </div>
-        )}
+      <div className="step-details agent-thread">
+        <AgentThread node={node} live={live} />
       </div>
     );
   }
