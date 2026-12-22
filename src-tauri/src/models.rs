@@ -242,6 +242,27 @@ pub struct Thread {
     pub turn_model: Option<String>,
 }
 
+impl Thread {
+    /// A copy for running a turn: the agent keeps the conversation itself, and a long history
+    /// is not worth holding twice for as long as the turn lasts.
+    pub fn without_messages(&self) -> Self {
+        Thread {
+            id: self.id.clone(),
+            project_id: self.project_id.clone(),
+            title: self.title.clone(),
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            worktree_id: self.worktree_id.clone(),
+            messages: Vec::new(),
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            permission: self.permission,
+            session_id: self.session_id.clone(),
+            turn_model: self.turn_model.clone(),
+        }
+    }
+}
+
 /// The local user. Persisted in `profile.json`; the GitHub token lives in the Keychain, never here.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

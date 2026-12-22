@@ -63,8 +63,14 @@ pub fn list_dir(root: &Path, rel: &str) -> AppResult<Vec<DirEntry>> {
         if HIDDEN_NAMES.contains(&name.as_str()) {
             continue;
         }
-        // Follow symlinks for the folder check so linked folders expand.
-        let is_dir = fs::metadata(entry.path()).map(|m| m.is_dir()).unwrap_or(false);
+        // The listing already says what each entry is; only links are followed, so linked folders expand.
+        let is_dir = match entry.file_type() {
+            Ok(kind) if kind.is_symlink() => {
+                fs::metadata(entry.path()).is_ok_and(|m| m.is_dir())
+            }
+            Ok(kind) => kind.is_dir(),
+            Err(_) => false,
+        };
         entries.push(DirEntry {
             path: to_rel_string(&root, &dir.join(&name)),
             name,

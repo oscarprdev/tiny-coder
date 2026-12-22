@@ -323,7 +323,7 @@ pub async fn send_message(
     // worktree runs there, not in the project folder.
     let (thread, project, cwd) = {
         let store = workspace.lock()?;
-        let mut thread = store.thread(&thread_id)?.clone();
+        let mut thread = store.thread(&thread_id)?.without_messages();
         // A session belongs to the agent that made it; another agent starts fresh.
         if thread
             .turn_model
@@ -458,7 +458,7 @@ pub async fn summarize_thread(
 
     let (thread, project, cwd) = {
         let store = workspace.lock()?;
-        let thread = store.thread(&thread_id)?.clone();
+        let thread = store.thread(&thread_id)?.without_messages();
         if thread.session_id.is_none() {
             return Err(AppError::InvalidInput("Nothing to summarize yet".into()));
         }

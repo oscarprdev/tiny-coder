@@ -5,11 +5,21 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
 use crate::error::{AppError, AppResult};
+
+/// Most output handed over at once.
+const MAX_BATCH: usize = 64 * 1024;
+/// A read this long means the program is printing a lot, so more is about to come.
+const BUSY_READ: usize = 512;
+/// How long to wait for that. Short enough not to be seen.
+const BATCH_WAIT: Duration = Duration::from_millis(3);
 
 /// What a session pushes to its sink. The sink returns `false` once nobody listens.
 pub enum TerminalOutput {
@@ -19,14 +29,25 @@ pub enum TerminalOutput {
 
 struct Session {
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    /// Has its own lock: a program that does not read its input must not hold up the others.
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Box<dyn Child + Send + Sync>,
 }
+
+impl Session {
+    /// Ends the shell and collects it. Can take a moment: a shell gets time to leave by itself.
+    fn end(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+type Sessions = Arc<Mutex<HashMap<u32, Session>>>;
 
 #[derive(Default)]
 pub struct TerminalManager {
     next_id: AtomicU32,
-    sessions: Mutex<HashMap<u32, Session>>,
+    sessions: Sessions,
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
@@ -46,7 +67,7 @@ fn user_shell() -> String {
 }
 
 impl TerminalManager {
-    fn lock(&self) -> AppResult<std::sync::MutexGuard<'_, HashMap<u32, Session>>> {
+    fn lock(&self) -> AppResult<MutexGuard<'_, HashMap<u32, Session>>> {
         self.sessions
             .lock()
             .map_err(|_| AppError::internal("terminal state poisoned"))
@@ -81,24 +102,37 @@ impl TerminalManager {
             id,
             Session {
                 master: pair.master,
-                writer,
+                writer: Arc::new(Mutex::new(writer)),
                 child,
             },
         );
 
-        std::thread::Builder::new()
-            .name(format!("terminal-{id}"))
+        // Bounded, so a program that prints faster than the chat can show it has to wait.
+        let (chunks, incoming) = mpsc::sync_channel::<Vec<u8>>(64);
+        thread::Builder::new()
+            .name(format!("terminal-{id}-read"))
             .spawn(move || {
                 let mut buf = [0u8; 16 * 1024];
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => {
-                            if !sink(TerminalOutput::Data(buf[..n].to_vec())) {
-                                break;
-                            }
-                        }
+                while let Ok(n @ 1..) = reader.read(&mut buf) {
+                    if chunks.send(buf[..n].to_vec()).is_err() {
+                        break;
                     }
+                }
+            })
+            .map_err(AppError::internal)?;
+        let sessions = self.sessions.clone();
+        thread::Builder::new()
+            .name(format!("terminal-{id}"))
+            .spawn(move || {
+                while let Some(batch) = next_batch(&incoming) {
+                    if !sink(TerminalOutput::Data(batch)) {
+                        break;
+                    }
+                }
+                // The shell is gone: forget it, or it would stay as a zombie until the app quits.
+                let ended = sessions.lock().ok().and_then(|mut s| s.remove(&id));
+                if let Some(session) = ended {
+                    session.end();
                 }
                 sink(TerminalOutput::Exit);
             })
@@ -108,12 +142,16 @@ impl TerminalManager {
     }
 
     pub fn write(&self, id: u32, data: &str) -> AppResult<()> {
-        let mut sessions = self.lock()?;
-        let session = sessions
-            .get_mut(&id)
+        let writer = self
+            .lock()?
+            .get(&id)
+            .map(|session| session.writer.clone())
             .ok_or_else(|| AppError::NotFound("Terminal not found".into()))?;
-        session.writer.write_all(data.as_bytes())?;
-        session.writer.flush()?;
+        let mut writer = writer
+            .lock()
+            .map_err(|_| AppError::internal("terminal writer poisoned"))?;
+        writer.write_all(data.as_bytes())?;
+        writer.flush()?;
         Ok(())
     }
 
@@ -129,17 +167,38 @@ impl TerminalManager {
     }
 
     pub fn close(&self, id: u32) -> AppResult<()> {
-        if let Some(mut session) = self.lock()?.remove(&id) {
-            let _ = session.child.kill();
+        let session = self.lock()?.remove(&id);
+        if let Some(session) = session {
+            thread::spawn(move || session.end());
         }
         Ok(())
     }
 
+    /// Ends every shell and waits for them, at the same time.
     pub fn close_all(&self) {
-        if let Ok(mut sessions) = self.sessions.lock() {
-            for (_, mut session) in sessions.drain() {
-                let _ = session.child.kill();
+        let sessions: Vec<Session> = match self.sessions.lock() {
+            Ok(mut sessions) => sessions.drain().map(|(_, session)| session).collect(),
+            Err(_) => return,
+        };
+        thread::scope(|scope| {
+            for session in sessions {
+                scope.spawn(|| session.end());
             }
-        }
+        });
     }
+}
+
+/// The next output, with what follows right behind it: a program that prints a lot does it in
+/// small pieces, and each message to the webview has a cost. `None` once the shell is gone.
+fn next_batch(incoming: &Receiver<Vec<u8>>) -> Option<Vec<u8>> {
+    let mut batch = incoming.recv().ok()?;
+    let mut last = batch.len();
+    while last >= BUSY_READ && batch.len() < MAX_BATCH {
+        let Ok(chunk) = incoming.recv_timeout(BATCH_WAIT) else {
+            break;
+        };
+        last = chunk.len();
+        batch.extend(chunk);
+    }
+    Some(batch)
 }

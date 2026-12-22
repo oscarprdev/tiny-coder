@@ -62,7 +62,7 @@ impl WorkspaceStore {
             fs::create_dir_all(dir)?;
         }
         let tmp = self.file.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(&self.data)?)?;
+        fs::write(&tmp, serde_json::to_vec(&self.data)?)?;
         fs::rename(&tmp, &self.file)?;
         Ok(())
     }
