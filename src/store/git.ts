@@ -64,6 +64,12 @@ export const useGit = create<GitState>((set, get) => {
       byProject: { ...s.byProject, [projectId]: { ...(s.byProject[projectId] ?? empty), ...next } },
     }));
 
+  /** Reads again after an action. A read already running may have started before it, so it does not count. */
+  const reread = async (projectId: string) => {
+    await inFlight.get(projectId);
+    await get().refresh(projectId);
+  };
+
   /** Runs a git action, toasts the outcome and re-reads the checkout, which may have changed even on failure. */
   const act = async (rootId: string, work: () => Promise<void>, done: string) => {
     try {
@@ -74,7 +80,7 @@ export const useGit = create<GitState>((set, get) => {
       reportError(e);
       return false;
     } finally {
-      await get().refresh(rootId);
+      await reread(rootId);
     }
   };
 
@@ -128,7 +134,7 @@ export const useGit = create<GitState>((set, get) => {
     switchBranch: async (projectId, branch) => {
       try {
         await api.gitSwitchBranch(projectId, branch);
-        await get().refresh(projectId);
+        await reread(projectId);
         return true;
       } catch (e) {
         reportError(e);
@@ -139,7 +145,7 @@ export const useGit = create<GitState>((set, get) => {
     createBranch: async (projectId, name) => {
       try {
         await api.gitCreateBranch(projectId, name);
-        await get().refresh(projectId);
+        await reread(projectId);
         return true;
       } catch (e) {
         reportError(e);
@@ -151,7 +157,7 @@ export const useGit = create<GitState>((set, get) => {
       try {
         await api.deleteBranch(projectId, branch, force);
         useToasts.getState().show(`Deleted ${branch}`);
-        await get().refresh(projectId);
+        await reread(projectId);
         return "deleted";
       } catch (e) {
         if (toAppError(e).kind === "needsForce") return "needsForce";
@@ -171,7 +177,7 @@ export const useGit = create<GitState>((set, get) => {
       } catch (e) {
         reportError(e);
       }
-      await get().refresh(projectId);
+      await reread(projectId);
     },
   };
 });
