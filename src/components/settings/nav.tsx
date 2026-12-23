@@ -1,15 +1,14 @@
 import type { ComponentType, ReactNode } from "react";
-import { ChartPie, Keyboard, Palette, UserRound } from "lucide-react";
-import { perProvider, PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
+import { Bot, ChartPie, Keyboard, Palette, UserRound } from "lucide-react";
+import { PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
 import { COMMANDS } from "../../lib/shortcuts";
 import type { SettingsSection } from "../../store/ui";
 import { GithubIcon } from "../ui/GithubIcon";
 import { GitLabIcon } from "../ui/GitLabIcon";
-import { ProviderIcon } from "../ui/ProviderIcon";
 import { AccountSection } from "./AccountSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { ForgeSection } from "./ForgeSection";
-import { ProviderSection } from "./ProviderSection";
+import { ProvidersSection } from "./ProvidersSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { UsageSection } from "./UsageSection";
 
@@ -26,7 +25,7 @@ const CONNECT_KEYWORDS = ["Token", "CLI", "Browser", "Login", "Sign in", "Reconn
 
 /**
  * The pages of Settings. A new one is a member of `SettingsSection`, an entry here and its id in `NAV`.
- * An AI provider's needs nothing here: it is made from its row in `PROVIDERS`.
+ * An AI provider needs nothing here: its card and its search words come from its row in `PROVIDERS`.
  */
 export const PAGES: Record<SettingsSection, NavPage> = {
   account: {
@@ -47,19 +46,26 @@ export const PAGES: Record<SettingsSection, NavPage> = {
     keywords: ["Keyboard", "Hotkeys", "Reset", ...COMMANDS.map((command) => command.label)],
     page: ShortcutsSection,
   },
-  ...perProvider(
-    (id): NavPage => ({
-      label: PROVIDERS[id].name,
-      icon: <ProviderIcon provider={id} size={15} />,
-      keywords: ["AI", "Provider", ...PROVIDERS[id].keywords, "CLI", "Models", "Login", "Sign in"],
-      page: () => <ProviderSection provider={id} />,
-    }),
-  ),
   usage: {
     label: "Usage",
     icon: <ChartPie size={15} />,
     keywords: ["Tokens", "Plan limits", "Session", "Week"],
     page: UsageSection,
+  },
+  providers: {
+    label: "Providers",
+    icon: <Bot size={15} />,
+    keywords: [
+      "AI",
+      ...PROVIDER_IDS.flatMap((id) => [PROVIDERS[id].name, ...PROVIDERS[id].keywords]),
+      "CLI",
+      "Models",
+      "Login",
+      "Sign in",
+      "Reconnect",
+      "Disconnect",
+    ],
+    page: ProvidersSection,
   },
   github: {
     label: "GitHub",
@@ -84,7 +90,7 @@ interface NavGroup {
 
 export const NAV: NavGroup[] = [
   { label: "Preferences", untitled: true, pages: ["account", "appearance", "shortcuts"] },
-  { label: "AI providers", pages: ["usage", ...PROVIDER_IDS] },
+  { label: "AI providers", pages: ["usage", "providers"] },
   { label: "Connectors", pages: ["github", "gitlab"] },
 ];
 

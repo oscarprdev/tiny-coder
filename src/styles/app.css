@@ -5759,9 +5759,6 @@ button.stage-bubble:hover {
   color: var(--text-2);
   text-wrap: pretty;
 }
-.settings-panel > .settings-note {
-  margin-top: calc(4px - var(--settings-gap));
-}
 .settings-section > .scope-toggle {
   align-self: flex-start;
 }
@@ -5823,7 +5820,8 @@ button.stage-bubble:hover {
 
 /* A card of settings, one a row: its name, what it is for, and its control at the end. */
 .setting-list,
-.connector {
+.connector,
+.connection-card {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -6064,6 +6062,109 @@ button.stage-bubble:hover {
   overflow-wrap: anywhere;
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* A connection of the app, a short card: the mark, the name over its badge, and the buttons. */
+.connection-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+}
+/* Where they don't fit beside the name, the buttons go under it, still at the end. */
+.connection-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.connection-mark {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 18px;
+}
+.connection-text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.connection-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.connection-tag {
+  padding: 0 7px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+.connection-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 26px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.connection-detail {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connection-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.connection-actions:empty {
+  display: none;
+}
+/* Checking again: at work, not off. */
+.connection-actions > .icon-btn:has(.spinner) {
+  opacity: 1;
+}
+/* Lined up with the name, not with the mark. */
+.connection-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 30px;
+  /* A CLI's own words may have a path or a token with nowhere to break. */
+  overflow-wrap: anywhere;
+}
+.connection-body:empty {
+  display: none;
+}
+/* What the second dialog over Settings holds, under its title. */
+.settings-sheet-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 0;
+  padding: 0 20px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.settings-sheet-body > * {
+  flex: none;
+  width: min(100%, 560px);
+}
+.settings-sheet-body > .btn {
+  width: auto;
 }
 
 /* Shortcuts */

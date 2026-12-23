@@ -5,9 +5,9 @@ interface ProviderInfo {
   name: string;
   /** The model picker's title for its models. */
   subscription: string;
-  /** What its page in Settings says first. */
+  /** What its card in Settings says while it is not connected. */
   lead: string;
-  /** Words of its own that find that page. */
+  /** Words of its own that find the Providers page. */
   keywords: string[];
   /** Installs its CLI, in a terminal. */
   install: string;
@@ -41,7 +41,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     name: "OpenAI",
     subscription: "ChatGPT subscription",
     lead: "Chats run through Codex on this Mac.",
-    keywords: ["Codex", "ChatGPT", "GPT", "Disconnect"],
+    keywords: ["Codex", "ChatGPT", "GPT"],
     install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
     signInCommand: null,
     // It has no list of safe commands: with "Edit + safe shell" it would do the same as with "Edit".
@@ -54,7 +54,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     name: "Grok",
     subscription: "Grok subscription",
     lead: "Chats run through Grok on this Mac.",
-    keywords: ["xAI", "Disconnect"],
+    keywords: ["xAI"],
     install: "curl -fsSL https://x.ai/cli/install.sh | bash",
     signInCommand: null,
     permissions: [],

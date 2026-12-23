@@ -36,7 +36,7 @@ interface AiState {
   refreshModels: (provider?: Provider) => Promise<void>;
   /** Looks at a provider's CLI again. */
   refresh: (provider: Provider) => Promise<void>;
-  /** Waits for the browser, also with Settings closed. How it ended is a toast unless the provider's page is open. */
+  /** Waits for the browser, also with Settings closed. How it ended is a toast unless the Providers page is open. */
   signIn: (provider: Provider) => Promise<void>;
   cancelSignIn: (provider: Provider) => void;
   signOut: (provider: Provider) => Promise<void>;
@@ -96,7 +96,7 @@ export const useAi = create<AiState>((set, get) => {
       // signed in just before Cancel.
       if (signIn !== waiting && !(connected && signIn === IDLE)) return;
       patch(provider, { status, signIn: connected || message === null ? IDLE : { phase: "failed", message } });
-      if (message !== null && useUi.getState().settings !== provider) {
+      if (message !== null && useUi.getState().settings !== "providers") {
         useToasts.getState().show(message, PROVIDERS[provider].name);
       }
       if (connected) void get().refreshModels(provider);

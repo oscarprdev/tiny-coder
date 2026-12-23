@@ -1,13 +1,16 @@
 // What the pages of Settings are made of.
-import { Fragment, type ReactNode, useId, useState } from "react";
-import { Copy, RefreshCw, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Fragment, type ReactNode, useId, useRef, useState } from "react";
+import { Copy, RefreshCw, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
 import type { ProviderState } from "../../lib/types";
+import { useScrollFade } from "../../lib/useScrollFade";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { Sheet } from "../ui/Sheet";
+import { Loading, Skeleton } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
 import { type Status, StatusMark } from "../ui/StatusMark";
 import { Switch } from "../ui/Switch";
@@ -32,16 +35,14 @@ export function SettingsPage({ title, lead, children }: SettingsPageProps) {
 
 interface SettingsPanelProps {
   title: string;
-  note?: ReactNode;
   children: ReactNode;
 }
 
 /** A titled part of a page. */
-export function SettingsPanel({ title, note, children }: SettingsPanelProps) {
+export function SettingsPanel({ title, children }: SettingsPanelProps) {
   return (
     <div className="settings-panel">
       <h3>{title}</h3>
-      {note && <p className="settings-note">{note}</p>}
       {children}
     </div>
   );
@@ -260,6 +261,187 @@ export function ConnectorCard({
           {children}
         </div>
       )}
+    </div>
+  );
+}
+
+interface ProviderConnectionCardProps {
+  icon: ReactNode;
+  name: string;
+  /** A short word beside the name, such as how it was connected. */
+  tag?: string;
+  /** Null before the first check ends, and after it failed. */
+  state: ConnectorState | null;
+  /** A check is running. What the last one said stays meanwhile. */
+  checking: boolean;
+  /** Beside the badge while not connected: what it is for. */
+  description: string;
+  /** Beside the badge otherwise: whose account it is, and such. */
+  account?: (string | null | undefined)[];
+  /** Why it can't be used, or why the last thing done here failed. */
+  error?: string | null;
+  /** Checks again. */
+  onRefresh: () => void;
+  /** Offered while not connected, when a sign-in lapsed, and with `renew`. */
+  onConnect: () => void;
+  /** Connected, but something about it asks for a new sign-in. */
+  renew?: boolean;
+  /** Stops waiting for the browser. */
+  onCancel: () => void;
+  /** Only where there is a sign-in to end. */
+  onDisconnect?: () => void;
+  disconnecting: boolean;
+  /** Something else is being done to it, so it can't be disconnected. */
+  busy?: boolean;
+  /** A button of its own, such as Models. */
+  extra?: ReactNode;
+  /** Short things to know, under the status. */
+  children?: ReactNode;
+}
+
+/** A connection of the app: an AI provider's or a forge's. Its state, whose it is and what to do with it. */
+export function ProviderConnectionCard({
+  icon,
+  name,
+  tag,
+  state,
+  checking,
+  description,
+  account = [],
+  error,
+  onRefresh,
+  onConnect,
+  renew = false,
+  onCancel,
+  onDisconnect,
+  disconnecting,
+  busy = false,
+  extra,
+  children,
+}: ProviderConnectionCardProps) {
+  const { label, tone, running, icon: mark } = state ? STATUS[state] : CHECK_FAILED;
+  const off = state === "loggedOut" || state === "notInstalled";
+  const lapsed = state === "expired" || state === "signedOut";
+  const detail = off ? description : account.filter(Boolean).join(" · ");
+  /** "Try again" stays, busy, while the check it asked for runs: it has the focus. */
+  const [retrying, setRetrying] = useState(false);
+  const retry = state === "unreachable" || (!state && (!checking || retrying));
+
+  return (
+    <div className="connection-card">
+      <div className="connection-head">
+        <span className="connection-mark">{icon}</span>
+        <div className="connection-text">
+          <span className="connection-name">
+            {name}
+            {tag && <span className="connection-tag">{tag}</span>}
+          </span>
+          {!state && checking ? (
+            <Loading label={`Checking ${name}`} className="connection-status">
+              <Skeleton width={104} height={26} round />
+              <Skeleton width={120} />
+            </Loading>
+          ) : (
+            <span className="connection-status" role="status">
+              <span className={`status-chip is-${tone}`}>
+                <StatusMark tone={tone} running={running} icon={mark} />
+                {label}
+              </span>
+              {detail && <span className="connection-detail">{detail}</span>}
+            </span>
+          )}
+        </div>
+        <div className="connection-actions">
+          {state === "connected" && (
+            // Not `disabled` while it checks: that would take the focus away.
+            <IconButton label="Refresh status" aria-disabled={checking} onClick={() => !checking && onRefresh()}>
+              {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
+            </IconButton>
+          )}
+          {extra}
+          {retry && (
+            <Button
+              className="btn btn-sm"
+              busy={checking}
+              onClick={() => {
+                setRetrying(true);
+                onRefresh();
+              }}
+            >
+              Try again
+            </Button>
+          )}
+          {state === "waiting" && (
+            <Button className="btn btn-sm" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+          {(off || lapsed) && (
+            <Button className="btn btn-primary btn-sm" onClick={onConnect}>
+              {lapsed ? "Reconnect" : error ? "Try again" : "Connect"}
+            </Button>
+          )}
+          {state === "connected" && renew && (
+            <Button className="btn btn-sm" onClick={onConnect}>
+              Reconnect
+            </Button>
+          )}
+          {onDisconnect && state !== "waiting" && (
+            <Button className="btn btn-sm" busy={disconnecting} disabled={busy} onClick={onDisconnect}>
+              Disconnect
+            </Button>
+          )}
+        </div>
+      </div>
+      {(error || children) && (
+        <div className="connection-body">
+          {error && (
+            <span className="field-error" role="alert">
+              {error}
+            </span>
+          )}
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface SettingsSheetProps {
+  title: string;
+  onClose: () => void;
+  /** Gets what closes it, with its fade. */
+  children: (close: () => void) => ReactNode;
+}
+
+/** A second dialog over Settings. */
+export function SettingsSheet({ title, onClose, children }: SettingsSheetProps) {
+  return (
+    <Sheet label={title} onClose={onClose} overSettings>
+      {(close) => (
+        <>
+          <header className="pull-head">
+            <div className="pull-title">
+              <h3 className="truncate">{title}</h3>
+              <div className="flex-1" />
+              <IconButton label="Close" shortcut="Esc" onClick={close}>
+                <X size={15} />
+              </IconButton>
+            </div>
+          </header>
+          <SheetBody>{children(close)}</SheetBody>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+function SheetBody({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const more = useScrollFade(ref, 20);
+  return (
+    <div ref={ref} className={`settings-sheet-body scroll-fade${more ? " has-more" : ""}`}>
+      {children}
     </div>
   );
 }

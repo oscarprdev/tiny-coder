@@ -7,7 +7,7 @@ export type PanelTab = "changes" | "files" | "terminal";
 export type ChangesScope = "branch" | "uncommitted";
 
 /** The pages of Settings. Each AI provider has one. */
-export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "gitlab" | "usage" | Provider;
+export type SettingsSection = "account" | "appearance" | "shortcuts" | "usage" | "providers" | "github" | "gitlab";
 
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";
@@ -19,7 +19,7 @@ import { DEFAULT_PERMISSION } from "../lib/permission";
 import { moveViews, readView } from "../lib/editorViews";
 import { NO_PLACES, type Places, rewritePlaces, step, visit } from "../lib/places";
 import { type FoldableSection, toggleFold } from "../lib/slash";
-import type { Permission, Provider } from "../lib/types";
+import type { Permission } from "../lib/types";
 
 const RECENT_MODELS_MAX = 3;
 

@@ -29,9 +29,9 @@ export function ModelPicker() {
     if (thread) void setThreadModel(thread.id, id);
   };
 
-  const connect = (provider: Provider) => {
+  const connect = () => {
     menu.close();
-    openSettings(provider);
+    openSettings("providers");
   };
 
   return (
@@ -65,7 +65,7 @@ const STAGGER_MAX = 6;
 interface ModelListProps {
   current: string;
   onPick: (id: string) => void;
-  onConnect: (provider: Provider) => void;
+  onConnect: () => void;
 }
 
 function ModelList({ current, onPick, onConnect }: ModelListProps) {
@@ -185,7 +185,7 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
               type="button"
               role="menuitem"
               className="menu-item hover-item model-item"
-              onClick={() => onConnect(id)}
+              onClick={onConnect}
             >
               <span className="menu-item-icon">
                 <Plug size={14} />
