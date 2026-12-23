@@ -6145,7 +6145,7 @@ button.stage-bubble:hover {
   padding-top: 8px;
 }
 .settings-sheet-body > .settings-sheet-column {
-  width: min(100% - 38px, 520px);
+  width: min(100% - 28px, 520px);
 }
 .settings-sheet-column > * {
   flex: none;
