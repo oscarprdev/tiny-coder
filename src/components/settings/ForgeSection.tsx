@@ -76,9 +76,10 @@ export function ForgeSection({ forge }: { forge: Forge }) {
         icon={<Icon size={18} />}
         name={words.name}
         tag={saved && status.method ? HOW[status.method](connection.cli) : undefined}
+        badge
         state={code ? "waiting" : status && stateOf(status)}
         checking={checking}
-        detail={saved ? [status.name, status.login && `@${status.login}`, ownHost] : []}
+        detail={saved ? [status.login && `@${status.login}`, ownHost] : []}
         error={code ? null : (error ?? status?.detail)}
         // Without a connection there is nothing to check.
         onRefresh={!status || connected ? () => void load() : undefined}

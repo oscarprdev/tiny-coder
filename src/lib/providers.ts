@@ -28,7 +28,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
   claude: {
     name: "Claude Code",
     subscription: "Claude subscription",
-    lead: "Chats run through Claude Code on this Mac, with your own subscription.",
+    lead: "Chats run through Claude Code on this Mac.",
     keywords: ["Anthropic"],
     install: "curl -fsSL https://claude.ai/install.sh | bash",
     signInCommand: "claude auth login",
@@ -40,7 +40,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
   openai: {
     name: "OpenAI",
     subscription: "ChatGPT subscription",
-    lead: "Chats run through the Codex CLI on this Mac, with your ChatGPT plan or API key. Its commands run in a sandbox, with no network and no commits, unless the thread has Full access.",
+    lead: "Chats run through Codex on this Mac.",
     keywords: ["Codex", "ChatGPT", "GPT", "Disconnect"],
     install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
     signInCommand: null,
@@ -53,7 +53,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
   grok: {
     name: "Grok",
     subscription: "Grok subscription",
-    lead: "Chats run through the Grok CLI on this Mac. Grok can edit files in the thread's folder; shell commands are denied.",
+    lead: "Chats run through Grok on this Mac.",
     keywords: ["xAI", "Disconnect"],
     install: "curl -fsSL https://x.ai/cli/install.sh | bash",
     signInCommand: null,

@@ -84,7 +84,7 @@ interface NavGroup {
 
 export const NAV: NavGroup[] = [
   { label: "Preferences", untitled: true, pages: ["account", "appearance", "shortcuts"] },
-  { label: "AI providers", pages: [...PROVIDER_IDS, "usage"] },
+  { label: "AI providers", pages: ["usage", ...PROVIDER_IDS] },
   { label: "Connectors", pages: ["github", "gitlab"] },
 ];
 

@@ -5910,7 +5910,7 @@ button.stage-bubble:hover {
   display: flex;
   flex: none;
   align-items: center;
-  height: 40px;
+  height: var(--head-h, 40px);
 }
 .connector-actions {
   gap: 12px;
@@ -5956,7 +5956,18 @@ button.stage-bubble:hover {
   justify-content: center;
   gap: 2px;
   min-width: 0;
-  min-height: 40px;
+  min-height: var(--head-h, 40px);
+}
+/* A badge is taller than a line of text. */
+.connector.has-badge {
+  --head-h: 52px;
+}
+.has-badge .connector-text {
+  gap: 6px;
+}
+.has-badge .connector-status {
+  align-items: center;
+  gap: 8px;
 }
 .connector-name {
   display: flex;

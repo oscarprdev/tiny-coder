@@ -161,6 +161,8 @@ interface ConnectorCardProps {
   name: string;
   /** A short word beside the name, such as how it was connected. */
   tag?: string;
+  /** The status is a badge, as in the pull request dialog. */
+  badge?: boolean;
   /** Null before the first check ends, and after it failed. */
   state: ConnectorState | null;
   /** A check is running. What the last one said stays meanwhile. */
@@ -182,6 +184,7 @@ export function ConnectorCard({
   icon,
   name,
   tag,
+  badge = false,
   state,
   checking = false,
   detail = [],
@@ -191,13 +194,14 @@ export function ConnectorCard({
   children,
 }: ConnectorCardProps) {
   const { label, again, ...mark } = state ? STATUS[state] : checking ? CHECKING : CHECK_FAILED;
-  const line = [label, ...detail].filter(Boolean);
+  // A badge holds its own label, so the line after it is only the detail.
+  const line = (badge ? detail : [label, ...detail]).filter(Boolean);
   /** "Try again" stays, busy, while the check it asked for runs: it has the focus. */
   const [retrying, setRetrying] = useState(false);
   const retry = again ?? (!state && retrying ? CHECK_FAILED.again : undefined);
 
   return (
-    <div className="connector">
+    <div className={badge ? "connector has-badge" : "connector"}>
       <div className="connector-head">
         <span className="connector-mark">{icon}</span>
         <div className="connector-text">
@@ -206,7 +210,14 @@ export function ConnectorCard({
             {tag && <span className="connector-tag">{tag}</span>}
           </span>
           <span className="connector-status" role="status">
-            <StatusMark size={14} {...mark} />
+            {badge ? (
+              <span className={`status-chip is-${mark.tone}`}>
+                <StatusMark {...mark} />
+                {label}
+              </span>
+            ) : (
+              <StatusMark size={14} {...mark} />
+            )}
             <span>
               {line.map((part, i) => (
                 <Fragment key={i}>

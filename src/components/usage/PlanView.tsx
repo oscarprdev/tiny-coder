@@ -153,7 +153,6 @@ function Split({ provider }: { provider: Provider }) {
   return (
     <section className="plan">
       <Loading label="Loading this week by model" className="usage">
-        <p className="usage-note">{splitNote(provider)}</p>
         <RingSkeleton />
       </Loading>
     </section>
@@ -170,7 +169,6 @@ function SplitChart({ provider, usage }: { provider: Provider; usage: PlanUsage 
   return (
     <section className="plan">
       <div className={`usage${reveal}`}>
-        <p className="usage-note">{splitNote(provider)}</p>
         <div className="usage-chart">
           <HalfRing
             parts={models.map((m) => ({
@@ -205,7 +203,6 @@ function SplitChart({ provider, usage }: { provider: Provider; usage: PlanUsage 
 
 const SESSION = "Current session";
 const WEEK = "This week";
-const splitNote = (provider: Provider) => `This week by model · ${PROVIDERS[provider].name} on this Mac.`;
 
 function limitLabel({ kind, model }: PlanLimit): string {
   if (kind === "session") return SESSION;
