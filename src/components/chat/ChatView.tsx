@@ -4,7 +4,7 @@ import { markOf } from "../../lib/providers";
 import { formatClock, groupTurns } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useComposerGlide } from "../../lib/useComposerGlide";
-import { useScrollFade } from "../../lib/useScrollFade";
+import { useScrollFades } from "../../lib/useScrollFade";
 import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
@@ -29,6 +29,8 @@ import { TurnActions } from "./TurnActions";
 const EMPTY: Message[] = [];
 /** The room under the last message: `.messages` and `.chat-scroll` bottom padding. */
 const SCROLL_PADDING_BOTTOM = 56;
+/** `.chat-scroll` top padding. */
+const SCROLL_PADDING_TOP = 16;
 
 export function ChatView() {
   const project = useActiveProject();
@@ -56,7 +58,7 @@ export function ChatView() {
   /** Follow the end only while the user is at the bottom, so reading back up is not interrupted. */
   const stickRef = useRef(true);
   const lastTopRef = useRef(0);
-  const moreBelow = useScrollFade(scrollRef, SCROLL_PADDING_BOTTOM);
+  const more = useScrollFades(scrollRef, SCROLL_PADDING_BOTTOM, { top: SCROLL_PADDING_TOP });
   const slotRef = useRef<HTMLDivElement>(null);
   /** Nothing said yet: the composer waits in the middle, under a question. */
   const centered = loaded && project !== null && (!thread || saved?.length === 0);
@@ -141,7 +143,7 @@ export function ChatView() {
       <div className="chat-body">
         <div className={`chat-column${centered ? " is-centered" : ""}`}>
           <div
-            className={`chat-scroll scroll-fade${moreBelow ? " has-more" : ""}`}
+            className={`chat-scroll scroll-fade fade-top${more.above ? " has-above" : ""}${more.below ? " has-more" : ""}`}
             ref={attachScroll}
             onScroll={(e) => {
               const el = e.currentTarget;

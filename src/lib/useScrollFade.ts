@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from "react";
-import { hasMoreBelow } from "./scrollFade";
+import { hasMoreAbove, hasMoreBelow } from "./scrollFade";
 
-/**
- * Follows a scroller and says whether its content goes on below, for the `.scroll-fade` class.
- * `content` is what fills it, for changes that move no element (a textarea's text).
- */
-export function useScrollFade(ref: RefObject<HTMLElement | null>, padding: number, content?: unknown) {
-  const [more, setMore] = useState(false);
+interface FadeOptions {
+  /** The scroller's top padding, as the CSS has it. Given, the top fades too: it takes `.fade-top`. */
+  top?: number;
+  /** What fills it, for changes that move no element (a textarea's text). */
+  content?: unknown;
+}
+
+/** Follows a scroller and says which ways its content goes on, for the `.scroll-fade` class. */
+export function useScrollFades(ref: RefObject<HTMLElement | null>, padding: number, { top, content }: FadeOptions = {}) {
+  const [below, setBelow] = useState(false);
+  const [above, setAbove] = useState(false);
   const read = useCallback(() => {
-    if (ref.current) setMore(hasMoreBelow(ref.current, padding));
-  }, [ref, padding]);
+    const el = ref.current;
+    if (!el) return;
+    setBelow(hasMoreBelow(el, padding));
+    if (top !== undefined) setAbove(hasMoreAbove(el, top));
+  }, [ref, padding, top]);
 
   useEffect(() => {
     const el = ref.current;
@@ -33,5 +41,10 @@ export function useScrollFade(ref: RefObject<HTMLElement | null>, padding: numbe
 
   useLayoutEffect(read, [read, content]);
 
-  return more;
+  return { above, below };
+}
+
+/** `useScrollFades` for the usual scroller, which only says that there is more below. */
+export function useScrollFade(ref: RefObject<HTMLElement | null>, padding: number, content?: unknown) {
+  return useScrollFades(ref, padding, { content }).below;
 }

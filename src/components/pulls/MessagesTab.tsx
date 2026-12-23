@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, CircleCheck, Ellipsis, ExternalLink, FileSymlink, MessageSquarePlus, Reply, TextQuote, Undo2 } from "lucide-react";
 import { gitComment, gitResolveThread, openLink } from "../../lib/commands";
 import { plainMarkdown } from "../../lib/githubMarkdown";
@@ -17,6 +17,7 @@ import { MarkdownEditor } from "../git/MarkdownEditor";
 import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { Collapse } from "../ui/Collapse";
+import { FadeScroll } from "../ui/FadeScroll";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { Loading, Skeleton, SkeletonText } from "../ui/Skeleton";
@@ -58,12 +59,21 @@ interface MessagesTabProps {
   reload: () => Promise<void>;
 }
 
-/** Everything written on a pull request, oldest first, and the field to write more. */
+/** Everything written on a pull request, oldest first, scrolling over the field that writes more. */
 export function MessagesTab({ rootId, number, url, branch, connected, conversation, focus, reload }: MessagesTabProps) {
   const closeDialog = usePullDialog((s) => s.close);
   const openSettings = useUi((s) => s.openSettings);
   const forge = useForge(rootId);
   const { data, error, loading } = conversation;
+  const list = useRef<HTMLDivElement>(null);
+  /** A new comment was sent and is not listed yet: it will be at the end, maybe out of sight. */
+  const awaited = useRef(false);
+  const count = data?.items.length;
+  useLayoutEffect(() => {
+    if (!awaited.current || !list.current) return;
+    awaited.current = false;
+    list.current.scrollTop = list.current.scrollHeight;
+  }, [count]);
 
   if (!connected) {
     return (
@@ -116,44 +126,53 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
   const isFocused = (item: ConversationItem) => focus !== null && item.messages.some((m) => m.id === focus);
   const isMissing = focus !== null && !data.items.some(isFocused);
 
+  /** A comment from the field at the bottom. */
+  const comment = async (body: string) => {
+    const sent = await send(body, null);
+    if (sent) awaited.current = true;
+    return sent;
+  };
+
   return (
-    <div className="pull-messages fade-list">
-      {error && (
-        <span className="field-error" role="alert">
-          {error.message}
-        </span>
-      )}
-      {isMissing && <div className="pull-notice">That message is gone or too far back to show</div>}
-      {data.truncated && (
-        <div className="pull-notice">
-          Some messages aren't shown
-          {url && (
-            <button type="button" className="md-link out-link" onClick={() => open(url)}>
-              {forge.openLabel}
-              <ExternalLink size={12} />
-            </button>
-          )}
-        </div>
-      )}
-      {data.items.length === 0 && <span className="text-3">No messages yet</span>}
-      {data.items.map((item) => (
-        <ItemCard
-          key={item.id}
-          rootId={rootId}
-          number={number}
-          branch={branch}
-          item={item}
-          focused={isFocused(item)}
-          send={send}
-          reload={reload}
-        />
-      ))}
+    <div className="pull-messages">
+      <FadeScroll scroller={list} top={0} padding={4} className="pull-thread fade-list">
+        {error && (
+          <span className="field-error" role="alert">
+            {error.message}
+          </span>
+        )}
+        {isMissing && <div className="pull-notice">That message is gone or too far back to show</div>}
+        {data.truncated && (
+          <div className="pull-notice">
+            Some messages aren't shown
+            {url && (
+              <button type="button" className="md-link out-link" onClick={() => open(url)}>
+                {forge.openLabel}
+                <ExternalLink size={12} />
+              </button>
+            )}
+          </div>
+        )}
+        {data.items.length === 0 && <span className="text-3">No messages yet</span>}
+        {data.items.map((item) => (
+          <ItemCard
+            key={item.id}
+            rootId={rootId}
+            number={number}
+            branch={branch}
+            item={item}
+            focused={isFocused(item)}
+            send={send}
+            reload={reload}
+          />
+        ))}
+      </FadeScroll>
       <CommentForm
         draftKey={`comment:${rootId}:${number}`}
         label="New comment"
         placeholder="Write a comment"
         submitLabel="Comment"
-        onSubmit={(body) => send(body, null)}
+        onSubmit={comment}
       />
     </div>
   );
@@ -162,22 +181,24 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
 /** Two comments, in the boxes the real ones come in. */
 function MessagesSkeleton() {
   return (
-    <Loading label="Loading messages" className="pull-messages fade-list">
-      {[
-        { name: 84, lines: ["88%", "94%", "52%"] },
-        { name: 112, lines: ["76%", "38%"] },
-      ].map(({ name, lines }) => (
-        <div key={name} className="pull-card pull-message">
-          <div className="pull-message-head">
-            <Skeleton width={22} height={22} round />
-            <Skeleton width={name} />
-            <Skeleton width={48} />
+    <Loading label="Loading messages" className="pull-messages">
+      <div className="pull-thread fade-list">
+        {[
+          { name: 84, lines: ["88%", "94%", "52%"] },
+          { name: 112, lines: ["76%", "38%"] },
+        ].map(({ name, lines }) => (
+          <div key={name} className="pull-card pull-message">
+            <div className="pull-message-head">
+              <Skeleton width={22} height={22} round />
+              <Skeleton width={name} />
+              <Skeleton width={48} />
+            </div>
+            <div className="pull-card-body">
+              <SkeletonText widths={lines} />
+            </div>
           </div>
-          <div className="pull-card-body">
-            <SkeletonText widths={lines} />
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </Loading>
   );
 }

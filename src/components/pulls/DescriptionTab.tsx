@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MessageSquare, Pencil } from "lucide-react";
 import { gitSetPullRequestField } from "../../lib/commands";
 import { plainMarkdown } from "../../lib/githubMarkdown";
@@ -14,17 +14,18 @@ import type {
   ReviewState,
 } from "../../lib/types";
 import type { Remote } from "../../lib/useRemote";
+import { useScrollFade } from "../../lib/useScrollFade";
 import { useForge, useMe } from "../../store/forge";
 import type { PullTab } from "../../store/pullDialog";
-import { hasDraft, useDraft } from "../../store/pullDrafts";
+import { useDraft } from "../../store/pullDrafts";
 import { reportError } from "../../store/toasts";
 import { placeLabel } from "../../store/workspace";
 import { Markdown } from "../chat/Markdown";
-import { MarkdownEditor } from "../git/MarkdownEditor";
-import { Button } from "../ui/Button";
+import { FadeScroll } from "../ui/FadeScroll";
 import { IconButton } from "../ui/IconButton";
 import { Loading, Skeleton, SkeletonText } from "../ui/Skeleton";
 import { StatusMark, type Status } from "../ui/StatusMark";
+import { DescriptionSheet } from "./DescriptionSheet";
 import { MergeBox, MergeBoxSkeleton } from "./MergeBox";
 import { LabelChip, peopleOptions, Person, PullField } from "./PullFields";
 import type { BusyAction } from "./usePullActions";
@@ -68,7 +69,7 @@ export function DescriptionTab({ rootId, pull, options, checks, messages, busy, 
 
   return (
     <div className="pull-description">
-      <div className="pull-main fade-list">
+      <FadeScroll padding={20} className="pull-main fade-list">
         <MergeBox
           forge={forge}
           pull={pull}
@@ -81,7 +82,7 @@ export function DescriptionTab({ rootId, pull, options, checks, messages, busy, 
           onTab={onTab}
         />
         <Body rootId={rootId} pull={pull} reload={reload} />
-      </div>
+      </FadeScroll>
       <Side rootId={rootId} pull={pull} options={options} reload={reload} />
     </div>
   );
@@ -93,62 +94,44 @@ interface BodyProps {
   reload: () => Promise<void>;
 }
 
-/** The description, and the form to change it in the same place. */
+/** The description, and the sheet to change it in. */
 function Body({ rootId, pull, reload }: BodyProps) {
-  const draftKey = `edit:${rootId}:${pull.number}:body`;
-  const [body, setBody] = useDraft(draftKey, pull.body);
-  // A form closed halfway opens again where it was left.
-  const [editing, setEditing] = useState(() => hasDraft(draftKey));
+  const [body, setBody] = useDraft(`edit:${rootId}:${pull.number}:body`, pull.body);
+  const [editing, setEditing] = useState(false);
   const { busy, save } = usePullEdit(rootId, pull.number, reload);
-  const isEditing = editing && pull.canEdit;
+  const unsaved = pull.canEdit && body !== pull.body;
 
-  const finish = () => {
-    setBody(null);
-    setEditing(false);
-  };
   const submit = async () => {
-    if (busy) return;
-    if (body === pull.body || (await save({ body }))) finish();
+    const done = body === pull.body || (await save({ body }));
+    if (done) setBody(null);
+    return done;
   };
 
   return (
     <section className="pull-section" aria-label="Description">
       <header className="pull-field-head">
-        <span>Description</span>
-        {pull.canEdit && !isEditing && (
+        <span>
+          Description
+          {unsaved && <span className="text-3"> · Unsaved</span>}
+        </span>
+        {pull.canEdit && (
           <IconButton label="Edit description" size="sm" onClick={() => setEditing(true)}>
             <Pencil size={13} />
           </IconButton>
         )}
       </header>
-      {isEditing ? (
-        <div className="pull-card-form">
-          <MarkdownEditor
-            label="Description"
-            value={body}
-            rows={12}
-            placeholder="What changed and why"
-            disabled={busy}
-            autoFocus
-            onChange={setBody}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && e.metaKey && !e.nativeEvent.isComposing) void submit();
-            }}
-          />
-          <div className="dialog-actions">
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={finish}>
-              Cancel
-            </button>
-            <Button className="btn btn-sm btn-primary" busy={busy} onClick={() => void submit()}>
-              Save
-              <kbd>⌘↩</kbd>
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="pull-text">
-          {pull.body.trim() ? <Markdown text={plainMarkdown(pull.body)} /> : <i className="text-3">No description</i>}
-        </div>
+      <div className="pull-text">
+        {pull.body.trim() ? <Markdown text={plainMarkdown(pull.body)} /> : <i className="text-3">No description</i>}
+      </div>
+      {editing && pull.canEdit && (
+        <DescriptionSheet
+          value={body}
+          busy={busy}
+          onChange={setBody}
+          onSave={submit}
+          onDiscard={() => setBody(null)}
+          onClose={() => setEditing(false)}
+        />
       )}
     </section>
   );
@@ -190,6 +173,8 @@ function Side({ rootId, pull, options, reload }: SideProps) {
   const forge = useForge(rootId);
   /** Changes on their way, by `field:name`. */
   const [pending, setPending] = useState<Record<string, boolean>>({});
+  const column = useRef<HTMLElement>(null);
+  const moreBelow = useScrollFade(column, 20);
   const error = options.error?.message ?? null;
 
   const set = async (field: FieldName, name: string, on: boolean) => {
@@ -231,7 +216,7 @@ function Side({ rootId, pull, options, reload }: SideProps) {
   const remove = (field: FieldName, name: string) => (pull.canEdit ? () => void set(field, name, false) : undefined);
 
   return (
-    <aside className="pull-side fade-list" aria-label="Details">
+    <aside ref={column} className={`pull-side fade-list scroll-fade${moreBelow ? " has-more" : ""}`} aria-label="Details">
       <PullField
         label="Reviewers"
         placeholder="Find a reviewer"

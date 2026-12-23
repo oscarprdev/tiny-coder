@@ -1246,7 +1246,8 @@ button.status-chip:hover:not(:disabled) {
 }
 /* "There is more below": the last stretch fades out. The fade is a mask, so it needs no colour of
    its own, and `--fade` is registered so it can animate. Shared by a folded message, a folded
-   changes card and the scrollers that say they go on (`.scroll-fade`, `lib/useScrollFade.ts`). */
+   changes card and the scrollers that say they go on (`.scroll-fade`, `lib/useScrollFade.ts`).
+   A scroller that also says there is more above takes `.fade-top`. */
 @property --fade {
   syntax: "<length>";
   inherits: false;
@@ -1262,6 +1263,18 @@ button.status-chip:hover:not(:disabled) {
 }
 .scroll-fade.has-more {
   --fade: 1.6em;
+}
+@property --fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.scroll-fade.fade-top {
+  mask-image: linear-gradient(to bottom, transparent, black var(--fade-top), black calc(100% - var(--fade)), transparent);
+  transition: --fade var(--t-move) var(--ease), --fade-top var(--t-move) var(--ease);
+}
+.scroll-fade.has-above {
+  --fade-top: 1.6em;
 }
 /* A long message folds to 5 lines, the last one fading out until it is opened. */
 .expandable {
@@ -3826,13 +3839,13 @@ pre code.hljs {
 .fade-list > :not(.hover-pill),
 .pull-meta > :not(.skeleton),
 .pull-title-form,
-.pull-card-form,
 .pull-comment-form,
 .pull-folded,
 .commit-lines,
 .commit-tree > .tree-row,
 .pipeline-details,
-.pull-dialog .md-editor-preview {
+.pull-dialog .md-editor-preview,
+.description-sheet .md-editor-preview {
   animation: item-in 200ms var(--ease) backwards;
 }
 .fade-list > :nth-child(2) {
@@ -4373,26 +4386,20 @@ pre code.hljs {
 .pull-card-body {
   padding: 12px 14px 14px;
 }
-.pull-card-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.pull-card-form .dialog-actions {
-  margin-top: 0;
-}
-
 .pull-description {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 220px;
   gap: 24px;
   align-items: start;
 }
+/* Both columns take back 4px around them: a mask and a scroller cut the focus rings at their edge. */
 .pull-main {
   display: flex;
   flex-direction: column;
   gap: 20px;
   min-width: 0;
+  margin: -4px;
+  padding: 4px;
 }
 /* Text of the pull request itself: no box, only its name over it. */
 .pull-section {
@@ -4494,6 +4501,8 @@ pre code.hljs {
   flex-direction: column;
   gap: 22px;
   min-width: 0;
+  margin: -4px;
+  padding: 4px;
 }
 /* The create form's lists: side by side while they fit. */
 .pull-fields {
@@ -4507,6 +4516,55 @@ pre code.hljs {
   }
   .merge-chips {
     grid-column: 1 / -1;
+  }
+}
+/* Side by side, each column scrolls on its own, so a long text leaves who is on it in place. */
+@property --scrollbar-ink {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@media (min-width: 761px) {
+  .pull-body.is-description:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  .pull-body > .pull-description {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .pull-description > :is(.pull-main, .pull-side) {
+    min-height: 0;
+    margin-bottom: 0;
+    padding-bottom: 20px;
+    overflow-y: auto;
+  }
+  .pull-description > :is(.pull-main, .pull-side) > * {
+    flex: none;
+  }
+  /* Its scrollbar shows only under the pointer. WebKit does not repaint a scrollbar's own styles on
+     hover, so the 10px it always takes, in the gap between the columns, are a second layer of the mask. */
+  .pull-description > .pull-main {
+    margin-right: -16px;
+    padding-right: 6px;
+    overflow-y: scroll;
+    mask-image:
+      linear-gradient(to bottom, black calc(100% - var(--fade)), transparent),
+      linear-gradient(var(--scrollbar-ink) 0 0);
+    mask-size:
+      calc(100% - 10px) 100%,
+      10px 100%;
+    mask-position:
+      left top,
+      right top;
+    mask-repeat: no-repeat;
+    transition: --fade var(--t-move) var(--ease), --scrollbar-ink var(--t-fast) var(--ease);
+  }
+  .pull-description > .pull-main:hover {
+    --scrollbar-ink: black;
   }
 }
 .pull-field {
@@ -4589,14 +4647,41 @@ pre code.hljs {
   background: var(--label);
 }
 
-/* The messages of a pull request: a card for each conversation. */
-.pull-messages {
+/* The messages of a pull request: a card for each conversation. The list scrolls, and the field for
+   a new one stays under it. */
+.pull-body.is-messages:not([hidden]) {
   display: flex;
   flex-direction: column;
+}
+.pull-messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   gap: 12px;
+  min-height: 0;
+}
+/* Its scrollbar is in the dialog's padding, so the cards are as wide as the field. */
+.pull-thread {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 120px;
+  margin-right: -10px;
+  padding-bottom: 4px;
+  overflow-y: scroll;
+}
+.pull-thread > * {
+  flex: none;
+}
+/* However long the message, it scrolls in its box and leaves the list its room. */
+.dialog .pull-messages > .pull-comment-form textarea,
+.pull-messages > .pull-comment-form .md-editor-preview {
+  max-height: min(200px, 22vh);
 }
 .pull-item {
-  scroll-margin-top: 4px;
+  /* Clear of the fade at the top. */
+  scroll-margin-top: 24px;
   transition: border-color var(--t-fast) var(--ease);
 }
 .pull-item.is-focused {
@@ -4707,6 +4792,33 @@ pre code.hljs {
 }
 .pull-comment-form .btn kbd {
   margin-left: 2px;
+}
+
+/* The description's editor takes the whole sheet. */
+.description-sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 0 20px 16px;
+}
+.description-sheet > .md-editor {
+  flex: 1;
+  min-height: 0;
+}
+.dialog .description-sheet textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+}
+.description-sheet .md-editor-preview {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.description-sheet .dialog-actions {
+  margin-top: 0;
 }
 
 /* The commits of a pull request, a box for each day. */
