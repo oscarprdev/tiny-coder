@@ -734,6 +734,21 @@ fn forget_worktree(root: &Path, path: &Path, force: bool) -> AppResult<()> {
     })
 }
 
+/// The folders of every checkout of the repository `root` is in, the main one too, as git
+/// recorded them. None outside of a repository; in one, git failing to say is an error.
+pub fn worktrees(root: &Path) -> AppResult<Vec<PathBuf>> {
+    let in_repo = |dir: &Path| dir.join(".git").symlink_metadata().is_ok();
+    if !root.ancestors().any(in_repo) {
+        return Ok(Vec::new());
+    }
+    let out = git(root, &["worktree", "list", "--porcelain", "-z"])?;
+    Ok(out
+        .split('\0')
+        .filter_map(|field| field.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .collect())
+}
+
 /// Deletes the folders of removed worktrees that were left behind under `dir`
 /// (`<dir>/<project>/<folder>`).
 pub fn sweep_removed(dir: &Path) {

@@ -20,6 +20,7 @@ use crate::error::{AppError, AppResult};
 use crate::models::{ModelUsage, Provider, ProviderState, ProviderStatus, TurnEvent};
 use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkillSource};
 use crate::services::cursor_stream::StreamParser;
+use crate::services::git;
 use crate::services::model_catalog::CatalogModel;
 use crate::services::process::{
     command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError, INTERRUPT,
@@ -147,7 +148,7 @@ impl CursorCli {
             .join(format!("{:016x}", folder.finish()));
         let user = user_config_dir().map(|dir| read_json(&dir.join(CONFIG_FILE)));
         let user = user.unwrap_or_default();
-        let denied = denied(permission, &user, cwd);
+        let denied = denied(permission, &user, cwd).map_err(TurnError::Failed)?;
         let content = format!("{:#}", config(&user, &denied));
         let failed =
             |e: io::Error| TurnError::Failed(format!("its settings could not be written: {e}"));
@@ -495,9 +496,43 @@ fn read_json(file: &Path) -> Value {
         .unwrap_or_default()
 }
 
+/// The rules against writing anywhere under `folder`, by the path given and by the one it leads
+/// to: the CLI compares both the path asked for and the real one.
+fn under(folder: &Path) -> Result<Vec<String>, String> {
+    let real = folder.canonicalize().ok();
+    let mut rules = Vec::new();
+    for path in [Some(folder), real.as_deref()].into_iter().flatten() {
+        // A rule that is not one line of text is dropped without a word.
+        let breaks = ['\n', '\r', '\u{2028}', '\u{2029}', '\u{fffd}'];
+        let path = path.to_str().filter(|path| !path.contains(breaks));
+        let path =
+            path.ok_or_else(|| format!("no rule can name the folder {}.", folder.display()))?;
+        rules.push(format!("Write({path}/**)"));
+    }
+    rules.dedup();
+    Ok(rules)
+}
+
+/// The rules that keep a turn out of the repository's other checkouts, which the CLI takes for
+/// part of its folder. One that holds `cwd`, or is inside it, is left alone.
+fn other_worktrees(cwd: &Path) -> Result<Vec<String>, String> {
+    let failed = |e: AppError| {
+        format!("the repository's worktrees could not be listed, so nothing ran: {e}")
+    };
+    let cwd = cwd.canonicalize().map_err(|e| failed(e.into()))?;
+    let mut rules = Vec::new();
+    for worktree in git::worktrees(&cwd).map_err(failed)? {
+        let real = worktree.canonicalize().unwrap_or_else(|_| worktree.clone());
+        if !cwd.starts_with(&real) && !real.starts_with(&cwd) {
+            rules.extend(under(&worktree)?);
+        }
+    }
+    Ok(rules)
+}
+
 /// Every rule a turn in `cwd` is denied: the level's, and below Full access and at it alike the
 /// ones the user and the repo already had.
-fn denied(permission: Permission, user: &Value, cwd: &Path) -> Vec<String> {
+fn denied(permission: Permission, user: &Value, cwd: &Path) -> Result<Vec<String>, String> {
     let level: Vec<&str> = match permission {
         Permission::ReadOnly => READ_ONLY_DENIED.to_vec(),
         Permission::Edit | Permission::EditShell => {
@@ -506,6 +541,9 @@ fn denied(permission: Permission, user: &Value, cwd: &Path) -> Vec<String> {
         Permission::Full => Vec::new(),
     };
     let mut denied: Vec<String> = level.into_iter().map(String::from).collect();
+    if matches!(permission, Permission::Edit | Permission::EditShell) {
+        denied.extend(other_worktrees(cwd)?);
+    }
     let mut theirs = |config: &Value| {
         let rules = config["permissions"]["deny"].as_array();
         let rules = rules.into_iter().flatten().filter_map(Value::as_str);
@@ -521,7 +559,7 @@ fn denied(permission: Permission, user: &Value, cwd: &Path) -> Vec<String> {
             break;
         }
     }
-    denied
+    Ok(denied)
 }
 
 /// The config of a turn. Of the user's own only what says who they are and how to connect is
@@ -658,6 +696,7 @@ fn reason(printed: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::git::tests::Repo;
 
     fn temp() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("tiny-coder-cursor-{}", uuid::Uuid::new_v4()));
@@ -706,7 +745,7 @@ mod tests {
             "authInfo": {"email": "a@b.co", "teamId": "7"},
             "network": {"useHttp1ForAgent": "yes"},
         });
-        let denied = denied(Permission::ReadOnly, &user, &repo.join("app"));
+        let denied = denied(Permission::ReadOnly, &user, &repo.join("app")).expect("rules");
         assert_eq!(denied[..4], READ_ONLY_DENIED);
         assert_eq!(denied[4..], ["Shell(sudo)", "Read(.env)"]);
 
@@ -736,6 +775,40 @@ mod tests {
         assert_eq!(resume(Permission::Full), (Some("c-1"), None));
         assert_eq!(chat_dir(&home.join("chats-full"), "../h"), None);
         let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn edit_is_denied_the_other_worktrees_of_the_repository() {
+        let repo = Repo::new();
+        let main = repo.root();
+        let other = main.with_file_name("other (1)");
+        repo.git(&["worktree", "add", "-q", &other.to_string_lossy()]);
+        fs::create_dir_all(main.join("app")).expect("subfolder");
+        let denies = |level, cwd: &Path, folder: &Path| {
+            let rule = format!("Write({}/**)", folder.display());
+            denied(level, &Value::Null, cwd)
+                .expect("rules")
+                .contains(&rule)
+        };
+
+        for cwd in [main.clone(), main.join("app")] {
+            assert!(denies(Permission::Edit, &cwd, &other));
+            assert!(denies(Permission::EditShell, &cwd, &other));
+            assert!(!denies(Permission::Edit, &cwd, &main));
+        }
+        assert!(denies(Permission::Edit, &other, &main));
+        assert!(!denies(Permission::Edit, &other, &other));
+        assert!(!denies(Permission::Full, &main, &other));
+    }
+
+    #[test]
+    fn a_turn_is_refused_when_the_worktrees_cannot_be_listed() {
+        let folder = temp();
+        assert_eq!(other_worktrees(&folder), Ok(Vec::new()));
+        fs::write(folder.join(".git"), "gitdir: /nowhere\n").expect("written");
+        assert!(denied(Permission::Edit, &Value::Null, &folder).is_err());
+        assert!(under(Path::new("/a\nb")).is_err());
+        let _ = fs::remove_dir_all(folder);
     }
 
     #[test]
