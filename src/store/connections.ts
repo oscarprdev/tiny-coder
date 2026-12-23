@@ -21,9 +21,10 @@ export interface Connection {
   /** Why the last thing done here failed. */
   error: string | null;
   load: () => Promise<void>;
-  connectToken: (host: string, token: string) => Promise<void>;
-  connectCli: (host: string) => Promise<void>;
-  signIn: (host: string) => Promise<void>;
+  /** These three say whether the attempt connected. */
+  connectToken: (host: string, token: string) => Promise<boolean>;
+  connectCli: (host: string) => Promise<boolean>;
+  signIn: (host: string) => Promise<boolean>;
   cancelSignIn: () => void;
   disconnect: () => Promise<void>;
 }
@@ -39,15 +40,18 @@ const connectionStore = (forge: Forge) =>
     let latest = 0;
 
     const connect = async (method: ConnectionMethod, ask: () => Promise<ConnectionStatus>) => {
-      if (get().connecting || get().disconnecting) return;
+      if (get().connecting || get().disconnecting) return false;
       const mine = ++latest;
       set({ connecting: method, checking: false, notReady: null, error: null });
       try {
         const answer = await ask();
-        if (latest !== mine) return;
-        set(answer.state === "connected" ? { status: answer, connecting: null } : { notReady: answer, connecting: null });
+        if (latest !== mine) return false;
+        const connected = answer.state === "connected";
+        set(connected ? { status: answer, connecting: null } : { notReady: answer, connecting: null });
+        return connected;
       } catch (e) {
         if (latest === mine) set({ connecting: null, error: toAppError(e).message });
+        return false;
       }
     };
 
@@ -79,7 +83,7 @@ const connectionStore = (forge: Forge) =>
       connectCli: (host) => connect("cli", () => api.connectorConnectCli(forge, host)),
 
       signIn: async (host) => {
-        if (get().connecting || get().disconnecting) return;
+        if (get().connecting || get().disconnecting) return false;
         const mine = ++latest;
         set({ connecting: "browser", code: null, checking: false, notReady: null, error: null });
         try {
@@ -87,18 +91,20 @@ const connectionStore = (forge: Forge) =>
           if (latest !== mine) {
             // Cancelled while the code was on its way.
             if (get().connecting !== "browser") await api.connectorSignInCancel(forge);
-            return;
+            return false;
           }
           set({ code });
           const { outcome, status } = await api.connectorSignInWait(forge);
-          if (latest !== mine) return;
+          if (latest !== mine) return false;
           set({
             connecting: null,
             code: null,
             ...(status ? { status } : { error: FAILED_SIGN_IN[outcome] ?? null }),
           });
+          return status?.state === "connected";
         } catch (e) {
           if (latest === mine) set({ connecting: null, code: null, error: toAppError(e).message });
+          return false;
         }
       },
 

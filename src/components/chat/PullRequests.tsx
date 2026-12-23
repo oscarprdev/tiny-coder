@@ -71,7 +71,7 @@ export function PullRequests({ rootId }: { rootId: string }) {
           <PullRequestRow key={`${rootId}:${pr.number}`} forge={forge} rootId={rootId} pr={pr} reload={reload} />
         ))}
         {expired && (
-          <button type="button" className="overview-row hover-item" onClick={() => openSettings(forge.id)}>
+          <button type="button" className="overview-row hover-item" onClick={() => openSettings("git")}>
             <TriangleAlert size={14} />
             <span>Reconnect {forge.name}</span>
           </button>

@@ -1,13 +1,11 @@
 import type { ComponentType, ReactNode } from "react";
-import { Bot, ChartPie, Keyboard, Palette, UserRound } from "lucide-react";
+import { Bot, ChartPie, GitBranch, Keyboard, Palette, UserRound } from "lucide-react";
 import { PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
 import { COMMANDS } from "../../lib/shortcuts";
 import type { SettingsSection } from "../../store/ui";
-import { GithubIcon } from "../ui/GithubIcon";
-import { GitLabIcon } from "../ui/GitLabIcon";
 import { AccountSection } from "./AccountSection";
 import { AppearanceSection } from "./AppearanceSection";
-import { ForgeSection } from "./ForgeSection";
+import { GitSection } from "./GitSection";
 import { ProvidersSection } from "./ProvidersSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { UsageSection } from "./UsageSection";
@@ -19,9 +17,6 @@ interface NavPage {
   keywords: string[];
   page: ComponentType;
 }
-
-/** What the pages of GitHub and GitLab both hold. */
-const CONNECT_KEYWORDS = ["Token", "CLI", "Browser", "Login", "Sign in", "Reconnect", "Disconnect"];
 
 /**
  * The pages of Settings. A new one is a member of `SettingsSection`, an entry here and its id in `NAV`.
@@ -67,17 +62,28 @@ export const PAGES: Record<SettingsSection, NavPage> = {
     ],
     page: ProvidersSection,
   },
-  github: {
-    label: "GitHub",
-    icon: <GithubIcon size={15} />,
-    keywords: ["Connector", "Pull requests", ...CONNECT_KEYWORDS, "gh"],
-    page: () => <ForgeSection key="github" forge="github" />,
-  },
-  gitlab: {
-    label: "GitLab",
-    icon: <GitLabIcon size={15} />,
-    keywords: ["Connector", "Merge requests", ...CONNECT_KEYWORDS, "glab", "Server", "Host"],
-    page: () => <ForgeSection key="gitlab" forge="gitlab" />,
+  git: {
+    label: "Git",
+    icon: <GitBranch size={15} />,
+    keywords: [
+      "Connector",
+      "GitHub",
+      "GitLab",
+      "Pull requests",
+      "Merge requests",
+      "Token",
+      "CLI",
+      "gh",
+      "glab",
+      "Server",
+      "Host",
+      "Browser",
+      "Login",
+      "Sign in",
+      "Reconnect",
+      "Disconnect",
+    ],
+    page: GitSection,
   },
 };
 
@@ -91,7 +97,7 @@ interface NavGroup {
 export const NAV: NavGroup[] = [
   { label: "Preferences", untitled: true, pages: ["account", "appearance", "shortcuts"] },
   { label: "AI providers", pages: ["usage", "providers"] },
-  { label: "Connectors", pages: ["github", "gitlab"] },
+  { label: "Connectors", pages: ["git"] },
 ];
 
 /** What the search goes through, in the order of the nav. */

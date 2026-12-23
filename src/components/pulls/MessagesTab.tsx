@@ -74,7 +74,7 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
           className="btn btn-sm"
           onClick={() => {
             closeDialog();
-            openSettings(forge.id);
+            openSettings("git");
           }}
         >
           Open Settings

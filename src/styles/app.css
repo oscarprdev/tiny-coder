@@ -5820,7 +5820,6 @@ button.stage-bubble:hover {
 
 /* A card of settings, one a row: its name, what it is for, and its control at the end. */
 .setting-list,
-.connector,
 .connection-card {
   background: var(--bg-input);
   border: 1px solid var(--border);
@@ -5846,13 +5845,6 @@ button.stage-bubble:hover {
 /* Only there when there is something to reset; its room stays. */
 .shortcut-reset:disabled {
   visibility: hidden;
-}
-.connector-actions > .icon-btn:last-child {
-  margin-right: -6px;
-}
-/* Checking again: at work, not off. */
-.connector-actions > .icon-btn:has(.spinner) {
-  opacity: 1;
 }
 /* The whole row flips it. */
 .setting-row.is-switch {
@@ -5899,32 +5891,6 @@ button.stage-bubble:hover {
   transform: translateX(12px);
 }
 
-/* Something the app connects to: whether it is, and the next step under it. */
-.connector {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-}
-.connector-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-/* The mark and the buttons keep to the name and the status' first line, however far that wraps. */
-.connector-mark,
-.connector-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: var(--head-h, 40px);
-}
-.connector-actions {
-  gap: 12px;
-}
-.connector-actions:empty {
-  display: none;
-}
 /* The ways to connect, one under the other. */
 .connect-methods {
   display: flex;
@@ -5955,79 +5921,6 @@ button.stage-bubble:hover {
   border-top: 1px solid var(--border);
   color: var(--text-2);
   font-size: 12px;
-}
-.connector-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  min-height: var(--head-h, 40px);
-}
-/* A badge is taller than a line of text. */
-.connector.has-badge {
-  --head-h: 52px;
-}
-.has-badge .connector-text {
-  gap: 6px;
-}
-.has-badge .connector-status {
-  align-items: center;
-  gap: 8px;
-}
-.connector-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 500;
-}
-.connector-tag {
-  padding: 0 7px;
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-2);
-  font-size: 11px;
-  line-height: 16px;
-}
-/* A long account wraps, and the mark stays on its first line. */
-.connector-part {
-  display: inline-block;
-}
-.connector-status {
-  display: flex;
-  gap: 6px;
-  color: var(--text-2);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.connector-status > .status-mark {
-  margin-top: 2px;
-}
-/* Lined up with the name, not with the icon. */
-.connector-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-left: 30px;
-  /* A CLI's own words may have a path or a token with nowhere to break. */
-  overflow-wrap: anywhere;
-}
-/* Something to know about a connection that works. */
-.connector-note {
-  display: flex;
-  gap: 6px;
-  color: var(--text-2);
-  font-size: 12px;
-}
-.connector-note > .status-mark {
-  flex: none;
-  margin-top: 2px;
-}
-/* Nothing to say under the head leaves no room for it. */
-.connector-body:empty {
-  display: none;
 }
 .device-row {
   display: flex;
@@ -6145,6 +6038,17 @@ button.stage-bubble:hover {
 }
 .connection-body:empty {
   display: none;
+}
+/* Something to know about a connection that works. */
+.connection-note {
+  display: flex;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.connection-note > .status-mark {
+  flex: none;
+  margin-top: 2px;
 }
 /* What the second dialog over Settings holds, under its title. */
 .settings-sheet-body {

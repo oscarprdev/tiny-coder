@@ -1,5 +1,5 @@
 // What the pages of Settings are made of.
-import { Fragment, type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Copy, RefreshCw, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
 import type { ProviderState } from "../../lib/types";
@@ -141,129 +141,16 @@ export function CommandLine({ command }: { command: string }) {
 /** What is known of a connection. While `waiting`, its sign-in goes on in the browser. */
 export type ConnectorState = ProviderState | "waiting" | "expired" | "signedOut" | "unreachable";
 
-/** `again` names the button that checks again, shown when the card has nothing else to do. */
-type CardStatus = Status & { again?: string };
-
-const STATUS: Record<ConnectorState, CardStatus> = {
+const STATUS: Record<ConnectorState, Status> = {
   connected: { tone: "good", label: "Connected" },
   waiting: { tone: "wait", label: "Continue in your browser…", running: true },
-  // Without an action of the card, these two are fixed in a terminal.
-  loggedOut: { tone: "none", label: "Not connected", again: "Check again" },
-  notInstalled: { tone: "none", label: "Not installed", again: "Check again" },
-  expired: { tone: "wait", label: "Sign-in expired", icon: TriangleAlert, again: "Check again" },
-  signedOut: { tone: "wait", label: "Signed out", icon: TriangleAlert, again: "Check again" },
-  unreachable: { tone: "wait", label: "Can't reach it", icon: TriangleAlert, again: "Try again" },
+  loggedOut: { tone: "none", label: "Not connected" },
+  notInstalled: { tone: "none", label: "Not installed" },
+  expired: { tone: "wait", label: "Sign-in expired", icon: TriangleAlert },
+  signedOut: { tone: "wait", label: "Signed out", icon: TriangleAlert },
+  unreachable: { tone: "wait", label: "Can't reach it", icon: TriangleAlert },
 };
-const CHECKING: CardStatus = { tone: "none", label: "Checking…", running: true };
-const CHECK_FAILED: CardStatus = { tone: "bad", label: "Couldn't check", again: "Try again" };
-
-interface ConnectorCardProps {
-  icon: ReactNode;
-  name: string;
-  /** A short word beside the name, such as how it was connected. */
-  tag?: string;
-  /** The status is a badge, as in the pull request dialog. */
-  badge?: boolean;
-  /** Null before the first check ends, and after it failed. */
-  state: ConnectorState | null;
-  /** A check is running. What the last one said stays meanwhile. */
-  checking?: boolean;
-  /** After the status, such as whose account it is. Each one wraps as a whole. */
-  detail?: (string | null | undefined)[];
-  /** Why the last thing done here failed. */
-  error?: string | null;
-  /** Checks again. */
-  onRefresh?: () => void;
-  /** The one thing to do now, such as Connect. */
-  action?: ReactNode;
-  /** What that takes: a command to run, a code to copy. */
-  children?: ReactNode;
-}
-
-/** Something the app connects to: whether it is connected, and the next step when it is not. */
-export function ConnectorCard({
-  icon,
-  name,
-  tag,
-  badge = false,
-  state,
-  checking = false,
-  detail = [],
-  error,
-  onRefresh,
-  action,
-  children,
-}: ConnectorCardProps) {
-  const { label, again, ...mark } = state ? STATUS[state] : checking ? CHECKING : CHECK_FAILED;
-  // A badge holds its own label, so the line after it is only the detail.
-  const line = (badge ? detail : [label, ...detail]).filter(Boolean);
-  /** "Try again" stays, busy, while the check it asked for runs: it has the focus. */
-  const [retrying, setRetrying] = useState(false);
-  const retry = again ?? (!state && retrying ? CHECK_FAILED.again : undefined);
-
-  return (
-    <div className={badge ? "connector has-badge" : "connector"}>
-      <div className="connector-head">
-        <span className="connector-mark">{icon}</span>
-        <div className="connector-text">
-          <span className="connector-name">
-            {name}
-            {tag && <span className="connector-tag">{tag}</span>}
-          </span>
-          <span className="connector-status" role="status">
-            {badge ? (
-              <span className={`status-chip is-${mark.tone}`}>
-                <StatusMark {...mark} />
-                {label}
-              </span>
-            ) : (
-              <StatusMark size={14} {...mark} />
-            )}
-            <span>
-              {line.map((part, i) => (
-                <Fragment key={i}>
-                  {i > 0 && " "}
-                  <span className="connector-part">{i < line.length - 1 ? `${part} ·` : part}</span>
-                </Fragment>
-              ))}
-            </span>
-          </span>
-        </div>
-        <div className="connector-actions">
-          {onRefresh && state === "connected" && (
-            // Not `disabled` while it checks: that would take the focus away.
-            <IconButton label="Refresh status" aria-disabled={checking} onClick={() => !checking && onRefresh()}>
-              {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
-            </IconButton>
-          )}
-          {action ||
-            (onRefresh && state !== "connected" && retry && (
-              <Button
-                className="btn btn-sm"
-                busy={checking}
-                onClick={() => {
-                  setRetrying(true);
-                  onRefresh();
-                }}
-              >
-                {retry}
-              </Button>
-            ))}
-        </div>
-      </div>
-      {(error || children) && (
-        <div className="connector-body">
-          {error && (
-            <span className="field-error" role="alert">
-              {error}
-            </span>
-          )}
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
+const CHECK_FAILED: Status = { tone: "bad", label: "Couldn't check" };
 
 interface ProviderConnectionCardProps {
   icon: ReactNode;
