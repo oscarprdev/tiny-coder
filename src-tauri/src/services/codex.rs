@@ -300,6 +300,7 @@ fn run_once(
             provider: Provider::OpenAi,
             tokens: spent,
         }],
+        note: None,
     }
 }
 

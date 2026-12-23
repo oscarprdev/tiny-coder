@@ -87,17 +87,27 @@ impl BuiltinSkillCatalog {
 pub struct BuiltinSkills {
     claude: BuiltinSkillCatalog,
     openai: BuiltinSkillCatalog,
+    cursor: BuiltinSkillCatalog,
 }
 
 impl BuiltinSkills {
-    pub fn new(claude: BuiltinSkillCatalog, openai: BuiltinSkillCatalog) -> Self {
-        Self { claude, openai }
+    pub fn new(
+        claude: BuiltinSkillCatalog,
+        openai: BuiltinSkillCatalog,
+        cursor: BuiltinSkillCatalog,
+    ) -> Self {
+        Self {
+            claude,
+            openai,
+            cursor,
+        }
     }
 
     pub fn of(&self, provider: Provider) -> &BuiltinSkillCatalog {
         match provider {
             Provider::Claude => &self.claude,
             Provider::OpenAi => &self.openai,
+            Provider::Cursor => &self.cursor,
         }
     }
 }
@@ -175,6 +185,7 @@ mod tests {
         let skills = BuiltinSkills::new(
             BuiltinSkillCatalog::load(fake(Some(&["verify"])), cache()),
             BuiltinSkillCatalog::load(Arc::new(crate::services::codex::CodexCli), cache()),
+            BuiltinSkillCatalog::load(fake(None), cache()),
         );
         skills.of(Provider::Claude).refresh();
         skills.of(Provider::OpenAi).refresh();

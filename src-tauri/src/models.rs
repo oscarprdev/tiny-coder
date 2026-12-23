@@ -820,6 +820,7 @@ pub enum Provider {
     Claude,
     #[serde(rename = "openai")]
     OpenAi,
+    Cursor,
 }
 
 impl Provider {
@@ -829,6 +830,7 @@ impl Provider {
         match self {
             Self::Claude => "",
             Self::OpenAi => "openai:",
+            Self::Cursor => "cursor:",
         }
     }
 

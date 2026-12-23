@@ -280,7 +280,7 @@ export interface SignInResult {
 // ---------- AI ----------
 
 /** The agent CLI that runs a model. */
-export type Provider = "claude" | "openai";
+export type Provider = "claude" | "openai" | "cursor";
 
 /** A font family installed on this machine, as CSS names it. */
 export interface FontFamily {

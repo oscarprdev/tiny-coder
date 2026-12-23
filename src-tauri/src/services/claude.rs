@@ -168,6 +168,7 @@ impl ClaudeCli {
             answer,
             session: parser.session_id().map(Session::from),
             usage: parser.usage(),
+            note: None,
         }
     }
 }

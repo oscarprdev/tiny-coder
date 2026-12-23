@@ -46,7 +46,7 @@ pub trait ProviderCli: Send + Sync {
 }
 
 /// What the agent may do on a turn. Codex runs commands at every level, in a sandbox that keeps
-/// them within it.
+/// them within it. Cursor runs none below Full access.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
@@ -100,6 +100,8 @@ pub struct TurnEnd {
     pub session: Option<Session>,
     /// The tokens it used, per model. A stopped or failed turn used some too.
     pub usage: Vec<ModelUsage>,
+    /// Something the thread has to say about the turn besides the answer.
+    pub note: Option<&'static str>,
 }
 
 impl TurnEnd {
@@ -108,6 +110,7 @@ impl TurnEnd {
             answer: Err(error),
             session: None,
             usage: Vec::new(),
+            note: None,
         }
     }
 }
@@ -230,6 +233,7 @@ impl ProviderEntry {
 pub struct Providers {
     pub claude: ProviderEntry,
     pub openai: ProviderEntry,
+    pub cursor: ProviderEntry,
 }
 
 impl Providers {
@@ -237,13 +241,18 @@ impl Providers {
         match provider {
             Provider::Claude => &self.claude,
             Provider::OpenAi => &self.openai,
+            Provider::Cursor => &self.cursor,
         }
     }
 
     /// In the order the app shows them.
-    fn all(&self) -> [&ProviderEntry; 2] {
-        let Self { claude, openai } = self;
-        [claude, openai]
+    fn all(&self) -> [&ProviderEntry; 3] {
+        let Self {
+            claude,
+            openai,
+            cursor,
+        } = self;
+        [claude, openai, cursor]
     }
 
     /// The models known now: each provider's synced or cached list, or a static one before that.

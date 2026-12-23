@@ -13,6 +13,8 @@ pub mod codex_stream;
 pub mod comments;
 pub mod connector;
 pub mod conversation;
+pub mod cursor;
+pub mod cursor_stream;
 pub mod definition;
 pub mod device_flow;
 pub mod files;

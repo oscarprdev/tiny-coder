@@ -132,7 +132,7 @@ fn save(file: &Path, counts: &Counts) -> AppResult<()> {
     for used in &counts.stats.models {
         let list = match used.provider {
             Provider::Claude => &mut saved.models,
-            Provider::OpenAi => &mut saved.newer,
+            Provider::OpenAi | Provider::Cursor => &mut saved.newer,
         };
         list.push(serde_json::to_value(used)?);
     }

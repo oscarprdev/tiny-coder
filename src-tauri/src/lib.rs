@@ -16,6 +16,7 @@ use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
 use services::codex::CodexCli;
 use services::connector::Connectors;
+use services::cursor::CursorCli;
 use services::fonts::FontCatalog;
 use services::github::{self, Github};
 use services::gitlab::Gitlab;
@@ -30,7 +31,7 @@ use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
 use services::usage::UsageStore;
 use services::workspace::WorkspaceStore;
-use services::{claude_models, codex, git};
+use services::{claude_models, codex, cursor, git};
 use state::{ProfileState, WorkspaceState, WorktreesDir};
 
 /// How long quitting waits at most for running turns: what a stopped agent gets to end, and to be
@@ -83,9 +84,11 @@ pub fn run() {
             app.manage(TurnRegistry::default());
             let claude = Arc::new(ClaudeCli);
             let openai = Arc::new(CodexCli);
+            let cursor = Arc::new(CursorCli::new(data_dir.join("cursor")));
             app.manage(Arc::new(BuiltinSkills::new(
                 BuiltinSkillCatalog::load(claude.clone(), data_dir.join("claude-skills.json")),
                 BuiltinSkillCatalog::load(openai.clone(), data_dir.join("openai-skills.json")),
+                BuiltinSkillCatalog::load(cursor.clone(), data_dir.join("cursor-skills.json")),
             )));
             let models = |provider, file, fallback| {
                 ModelCatalog::load(provider, data_dir.join(file), fallback)
@@ -98,6 +101,10 @@ pub fn run() {
                 openai: ProviderEntry::new(
                     openai,
                     models(Provider::OpenAi, "openai-models.json", codex::fallback()),
+                ),
+                cursor: ProviderEntry::new(
+                    cursor,
+                    models(Provider::Cursor, "cursor-models.json", cursor::fallback()),
                 ),
             });
             app.manage(providers.clone());

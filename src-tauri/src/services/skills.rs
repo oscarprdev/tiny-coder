@@ -16,6 +16,7 @@ pub fn config_dirs(provider: Provider) -> &'static [&'static str] {
     match provider {
         Provider::Claude => &[".claude"],
         Provider::OpenAi => &[".agents", ".codex"],
+        Provider::Cursor => &[".cursor", ".agents"],
     }
 }
 
@@ -216,7 +217,8 @@ pub fn requested(
                 });
             };
             let (body, inline) = read_file(dir)?;
-            let inline = inline || provider == Provider::OpenAi;
+            // Only Claude Code says when it loads one.
+            let inline = inline || provider != Provider::Claude;
             Some(Requested {
                 name: name.to_string(),
                 id: dir.file_name()?.to_string_lossy().into_owned(),
@@ -286,7 +288,7 @@ pub fn with_skills(prompt: &str, skills: &[Requested], provider: Provider) -> St
         ));
     }
     let load_it = match provider {
-        Provider::OpenAi => "read its SKILL.md",
+        Provider::OpenAi | Provider::Cursor => "read its SKILL.md",
         Provider::Claude => "call the Skill tool for it",
     };
     for skill in skills {
@@ -451,6 +453,7 @@ mod tests {
     fn provider_maps_to_its_config_folder() {
         assert_eq!(config_dirs(Provider::Claude), [".claude"]);
         assert_eq!(config_dirs(Provider::OpenAi), [".agents", ".codex"]);
+        assert_eq!(config_dirs(Provider::Cursor), [".cursor", ".agents"]);
     }
 
     #[test]

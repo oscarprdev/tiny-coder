@@ -50,6 +50,19 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     planLimits: true,
     planSplit: false,
   },
+  cursor: {
+    name: "Cursor",
+    subscription: "Cursor subscription",
+    lead: "Chats run through the Cursor CLI on this Mac, with your Cursor plan.",
+    keywords: ["Composer"],
+    install: "curl https://cursor.com/install -fsS | bash",
+    signInCommand: null,
+    // Below Full access it runs no command.
+    permissions: ["readOnly", "edit", "full"],
+    commands: false,
+    planLimits: false,
+    planSplit: false,
+  },
 };
 
 export const PROVIDER_IDS = Object.keys(PROVIDERS) as Provider[];

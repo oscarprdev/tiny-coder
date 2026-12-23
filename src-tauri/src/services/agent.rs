@@ -337,6 +337,9 @@ fn reply_from(end: TurnEnd, log: TurnLog, started: Instant, provider: Provider) 
         }
         Err(e) => messages.push(assistant_message(describe_error(&e, provider))),
     }
+    if let Some(note) = end.note {
+        messages.push(message(MessageRole::Activity, note.into()));
+    }
     if let Some(last) = messages.last_mut() {
         last.duration_ms = Some(started.elapsed().as_millis() as u64);
     }
@@ -361,6 +364,18 @@ struct Wording {
 
 fn wording(provider: Provider) -> Wording {
     match provider {
+        Provider::Cursor => Wording {
+            name: "Cursor",
+            install: "See Settings > Providers.",
+            sign_in: "Connect it in Settings > Providers, then try again.",
+            signed_out: &[
+                "authentication required",
+                "not logged in",
+                "not authenticated",
+                "log in",
+                "unauthorized",
+            ],
+        },
         Provider::Claude => Wording {
             name: "Claude Code",
             install: "Install it, then run `claude auth login` in a terminal.",
@@ -425,6 +440,7 @@ mod tests {
             answer,
             session: Some(String::from("s1").into()),
             usage: Vec::new(),
+            note: None,
         };
         reply_from(end, log, Instant::now(), Provider::Claude)
     }
