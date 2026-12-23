@@ -66,7 +66,7 @@ function ForgeCard({ forge }: { forge: Forge }) {
   return (
     <>
       <ProviderConnectionCard
-        icon={<Icon size={18} />}
+        icon={<Icon size={20} />}
         name={words.name}
         tag={saved && status.method ? HOW[status.method](connection.cli) : undefined}
         state={code ? "waiting" : status && stateOf(status)}
@@ -132,13 +132,13 @@ function Connect({ forge, close }: { forge: Forge; close: () => void }) {
         </span>
       )}
       {connected && status.canWrite === false && status.method === "cli" && (
-        <>
+        <div className="settings-sheet-group">
           <span>{`To let ${connection.cli} write:`}</span>
           <CommandLine command={connection.writeCommand(status.host)} />
-        </>
+        </div>
       )}
       {code ? (
-        <>
+        <div className="settings-sheet-group">
           <span>Enter this code on {words.name}:</span>
           <div className="device-row">
             <code className="device-code">{code.userCode}</code>
@@ -163,7 +163,7 @@ function Connect({ forge, close }: { forge: Forge; close: () => void }) {
               Cancel
             </Button>
           </div>
-        </>
+        </div>
       ) : (
         <Methods
           forge={forge}
@@ -176,19 +176,19 @@ function Connect({ forge, close }: { forge: Forge; close: () => void }) {
         />
       )}
       {!code && step?.needs === "install" && (
-        <>
+        <div className="settings-sheet-group">
           <span>{connection.cli} isn't installed or is too old. Install it, then sign in:</span>
           <CommandLine command={`brew install ${connection.cli}`} />
           <CommandLine command={connection.loginCommand(step.host)} />
-        </>
+        </div>
       )}
       {!code && step?.needs === "login" && (
-        <>
+        <div className="settings-sheet-group">
           <span>
             Sign {connection.cli} in to {step.host}:
           </span>
           <CommandLine command={connection.loginCommand(step.host)} />
-        </>
+        </div>
       )}
     </>
   );
@@ -229,7 +229,7 @@ function Methods({ forge, host, onHost, token, onToken, signsInHere, onConnected
       </label>
       {signsInHere && (
         <Button
-          className="btn btn-primary btn-sm connect-method"
+          className="btn btn-primary btn-sm"
           busy={connecting === "browser"}
           disabled={disconnecting}
           onClick={() => {
@@ -274,7 +274,7 @@ function Methods({ forge, host, onHost, token, onToken, signsInHere, onConnected
         </div>
         <Button
           type="submit"
-          className={`btn btn-sm connect-method${signsInHere ? "" : " btn-primary"}`}
+          className={`btn btn-sm${signsInHere ? "" : " btn-primary"}`}
           busy={connecting === "token"}
           disabled={!server || !token.trim() || disconnecting}
         >

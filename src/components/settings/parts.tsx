@@ -153,14 +153,14 @@ const STATUS: Record<ConnectorState, Status> = {
 };
 const CHECK_FAILED: Status = { tone: "bad", label: "Couldn't check" };
 
-/** Whose account a connection is. A long one is cut, and only then says it whole in a tooltip. */
-function AccountText({ text }: { text: string }) {
+/** One line of a card. A long one is cut, and only then says it whole in a tooltip. */
+function CutText({ text, className }: { text: string; className: string }) {
   const { handlers, tooltip } = useTooltip(text);
   return (
     <>
       <span
         {...handlers}
-        className="connection-account truncate"
+        className={`${className} truncate`}
         onPointerEnter={(e) => e.currentTarget.scrollWidth > e.currentTarget.clientWidth && handlers.onPointerEnter(e)}
       >
         {text}
@@ -173,15 +173,15 @@ function AccountText({ text }: { text: string }) {
 interface ProviderConnectionCardProps {
   icon: ReactNode;
   name: string;
-  /** A short word beside the name, such as the plan or how it was connected. */
+  /** A short chip under the name, after the account: the plan, or how it was connected. */
   tag?: string;
   /** Null before the first check ends, and after it failed. */
   state: ConnectorState | null;
   /** A check is running. What the last one said stays meanwhile. */
   checking: boolean;
-  /** Beside the badge while not connected: what it is for. */
+  /** Under the name while not connected: what it is for. */
   description: string;
-  /** Beside the badge otherwise: whose account it is, and such. */
+  /** Under the name otherwise: whose account it is, and such. */
   account?: (string | null | undefined)[];
   /** Why it can't be used, or why the last thing done here failed. */
   error?: string | null;
@@ -200,7 +200,7 @@ interface ProviderConnectionCardProps {
   busy?: boolean;
   /** A button of its own, such as Models. */
   extra?: ReactNode;
-  /** Short things to know, under the status. */
+  /** Short things to know, under the account. */
   children?: ReactNode;
 }
 
@@ -231,31 +231,39 @@ export function ProviderConnectionCard({
   /** "Try again" stays, busy, while the check it asked for runs: it has the focus. */
   const [retrying, setRetrying] = useState(false);
   const retry = state === "unreachable" || (!state && (!checking || retrying));
+  const firstCheck = !state && checking;
 
   return (
     <div className="connection-card">
       <div className="connection-head">
         <span className="connection-mark">{icon}</span>
         <div className="connection-text">
-          <span className="connection-name">
-            {name}
-            {tag && <span className="connection-tag">{tag}</span>}
-          </span>
-          {!state && checking ? (
-            <Loading label={`Checking ${name}`} className="connection-status">
-              <Skeleton width={104} height={26} round />
-              <Skeleton width={120} />
-            </Loading>
-          ) : (
-            <span className="connection-status" role="status">
-              <span className={`status-chip is-${tone}`}>
-                <StatusMark tone={tone} running={running} icon={mark} />
-                {label}
+          <div className="connection-title">
+            <span className="connection-name truncate">{name}</span>
+            {firstCheck ? (
+              <Loading label={`Checking ${name}`} className="connection-status">
+                <Skeleton width={84} height={20} round />
+              </Loading>
+            ) : (
+              <span className="connection-status" role="status">
+                <span className={`status-chip is-${tone}`}>
+                  <StatusMark size={12} tone={tone} running={running} icon={mark} />
+                  {label}
+                </span>
               </span>
-              {off && <span className="connection-detail">{description}</span>}
-              {who && <AccountText text={who} />}
-            </span>
-          )}
+            )}
+          </div>
+          <div className="connection-sub">
+            {firstCheck ? (
+              <Skeleton width={120} />
+            ) : (
+              <>
+                {off && <CutText className="connection-detail" text={description} />}
+                {who && <CutText className="connection-account" text={who} />}
+                {tag && <span className="connection-tag">{tag}</span>}
+              </>
+            )}
+          </div>
         </div>
         <div className="connection-actions">
           {state === "connected" && (
@@ -309,6 +317,8 @@ export function ProviderConnectionCard({
 
 interface SettingsSheetProps {
   title: string;
+  /** What the dialog is for, in a sentence under its title. */
+  lead?: string;
   onClose: () => void;
   /** Stays under the title while the rest scrolls, such as a search field. */
   top?: ReactNode;
@@ -316,22 +326,24 @@ interface SettingsSheetProps {
   children: (close: () => void) => ReactNode;
 }
 
-/** A second dialog over Settings. */
-export function SettingsSheet({ title, onClose, top, children }: SettingsSheetProps) {
+/** A second dialog over Settings. All it holds sits in one centred column. */
+export function SettingsSheet({ title, lead, onClose, top, children }: SettingsSheetProps) {
   return (
     <Sheet label={title} onClose={onClose} overSettings>
       {(close) => (
         <>
-          <header className="pull-head">
-            <div className="pull-title">
-              <h3 className="truncate">{title}</h3>
-              <div className="flex-1" />
+          <header className="settings-sheet-head">
+            <div className="settings-sheet-close">
               <IconButton label="Close" shortcut="Esc" onClick={close}>
                 <X size={15} />
               </IconButton>
             </div>
+            <div className="settings-sheet-column">
+              <h3 className="truncate">{title}</h3>
+              {lead && <p className="settings-note">{lead}</p>}
+            </div>
           </header>
-          {top}
+          {top && <div className="settings-sheet-column is-top">{top}</div>}
           <SheetBody>{children(close)}</SheetBody>
         </>
       )}
@@ -341,10 +353,10 @@ export function SettingsSheet({ title, onClose, top, children }: SettingsSheetPr
 
 function SheetBody({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const more = useScrollFade(ref, 20);
+  const more = useScrollFade(ref, 24);
   return (
     <div ref={ref} className={`settings-sheet-body scroll-fade${more ? " has-more" : ""}`}>
-      {children}
+      <div className="settings-sheet-column">{children}</div>
     </div>
   );
 }

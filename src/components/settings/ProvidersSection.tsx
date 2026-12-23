@@ -60,7 +60,7 @@ function ProviderCard({ provider }: { provider: Provider }) {
   return (
     <>
       <ProviderConnectionCard
-        icon={<ProviderIcon provider={provider} size={18} />}
+        icon={<ProviderIcon provider={provider} size={20} />}
         name={name}
         tag={(connected && plan) || undefined}
         state={waiting ? "waiting" : state}
@@ -113,16 +113,16 @@ function Commands({ provider, close }: { provider: Provider; close: () => void }
     <>
       {status?.detail && <span>{status.detail}</span>}
       {(missing || signInCommand === null) && (
-        <>
+        <div className="settings-sheet-group">
           <span>Run this in a terminal to install it.</span>
           <CommandLine command={install} />
-        </>
+        </div>
       )}
       {signInCommand !== null && (
-        <>
+        <div className="settings-sheet-group">
           <span>{missing ? "Then sign in:" : "Run this in a terminal to sign in."}</span>
           <CommandLine command={signInCommand} />
-        </>
+        </div>
       )}
       <Button className="btn btn-sm" busy={checking} onClick={() => void refresh(provider)}>
         Check again

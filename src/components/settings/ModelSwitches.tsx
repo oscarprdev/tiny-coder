@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Search } from "lucide-react";
 import { isEnabled } from "../../lib/models";
 import { PROVIDERS } from "../../lib/providers";
 import type { ModelInfo, Provider } from "../../lib/types";
@@ -7,6 +6,7 @@ import { useEscape } from "../../lib/useEscape";
 import { useAi } from "../../store/ai";
 import { useModels } from "../../store/models";
 import { useUi } from "../../store/ui";
+import { SearchField } from "../ui/SearchField";
 import { SettingList, SettingsPanel, SettingsSheet, SettingSwitch } from "./parts";
 
 /** The second dialog of a provider's card: its models, each switched on or off for the model picker. */
@@ -18,21 +18,9 @@ export function ModelsSheet({ provider, onClose }: { provider: Provider; onClose
   return (
     <SettingsSheet
       title={`${PROVIDERS[provider].name} models`}
+      lead="Choose which ones the model picker offers."
       onClose={onClose}
-      top={
-        <div className="settings-search is-sheet">
-          <Search size={14} />
-          <input
-            autoFocus
-            value={query}
-            placeholder="Search models…"
-            aria-label="Search models"
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-      }
+      top={<SearchField autoFocus value={query} label="Search models" placeholder="Search models…" onChange={setQuery} />}
     >
       {() => <ModelSwitches provider={provider} query={query} />}
     </SettingsSheet>
@@ -50,7 +38,6 @@ function ModelSwitches({ provider, query }: { provider: Provider; query: string 
 
   return (
     <>
-      <p className="settings-note">Choose which ones the model picker offers.</p>
       {recent.length > 0 && <ModelList title="Recently used" models={recent} />}
       {all.length > 0 ? (
         <ModelList title="All models" models={all} />

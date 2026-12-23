@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { Search, X } from "lucide-react";
+import { X } from "lucide-react";
 import { searchPages } from "../../lib/settingsSearch";
 import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
@@ -8,6 +8,7 @@ import { useScrollFade } from "../../lib/useScrollFade";
 import { type SettingsSection, useUi } from "../../store/ui";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
+import { SearchField } from "../ui/SearchField";
 import { NAV, PAGES, SEARCHABLE } from "./nav";
 
 /** ⌘,: profile, preferences and what the app connects to. */
@@ -32,7 +33,7 @@ function Dialog({ section }: { section: SettingsSection }) {
 
   useEscape(() => (query ? clear() : close()));
   useLeave(overlay);
-  useDialogFocus(dialog, ".settings-search input", field);
+  useDialogFocus(dialog, ".search-field input", field);
 
   return (
     <div
@@ -155,19 +156,7 @@ function Nav({ section, query, field, onSearch, onClear }: NavProps) {
   return (
     <nav className="settings-nav" aria-label="Settings">
       <div className="settings-title">Settings</div>
-      <div className="settings-search">
-        <Search size={14} />
-        <input
-          ref={field}
-          value={query}
-          placeholder="Search"
-          aria-label="Search settings"
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => onSearch(e.target.value)}
-          onKeyDown={onFieldKey}
-        />
-      </div>
+      <SearchField ref={field} value={query} label="Search settings" placeholder="Search" onChange={onSearch} onKeyDown={onFieldKey} />
       {/* Stays with no results, so the fade keeps following it. */}
       <HoverList
         ref={list}
