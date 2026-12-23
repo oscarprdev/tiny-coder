@@ -6011,7 +6011,9 @@ button.stage-bubble:hover {
   gap: 6px;
   font-weight: 500;
 }
+/* A short word beside a name: how a forge is connected, or a provider's plan. */
 .connection-tag {
+  font-weight: 500;
   padding: 0 7px;
   background: var(--bg-raised);
   border: 1px solid var(--border);
@@ -6431,12 +6433,6 @@ button.stage-bubble:hover {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-}
-.plan-name {
-  margin-left: auto;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 400;
 }
 .usage-note {
   display: flex;

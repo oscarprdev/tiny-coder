@@ -118,7 +118,7 @@ function PlanSection({ provider, usage, children }: { provider: Provider; usage:
       <h3 className="plan-head">
         <ProviderIcon provider={provider} size={14} />
         {PROVIDERS[provider].name}
-        {plan && <span className="plan-name">{plan} plan</span>}
+        {plan && <span className="connection-tag">{plan}</span>}
       </h3>
       {children}
     </section>
