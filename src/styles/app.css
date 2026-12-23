@@ -3991,6 +3991,126 @@ pre code.hljs {
   color: inherit;
 }
 
+/* ---------- Automations ---------- */
+.automations {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* What the pane beside the list is measured against. */
+.automations-body {
+  container-type: inline-size;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.automations-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The toolbar and the list share one centred column. */
+.automations-toolbar,
+.automations-column {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.automations-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 8px;
+}
+.automations-toolbar .search-field {
+  flex: 1;
+  min-width: 160px;
+  margin: 0;
+}
+.automations-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 16px 16px;
+  --hover-radius: var(--radius);
+}
+.automation-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.automation-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+  border-radius: var(--radius);
+}
+.automation-row.is-selected {
+  background: var(--bg-selected);
+  color: var(--text-selected);
+}
+.automation-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  border-radius: var(--radius);
+  text-align: left;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.automation-mark {
+  display: flex;
+  flex: none;
+}
+.automation-open > .automation-mark {
+  align-self: flex-start;
+  align-items: center;
+  height: 1lh;
+}
+.automation-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.automation-meta,
+.automation-next {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.automation-next {
+  flex: none;
+}
+/* The row's one slot: the 3 dots, under the pointer or with the keyboard in the row. */
+.automation-slot {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  flex: none;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.automation-row:hover .automation-slot,
+.automation-row:focus-within .automation-slot {
+  opacity: 1;
+}
+.automation-starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 /* ---------- Coming and going ----------
    What floats comes in with the rule of its own class and goes out with the ones here, both in
    `--t-overlay`: `useLeave` leaves it on the page for that long with `is-leaving`. */

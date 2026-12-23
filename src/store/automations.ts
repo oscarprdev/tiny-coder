@@ -1,10 +1,12 @@
 import { create } from "zustand";
-import { applyEvent, endedRuns, runningRun, runNotice, type AutomationFilter, type AutomationForm } from "../lib/automations";
+import { applyEvent, endedRuns, newForm, runningRun, runNotice, type AutomationFilter, type AutomationForm } from "../lib/automations";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
+import { localZone } from "../lib/schedule";
 import type { Automation, AutomationEvent, AutomationInput } from "../lib/types";
 import { pushTurnEvent } from "./live";
+import { modelFor } from "./models";
 import { reportError, useToasts } from "./toasts";
 import { useUi } from "./ui";
 import { endFollowedTurn, followRunning, followTurn, releaseFollowed, useWorkspace } from "./workspace";
@@ -14,6 +16,20 @@ export type AutomationOpen = { kind: "detail"; id: string } | { kind: "form"; id
 
 /** The key a form's draft is kept under. */
 export const draftKey = (id: string | null) => id ?? "new";
+
+/** A new automation's form: the folder on screen, and what a new thread would run with. */
+export function defaultForm(): AutomationForm {
+  const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
+  const { lastEffort, lastPermission } = useUi.getState();
+  return newForm({
+    timezone: localZone(),
+    projectId: activeProjectId,
+    worktreeId: activeWorktreeId,
+    model: modelFor(undefined),
+    effort: lastEffort,
+    permission: lastPermission,
+  });
+}
 
 interface AutomationsState {
   /** Null until read. */
@@ -31,6 +47,8 @@ interface AutomationsState {
   load: () => Promise<void>;
   openDetail: (id: string) => void;
   openForm: (id: string | null) => void;
+  /** A new automation's form with a name and a prompt already written. */
+  startFrom: (starter: Pick<AutomationForm, "name" | "prompt">) => void;
   close: () => void;
   setQuery: (query: string) => void;
   setFilter: (filter: AutomationFilter) => void;
@@ -148,6 +166,8 @@ export const useAutomations = create<AutomationsState>((set, get) => {
 
     openDetail: (id) => set({ open: { kind: "detail", id } }),
     openForm: (id) => set({ open: { kind: "form", id } }),
+    startFrom: (starter) =>
+      set((s) => ({ drafts: { ...s.drafts, new: { ...defaultForm(), ...starter } }, open: { kind: "form", id: null } })),
     close: () => set({ open: null }),
     setQuery: (query) => set({ query }),
     setFilter: (filter) => set({ filter }),
