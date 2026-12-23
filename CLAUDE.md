@@ -8,7 +8,7 @@ A tiny agentic coding desktop app for macOS. Left sidebar: projects and their th
 - React 19 + TypeScript + Vite 8, pnpm.
 - State: zustand stores in `src/store/`. Icons: `lucide-react`. Terminal: `@xterm/xterm` + `portable-pty`.
 - Plain CSS with tokens in `src/styles/app.css`. No Tailwind, no component library.
-hello
+
 ## Commands
 
 ```bash
