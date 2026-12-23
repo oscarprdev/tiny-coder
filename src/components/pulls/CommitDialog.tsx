@@ -23,10 +23,10 @@ import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
+import { Sheet } from "../ui/Sheet";
 import { Loading, Skeleton, SkeletonText } from "../ui/Skeleton";
 import { CommitFile, linesOf } from "./CommitFile";
 import { DiffStat } from "./DiffStat";
-import { Sheet } from "./Sheet";
 
 /** Files longer than this, and those after so many lines in all, wait to be opened. */
 const LONG_FILE_LINES = 600;

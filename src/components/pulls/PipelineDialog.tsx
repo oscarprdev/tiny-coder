@@ -14,12 +14,12 @@ import { Markdown } from "../chat/Markdown";
 import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { Sheet } from "../ui/Sheet";
 import { Loading, SkeletonText } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
 import { StatusMark, type Status } from "../ui/StatusMark";
 import { shortSha } from "./CommitDialog";
 import { CommitSha } from "./CommitSha";
-import { Sheet } from "./Sheet";
 import { useRunActions } from "./useRunActions";
 
 export const JOB_STATUS: Record<JobStatus, Status> = {

@@ -4393,6 +4393,15 @@ pre code.hljs {
   overflow: hidden;
   animation: sheet-in var(--t-move) var(--ease);
 }
+/* Over Settings it follows `.settings`, at the same size, moved the same 24px. */
+.dialog-overlay.sheet-overlay.is-over-settings {
+  --below-w: min(max(50vw, 720px), 100vw - 48px);
+  --below-h: min(max(75vh, 480px), 100vh - 48px);
+}
+.is-over-settings > .dialog.sheet-dialog {
+  width: min(var(--below-w), 100vw - var(--left) - 16px);
+  height: min(var(--below-h), 100vh - 80px);
+}
 /* It slides off the dialog under it. */
 @keyframes sheet-in {
   from {
