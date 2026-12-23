@@ -14,6 +14,7 @@ import { Loading, Skeleton } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
 import { type Status, StatusMark } from "../ui/StatusMark";
 import { Switch } from "../ui/Switch";
+import { useTooltip } from "../ui/Tooltip";
 
 interface SettingsPageProps {
   title: string;
@@ -152,10 +153,27 @@ const STATUS: Record<ConnectorState, Status> = {
 };
 const CHECK_FAILED: Status = { tone: "bad", label: "Couldn't check" };
 
+/** Whose account a connection is. A long one is cut, and only then says it whole in a tooltip. */
+function AccountText({ text }: { text: string }) {
+  const { handlers, tooltip } = useTooltip(text);
+  return (
+    <>
+      <span
+        {...handlers}
+        className="connection-account truncate"
+        onPointerEnter={(e) => e.currentTarget.scrollWidth > e.currentTarget.clientWidth && handlers.onPointerEnter(e)}
+      >
+        {text}
+      </span>
+      {tooltip}
+    </>
+  );
+}
+
 interface ProviderConnectionCardProps {
   icon: ReactNode;
   name: string;
-  /** A short word beside the name, such as how it was connected. */
+  /** A short word beside the name, such as the plan or how it was connected. */
   tag?: string;
   /** Null before the first check ends, and after it failed. */
   state: ConnectorState | null;
@@ -209,7 +227,7 @@ export function ProviderConnectionCard({
   const { label, tone, running, icon: mark } = state ? STATUS[state] : CHECK_FAILED;
   const off = state === "loggedOut" || state === "notInstalled";
   const lapsed = state === "expired" || state === "signedOut";
-  const detail = off ? description : account.filter(Boolean).join(" · ");
+  const who = off ? "" : account.filter(Boolean).join(" · ");
   /** "Try again" stays, busy, while the check it asked for runs: it has the focus. */
   const [retrying, setRetrying] = useState(false);
   const retry = state === "unreachable" || (!state && (!checking || retrying));
@@ -234,7 +252,8 @@ export function ProviderConnectionCard({
                 <StatusMark tone={tone} running={running} icon={mark} />
                 {label}
               </span>
-              {detail && <span className="connection-detail">{detail}</span>}
+              {off && <span className="connection-detail">{description}</span>}
+              {who && <AccountText text={who} />}
             </span>
           )}
         </div>

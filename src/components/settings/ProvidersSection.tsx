@@ -62,10 +62,11 @@ function ProviderCard({ provider }: { provider: Provider }) {
       <ProviderConnectionCard
         icon={<ProviderIcon provider={provider} size={18} />}
         name={name}
+        tag={(connected && plan) || undefined}
         state={waiting ? "waiting" : state}
         checking={checking}
         description={lead}
-        account={connected ? [status?.account, plan && `${plan} plan`] : []}
+        account={connected ? [status?.account] : []}
         error={error}
         onRefresh={() => void refresh(provider)}
         // The app's own sign-in starts at once; what takes a command is in the second dialog.

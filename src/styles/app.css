@@ -6013,6 +6013,11 @@ button.stage-bubble:hover {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* One line beside the badge, however long the email is. */
+.connection-account {
+  flex: 1 1 100px;
+  max-width: 240px;
+}
 .connection-actions {
   display: flex;
   flex: none;
