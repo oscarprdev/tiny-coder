@@ -3,7 +3,6 @@ import { PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
 import type { Provider } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
 import { Button } from "../ui/Button";
-import { ProviderIcon } from "../ui/ProviderIcon";
 import { ModelsSheet } from "./ModelSwitches";
 import { CommandLine, ProviderConnectionCard, SettingsPage, SettingsSheet } from "./parts";
 
@@ -60,7 +59,7 @@ function ProviderCard({ provider }: { provider: Provider }) {
   return (
     <>
       <ProviderConnectionCard
-        icon={<ProviderIcon provider={provider} size={20} />}
+        brand={provider}
         name={name}
         tag={(connected && plan) || undefined}
         state={waiting ? "waiting" : state}

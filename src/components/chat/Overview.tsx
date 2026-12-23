@@ -6,6 +6,7 @@ import { useUi, type PanelTab } from "../../store/ui";
 import { useActiveProject, useActiveRoot, useActiveWorktree } from "../../store/workspace";
 import { BranchMenu } from "../panel/BranchMenu";
 import { HoverList } from "../ui/HoverList";
+import { RollingNumber } from "../ui/RollingNumber";
 import { useTooltip } from "../ui/Tooltip";
 import { PullRequests } from "./PullRequests";
 import { QuickActions } from "./QuickActions";
@@ -69,8 +70,13 @@ export function Overview() {
           <CodeXml size={15} />
           <span>Changes</span>
           {git.additions + git.deletions > 0 && (
-            <span className="overview-stat">
-              <span className="add">+{git.additions}</span> <span className="del">−{git.deletions}</span>
+            <span className="overview-stat" key={root.id}>
+              <span className="add">
+                +<RollingNumber value={git.additions} />
+              </span>{" "}
+              <span className="del">
+                −<RollingNumber value={git.deletions} />
+              </span>
             </span>
           )}
         </button>

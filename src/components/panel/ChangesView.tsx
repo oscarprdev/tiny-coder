@@ -1,9 +1,11 @@
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useRef, useState } from "react";
 import { GitCompareArrows, RefreshCw } from "lucide-react";
 import type { FileDiff, Root } from "../../lib/types";
+import { useScrollFade } from "../../lib/useScrollFade";
 import { useGit, type GitProjectState } from "../../store/git";
 import { useUi, type ChangesScope } from "../../store/ui";
 import { IconButton } from "../ui/IconButton";
+import { RollingNumber } from "../ui/RollingNumber";
 import { Segmented } from "../ui/Segmented";
 import { Spinner } from "../ui/Spinner";
 import { BranchMenu } from "./BranchMenu";
@@ -18,6 +20,9 @@ const SCOPES: { id: ChangesScope; label: string }[] = [
   { id: "uncommitted", label: "Uncommitted" },
 ];
 
+/** `.changes-scroll`'s bottom padding, which is not content left to read. */
+const SCROLL_PADDING = 12;
+
 interface ChangesViewProps {
   project: Root;
   git: GitProjectState;
@@ -28,6 +33,8 @@ interface ChangesViewProps {
 export const ChangesView = memo(function ChangesView({ project, git }: ChangesViewProps) {
   const refresh = useGit((s) => s.refresh);
   const [viewed, setViewed] = useState<Record<string, boolean>>({});
+  const scroller = useRef<HTMLDivElement>(null);
+  const moreBelow = useScrollFade(scroller, SCROLL_PADDING);
   const onViewed = useCallback((file: FileDiff, value: boolean) => {
     const key = viewedKey(file);
     setViewed((v) => ((v[key] ?? false) === value ? v : { ...v, [key]: value }));
@@ -51,9 +58,14 @@ export const ChangesView = memo(function ChangesView({ project, git }: ChangesVi
         <BranchMenu projectId={project.id} git={git} />
         <div className="flex-1" />
         {additions + deletions > 0 && (
-          <span className="stat">
-            <span className="add">+{additions}</span>
-            <span className="del">−{deletions}</span>
+          // Keyed by what it counts: another folder or scope shows its number without rolling.
+          <span className="stat" key={`${project.id}:${scope}`}>
+            <span className="add">
+              +<RollingNumber value={additions} />
+            </span>
+            <span className="del">
+              −<RollingNumber value={deletions} />
+            </span>
           </span>
         )}
         <Segmented label="Changes to show" options={SCOPES} value={scope} onChange={setScope} />
@@ -62,7 +74,7 @@ export const ChangesView = memo(function ChangesView({ project, git }: ChangesVi
         </IconButton>
       </div>
 
-      <div className="changes-scroll">
+      <div ref={scroller} className={`changes-scroll scroll-fade${moreBelow ? " has-more" : ""}`}>
         {firstLoad ? (
           <div className="panel-empty is-late">Loading…</div>
         ) : git.error?.kind === "notGitRepo" ? (

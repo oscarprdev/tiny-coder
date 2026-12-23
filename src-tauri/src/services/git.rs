@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{LazyLock, Mutex};
@@ -36,6 +37,9 @@ const FAST_CHECKOUT: [&str; 2] = ["-c", "checkout.workers=0"];
 fn command(root: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
     cmd.args(["-c", "core.quotePath=false", "-c", "color.ui=never"])
+        // `git diff` rewrites the index for files saved without a change, even without optional
+        // locks, and the watcher would take that for one.
+        .args(["-c", "diff.autoRefreshIndex=false"])
         .args(args)
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -818,6 +822,60 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
     })
 }
 
+/// Where git keeps what it knows of a checkout.
+pub struct GitDirs {
+    /// HEAD and the index. A linked worktree has its own, inside the shared one.
+    pub git: PathBuf,
+    /// The refs and the config, shared by the repository's checkouts.
+    pub common: PathBuf,
+}
+
+pub fn git_dirs(root: &Path) -> AppResult<GitDirs> {
+    let out = git(
+        root,
+        &["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
+    )?;
+    let mut lines = out.lines();
+    let mut next = || -> AppResult<PathBuf> {
+        let line = lines
+            .next()
+            .ok_or_else(|| AppError::internal("git did not name its folder"))?;
+        Ok(Path::new(line).canonicalize()?)
+    };
+    Ok(GitDirs {
+        git: next()?,
+        common: next()?,
+    })
+}
+
+/// Whether git ignores every one of `paths`, relative to `root`. A tracked file is never ignored.
+/// False when git can't tell.
+pub fn all_ignored(root: &Path, paths: &[&Path]) -> bool {
+    let mut cmd = command(root, &["check-ignore", "-z", "--stdin"]);
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let Ok(mut child) = cmd.spawn() else {
+        return false;
+    };
+    let Some(mut stdin) = child.stdin.take() else {
+        return false;
+    };
+    // `./` keeps a leading `:` from being read as a pathspec's magic.
+    let input: Vec<u8> = paths
+        .iter()
+        .flat_map(|path| [b"./", path.as_os_str().as_bytes(), b"\0"].concat())
+        .collect();
+    // From a thread, as git answers while it reads.
+    let writer = thread::spawn(move || stdin.write_all(&input));
+    let output = child.wait_with_output();
+    let written = writer.join().is_ok_and(|result| result.is_ok());
+    // It names the ignored ones, and ends with 1 when there are none.
+    written
+        && output.is_ok_and(|out| {
+            matches!(out.status.code(), Some(0 | 1))
+                && out.stdout.iter().filter(|&&byte| byte == 0).count() == paths.len()
+        })
+}
+
 /// `base` against the working tree, without the untracked files.
 fn tracked_diff(root: &Path, base: &str) -> AppResult<Vec<FileDiff>> {
     diff(root, &["--relative", base])
@@ -1236,6 +1294,50 @@ pub(crate) mod tests {
 
     fn paths(files: &[FileDiff]) -> Vec<&str> {
         files.iter().map(|f| f.path.as_str()).collect()
+    }
+
+    #[test]
+    fn reading_the_changes_leaves_the_index_alone() {
+        use std::os::unix::fs::MetadataExt;
+        let repo = Repo::new();
+        // The same text at another time, for which `git diff` would rewrite the index.
+        fs::File::options()
+            .write(true)
+            .open(repo.root().join("a.txt"))
+            .expect("file")
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(3600))
+            .expect("time set");
+        let index = || fs::metadata(repo.root().join(".git/index")).expect("index").ino();
+        let before = index();
+        let snapshot = snapshot(&repo.root()).expect("snapshot");
+        assert!(snapshot.working.is_empty());
+        assert_eq!(index(), before);
+    }
+
+    #[test]
+    fn only_paths_git_ignores_count_as_ignored() {
+        let repo = Repo::new();
+        repo.write(".gitignore", "target/\nvendor/\n*.log\n");
+        for dir in ["target", "vendor"] {
+            fs::create_dir(repo.root().join(dir)).expect("dir");
+        }
+        repo.write("target/out", "x");
+        repo.write("b.log", "x");
+        repo.write("kept.log", "x");
+        repo.write("vendor/kept", "x");
+        repo.git(&["add", "-f", "kept.log", "vendor/kept"]);
+        let ignored = |paths: &[&str]| {
+            let paths: Vec<&Path> = paths.iter().map(Path::new).collect();
+            all_ignored(&repo.root(), &paths)
+        };
+        assert!(ignored(&["target/out", "b.log", "target"]));
+        assert!(!ignored(&["b.log", "a.txt"]));
+        // Tracked, whatever the rules say.
+        assert!(!ignored(&["kept.log"]));
+        assert!(!ignored(&["vendor"]));
+        // Gone, and a name git would otherwise read as a pattern.
+        assert!(!ignored(&[":(top)gone"]));
+        assert!(ignored(&[":odd.log"]));
     }
 
     #[test]

@@ -62,6 +62,7 @@ function ModelList({ title, models }: { title: string; models: ModelInfo[] }) {
             key={m.id}
             label={m.name}
             hint={m.description}
+            inline
             checked={isEnabled(m, overrides)}
             onChange={(on) => setEnabled(m, on)}
           />

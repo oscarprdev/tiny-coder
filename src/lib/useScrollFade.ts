@@ -14,10 +14,14 @@ export function useScrollFade(ref: RefObject<HTMLElement | null>, padding: numbe
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // Its own size, and rows coming and going inside it.
+    // Its own size, its children's (they may grow with nothing added), and rows coming and going.
     const resized = new ResizeObserver(read);
-    resized.observe(el);
-    const changed = new MutationObserver(read);
+    const watch = () => [el, ...el.children].forEach((node) => resized.observe(node));
+    watch();
+    const changed = new MutationObserver(() => {
+      watch();
+      read();
+    });
     changed.observe(el, { childList: true, subtree: true });
     el.addEventListener("scroll", read, { passive: true });
     return () => {

@@ -21,6 +21,7 @@ import {
   type SlashRow,
 } from "../../lib/slash";
 import { removeChip, segmentText, typingAfterEdit, type Chip } from "../../lib/composerText";
+import { useGemLight } from "../../lib/useGemLight";
 import { useUi } from "../../store/ui";
 import { useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
@@ -96,6 +97,7 @@ export function Composer() {
   const menu = useMenuAnchor();
   const ref = useRef<ComposerFieldHandle>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  useGemLight(formRef);
   const sendTip = useTooltip(sending ? "Stop" : "Send", sending ? undefined : "↩");
 
   // Skills: a `/` token at the caret opens the list above the composer.
@@ -339,7 +341,7 @@ export function Composer() {
     <div className="composer-wrap">
       <form
         ref={formRef}
-        className={`composer${stacked ? " is-stacked" : ""}`}
+        className={`composer gem-border${stacked ? " is-stacked" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();

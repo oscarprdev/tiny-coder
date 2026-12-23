@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use tauri::ipc::Channel;
 use tauri::State;
 
 use super::blocking;
@@ -14,6 +15,7 @@ use crate::services::git;
 use crate::services::gitlab::Gitlab;
 use crate::services::pulls::{self, Pulls};
 use crate::services::remote;
+use crate::services::watcher::GitWatcher;
 use crate::state::WorkspaceState;
 
 /// Only the branch and its state, without the changes: what a sidebar row needs.
@@ -46,6 +48,36 @@ pub async fn git_snapshot(
         let mut snapshot = git::snapshot(&root)?;
         snapshot.overview.forge = remote::forge(&root, gitlab.host().as_deref());
         Ok(snapshot)
+    })
+    .await
+}
+
+/// Says on `on_change` that the folder's changes may have, until `git_unwatch` or the next watch.
+/// One folder is watched at a time: the one on screen.
+#[tauri::command]
+pub async fn git_watch(
+    project_id: String,
+    on_change: Channel<()>,
+    workspace: State<'_, WorkspaceState>,
+    watcher: State<'_, Arc<GitWatcher>>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let watcher = watcher.inner().clone();
+    blocking(move || {
+        watcher.watch(&root, move || {
+            // It only fails once the webview is gone.
+            let _ = on_change.send(());
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_unwatch(watcher: State<'_, Arc<GitWatcher>>) -> AppResult<()> {
+    let watcher = watcher.inner().clone();
+    blocking(move || {
+        watcher.stop();
+        Ok(())
     })
     .await
 }

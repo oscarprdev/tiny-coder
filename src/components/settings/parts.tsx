@@ -7,6 +7,7 @@ import { useScrollFade } from "../../lib/useScrollFade";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
+import { type Brand, BrandMark } from "../ui/BrandMark";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Sheet } from "../ui/Sheet";
@@ -61,9 +62,9 @@ interface SettingTextProps {
 }
 
 /** The start of a row. The id is the hint's, for the control to point at. */
-function SettingText({ label, hint, id }: SettingTextProps & { id: string }) {
+function SettingText({ label, hint, id, inline }: SettingTextProps & { id: string; inline?: boolean }) {
   return (
-    <span className="setting-text">
+    <span className={inline ? "setting-text is-inline" : "setting-text"}>
       <span>{label}</span>
       {hint && (
         <span id={id} className="setting-hint">
@@ -90,17 +91,19 @@ export function SettingRow({ label, hint, children }: SettingRowProps) {
 }
 
 interface SettingSwitchProps extends SettingTextProps {
+  /** The hint on the label's line, cut at the end, instead of under it. */
+  inline?: boolean;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }
 
 /** A setting that is on or off. A label, so the whole row flips it. */
-export function SettingSwitch({ label, hint, ...control }: SettingSwitchProps) {
+export function SettingSwitch({ label, hint, inline, ...control }: SettingSwitchProps) {
   const id = useId();
   return (
     <label className="setting-row is-switch">
-      <SettingText label={label} hint={hint} id={id} />
+      <SettingText label={label} hint={hint} id={id} inline={inline} />
       <Switch label={label} describedBy={hint ? id : undefined} {...control} />
     </label>
   );
@@ -171,7 +174,8 @@ function CutText({ text, className }: { text: string; className: string }) {
 }
 
 interface ProviderConnectionCardProps {
-  icon: ReactNode;
+  /** Whose mark it shows. */
+  brand: Brand;
   name: string;
   /** A short chip under the name, after the account: the plan, or how it was connected. */
   tag?: string;
@@ -206,7 +210,7 @@ interface ProviderConnectionCardProps {
 
 /** A connection of the app: an AI provider's or a forge's. Its state, whose it is and what to do with it. */
 export function ProviderConnectionCard({
-  icon,
+  brand,
   name,
   tag,
   state,
@@ -236,7 +240,7 @@ export function ProviderConnectionCard({
   return (
     <div className="connection-card">
       <div className="connection-head">
-        <span className="connection-mark">{icon}</span>
+        <BrandMark brand={brand} />
         <div className="connection-text">
           <div className="connection-title">
             <span className="connection-name truncate">{name}</span>

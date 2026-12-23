@@ -185,6 +185,10 @@ export const linkInfo = (url: string) => call<LinkInfo | null>("link_info", { ur
 /** The branch and its state only; `gitSnapshot` also reads the changes. */
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });
 export const gitSnapshot = (projectId: string) => call<GitSnapshot>("git_snapshot", { projectId });
+/** `onChange` hears that the folder's changes may have, until `gitUnwatch` or the next watch. */
+export const gitWatch = (projectId: string, onChange: Channel<null>) =>
+  call<void>("git_watch", { projectId, onChange });
+export const gitUnwatch = () => call<void>("git_unwatch");
 /** The pull requests opened from `branch`; empty without a GitHub or GitLab remote. Rejects when it can't be read. */
 export const gitPullRequests = (projectId: string, branch: string) =>
   call<PullRequest[]>("git_pull_requests", { projectId, branch });

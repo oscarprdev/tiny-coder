@@ -1,4 +1,4 @@
-import { type ComponentType, useEffect, useId, useLayoutEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { Copy, ExternalLink, TriangleAlert } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
 import * as api from "../../lib/commands";
@@ -7,16 +7,12 @@ import type { ConnectionMethod, ConnectionStatus, Forge } from "../../lib/types"
 import { CONNECTIONS } from "../../store/connections";
 import { reportError, useToasts } from "../../store/toasts";
 import { Button } from "../ui/Button";
-import { GithubIcon } from "../ui/GithubIcon";
-import { GitLabIcon } from "../ui/GitLabIcon";
 import { IconButton } from "../ui/IconButton";
 import { StatusMark } from "../ui/StatusMark";
 import { CommandLine, type ConnectorState, ProviderConnectionCard, SettingsPage, SettingsSheet } from "./parts";
 
 /** A token is said to expire this many days ahead. */
 const EXPIRY_NOTICE_DAYS = 14;
-
-const ICONS: Record<Forge, ComponentType<{ size?: number }>> = { github: GithubIcon, gitlab: GitLabIcon };
 
 const FORGE_IDS = Object.keys(FORGES) as Forge[];
 
@@ -52,7 +48,6 @@ function ForgeCard({ forge }: { forge: Forge }) {
   const { connection } = words;
   const { status, checking, connecting, code, disconnecting, error, load, cancelSignIn, disconnect } =
     CONNECTIONS[forge]();
-  const Icon = ICONS[forge];
   /** The ways to connect are in the second dialog. */
   const [open, setOpen] = useState(false);
 
@@ -66,7 +61,7 @@ function ForgeCard({ forge }: { forge: Forge }) {
   return (
     <>
       <ProviderConnectionCard
-        icon={<Icon size={20} />}
+        brand={forge}
         name={words.name}
         tag={saved && status.method ? HOW[status.method](connection.cli) : undefined}
         state={code ? "waiting" : status && stateOf(status)}

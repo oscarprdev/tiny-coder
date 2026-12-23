@@ -19,6 +19,8 @@
   --border: #2a2a2a;
   --border-strong: #353535;
   --border-hover: #454545;
+  /* The lit part of a `.gem-border`; a mix, so it suits every theme. */
+  --border-gem: color-mix(in srgb, var(--text) 35%, var(--border));
 
   --text: #ececec;
   --text-2: #a3a3a3;
@@ -77,6 +79,7 @@
   --scrim: rgba(0, 0, 0, 0.45);
   --scrim-strong: rgba(0, 0, 0, 0.6);
   --shadow: rgba(0, 0, 0, 0.45);
+  --shadow-edge: rgba(0, 0, 0, 0.18);
 
   /* Syntax highlighting (atom-one). */
   --hl-comment: #5c6370;
@@ -99,6 +102,8 @@
   --radius-sm: 6px;
   --radius: 8px;
   --radius-lg: 12px;
+  /* The side of a brand's box (`ui/BrandMark.tsx`). */
+  --brand-mark: 42px;
 
   /* Space between the items of a list: menus, pickers, sidebar rows, results. */
   --list-gap: 2px;
@@ -201,6 +206,7 @@
   --scrim: rgba(0, 0, 0, 0.28);
   --scrim-strong: rgba(0, 0, 0, 0.4);
   --shadow: rgba(0, 0, 0, 0.16);
+  --shadow-edge: rgba(0, 0, 0, 0.05);
 
   --hl-comment: #a0a1a7;
   --hl-keyword: #a626a4;
@@ -402,14 +408,26 @@ kbd {
   --sidebar-slot: 0px;
 }
 
-/* The sidebar stays mounted and slides behind this clipping slot. */
+/*
+ * The sidebar stays mounted and slides behind this clipping slot. The slot casts the sidebar's
+ * shadow, as it would clip one of the sidebar's own: hence its vertical margin and right corners
+ * match the card's.
+ */
 .sidebar-slot {
   position: relative;
   flex: none;
   display: flex;
   width: var(--sidebar-slot);
+  margin: 6px 0;
   overflow: hidden;
-  transition: width var(--t-move) var(--ease);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  box-shadow: 4px 0 12px -4px var(--shadow-edge);
+  transition:
+    width var(--t-move) var(--ease),
+    box-shadow var(--t-move) var(--ease);
+}
+.app.sidebar-hidden .sidebar-slot {
+  box-shadow: none;
 }
 
 /* The sidebar's right edge is a handle: col-resize tells it can be dragged. */
@@ -425,9 +443,9 @@ kbd {
 .sidebar-resize::after {
   content: "";
   position: absolute;
-  top: 12px;
+  top: 6px;
   right: 0;
-  bottom: 12px;
+  bottom: 6px;
   width: 2px;
   border-radius: 1px;
   background: transparent;
@@ -675,7 +693,7 @@ body.is-resizing .sidebar-slot {
 .sidebar {
   width: var(--sidebar-w);
   flex: none;
-  margin: 6px 0 6px 6px;
+  margin-left: 6px;
   --hover-radius: var(--radius);
   display: flex;
   flex-direction: column;
@@ -1151,13 +1169,17 @@ button.status-chip:hover:not(:disabled) {
 }
 
 /* The messages take what the sub-agent cards and the composer leave. A sub-agent's window lies
-   over the messages, in the same row. */
+   over the messages, in the same row. An empty thread has the composer in the middle instead. */
 .chat-column {
   flex: 1;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto auto;
+}
+/* Nothing said yet: as much room under the composer as over it. What sits above it goes below. */
+.chat-column.is-centered {
+  grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr);
 }
 
 .chat-scroll {
@@ -1219,14 +1241,15 @@ button.status-chip:hover:not(:disabled) {
   margin-bottom: 8px;
 }
 /* "There is more below": the last stretch fades out. The fade is a mask, so it needs no colour of
-   its own, and `--fade` is registered so it can animate. Shared by a folded message and the
-   scrollers that say they go on (`.scroll-fade`, `lib/useScrollFade.ts`). */
+   its own, and `--fade` is registered so it can animate. Shared by a folded message, a folded
+   changes card and the scrollers that say they go on (`.scroll-fade`, `lib/useScrollFade.ts`). */
 @property --fade {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
 }
 .expandable.is-expandable,
+.changes-card-list.is-foldable,
 .scroll-fade {
   mask-image: linear-gradient(to bottom, black calc(100% - var(--fade)), transparent);
 }
@@ -1246,9 +1269,11 @@ button.status-chip:hover:not(:disabled) {
 .expandable.is-open {
   --fade: 0px;
 }
+/* "Show more" under a folded message or changes card: text only, as wide as its words. */
 .expandable-toggle {
   display: block;
-  margin-top: 4px;
+  margin: 4px auto 0;
+  line-height: 20px;
   color: var(--text-2);
   font-size: 12.5px;
   -webkit-user-select: none;
@@ -1629,6 +1654,15 @@ button.status-chip:hover:not(:disabled) {
   --hover-radius: var(--radius-sm);
   --hover-bg: var(--bg-hover);
 }
+/* Folded, the last row fades out. A row reached by keyboard is shown whole. */
+.changes-card-list.is-foldable {
+  --fade: 30px;
+  transition: --fade var(--t-move) var(--ease);
+}
+.changes-card-list.is-open,
+.changes-card-list.is-foldable:has(:focus-visible) {
+  --fade: 0px;
+}
 .changes-card-row {
   display: flex;
   align-items: center;
@@ -1654,18 +1688,6 @@ button.status-chip:hover:not(:disabled) {
 }
 .changes-card-list > .collapse .list-section {
   padding-top: var(--list-gap);
-}
-.changes-card-more {
-  width: 100%;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-  font-size: 12.5px;
-  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
-}
-.changes-card-more:hover {
-  color: var(--text);
-  background: var(--bg-hover);
 }
 .turn-buttons {
   display: flex;
@@ -1906,6 +1928,10 @@ button.status-chip:hover:not(:disabled) {
   grid-row: 2;
   padding: 0 40px 8px;
 }
+.chat-column.is-centered .agent-dock {
+  grid-row: 4;
+  align-self: start;
+}
 .agent-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
@@ -2079,9 +2105,72 @@ button.status-chip:hover:not(:disabled) {
   outline-offset: -2px;
 }
 
+/* A border that catches the light like a cut gem: brighter at its top right and bottom left
+   corners, fading into the plain border. The border itself is transparent and shows the layers
+   painted under it, so `--gem-fill`, the element's background, must be opaque. With `--gem-spot`
+   set, a light also shows at `--gem-x`, `--gem-y`. Registered, so the lights can fade and a move of
+   the pointer restyles only the element. */
+@property --gem-corner {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --gem-spot {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --gem-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --gem-y {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+.gem-border {
+  --gem-corner: var(--border-gem);
+  /* How far a corner's light runs along each side. */
+  --gem-reach: 30px 30px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--gem-fill), var(--gem-fill)) padding-box,
+    radial-gradient(circle 160px at var(--gem-x) var(--gem-y), var(--gem-spot), transparent) border-box,
+    radial-gradient(var(--gem-reach) at 100% 0, var(--gem-corner), transparent) border-box,
+    radial-gradient(var(--gem-reach) at 0 100%, var(--gem-corner), transparent) border-box,
+    var(--border) border-box;
+}
+
 /* Composer */
-.composer-wrap {
+/* The composer and, in an empty thread, the question over it. It glides between the middle and the
+   bottom (`lib/useComposerGlide.ts`), and the question with it as it fades. */
+.composer-slot {
+  position: relative;
   grid-row: 3;
+  min-width: 0;
+}
+.composer-greeting {
+  position: absolute;
+  right: 40px;
+  bottom: calc(100% + 20px);
+  left: 40px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  transition:
+    opacity var(--t-overlay) ease-out,
+    visibility var(--t-overlay);
+}
+.composer-greeting.is-gone {
+  opacity: 0;
+  visibility: hidden;
+}
+.composer-wrap {
   padding: 0 40px 16px;
 }
 .branch-banner {
@@ -2114,10 +2203,20 @@ button.status-chip:hover:not(:disabled) {
   align-items: flex-end;
   gap: 8px;
   padding: 7px 7px 7px 8px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
+  --gem-fill: var(--bg-input);
+  --gem-reach: 120px 40px;
   border-radius: 16px;
-  transition: border-color var(--t-fast) var(--ease);
+  transition:
+    background-color var(--t-fast) var(--ease),
+    --gem-corner var(--t-move) var(--ease),
+    --gem-spot var(--t-move) var(--ease);
+}
+/* The pointer has been near: the light left the corners for good. It moves with the pointer
+   and stays where that left it (`lib/useGemLight.ts`). Its position has no transition: one would
+   restart on every move and trail behind. */
+.composer[data-lit] {
+  --gem-corner: transparent;
+  --gem-spot: var(--border-gem);
 }
 /* Once the text outgrows one line (and until it is empty again) the controls drop below it. */
 .composer.is-stacked {
@@ -2209,7 +2308,8 @@ button.status-chip:hover:not(:disabled) {
   font-size: 12.5px;
 }
 .composer:focus-within {
-  border-color: var(--border-strong);
+  /* Under the lights: the plain part of the border. */
+  background-color: var(--border-strong);
 }
 /* A `contenteditable`, so a skill token can be a chip in the text. It grows with its content. */
 .composer-field {
@@ -2829,6 +2929,67 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
   font-size: 12.5px;
 }
 
+/* A number that rolls to its new value (`ui/RollingNumber.tsx`). Plain text until it changes. */
+.rolling {
+  font-variant-numeric: tabular-nums;
+}
+/* One place. Clipped by `clip-path`: `overflow: hidden` would move an inline block's baseline. */
+.rolling-digit {
+  --t-roll: calc(var(--t-move) * 2);
+  position: relative;
+  display: inline-block;
+  clip-path: inset(0);
+  white-space: pre;
+}
+.rolling-space {
+  visibility: hidden;
+}
+.rolling-reel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  -webkit-user-select: none;
+  user-select: none;
+  animation: rolling-reel var(--t-roll) var(--ease) both;
+}
+.rolling-reel > span {
+  height: 1lh;
+}
+/* A place the number gains or loses opens or closes meanwhile. */
+.rolling-digit.is-grows {
+  animation: rolling-open var(--t-roll) var(--ease) both;
+}
+.rolling-digit.is-shrinks {
+  animation: rolling-open var(--t-roll) var(--ease) reverse both;
+}
+@keyframes rolling-reel {
+  from {
+    transform: translateY(calc(var(--from) * -1lh));
+  }
+  to {
+    transform: translateY(calc(var(--to) * -1lh));
+  }
+}
+@keyframes rolling-open {
+  from {
+    max-width: 0;
+  }
+  to {
+    max-width: 1ch;
+  }
+}
+/* Read, not seen. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Only shows when it takes a while, so quick loads do not flash it. */
 .is-late {
   animation: late-in var(--t-fast) var(--ease) 250ms both;
@@ -2996,6 +3157,10 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
 .files-tree.is-collapsed {
   margin-right: calc(-1 * min(var(--tree-w), calc(100% - var(--viewer-min))));
 }
+/* Shut, the tree is just past the edge and its shadow would still reach in. */
+.files-tree.is-collapsed .files-tree-inner {
+  box-shadow: none;
+}
 body.is-resizing .files-tree {
   transition: none;
 }
@@ -3032,6 +3197,8 @@ body.is-resizing-tree .files-tree-resize::after {
   flex-direction: column;
   border-radius: var(--radius-lg);
   background: var(--bg-card);
+  box-shadow: -4px 0 12px -4px var(--shadow-edge);
+  transition: box-shadow var(--t-move) var(--ease);
   --hover-radius: 5px;
 }
 .files-tree-head,
@@ -5173,8 +5340,14 @@ button.stage-bubble:hover {
     0 2px 6px var(--shadow);
   animation: menu-in var(--t-overlay) ease-out;
 }
+/* The list gives way when there is less room above the composer than it takes (`useFitAbove`). */
+.skill-popover.is-list {
+  display: flex;
+  flex-direction: column;
+}
 .skill-list {
   --hover-bg: var(--bg-active);
+  min-height: 0;
   max-height: 232px;
   overflow-y: auto;
 }
@@ -5900,6 +6073,28 @@ button.stage-bubble:hover {
   align-self: flex-start;
   margin-top: calc((1lh - 18px) / 2);
 }
+/* The hint on the label's line: same baseline, cut at the end. The switch is centred on the one line. */
+.setting-text.is-inline {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.setting-text.is-inline > span {
+  white-space: nowrap;
+}
+.setting-text.is-inline > span:first-child {
+  flex: none;
+}
+.setting-text.is-inline > .setting-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setting-row:has(.setting-text.is-inline) > .switch {
+  align-self: center;
+  margin-top: 0;
+}
 .switch {
   position: relative;
   flex: none;
@@ -5993,7 +6188,6 @@ button.stage-bubble:hover {
 /* A connection of the app, a short card: its mark in a box as tall as the two rows beside it, the
    name with its badge over the account with its chip, and the buttons. */
 .connection-card {
-  --mark: 42px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -6006,15 +6200,14 @@ button.stage-bubble:hover {
   align-items: center;
   gap: 8px 12px;
 }
-.connection-mark {
+.brand-mark {
+  --gem-fill: var(--bg-raised);
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--mark);
-  height: var(--mark);
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
+  width: var(--brand-mark);
+  height: var(--brand-mark);
   border-radius: var(--radius);
 }
 .connection-text {
@@ -6088,7 +6281,7 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-left: calc(var(--mark) + 12px);
+  padding-left: calc(var(--brand-mark) + 12px);
   /* A CLI's own words may have a path or a token with nowhere to break. */
   overflow-wrap: anywhere;
 }
@@ -6662,6 +6855,7 @@ button.stage-bubble:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .composer,
   .tree-collapse,
   .tree-collapse > .tree-collapse-inner > .tree > .tree-item {
     transition: none !important;

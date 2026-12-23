@@ -30,6 +30,7 @@ use services::secrets::Keychain;
 use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
 use services::usage::UsageStore;
+use services::watcher::GitWatcher;
 use services::workspace::WorkspaceStore;
 use services::{claude_models, codex, cursor, git};
 use state::{ProfileState, WorkspaceState, WorktreesDir};
@@ -80,6 +81,7 @@ pub fn run() {
             });
             app.manage(Pulls(Arc::new(RoutedPullRequests::new(gitlab))));
             app.manage(TerminalManager::default());
+            app.manage(Arc::new(GitWatcher::default()));
             app.manage(Arc::new(FontCatalog::new(FONTS_MAX_AGE)));
             app.manage(TurnRegistry::default());
             let claude = Arc::new(ClaudeCli);
@@ -159,6 +161,8 @@ pub fn run() {
             commands::connectors::connector_disconnect,
             commands::git::git_overview,
             commands::git::git_snapshot,
+            commands::git::git_watch,
+            commands::git::git_unwatch,
             commands::git::git_pull_requests,
             commands::git::git_merged_pull,
             commands::git::git_pull_request_plan,

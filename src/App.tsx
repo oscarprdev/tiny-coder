@@ -1,3 +1,4 @@
+import { Channel } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
 import { ChatView } from "./components/chat/ChatView";
 import { Dialogs } from "./components/Dialogs";
@@ -5,6 +6,7 @@ import { RightPanel } from "./components/panel/RightPanel";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { SidebarResize } from "./components/sidebar/SidebarResize";
 import { Toasts } from "./components/ui/Toasts";
+import { gitUnwatch, gitWatch } from "./lib/commands";
 import { type CommandId, commandFor, comboFromEvent } from "./lib/shortcuts";
 import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
@@ -52,6 +54,7 @@ export function App() {
       <Dialogs />
       <Toasts />
       <SidebarWidth />
+      <RepoWatch />
     </div>
   );
 }
@@ -64,6 +67,44 @@ function SidebarWidth() {
     document.documentElement.style.setProperty("--sidebar-w", `${sidebarWidth}px`);
   }, [sidebarWidth]);
   useWindowMinWidth();
+  return null;
+}
+
+/** The watcher's calls, in order: a late one must not replace the folder that came after it. */
+let watching: Promise<unknown> = Promise.resolve();
+
+/**
+ * Has Rust watch the folder on screen, so its changes show as they happen. A component of its own,
+ * so another folder does not render the app.
+ */
+function RepoWatch() {
+  const rootId = useWorkspace((s) => s.activeWorktreeId ?? s.activeProjectId);
+  // Nothing to watch until git read the folder, nor without a repository.
+  const isRepo = useGit((s) => {
+    const git = rootId ? s.byProject[rootId] : undefined;
+    return !!git && !isNotRepo(git) && (git.overview !== null || git.error !== null);
+  });
+
+  useEffect(() => {
+    if (!rootId || !isRepo) return;
+    let current = true;
+    const changed = () => {
+      if (current) useGit.getState().refreshChanged(rootId);
+    };
+    const onChange = new Channel<null>();
+    onChange.onmessage = changed;
+    watching = watching
+      .then(() => gitWatch(rootId, onChange))
+      // What changed between the last read and the watch.
+      .then(changed)
+      // Without a watch, coming back to the window still reads.
+      .catch((e) => console.warn("watch failed", e));
+    return () => {
+      current = false;
+      watching = watching.then(gitUnwatch).catch((e) => console.warn("unwatch failed", e));
+    };
+  }, [rootId, isRepo]);
+
   return null;
 }
 

@@ -44,4 +44,5 @@ pub mod step_text;
 pub mod terminal;
 pub mod turns;
 pub mod usage;
+pub mod watcher;
 pub mod workspace;
