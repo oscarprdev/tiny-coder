@@ -4,7 +4,7 @@ A lightweight agentic coding desktop application built with Tauri 2, React 19, a
 
 ## Features
 
-- 🤖 **AI-Powered Coding** – Integrates with Claude Code, OpenAI Codex and Grok for intelligent code assistance
+- 🤖 **AI-Powered Coding** – Integrates with Claude Code and OpenAI Codex for intelligent code assistance
 - 📁 **Multi-Project Support** – Manage multiple projects and git repositories in one place
 - 🌳 **Git Worktrees** – Create and manage isolated worktrees for parallel development
 - 🧵 **Thread-Based Chat** – Organize conversations by project and feature
@@ -67,7 +67,7 @@ Before building the app, ensure you have:
 6. **Configure AI Provider**
    - Open Tiny Coder
    - Go to **Settings** → **AI providers**
-   - Sign in with Claude Code, OpenAI or Grok
+   - Sign in with Claude Code or OpenAI
    - Connect GitHub or GitLab for pull and merge requests (optional)
 
 7. **Open Your First Project**
@@ -135,7 +135,6 @@ Tiny Coder supports multiple AI providers:
 
 - **Claude Code** – Needs the `claude` CLI and a Claude subscription
 - **OpenAI** – Needs the Codex CLI (`codex`) and a ChatGPT plan or an API key
-- **Grok** – Needs the `grok` CLI and a Grok subscription
 
 Each one has a card in **Settings** → **AI providers** → **Providers**: **Connect** signs in, or says what to run to install its CLI or sign in. The sign-in stays with each CLI; Tiny Coder never reads or stores it.
 
@@ -204,8 +203,8 @@ Use the **+** button in the composer to:
 ### AI Provider Not Working
 
 - Open **Settings** → **AI providers** → **Providers**: it checks every CLI again, and **Connect** says what is missing
-- Verify the CLI is installed: `claude --version`, `codex --version` or `grok --version`
-- Check your sign-in: run `claude auth status` or `codex login status`, or sign in again with `grok login`
+- Verify the CLI is installed: `claude --version` or `codex --version`
+- Check your sign-in: run `claude auth status` or `codex login status`
 
 ### Terminal Not Appearing
 

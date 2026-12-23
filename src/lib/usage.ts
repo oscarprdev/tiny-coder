@@ -19,8 +19,8 @@ export function breakdown(models: ModelUsage[]): UsageBreakdown {
 }
 
 /**
- * A model id the way the model picker writes it: `claude-opus-5-6` as "Opus 5.6", `grok-4.6` as
- * "Grok 4.6" and `gpt-6.2-sol` as "GPT-6.2-Sol".
+ * A model id the way the model picker writes it: `claude-opus-5-6` as "Opus 5.6" and `gpt-6.2-sol`
+ * as "GPT-6.2-Sol".
  */
 export function modelLabel(id: string): string {
   const words = id

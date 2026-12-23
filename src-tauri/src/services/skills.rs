@@ -16,7 +16,6 @@ pub fn config_dirs(provider: Provider) -> &'static [&'static str] {
     match provider {
         Provider::Claude => &[".claude"],
         Provider::OpenAi => &[".agents", ".codex"],
-        Provider::Grok => &[".cursor"],
     }
 }
 
@@ -288,7 +287,7 @@ pub fn with_skills(prompt: &str, skills: &[Requested], provider: Provider) -> St
     }
     let load_it = match provider {
         Provider::OpenAi => "read its SKILL.md",
-        Provider::Claude | Provider::Grok => "call the Skill tool for it",
+        Provider::Claude => "call the Skill tool for it",
     };
     for skill in skills {
         let (Some(body), Some(dir)) = (&skill.inline, &skill.dir) else {
@@ -451,7 +450,7 @@ mod tests {
     #[test]
     fn provider_maps_to_its_config_folder() {
         assert_eq!(config_dirs(Provider::Claude), [".claude"]);
-        assert_eq!(config_dirs(Provider::Grok), [".cursor"]);
+        assert_eq!(config_dirs(Provider::OpenAi), [".agents", ".codex"]);
     }
 
     #[test]
@@ -548,11 +547,11 @@ mod tests {
     fn each_provider_reads_its_own_folder() {
         let project = TempDir::new();
         write_skill(&project.0, ".claude", "for-claude", "---\nname: for-claude\n---\n");
-        write_skill(&project.0, ".cursor", "for-grok", "---\nname: for-grok\n---\n");
+        write_skill(&project.0, ".agents", "for-openai", "---\nname: for-openai\n---\n");
         let claude = list(Provider::Claude, &project.0, None, &[]);
-        let grok = list(Provider::Grok, &project.0, None, &[]);
+        let openai = list(Provider::OpenAi, &project.0, None, &[]);
         assert_eq!(claude.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["for-claude"]);
-        assert_eq!(grok.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["for-grok"]);
+        assert_eq!(openai.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["for-openai"]);
     }
 
     #[test]

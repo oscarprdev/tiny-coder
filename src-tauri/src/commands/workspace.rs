@@ -396,13 +396,7 @@ pub async fn send_message(
     let shipped = builtins.of(provider).list();
     let joined = tauri::async_runtime::spawn_blocking(move || {
         // Only the user's own text asks for skills, never the code or comments sent with it.
-        // Grok only streams text, so there would be nothing to show of what it loads.
-        let requested = match provider {
-            Provider::Claude | Provider::OpenAi => {
-                skills::requested(&text, provider, &cwd, home.as_deref(), &shipped)
-            }
-            Provider::Grok => Vec::new(),
-        };
+        let requested = skills::requested(&text, provider, &cwd, home.as_deref(), &shipped);
         agent.respond(
             AgentRequest {
                 project: &project,

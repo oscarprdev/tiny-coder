@@ -131,7 +131,7 @@ fn save(file: &Path, counts: &Counts) -> AppResult<()> {
     };
     for used in &counts.stats.models {
         let list = match used.provider {
-            Provider::Claude | Provider::Grok => &mut saved.models,
+            Provider::Claude => &mut saved.models,
             Provider::OpenAi => &mut saved.newer,
         };
         list.push(serde_json::to_value(used)?);
@@ -176,11 +176,12 @@ mod tests {
 
     #[test]
     fn counts_of_a_provider_it_does_not_have_are_kept() {
+        // Grok's were saved by the app itself, the second one is of a later build.
         let dir = std::env::temp_dir().join(format!("tiny-coder-usage-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("temp dir");
         let file = dir.join("usage.json");
         let raw = r#"{"since":5,"until":6,
-            "models":[{"model":"gone-1","provider":"gone","tokens":7}],
+            "models":[{"model":"grok-4.6","provider":"grok","tokens":7}],
             "newer":[{"model":"gone-2","provider":"later","tokens":9,"extra":true}]}"#;
         fs::write(&file, raw).expect("written");
         let store = UsageStore::load(file.clone()).expect("the store");

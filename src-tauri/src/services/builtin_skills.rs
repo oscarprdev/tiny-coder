@@ -87,27 +87,17 @@ impl BuiltinSkillCatalog {
 pub struct BuiltinSkills {
     claude: BuiltinSkillCatalog,
     openai: BuiltinSkillCatalog,
-    grok: BuiltinSkillCatalog,
 }
 
 impl BuiltinSkills {
-    pub fn new(
-        claude: BuiltinSkillCatalog,
-        openai: BuiltinSkillCatalog,
-        grok: BuiltinSkillCatalog,
-    ) -> Self {
-        Self {
-            claude,
-            openai,
-            grok,
-        }
+    pub fn new(claude: BuiltinSkillCatalog, openai: BuiltinSkillCatalog) -> Self {
+        Self { claude, openai }
     }
 
     pub fn of(&self, provider: Provider) -> &BuiltinSkillCatalog {
         match provider {
             Provider::Claude => &self.claude,
             Provider::OpenAi => &self.openai,
-            Provider::Grok => &self.grok,
         }
     }
 }
@@ -185,12 +175,11 @@ mod tests {
         let skills = BuiltinSkills::new(
             BuiltinSkillCatalog::load(fake(Some(&["verify"])), cache()),
             BuiltinSkillCatalog::load(Arc::new(crate::services::codex::CodexCli), cache()),
-            BuiltinSkillCatalog::load(Arc::new(crate::services::grok::GrokCli), cache()),
         );
         skills.of(Provider::Claude).refresh();
-        skills.of(Provider::Grok).refresh();
+        skills.of(Provider::OpenAi).refresh();
         assert_eq!(names(skills.of(Provider::Claude)), ["verify"]);
-        // Grok has no way to report its own, so the group stays hidden.
-        assert!(skills.of(Provider::Grok).list().is_empty());
+        // Codex's are about itself and are not offered, so the group stays hidden.
+        assert!(skills.of(Provider::OpenAi).list().is_empty());
     }
 }

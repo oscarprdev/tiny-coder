@@ -378,20 +378,6 @@ fn wording(provider: Provider) -> Wording {
                 "sign in again",
             ],
         },
-        Provider::Grok => Wording {
-            name: "Grok",
-            install: "See Settings > Grok.",
-            sign_in: "Connect it in Settings > Grok, then try again.",
-            signed_out: &[
-                "login",
-                "sign in",
-                "signed in",
-                "authenticat",
-                "oauth",
-                "unauthorized",
-                "api key",
-            ],
-        },
     }
 }
 
@@ -432,13 +418,6 @@ mod tests {
         let describe = |msg: &str| describe_error(&TurnError::Failed(msg.into()), Provider::Claude);
         assert!(describe("Please run /login").contains("claude auth login"));
         assert!(describe("boom").starts_with("Claude Code failed"));
-    }
-
-    #[test]
-    fn grok_auth_failures_point_to_settings() {
-        let describe = |msg: &str| describe_error(&TurnError::Failed(msg.into()), Provider::Grok);
-        assert!(describe("Unauthorized").contains("Settings > Grok"));
-        assert!(describe("boom").starts_with("Grok failed"));
     }
 
     fn end(answer: Result<String, TurnError>, log: TurnLog) -> AgentReply {

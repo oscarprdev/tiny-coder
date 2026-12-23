@@ -280,7 +280,7 @@ export interface SignInResult {
 // ---------- AI ----------
 
 /** The agent CLI that runs a model. */
-export type Provider = "claude" | "openai" | "grok";
+export type Provider = "claude" | "openai";
 
 /** A font family installed on this machine, as CSS names it. */
 export interface FontFamily {
@@ -289,7 +289,7 @@ export interface FontFamily {
 }
 
 export interface ModelInfo {
-  /** What its CLI calls it, after the provider's prefix (`grok:`); Claude's have none. */
+  /** What its CLI calls it, after the provider's prefix (`openai:`); Claude's have none. */
   id: string;
   name: string;
   /** What the CLI says about it, `null` when it says nothing. */

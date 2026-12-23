@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { type ModelOverrides, startingModel } from "../lib/models";
-import { perProvider } from "../lib/providers";
+import { hasProvider, perProvider } from "../lib/providers";
 import type { ModelInfo, Provider } from "../lib/types";
 import { type Connection, useAi } from "./ai";
 import { useUi } from "./ui";
@@ -32,9 +32,13 @@ type WithModel = { model: string | null } | null | undefined;
 const connected = (providers: Record<Provider, Connection>) =>
   perProvider((id) => (providers[id].status?.state ?? "connected") === "connected");
 
+/** The model the thread keeps, if its provider is still in the app. */
+const ownModel = (thread: WithModel) => (thread?.model && hasProvider(thread.model) ? thread.model : null);
+
 /** The model a thread runs next. A thread keeps its own, even one switched off since. */
 export function modelFor(thread: WithModel): string {
-  if (thread?.model) return thread.model;
+  const own = ownModel(thread);
+  if (own) return own;
   const { models, providers } = useAi.getState();
   return startingModel(useUi.getState().lastModel, models, useModels.getState().overrides, connected(providers));
 }
@@ -43,6 +47,7 @@ export function modelFor(thread: WithModel): string {
 export function useModelFor(thread: WithModel): string {
   const last = useUi((s) => s.lastModel);
   const overrides = useModels((s) => s.overrides);
+  const own = ownModel(thread);
   // Worked out in the selector: a check that changes no model renders nothing.
-  return useAi((s) => thread?.model ?? startingModel(last, s.models, overrides, connected(s.providers)));
+  return useAi((s) => own ?? startingModel(last, s.models, overrides, connected(s.providers)));
 }

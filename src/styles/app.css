@@ -89,12 +89,10 @@
   --hl-builtin: #e6c07b;
 
   /* The usage chart: each model is a shade of its provider's colour, the same in every theme.
-     Then the rest, the icons, and the edge of a colour too dark for a dark background. */
+     Then the rest and the icons. */
   --provider-claude: #d97757;
   --provider-openai: #34a4fa;
-  --provider-grok: #1e1d1d;
   --chart-other: #6e6e6e;
-  --chart-edge: color-mix(in srgb, var(--text) 35%, transparent);
   --chart-glyph: #ffffff;
 
   --radius-sm: 6px;
@@ -6397,21 +6395,6 @@ button.stage-bubble:hover {
   background: linear-gradient(color-mix(in srgb, var(--part) 92%, white), var(--part));
   color: var(--chart-glyph);
 }
-/* Grok's black is close to the dark backgrounds: a faint edge keeps it visible. */
-.usage-arc-edge {
-  display: none;
-  fill: var(--chart-edge);
-  stroke: var(--chart-edge);
-  stroke-linejoin: round;
-}
-[data-provider="grok"] > .usage-arc-edge {
-  display: inline;
-}
-.usage [data-provider="grok"] .usage-icon,
-.usage-tip[data-provider="grok"] .usage-icon,
-.usage [data-provider="grok"] .usage-bar > i:last-child {
-  box-shadow: 0 0 0 1px var(--chart-edge);
-}
 /* The chart's tooltip: the model under the pointer. */
 .usage-tip {
   padding: 5px 10px 5px 6px;
@@ -6598,13 +6581,12 @@ button.stage-bubble:hover {
     stroke-dashoffset: 1;
   }
 }
-/* Past the edges by 2px, so Grok's faint outline is not cut. */
 @keyframes bar-reveal {
   from {
-    clip-path: inset(-2px 100% -2px -2px);
+    clip-path: inset(0 100% 0 0);
   }
   to {
-    clip-path: inset(-2px);
+    clip-path: inset(0);
   }
 }
 

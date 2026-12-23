@@ -50,18 +50,6 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     planLimits: true,
     planSplit: false,
   },
-  grok: {
-    name: "Grok",
-    subscription: "Grok subscription",
-    lead: "Chats run through Grok on this Mac.",
-    keywords: ["xAI"],
-    install: "curl -fsSL https://x.ai/cli/install.sh | bash",
-    signInCommand: null,
-    permissions: [],
-    commands: false,
-    planLimits: false,
-    planSplit: false,
-  },
 };
 
 export const PROVIDER_IDS = Object.keys(PROVIDERS) as Provider[];
@@ -71,7 +59,23 @@ export const perProvider = <T>(make: (provider: Provider) => T) =>
   Object.fromEntries(PROVIDER_IDS.map((id) => [id, make(id)])) as Record<Provider, T>;
 
 /**
- * Whose model an id is, by its prefix; Claude's have none. Mirrors `Provider::of_model` in Rust, which
- * refuses to run the model of a provider it doesn't know. Until another is picked it shows as Claude's.
+ * Whose model an id is, by its prefix; Claude's have none. One of a provider the app doesn't have
+ * reads as Claude's: ask `hasProvider` first where that matters.
  */
 export const providerOf = (model: string): Provider => PROVIDER_IDS.find((id) => model.startsWith(`${id}:`)) ?? "claude";
+
+/**
+ * Whether an id is a model of a provider the app has. One since removed leaves its ids saved, in
+ * threads and in the preferences, and Rust refuses to run them. Mirrors `Provider::of_model`.
+ */
+export const hasProvider = (model: string) => {
+  const prefix = /^([a-z]*):/.exec(model)?.[1];
+  return prefix === undefined || PROVIDER_IDS.some((id) => id === prefix);
+};
+
+/**
+ * Whose mark goes by a saved model, `null` for a provider the app doesn't have. Dividers saved
+ * before they kept the id have only the name, and Grok's one model was called that.
+ */
+export const markOf = (model: string): Provider | null =>
+  model === "Grok" || !hasProvider(model) ? null : providerOf(model);

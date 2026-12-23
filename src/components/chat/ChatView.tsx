@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
-import { providerOf } from "../../lib/providers";
+import { markOf } from "../../lib/providers";
 import { formatClock, groupTurns } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useAi } from "../../store/ai";
@@ -189,12 +189,12 @@ export function ChatView() {
 
 /** "Switched to <model>" between two messages. Those saved before the id was have only the name. */
 function ModelSwitch({ name, id }: { name: string; id: string | null | undefined }) {
-  const provider = useAi((s) => providerOf(id ?? s.models.find((m) => m.name === name)?.id ?? name));
+  const provider = useAi((s) => markOf(id ?? s.models.find((m) => m.name === name)?.id ?? name));
   return (
     <div className="model-switch" role="separator">
       <span className="model-switch-line" />
       <span className="model-switch-label">
-        <ProviderIcon provider={provider} size={14} />
+        {provider && <ProviderIcon provider={provider} size={14} />}
         Switched to {name}
       </span>
       <span className="model-switch-line" />

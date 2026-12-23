@@ -397,7 +397,44 @@ mod tests {
             Some("claude-session")
         );
         // Another agent starts fresh.
-        append(&mut store, "grok:default", None);
+        append(&mut store, "openai:gpt-6.2-sol", None);
+        assert_eq!(store.thread(&id).expect("thread").session_id, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_thread_of_a_removed_provider_loads_and_starts_afresh() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("workspace.json");
+        let mut store = WorkspaceStore::load(file.clone()).expect("store");
+        let project = store.add_project(&dir).expect("project");
+        let id = store.create_thread(&project.id, None).expect("thread").id;
+        let divider = Message {
+            id: new_id(),
+            role: MessageRole::Model,
+            text: "Grok".into(),
+            created_at: now_millis(),
+            references: Vec::new(),
+            comments: Vec::new(),
+            attachments: Vec::new(),
+            step: None,
+            duration_ms: None,
+            model: Some("grok:default".into()),
+        };
+        store
+            .append_messages(&id, vec![divider], "grok:default", "high", Permission::Edit, Some(session("g1")))
+            .expect("append");
+        drop(store);
+
+        let mut store = WorkspaceStore::load(file).expect("store");
+        let thread = store.thread(&id).expect("thread");
+        assert_eq!(thread.model.as_deref(), Some("grok:default"));
+        assert_eq!(thread.messages.len(), 1);
+        store
+            .append_messages(&id, vec![], "sonnet", "high", Permission::Edit, None)
+            .expect("append");
         assert_eq!(store.thread(&id).expect("thread").session_id, None);
 
         let _ = std::fs::remove_dir_all(&dir);

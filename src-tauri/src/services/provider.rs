@@ -46,7 +46,7 @@ pub trait ProviderCli: Send + Sync {
 }
 
 /// What the agent may do on a turn. Codex runs commands at every level, in a sandbox that keeps
-/// them within it. Grok ignores it: it has its own flags.
+/// them within it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
@@ -230,7 +230,6 @@ impl ProviderEntry {
 pub struct Providers {
     pub claude: ProviderEntry,
     pub openai: ProviderEntry,
-    pub grok: ProviderEntry,
 }
 
 impl Providers {
@@ -238,18 +237,13 @@ impl Providers {
         match provider {
             Provider::Claude => &self.claude,
             Provider::OpenAi => &self.openai,
-            Provider::Grok => &self.grok,
         }
     }
 
     /// In the order the app shows them.
-    fn all(&self) -> [&ProviderEntry; 3] {
-        let Self {
-            claude,
-            openai,
-            grok,
-        } = self;
-        [claude, openai, grok]
+    fn all(&self) -> [&ProviderEntry; 2] {
+        let Self { claude, openai } = self;
+        [claude, openai]
     }
 
     /// The models known now: each provider's synced or cached list, or a static one before that.

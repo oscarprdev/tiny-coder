@@ -3,7 +3,7 @@ import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import { once } from "../lib/once";
 import { omit } from "../lib/omit";
-import { providerOf, PROVIDERS } from "../lib/providers";
+import { hasProvider, providerOf, PROVIDERS } from "../lib/providers";
 import type {
   AttachmentInfo,
   CodeSelection,
@@ -469,7 +469,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       return;
     }
     // Rust refuses it too, but only once the running turn is stopped.
-    if (providerOf(thread.turnModel) !== providerOf(model)) {
+    if (!hasProvider(thread.turnModel) || providerOf(thread.turnModel) !== providerOf(model)) {
       useToasts.getState().show("Only a conversation with Claude Code can be summarized");
       return;
     }

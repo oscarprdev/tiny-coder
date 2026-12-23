@@ -1,4 +1,5 @@
 import { EFFORTS } from "./effort";
+import { hasProvider } from "./providers";
 import type { ModelInfo, Provider } from "./types";
 
 export const DEFAULT_MODEL = "sonnet";
@@ -24,8 +25,8 @@ export function startingModel(
   const enabled = reachable.filter((m) => isEnabled(m, overrides));
   const pool = enabled.length > 0 ? enabled : reachable;
   if (pool.some((m) => m.id === last)) return last;
-  // Nothing to choose from (no list yet, or nothing connected): keep the last one.
-  return (pool.find((m) => m.id === DEFAULT_MODEL) ?? pool[0])?.id ?? last;
+  // Nothing to choose from (no list yet, or nothing connected): keep the last one, if it can run.
+  return (pool.find((m) => m.id === DEFAULT_MODEL) ?? pool[0])?.id ?? (hasProvider(last) ? last : DEFAULT_MODEL);
 }
 
 /**

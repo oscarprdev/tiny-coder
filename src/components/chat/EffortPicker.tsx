@@ -42,7 +42,7 @@ export function EffortPicker() {
   const model = useAi((s) => s.models.find((m) => m.id === modelId));
   // What the turn will run with, which for some models is not what was picked elsewhere.
   const current = effortFor(thread?.effort ?? lastEffort, model);
-  // Unknown (`null`) offers every level but the one few models take; an empty list (Grok, some
+  // Unknown (`null`) offers every level but the one few models take; an empty list (some
   // Claude models) offers none.
   const taken = model?.efforts;
   const levels = EFFORTS.filter((e) => (taken ? taken.includes(e.id) : e.id !== "ultra"));
