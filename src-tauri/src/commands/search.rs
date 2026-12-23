@@ -21,6 +21,19 @@ pub async fn search_files(
         .map_err(AppError::internal)?
 }
 
+/// The project's files each name written in the chat may mean.
+#[tauri::command]
+pub async fn locate_files(
+    project_id: String,
+    names: Vec<String>,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<Vec<Vec<String>>> {
+    let root = workspace.project_root(&project_id)?;
+    tauri::async_runtime::spawn_blocking(move || search::locate_files(&root, &names))
+        .await
+        .map_err(AppError::internal)?
+}
+
 /// Where what was clicked in an open file is declared.
 #[tauri::command]
 pub async fn find_definition(

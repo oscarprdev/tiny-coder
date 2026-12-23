@@ -5,13 +5,12 @@ interface Agent {
   step: { output?: string | null; isError: boolean; durationMs?: number | null };
 }
 
-/** "2 of 5 done · 1 failed", as text and numbers, so the numbers can roll. */
+/** "2 of 5 · 1 failed", as text and numbers, so the numbers can roll. */
 export function tallyParts(agents: Agent[], live: boolean): (string | number)[] {
   const failed = agents.filter((a) => a.step.output != null && a.step.isError).length;
   const unfinished = agents.filter((a) => a.step.output == null).length;
   const done = agents.length - failed - unfinished;
-  if (done === agents.length) return ["All ", done, " done"];
-  const parts: (string | number)[] = [done, " of ", agents.length, " done"];
+  const parts: (string | number)[] = [done, " of ", agents.length];
   if (failed > 0) parts.push(" · ", failed, " failed");
   // While the turn runs, those are still running.
   if (!live && unfinished > 0) parts.push(" · ", unfinished, " not finished");

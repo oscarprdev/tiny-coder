@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquarePlus, SquarePen } from "lucide-react";
+import { watchSelection } from "../../lib/copyOnSelect";
 import { addReference, type ReferenceTarget } from "../../lib/references";
 import type { CodeSelection } from "../../lib/types";
 import { useLeave } from "../../lib/useLeave";
@@ -13,13 +14,43 @@ interface Shown {
   draft: Draft;
 }
 
+/** Drops the wait of a press whose release never came (a drag of selected text takes it). */
+let abandon = () => {};
+
 /**
- * Calls `read` with the pointer position once the mouse button pressed now is released.
- * The selection is final only then, and one tick later in WebKit.
+ * Once the mouse button pressed now is released, copies what it selected (`copyOnSelect`) and
+ * calls `read` with the pointer position. The selection is final only then, and one tick later in
+ * WebKit, still within the user's gesture. `selects`: the press itself selects.
  */
-export function onSelectionEnd(e: { button: number }, read: (x: number, y: number) => void) {
-  if (e.button !== 0) return;
-  document.addEventListener("mouseup", (up) => window.setTimeout(() => read(up.clientX, up.clientY), 0), { once: true });
+export function onSelectionEnd(
+  e: { button: number; ctrlKey: boolean; currentTarget: EventTarget | null },
+  read?: (x: number, y: number) => void,
+  selects = false,
+) {
+  // Ctrl+click is a right click.
+  if (e.button !== 0 || e.ctrlKey || !(e.currentTarget instanceof Element)) return;
+  abandon();
+  const selection = watchSelection(e.currentTarget, selects);
+  const onUp = (up: MouseEvent) => {
+    if (up.button !== 0) return;
+    stop();
+    window.setTimeout(() => {
+      selection.copy();
+      read?.(up.clientX, up.clientY);
+    }, 0);
+  };
+  const stop = () => {
+    document.removeEventListener("mouseup", onUp);
+    document.removeEventListener("mousedown", stop, true);
+    document.removeEventListener("dragstart", stop);
+    selection.stop();
+    abandon = () => {};
+  };
+  abandon = stop;
+  document.addEventListener("mouseup", onUp);
+  // Both come after this press: its own `mousedown` is past the document's capture.
+  document.addEventListener("mousedown", stop, true);
+  document.addEventListener("dragstart", stop);
 }
 
 /**

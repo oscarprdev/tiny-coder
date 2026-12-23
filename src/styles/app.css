@@ -328,7 +328,8 @@ kbd {
 .agent-card > .agent-icon,
 .search-row:has(.search-snippet) > svg,
 .settings-nav-item:has(.settings-nav-hint) > svg,
-.task-row > .step-icon {
+.task-row > .step-icon,
+.menu-item:has(.file-choice) > .menu-item-icon {
   align-self: flex-start;
   align-items: center;
   height: 1lh;
@@ -1872,6 +1873,21 @@ button.status-chip:hover:not(:disabled) {
   background: var(--link-hover-bg);
   color: var(--link);
 }
+/* Names a file of the folder: a click opens it in the Files tab. */
+.md-code.is-file {
+  background: var(--link-hover-bg);
+  color: var(--link);
+  cursor: pointer;
+}
+.md-code.is-file:hover,
+.md-code.is-file:focus-visible {
+  text-decoration: underline;
+}
+.md-code.is-file .file-icon {
+  margin: -2px 4px 0 0;
+  color: inherit;
+  vertical-align: middle;
+}
 .md-block {
   position: relative;
 }
@@ -2033,7 +2049,8 @@ button.status-chip:hover:not(:disabled) {
 }
 .agent-row > .agent-stack {
   flex: 0 1 230px;
-  min-width: 150px;
+  /* Its title, whole. */
+  min-width: 210px;
   /* A card on its way in passes over the running ones. */
   z-index: 1;
 }
@@ -5519,6 +5536,16 @@ button.stage-bubble:hover {
   border-radius: 10px;
   font-size: 13px;
 }
+/* The files a name may mean: whole paths, as what tells them apart can be anywhere in them. */
+.chat-menu .menu-item:has(.file-choice) {
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+}
+.file-choice {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .chat-menu .menu-item.is-checked {
   background: var(--bg-active);
   font-weight: 400;
@@ -7329,16 +7356,14 @@ button.stage-bubble:hover {
 .sel-fill {
   fill: color-mix(in srgb, var(--link) 24%, transparent);
 }
+/* Also what a copied block flashes (`blinkBlock`). */
+:root {
+  --sel-flash: color-mix(in srgb, var(--link) 45%, transparent);
+}
 /* Seen only while it blinks. */
 .sel-flash {
-  fill: color-mix(in srgb, var(--link) 45%, transparent);
+  fill: var(--sel-flash);
   opacity: 0;
-}
-.sel-sweep {
-  opacity: 0;
-}
-.sel-glint {
-  stop-color: var(--link);
 }
 .sel-bar {
   fill: var(--link);

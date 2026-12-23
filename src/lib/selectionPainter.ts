@@ -17,8 +17,15 @@ const BAR_WIDTH = 2;
 const SMOOTHING_MS = 35;
 /** A bigger selection jumps: redrawing all of it every frame would not stay smooth. */
 const MAX_EASED_LINES = 200;
-const SWEEP_MS = 460;
 const BLINK_MS = 360;
+const BLINK = { duration: BLINK_MS, easing: "ease-in-out" };
+/** The flash of a blink: held back, up, gone. */
+const flashFrames = (property: "opacity" | "boxShadow", off: string | number, on: string | number): Keyframe[] => [
+  { [property]: off },
+  { [property]: off, offset: 0.25 },
+  { [property]: on, offset: 0.55 },
+  { [property]: off },
+];
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -29,20 +36,22 @@ function node<K extends keyof SVGElementTagNameMap>(tag: K, parent: SVGElement, 
   return element;
 }
 
-let painters = 0;
+/**
+ * The same blink over a whole block, for one that was copied: an inset shadow, which follows the
+ * corners and every line of a wrapped inline box, and takes no room.
+ */
+export function blinkBlock(element: HTMLElement | null) {
+  if (!element || reducedMotion()) return;
+  for (const animation of element.getAnimations()) if (animation.id === "copied") animation.cancel();
+  const color = getComputedStyle(element).getPropertyValue("--sel-flash");
+  const shadow = (of: string) => `inset 0 0 0 100vmax ${of}`;
+  element.animate(flashFrames("boxShadow", shadow("transparent"), shadow(color)), { ...BLINK, id: "copied" });
+}
 
 export function createSelectionPainter(svg: SVGSVGElement) {
-  const id = `sel-${++painters}`;
-  const defs = node("defs", svg);
-  const clip = node("path", node("clipPath", defs, { id: `${id}-clip` }));
-  const glint = node("linearGradient", defs, { id: `${id}-glint` });
-  for (const [offset, opacity] of [["0", "0"], ["0.5", "0.45"], ["1", "0"]] as const) {
-    node("stop", glint, { offset, "stop-opacity": opacity, class: "sel-glint" });
-  }
   const body = node("g", svg);
   const fill = node("path", body, { class: "sel-fill" });
   const flash = node("path", body, { class: "sel-flash" });
-  const sweepRect = node("rect", node("g", body, { "clip-path": `url(#${id}-clip)` }), { class: "sel-sweep", fill: `url(#${id}-glint)` });
   const gutter = node("g", svg);
   const bar = node("rect", gutter, { class: "sel-bar", width: "0", height: "0", rx: "1" });
 
@@ -54,7 +63,7 @@ export function createSelectionPainter(svg: SVGSVGElement) {
 
   const paint = () => {
     const path = shapePath(lines, RADIUS);
-    for (const element of [fill, flash, clip]) element.setAttribute("d", path);
+    for (const element of [fill, flash]) element.setAttribute("d", path);
     bar.setAttribute("x", String(target?.bar?.x ?? 0));
     bar.setAttribute("y", String(span?.y1 ?? 0));
     bar.setAttribute("width", span ? String(BAR_WIDTH) : "0");
@@ -105,31 +114,11 @@ export function createSelectionPainter(svg: SVGSVGElement) {
       body.setAttribute("transform", `translate(${-x} ${-y})`);
       gutter.setAttribute("transform", `translate(0 ${-y})`);
     },
-    /** One soft light across the shape, as the pointer lets go. */
-    sweep() {
-      if (!target || target.lines.length === 0 || reducedMotion()) return;
-      const all = target.lines;
-      const left = Math.min(...all.map((l) => l.x1));
-      const right = Math.max(...all.map((l) => l.x2));
-      const top = all[0]!.y1;
-      const width = Math.max(60, (right - left) * 0.6);
-      sweepRect.setAttribute("y", String(top));
-      sweepRect.setAttribute("width", String(width));
-      sweepRect.setAttribute("height", String(all[all.length - 1]!.y2 - top));
-      sweepRect.animate(
-        [
-          { opacity: 1, transform: `translateX(${left - width}px)` },
-          { opacity: 1, transform: `translateX(${right}px)` },
-        ],
-        { duration: SWEEP_MS, easing: "cubic-bezier(0.45, 0.05, 0.25, 1)" },
-      );
-    },
     /** The selected words blink once: they were copied. */
     blink() {
       if (!target || reducedMotion()) return;
-      const options = { duration: BLINK_MS, easing: "ease-in-out" };
-      fill.animate([{ opacity: 1 }, { opacity: 0.15, offset: 0.25 }, { opacity: 1 }], options);
-      flash.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }], options);
+      fill.animate([{ opacity: 1 }, { opacity: 0.15, offset: 0.25 }, { opacity: 1 }], BLINK);
+      flash.animate(flashFrames("opacity", 0, 1), BLINK);
     },
     destroy() {
       stop();

@@ -1,8 +1,7 @@
-import type { Ref } from "react";
 import { createSelectionPainter, scheduleSelectionRead } from "../../lib/selectionPainter";
 import type { LineBox } from "../../lib/selectionShape";
 import { textLines, type TextRect } from "../../lib/textLines";
-import { useSurface, watchLayout, type SelectionFx, type Surface } from "./SelectionLayer";
+import { useSurface, watchLayout, type Surface } from "./SelectionLayer";
 
 /** The drawn selection of flowing text: the chat's history and a sub-agent's thread. */
 
@@ -114,9 +113,8 @@ function textSurface(svg: SVGSVGElement, container: HTMLElement): Surface | null
   const view = container.parentElement;
   if (!view) return null;
   const painter = createSelectionPainter(svg);
-  /** The boundaries of the range on screen, and of the one already swept. */
+  /** The boundaries of the range on screen. */
   let drawn: Boundaries | null = null;
-  let swept: Boundaries | null = null;
   let lines: LineBox[] = [];
   let keys = 0;
   /** The layout changed since it was drawn. */
@@ -132,7 +130,7 @@ function textSurface(svg: SVGSVGElement, container: HTMLElement): Surface | null
   const refresh = () => {
     const range = selected();
     if (!range) {
-      drawn = swept = null;
+      drawn = null;
       lines = [];
       return painter.draw(null, false);
     }
@@ -161,13 +159,6 @@ function textSurface(svg: SVGSVGElement, container: HTMLElement): Surface | null
     refresh,
     copies: (e) => !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLInputElement) && selected() !== null,
     blink: painter.blink,
-    sweep: () => {
-      refresh();
-      // A click on what can't be selected keeps the selection, which has had its light.
-      if (!drawn || sameBounds(swept, drawn)) return;
-      swept = drawn;
-      painter.sweep();
-    },
     destroy: () => {
       unwatch();
       view.removeEventListener("scroll", onScroll, { capture: true });
@@ -177,7 +168,7 @@ function textSurface(svg: SVGSVGElement, container: HTMLElement): Surface | null
 }
 
 /** Goes inside the container it draws over, which is `position: relative`; its parent is what scrolls. */
-export function TextSelectionLayer({ ref }: { ref?: Ref<SelectionFx> }) {
-  const svgRef = useSurface(ref, (svg) => (svg.parentElement ? textSurface(svg, svg.parentElement) : null));
+export function TextSelectionLayer() {
+  const svgRef = useSurface((svg) => (svg.parentElement ? textSurface(svg, svg.parentElement) : null));
   return <svg ref={svgRef} className="sel-layer" aria-hidden />;
 }

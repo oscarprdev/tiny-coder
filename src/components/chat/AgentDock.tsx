@@ -9,7 +9,6 @@ import { useAgentWindow } from "../../store/agentWindow";
 import { useLive } from "../../store/live";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
-import type { SelectionFx } from "../ui/SelectionLayer";
 import { TextSelectionLayer } from "../ui/TextSelectionLayer";
 import { AgentCards, AgentIcon } from "./AgentCards";
 import { AgentStack } from "./AgentStack";
@@ -167,16 +166,11 @@ function AgentWindow({ node, agents, live, onClose }: AgentWindowProps) {
 /** What the sub-agent did. It follows the end while the sub-agent works. */
 function AgentTranscript({ node, live }: { node: StepNode; live: boolean }) {
   const [stick] = useState(stickToBottom);
-  const selection = useRef<SelectionFx>(null);
   const { step, startedAt } = node;
   const running = live && step.output == null;
   return (
     <div className="agent-window-scroll" ref={stick.scroller} tabIndex={0}>
-      <div
-        className="agent-thread"
-        ref={stick.content}
-        onMouseDown={(e) => onSelectionEnd(e, () => selection.current?.sweep())}
-      >
+      <div className="agent-thread" ref={stick.content} onMouseDown={(e) => onSelectionEnd(e)}>
         <AgentThread node={node} live={running} />
         {running && (
           <div className="message message-activity" role="status">
@@ -184,7 +178,7 @@ function AgentTranscript({ node, live }: { node: StepNode; live: boolean }) {
           </div>
         )}
         {!live && step.output == null && <div className="message message-activity">Not finished</div>}
-        <TextSelectionLayer ref={selection} />
+        <TextSelectionLayer />
       </div>
     </div>
   );

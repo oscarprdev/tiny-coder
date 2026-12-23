@@ -1,10 +1,12 @@
 import type { ComponentType, ReactNode } from "react";
-import { Bot, ChartPie, GitBranch, Keyboard, Palette, UserRound } from "lucide-react";
+import { Bot, ChartPie, Flag, GitBranch, Keyboard, Palette, UserRound } from "lucide-react";
+import { FEATURES } from "../../lib/features";
 import { PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
 import { COMMANDS } from "../../lib/shortcuts";
 import type { SettingsSection } from "../../store/ui";
 import { AccountSection } from "./AccountSection";
 import { AppearanceSection } from "./AppearanceSection";
+import { FeatureFlagsSection } from "./FeatureFlagsSection";
 import { GitSection } from "./GitSection";
 import { ProvidersSection } from "./ProvidersSection";
 import { ShortcutsSection } from "./ShortcutsSection";
@@ -40,6 +42,12 @@ export const PAGES: Record<SettingsSection, NavPage> = {
     icon: <Keyboard size={15} />,
     keywords: ["Keyboard", "Hotkeys", "Reset", ...COMMANDS.map((command) => command.label)],
     page: ShortcutsSection,
+  },
+  features: {
+    label: "Feature flags",
+    icon: <Flag size={15} />,
+    keywords: ["Flags", ...FEATURES.map((feature) => feature.label)],
+    page: FeatureFlagsSection,
   },
   usage: {
     label: "Usage",
@@ -95,7 +103,7 @@ interface NavGroup {
 }
 
 export const NAV: NavGroup[] = [
-  { label: "Preferences", untitled: true, pages: ["account", "appearance", "shortcuts"] },
+  { label: "Preferences", untitled: true, pages: ["account", "appearance", "shortcuts", "features"] },
   { label: "AI providers", pages: ["usage", "providers"] },
   { label: "Connectors", pages: ["git"] },
 ];

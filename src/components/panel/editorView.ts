@@ -278,7 +278,8 @@ export function createEditorView(parts: EditorParts) {
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", stopDrag);
     window.addEventListener("blur", stopDrag);
-    onSelectionEnd(e, parts.onSelected);
+    // The press itself selects the line.
+    onSelectionEnd(e, parts.onSelected, true);
   };
 
   // ---------- Listeners ----------

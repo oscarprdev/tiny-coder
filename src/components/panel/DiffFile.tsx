@@ -11,7 +11,7 @@ import { onSelectionEnd, useSelectionTooltip } from "../chat/SelectionTooltip";
 import { IconButton } from "../ui/IconButton";
 import { RollingNumber } from "../ui/RollingNumber";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
-import { DiffSelectionLayer, type SelectionFx } from "../ui/SelectionLayer";
+import { DiffSelectionLayer } from "../ui/SelectionLayer";
 
 const LARGE_DIFF_LINES = 800;
 
@@ -56,7 +56,6 @@ export const DiffFile = memo(function DiffFile({ projectId, file, viewed, onView
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const tip = useSelectionTooltip();
-  const selectionFx = useRef<SelectionFx>(null);
   // Non-zero while the chat asked for this file: open it, scroll to it, then drop the request.
   const focus = useUi((s) => (s.diffFocus?.projectId === projectId && s.diffFocus.path === file.path ? s.diffFocus.seq : 0));
   useEffect(() => {
@@ -130,14 +129,12 @@ export const DiffFile = memo(function DiffFile({ projectId, file, viewed, onView
           onMouseDown={(e) =>
             onSelectionEnd(e, (x, y) => {
               const lines = bodyRef.current && diffSelection(file, bodyRef.current);
-              if (lines) {
-                tip.show(x, y, { path: file.path, ...lines });
-                selectionFx.current?.sweep();
-              } else tip.hide();
+              if (lines) tip.show(x, y, { path: file.path, ...lines });
+              else tip.hide();
             })
           }
         >
-          <DiffSelectionLayer ref={selectionFx} version={file} />
+          <DiffSelectionLayer version={file} />
           {file.binary ? (
             <div className="diff-note">Binary file</div>
           ) : file.hunks.length === 0 ? (

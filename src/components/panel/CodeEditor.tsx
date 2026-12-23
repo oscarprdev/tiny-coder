@@ -22,7 +22,7 @@ import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { onSelectionEnd, useSelectionTooltip } from "../chat/SelectionTooltip";
 import { Menu, MenuItem } from "../ui/Menu";
-import { EditorSelectionLayer, type SelectionFx } from "../ui/SelectionLayer";
+import { EditorSelectionLayer } from "../ui/SelectionLayer";
 import { createEditorView, type EditorController, type Point } from "./editorView";
 
 /** The bottom padding of `.editor-input`: not content to scroll to. */
@@ -106,7 +106,6 @@ export function CodeEditor({ rootId, path, value, readOnly, jumpLine, restore, s
   const linkRef = useRef<HTMLDivElement>(null);
   const controller = useRef<EditorController | null>(null);
   const tip = useSelectionTooltip();
-  const selectionFx = useRef<SelectionFx>(null);
   /** The file and the last text the textarea handed out: any other `value` was put there from outside. */
   const typed = useRef({ rootId, path, text: value });
   // On the layers that show the text, not on the textarea, so its scrollbars never fade.
@@ -129,10 +128,8 @@ export function CodeEditor({ rootId, path, value, readOnly, jumpLine, restore, s
   const showTip = (x: number, y: number) => {
     const el = inputRef.current;
     const lines = el && selectedLines(el.value, el.selectionStart, el.selectionEnd);
-    if (lines) {
-      tip.show(x, y, { path, ...lines });
-      selectionFx.current?.sweep();
-    } else tip.hide();
+    if (lines) tip.show(x, y, { path, ...lines });
+    else tip.hide();
   };
 
   // ---------- Go to definition ----------
@@ -247,7 +244,7 @@ export function CodeEditor({ rootId, path, value, readOnly, jumpLine, restore, s
           <div className="editor-link" ref={linkRef} hidden />
         </div>
         {/* Before the text, so the selection sits under it. */}
-        <EditorSelectionLayer ref={selectionFx} inputRef={inputRef} textRef={highlightRef} html={html} className={fade} />
+        <EditorSelectionLayer inputRef={inputRef} textRef={highlightRef} html={html} className={fade} />
         <pre className={`editor-highlight ${fade}`} ref={highlightRef} aria-hidden dangerouslySetInnerHTML={markup} />
         <textarea
           ref={inputRef}

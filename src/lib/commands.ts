@@ -276,6 +276,9 @@ export const searchFiles = (projectId: string, query: string) =>
   call<FileMatch[]>("search_files", { projectId, query });
 export const searchText = (projectId: string, query: string) =>
   call<TextMatch[]>("search_text", { projectId, query });
+/** The files each of `names` may mean, a list per name. */
+export const locateFiles = (projectId: string, names: string[]) =>
+  call<string[][]>("locate_files", { projectId, names });
 
 /** Where what was clicked in an open file is declared. `text` is the file as the editor has it. */
 export const findDefinition = (

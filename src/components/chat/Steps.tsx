@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, useState } from "react";
+import { memo, useId, useMemo, useRef, useState } from "react";
 import {
   Bot,
   Check,
@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { relativePath, splitPath } from "../../lib/path";
+import { blinkBlock } from "../../lib/selectionPainter";
 import {
   agentBlocks,
   formatCount,
@@ -141,6 +142,16 @@ function pathLabel(path: string): string {
   return `${dir}${name}`;
 }
 
+/** How a CLI says that what it was to read is no file: a folder, or nothing at all. */
+const NOT_A_FILE = /EISDIR|does not exist|no such file|not found/i;
+
+/** The file a row names apart, as a chip can't go inside the row's button. */
+function stepFile({ kind, target, isError, output }: ToolStep): string | null {
+  if (kind !== "edit" && kind !== "write" && kind !== "read") return null;
+  if (kind === "read" && isError && NOT_A_FILE.test(output ?? "")) return null;
+  return target || null;
+}
+
 /** What opens under a row, if anything. */
 function hasDetails({ step, children }: StepNode): boolean {
   switch (step.kind) {
@@ -174,8 +185,7 @@ const StepRow = memo(
     const expandable = hasDetails(node);
     const unfinished = step.output == null;
     const running = live && unfinished;
-    /** An edit or a write names its file apart, as a chip can't go inside the row's button. */
-    const file = (step.kind === "edit" || step.kind === "write") && step.target ? step.target : null;
+    const file = stepFile(step);
     const title = (step.kind === "run" ? target : step.target) || undefined;
     const head = (
       <>
@@ -235,7 +245,7 @@ const StepRow = memo(
   (a, b) => a.live === b.live && sameNode(a.node, b.node),
 );
 
-/** The file an edit or a write changed: a chip that opens it, when it is inside the active folder. */
+/** The file a step read or changed: a chip that opens it, when it is inside the active folder. */
 function StepFile({ path }: { path: string }) {
   const root = useActiveRoot();
   const selectFile = useUi((s) => s.selectFile);
@@ -305,16 +315,17 @@ export function AgentThread({ node, live }: StepRowProps) {
 
 function StepDetails({ node, live }: StepRowProps) {
   const { step } = node;
+  const card = useRef<HTMLDivElement>(null);
   if (step.kind === "run") {
     return (
       <div className="step-details">
-        <div className="step-card">
+        <div className="step-card" ref={card}>
           <div className="step-command-row">
             <div className="step-command">
               <span className="step-prompt">$</span>
               <span>{step.target}</span>
             </div>
-            <CopyButton text={step.target} label="Copy command" className="step-copy" />
+            <CopyButton text={step.target} label="Copy command" className="step-copy" onCopied={() => blinkBlock(card.current)} />
           </div>
           {step.output != null && (
             <div className={`step-status${step.isError ? " is-error" : ""}`}>

@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, type Ref, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { createSelectionPainter, registerSelectionSurface, scheduleSelectionRead, type SelectionSurface } from "../../lib/selectionPainter";
 import { lineStarts, selectedSpans, type LineBox } from "../../lib/selectionShape";
 import { textIndex } from "../../lib/textIndex";
@@ -9,12 +9,7 @@ import { useFonts } from "../../store/fonts";
  * native one is transparent under it (app.css).
  */
 
-export interface SelectionFx {
-  /** The pointer let go of a selection. */
-  sweep: () => void;
-}
-
-export interface Surface extends SelectionSurface, SelectionFx {
+export interface Surface extends SelectionSurface {
   destroy: () => void;
 }
 
@@ -32,23 +27,19 @@ const OVERSCAN = 4;
 /** `.diff-table .code` in app.css. */
 const DIFF_LEFT = 8;
 
-/** A surface's life: registered while mounted, and reachable through `ref` for the sweep. */
-export function useSurface(ref: Ref<SelectionFx> | undefined, create: (svg: SVGSVGElement) => Surface | null) {
+/** A surface's life: registered while mounted. */
+export function useSurface(create: (svg: SVGSVGElement) => Surface | null) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const surface = useRef<Surface | null>(null);
   useEffect(() => {
     const made = svgRef.current && create(svgRef.current);
     if (!made) return;
-    surface.current = made;
     const unregister = registerSelectionSurface(made);
     return () => {
       unregister();
       made.destroy();
-      surface.current = null;
     };
     // `create` only reads refs, so one surface lasts as long as the layer.
   }, []);
-  useImperativeHandle(ref, () => ({ sweep: () => surface.current?.sweep() }), []);
   return svgRef;
 }
 
@@ -171,10 +162,6 @@ function editorSurface(svg: SVGSVGElement, input: HTMLTextAreaElement, text: HTM
     refresh,
     copies: (e) => e.target === input && input.selectionStart !== input.selectionEnd,
     blink: painter.blink,
-    sweep: () => {
-      refresh();
-      painter.sweep();
-    },
     destroy: () => {
       unwatch();
       release();
@@ -187,7 +174,6 @@ function editorSurface(svg: SVGSVGElement, input: HTMLTextAreaElement, text: HTM
 }
 
 interface EditorSelectionLayerProps {
-  ref?: Ref<SelectionFx>;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   textRef: RefObject<HTMLElement | null>;
   /** The highlighted code: a new one means measuring again. */
@@ -195,8 +181,8 @@ interface EditorSelectionLayerProps {
   className?: string;
 }
 
-export function EditorSelectionLayer({ ref, inputRef, textRef, html, className }: EditorSelectionLayerProps) {
-  const svgRef = useSurface(ref, (svg) =>
+export function EditorSelectionLayer({ inputRef, textRef, html, className }: EditorSelectionLayerProps) {
+  const svgRef = useSurface((svg) =>
     inputRef.current && textRef.current ? editorSurface(svg, inputRef.current, textRef.current) : null,
   );
   useEffect(scheduleSelectionRead, [html]);
@@ -320,10 +306,6 @@ function diffSurface(svg: SVGSVGElement, body: HTMLElement): Surface & { reset: 
     reset,
     copies: (e) => !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLInputElement) && selected() !== null,
     blink: painter.blink,
-    sweep: () => {
-      refresh();
-      painter.sweep();
-    },
     destroy: () => {
       unwatch();
       body.removeEventListener("contentvisibilityautostatechange", onShown);
@@ -333,15 +315,14 @@ function diffSurface(svg: SVGSVGElement, body: HTMLElement): Surface & { reset: 
 }
 
 interface DiffSelectionLayerProps {
-  ref?: Ref<SelectionFx>;
   /** The diff being shown: a new one means measuring again. */
   version: unknown;
 }
 
 /** Goes inside `.diff-body`, next to its table. */
-export function DiffSelectionLayer({ ref, version }: DiffSelectionLayerProps) {
+export function DiffSelectionLayer({ version }: DiffSelectionLayerProps) {
   const made = useRef<ReturnType<typeof diffSurface> | null>(null);
-  const svgRef = useSurface(ref, (svg) => (made.current = svg.parentElement ? diffSurface(svg, svg.parentElement) : null));
+  const svgRef = useSurface((svg) => (made.current = svg.parentElement ? diffSurface(svg, svg.parentElement) : null));
   useEffect(() => {
     made.current?.reset();
     scheduleSelectionRead();

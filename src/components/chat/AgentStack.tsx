@@ -152,7 +152,7 @@ export function AgentStack({ agents, live }: { agents: StepNode[]; live: boolean
         }}
       >
         <AgentIcon node={face} live={false} />
-        <span className="agent-card-title">Sub-agents</span>
+        <span className="agent-card-title">Sub-agents completed</span>
         <span className="agent-card-status">
           {tallyParts(agents, live).map((part, i) =>
             typeof part === "number" ? <RollingNumber key={i} value={part} /> : part,

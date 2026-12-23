@@ -1,7 +1,8 @@
-import { isValidElement, memo, type ReactNode } from "react";
+import { isValidElement, memo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { highlightTagToHtml } from "../../lib/highlight";
+import { blinkBlock } from "../../lib/selectionPainter";
 import { CopyButton } from "./CopyButton";
 import { InlineCode, InLink } from "./InlineCode";
 import { Link } from "./Link";
@@ -15,11 +16,12 @@ const keepUrl = (url: string) => url;
 /** A fenced block, with Copy at its top right: outside the `pre`, so it stays as long lines scroll. */
 function CodeBlock({ children }: { children?: ReactNode }) {
   const code = isValidElement<{ children?: ReactNode }>(children) ? children.props.children : children;
+  const block = useRef<HTMLPreElement>(null);
   return (
     <div className="md-block">
-      <pre>{children}</pre>
+      <pre ref={block}>{children}</pre>
       <div className="md-block-copy">
-        <CopyButton text={String(code ?? "").replace(/\n$/, "")} label="Copy code" />
+        <CopyButton text={String(code ?? "").replace(/\n$/, "")} label="Copy code" onCopied={() => blinkBlock(block.current)} />
       </div>
     </div>
   );
