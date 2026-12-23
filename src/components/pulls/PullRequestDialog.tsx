@@ -9,6 +9,7 @@ import { useForge } from "../../store/forge";
 import { usePullDialog, type PullTab } from "../../store/pullDialog";
 import { usePulls } from "../../store/pulls";
 import { Button } from "../ui/Button";
+import { FadeScroll } from "../ui/FadeScroll";
 import { Skeleton } from "../ui/Skeleton";
 import { CommitsTab } from "./CommitsTab";
 import { DescriptionSkeleton, DescriptionTab } from "./DescriptionTab";
@@ -110,9 +111,17 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
 
   const panel = (id: PullTab, content: ReactNode) =>
     visited.includes(id) && (
-      <div key={id} id={`pull-panel-${id}`} className={`pull-body is-${id}`} role="tabpanel" aria-labelledby={`pull-tab-${id}`} hidden={tab !== id}>
+      <FadeScroll
+        key={id}
+        padding={20}
+        id={`pull-panel-${id}`}
+        className={`pull-body is-${id}`}
+        role="tabpanel"
+        aria-labelledby={`pull-tab-${id}`}
+        hidden={tab !== id}
+      >
         {content}
-      </div>
+      </FadeScroll>
     );
 
   return (

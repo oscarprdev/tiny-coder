@@ -14,13 +14,14 @@ import { buildTree, treeRows } from "../../lib/fileTree";
 import { toAppError } from "../../lib/ipc";
 import { timeAgo } from "../../lib/links";
 import type { FileDiff, PullCommit } from "../../lib/types";
+import { useScrollFade } from "../../lib/useScrollFade";
 import { useForge } from "../../store/forge";
 import { reportError } from "../../store/toasts";
 import { CopyButton } from "../chat/CopyButton";
 import { plural } from "../git/GitActionDialog";
 import { Avatar } from "../ui/Avatar";
+import { FadeScroll } from "../ui/FadeScroll";
 import { FileTypeIcon } from "../ui/FileTypeIcon";
-import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { Sheet } from "../ui/Sheet";
@@ -147,7 +148,7 @@ export function CommitDialog({ rootId, number, commits, commit, onPick, onClose 
 
           {menu.anchor && (
             <Menu anchor={menu.anchor} width={340} onClose={menu.close}>
-              <HoverList className="menu-scroll">
+              <FadeScroll hover className="menu-scroll">
                 {commits.map((other) => (
                   <MenuItem
                     key={other.sha}
@@ -160,7 +161,7 @@ export function CommitDialog({ rootId, number, commits, commit, onPick, onClose 
                     }}
                   />
                 ))}
-              </HoverList>
+              </FadeScroll>
             </Menu>
           )}
         </>
@@ -184,6 +185,7 @@ function startOpen(files: FileDiff[]): Set<string> {
 
 function Changes({ files, treeOpen }: { files: FileDiff[]; treeOpen: boolean }) {
   const list = useRef<HTMLDivElement>(null);
+  const moreBelow = useScrollFade(list, 20);
   const short = useMemo(() => startOpen(files), [files]);
   /** The files the user opened or closed. */
   const [folds, setFolds] = useState<Record<string, boolean>>({});
@@ -208,7 +210,7 @@ function Changes({ files, treeOpen }: { files: FileDiff[]; treeOpen: boolean }) 
       <div className={`commit-side-slot${treeOpen ? "" : " is-closed"}`} inert={!treeOpen}>
         <FileTree files={files} picked={picked?.path ?? null} onPick={onPick} />
       </div>
-      <div ref={list} className="commit-files fade-list">
+      <div ref={list} className={`commit-files fade-list scroll-fade${moreBelow ? " has-more" : ""}`}>
         {files.length === 0 && <span className="text-3">This commit changes no files</span>}
         {files.map((file) => (
           <CommitFile
@@ -262,7 +264,7 @@ function FileTree({ files, picked, onPick }: FileTreeProps) {
         spellCheck={false}
         onChange={(e) => setFilter(e.target.value)}
       />
-      <HoverList className="commit-tree">
+      <FadeScroll hover padding={10} className="commit-tree">
         {rows.map((row) => {
           const isOpen = query !== "" || !closed[row.path];
           const tone = row.kind === "file" ? rowTone(row.file.status) : null;
@@ -292,7 +294,7 @@ function FileTree({ files, picked, onPick }: FileTreeProps) {
           );
         })}
         {rows.length === 0 && <span className="menu-empty">{query ? "No match" : "No files"}</span>}
-      </HoverList>
+      </FadeScroll>
     </aside>
   );
 }

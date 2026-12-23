@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Bold, Code, Heading, Italic, Link2, List, ListOrdered, ListTodo, TextQuote } from "lucide-react";
 import { insertLink, toggleCode, toggleLines, toggleWrap, type TextEdit, type TextSelection } from "../../lib/markdownEdit";
 import { Markdown } from "../chat/Markdown";
+import { FadeScroll } from "../ui/FadeScroll";
 import { IconButton } from "../ui/IconButton";
 
 interface Tool {
@@ -132,9 +133,9 @@ export function MarkdownEditor({
         onKeyDown={onKey}
       />
       {preview && (
-        <div className="md-editor-preview">
+        <FadeScroll padding={9} className="md-editor-preview">
           {value.trim() ? <Markdown text={value} /> : <span className="text-3">Nothing to preview</span>}
-        </div>
+        </FadeScroll>
       )}
     </div>
   );

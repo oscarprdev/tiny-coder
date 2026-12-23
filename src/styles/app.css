@@ -5121,13 +5121,20 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
-  gap: 8px;
   max-height: 35vh;
   min-height: 64px;
-  padding: 10px 12px;
-  overflow-y: auto;
+  overflow: hidden;
   background: var(--bg-card);
   border-radius: var(--radius);
+}
+.pipeline-details-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
 }
 .pipeline-steps {
   display: grid;

@@ -13,6 +13,7 @@ import { reportError } from "../../store/toasts";
 import { Markdown } from "../chat/Markdown";
 import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
+import { FadeScroll } from "../ui/FadeScroll";
 import { IconButton } from "../ui/IconButton";
 import { Sheet } from "../ui/Sheet";
 import { Loading, SkeletonText } from "../ui/Skeleton";
@@ -255,7 +256,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
                 </Button>
               </div>
             )}
-            <div className="pipeline-body fade-list">{groups.map(renderGroup)}</div>
+            <FadeScroll className="pipeline-body fade-list">{groups.map(renderGroup)}</FadeScroll>
             {job && <JobDetails key={job.id} job={job} pending={!read && !error} />}
           </div>
         </>
@@ -270,41 +271,44 @@ function JobDetails({ job, pending }: { job: PipelineJob; pending: boolean }) {
   const duration = startedAt && completedAt ? Date.parse(completedAt) - Date.parse(startedAt) : null;
   return (
     <section className="pipeline-details" aria-label="Job details">
-      <header className="pipeline-group-head">
-        <StatusMark {...JOB_STATUS[job.status]} />
-        <span className="truncate">{job.name}</span>
-        <span className="text-3">
-          {JOB_STATUS[job.status].label}
-          {duration != null && job.status !== "queued" && job.status !== "skipped" ? ` · ${formatDuration(duration)}` : ""}
-        </span>
-        <div className="flex-1" />
-        {url && (
-          <button type="button" className="md-link out-link" onClick={() => openUrl(url)}>
-            {openLabel(url)}
-            <ExternalLink size={12} />
-          </button>
+      {/* The box has a background, which the fade would take along: what scrolls is inside. */}
+      <FadeScroll padding={10} className="pipeline-details-scroll">
+        <header className="pipeline-group-head">
+          <StatusMark {...JOB_STATUS[job.status]} />
+          <span className="truncate">{job.name}</span>
+          <span className="text-3">
+            {JOB_STATUS[job.status].label}
+            {duration != null && job.status !== "queued" && job.status !== "skipped" ? ` · ${formatDuration(duration)}` : ""}
+          </span>
+          <div className="flex-1" />
+          {url && (
+            <button type="button" className="md-link out-link" onClick={() => openUrl(url)}>
+              {openLabel(url)}
+              <ExternalLink size={12} />
+            </button>
+          )}
+        </header>
+        {pending && (
+          <Loading label="Loading job details">
+            <SkeletonText widths={["34%", "46%", "28%"]} line={24} />
+          </Loading>
         )}
-      </header>
-      {pending && (
-        <Loading label="Loading job details">
-          <SkeletonText widths={["34%", "46%", "28%"]} line={24} />
-        </Loading>
-      )}
-      {job.steps.length > 0 && (
-        <ol className="pipeline-steps fade-list">
-          {job.steps.map((step, i) => (
-            <li key={i} className={`is-${step.status}`}>
-              <StatusMark {...JOB_STATUS[step.status]} size={14} />
-              <span className="truncate">{step.name}</span>
-            </li>
-          ))}
-        </ol>
-      )}
-      {job.summary && (
-        <div className="pipeline-summary pull-text">
-          <Markdown text={plainMarkdown(job.summary)} />
-        </div>
-      )}
+        {job.steps.length > 0 && (
+          <ol className="pipeline-steps fade-list">
+            {job.steps.map((step, i) => (
+              <li key={i} className={`is-${step.status}`}>
+                <StatusMark {...JOB_STATUS[step.status]} size={14} />
+                <span className="truncate">{step.name}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        {job.summary && (
+          <div className="pipeline-summary pull-text">
+            <Markdown text={plainMarkdown(job.summary)} />
+          </div>
+        )}
+      </FadeScroll>
     </section>
   );
 }
