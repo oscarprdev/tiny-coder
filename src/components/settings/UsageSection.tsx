@@ -41,7 +41,7 @@ export function UsageSection() {
   return (
     <SettingsPage title="Usage" lead={LEAD[tab]}>
       <Segmented label="Usage to show" options={TABS} value={tab} onChange={setTab} />
-      {tab === "all" ? <AllUsage /> : <PlanView />}
+      <div className="usage-tab">{tab === "all" ? <AllUsage /> : <PlanView />}</div>
     </SettingsPage>
   );
 }

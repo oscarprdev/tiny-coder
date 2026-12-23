@@ -6361,7 +6361,18 @@ button.stage-bubble:hover {
   width: 100%;
   margin-top: 12px;
 }
-.settings-section > :is(.plan, .usage-note) + .plan {
+.usage-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-gap);
+  /* What shows first, the graph, is `--settings-section-gap` under All / Current, on both tabs. */
+  margin-top: calc(var(--settings-section-gap) - var(--settings-gap));
+}
+.usage-tab > :first-child,
+.usage-tab > .plan:first-child > .usage:first-child {
+  margin-top: 0;
+}
+.usage-tab > :is(.plan, .usage-note) + .plan {
   margin-top: 24px;
 }
 .plan-head {
