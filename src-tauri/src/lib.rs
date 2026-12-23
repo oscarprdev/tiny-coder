@@ -171,6 +171,8 @@ pub fn run() {
             commands::connectors::connector_disconnect,
             commands::mcp::mcp_servers,
             commands::mcp::mcp_connect_key,
+            commands::mcp::mcp_connect_google,
+            commands::mcp::mcp_cancel_google,
             commands::mcp::mcp_add,
             commands::mcp::mcp_check,
             commands::mcp::mcp_remove,

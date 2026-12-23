@@ -4109,6 +4109,7 @@ dependencies = [
 name = "tiny-coder"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "fontdb",
  "ignore",
  "keyring",
@@ -4119,6 +4120,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sha2",
  "shell-words",
  "tauri",
  "tauri-build",

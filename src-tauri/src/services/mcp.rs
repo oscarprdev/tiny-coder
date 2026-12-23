@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
@@ -10,13 +11,31 @@ use serde_json::json;
 use url::{Host, Url};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{McpServer, McpServers, McpSignIn};
+use crate::models::{McpServer, McpServers, McpSignIn, McpSignInResult};
 use crate::services::connector::{write_json, ConnectionState};
 use crate::services::custom_actions::clean_title;
+use crate::services::device_flow::{NoSession, Session};
 use crate::services::gitlab::agent;
+use crate::services::google_oauth::{self, Client, Outcome};
+use crate::services::provider::{LoginOutcome, SignIn};
 use crate::services::secrets::{check_key, Secrets};
 
 const MAX_URL_LEN: usize = 2000;
+/// The Keychain's name for the secret of the user's OAuth client.
+const GOOGLE_SECRET: &str = "mcp-google-client";
+
+/// What Google's guides ask for each server.
+const GMAIL_SCOPES: &[&str] = &[
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.compose",
+    "https://www.googleapis.com/auth/gmail.modify",
+];
+const CALENDAR_SCOPES: &[&str] = &[
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    "https://www.googleapis.com/auth/calendar.events.freebusy",
+    "https://www.googleapis.com/auth/calendar.events.readonly",
+    "https://www.googleapis.com/auth/calendar.events",
+];
 
 /// A server the app knows.
 struct Builtin {
@@ -24,6 +43,8 @@ struct Builtin {
     name: &'static str,
     url: &'static str,
     sign_in: McpSignIn,
+    /// What Google's sign-in asks for.
+    scopes: &'static [&'static str],
 }
 
 /// In the order the app lists them.
@@ -33,24 +54,28 @@ static BUILTINS: [Builtin; 4] = [
         name: "GitHub",
         url: "https://api.githubcopilot.com/mcp/",
         sign_in: McpSignIn::Key,
+        scopes: &[],
     },
     Builtin {
         id: "linear",
         name: "Linear",
         url: "https://mcp.linear.app/mcp",
         sign_in: McpSignIn::Key,
+        scopes: &[],
     },
     Builtin {
         id: "gmail",
         name: "Gmail",
         url: "https://gmailmcp.googleapis.com/mcp/v1",
         sign_in: McpSignIn::Google,
+        scopes: GMAIL_SCOPES,
     },
     Builtin {
         id: "calendar",
         name: "Google Calendar",
         url: "https://calendarmcp.googleapis.com/mcp/v1",
         sign_in: McpSignIn::Google,
+        scopes: CALENDAR_SCOPES,
     },
 ];
 
@@ -75,6 +100,8 @@ struct Saved {
     custom: Vec<Custom>,
     /// The ids of those whose key was refused the last time.
     expired: Vec<String>,
+    /// The user's OAuth client for Google's servers. Its secret is in the Keychain.
+    google_client: Option<String>,
 }
 
 impl Saved {
@@ -152,10 +179,22 @@ enum Refusal {
     Other(String),
 }
 
+impl From<NoSession> for Refusal {
+    fn from(why: NoSession) -> Self {
+        match why {
+            NoSession::Expired => Refusal::Key,
+            NoSession::Unreachable(why) => Refusal::Other(why),
+        }
+    }
+}
+
 pub struct Mcp {
     file: PathBuf,
     saved: Mutex<Saved>,
     secrets: Arc<dyn Secrets>,
+    /// Held while one of Google's sign-ins is saved, renewed or deleted, so none comes back.
+    google: Mutex<()>,
+    sign_in: SignIn,
     http: ureq::Agent,
 }
 
@@ -172,14 +211,18 @@ impl Mcp {
             file,
             saved: Mutex::new(saved),
             secrets,
+            google: Mutex::new(()),
+            sign_in: SignIn::default(),
             http: agent(),
         }
     }
 
     /// Every server as last known. It asks nobody.
     pub fn list(&self) -> McpServers {
+        let saved = self.lock();
         McpServers {
-            servers: self.lock().servers(),
+            servers: saved.servers(),
+            google_client: saved.google_client.is_some(),
         }
     }
 
@@ -232,6 +275,85 @@ impl Mcp {
         Ok(server)
     }
 
+    /// Connects one of Google's servers through the browser, which `open` opens, and blocks until
+    /// that ends. `client` is the user's OAuth client, `None` for the one given before.
+    pub fn connect_google(
+        &self,
+        id: &str,
+        client: Option<Client>,
+        open: impl FnOnce(&str) -> AppResult<()>,
+    ) -> AppResult<McpSignInResult> {
+        let scopes = BUILTINS.iter().find(|it| it.id == id).map(|it| it.scopes);
+        let scopes = scopes
+            .filter(|scopes| !scopes.is_empty())
+            .ok_or_else(|| invalid("This server doesn't sign in with Google"))?;
+        let client = match client {
+            Some(client) => clean_client(client)?,
+            None => self
+                .google_client()?
+                .ok_or_else(|| invalid("Enter the Client ID and Client secret"))?,
+        };
+        let outcome = self.sign_in.run(|cancel| {
+            match google_oauth::sign_in(&self.http, &client, scopes, cancel, open)? {
+                Outcome::Ended(outcome) => Ok(outcome),
+                Outcome::SignedIn(_) if cancel.load(Ordering::SeqCst) => {
+                    Ok(LoginOutcome::Cancelled)
+                }
+                Outcome::SignedIn(session) => {
+                    let _google = self.lock_google();
+                    self.secrets.set(GOOGLE_SECRET, &client.secret)?;
+                    self.secrets.set(&account(id), &session.keep())?;
+                    self.update(|saved| {
+                        saved.google_client = Some(client.id.clone());
+                        saved.connect(id);
+                    })?;
+                    Ok(LoginOutcome::Connected)
+                }
+            }
+        })?;
+        Ok(McpSignInResult {
+            outcome,
+            server: self.lock().server(id)?,
+        })
+    }
+
+    /// Stops waiting for the browser.
+    pub fn cancel_google(&self) {
+        self.sign_in.cancel();
+    }
+
+    /// The OAuth client the user gave, if its secret is still there.
+    fn google_client(&self) -> AppResult<Option<Client>> {
+        let Some(id) = self.lock().google_client.clone() else {
+            return Ok(None);
+        };
+        let secret = self.secrets.get(GOOGLE_SECRET)?;
+        Ok(secret.map(|secret| Client { id, secret }))
+    }
+
+    /// Renews the sign-in of one of Google's servers unless it still lasts `seconds`.
+    fn renew(&self, id: &str, seconds: u64) -> Result<(), NoSession> {
+        let locked = |e: AppError| NoSession::Unreachable(e.to_string());
+        let _google = self.lock_google();
+        let kept = self.secrets.get(&account(id)).map_err(locked)?;
+        let session = kept.as_deref().and_then(Session::parse);
+        let session = session.ok_or(NoSession::Expired)?;
+        if session.lasts(seconds) {
+            return Ok(());
+        }
+        let client = self.google_client().map_err(locked)?;
+        let client = client.ok_or(NoSession::Expired)?;
+        let session = google_oauth::refresh(&self.http, &client, &session)?;
+        self.secrets
+            .set(&account(id), &session.keep())
+            .map_err(locked)
+    }
+
+    fn lock_google(&self) -> MutexGuard<'_, ()> {
+        // It guards nothing a panic could leave half done.
+        self.google.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Asks a connected server whether it still takes its key.
     pub fn check(&self, id: &str) -> AppResult<McpServer> {
         let server = self.lock().server(id)?;
@@ -244,7 +366,8 @@ impl Mcp {
                 Some(key) => self.initialize(&server.url, Some(&key)).err(),
                 None => Some(Refusal::Key),
             },
-            McpSignIn::Google => None,
+            // Google says hello to any key, so only a new one tells. None lasts this long.
+            McpSignIn::Google => self.renew(id, u64::from(u32::MAX)).err().map(Refusal::from),
         };
         if let Some(Refusal::Other(why)) = refusal {
             return Ok(McpServer {
@@ -259,6 +382,7 @@ impl Mcp {
 
     /// Forgets a server and its key. One of the user's leaves the list.
     pub fn remove(&self, id: &str) -> AppResult<()> {
+        let _google = self.lock_google();
         self.secrets.delete(&account(id))?;
         self.update(|saved| {
             saved.connected.retain(|it| it != id);
@@ -351,6 +475,20 @@ fn clean_key(key: &str) -> AppResult<&str> {
         key if check_key(key) => Ok(key),
         _ => Err(invalid("That isn't a valid key")),
     }
+}
+
+fn clean_client(client: Client) -> AppResult<Client> {
+    let (id, secret) = (client.id.trim(), client.secret.trim());
+    if !check_key(id) || !id.ends_with(".apps.googleusercontent.com") {
+        return Err(invalid("The Client ID ends in .apps.googleusercontent.com"));
+    }
+    if !check_key(secret) {
+        return Err(invalid("That isn't a valid Client secret"));
+    }
+    Ok(Client {
+        id: id.into(),
+        secret: secret.into(),
+    })
 }
 
 /// An https address, or an http one of this Mac: a key must not travel in the clear.

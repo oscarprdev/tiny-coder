@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::services::connector::ConnectionState;
-use crate::services::provider::{Permission, Session};
+use crate::services::provider::{LoginOutcome, Permission, Session};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -370,10 +370,20 @@ pub struct McpServer {
     pub detail: Option<String>,
 }
 
+/// How a sign-in with Google ended.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpSignInResult {
+    pub outcome: LoginOutcome,
+    pub server: McpServer,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServers {
     pub servers: Vec<McpServer>,
+    /// The user already gave the OAuth client that Google's sign-in needs.
+    pub google_client: bool,
 }
 
 /// How a run of a custom action ended, unless it failed.

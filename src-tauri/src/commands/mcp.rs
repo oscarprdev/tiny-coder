@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 
 use super::blocking;
-use crate::error::AppResult;
-use crate::models::{McpServer, McpServers};
+use crate::error::{AppError, AppResult};
+use crate::models::{McpServer, McpServers, McpSignInResult};
+use crate::services::google_oauth::Client;
 use crate::services::mcp::Mcp;
 
 /// Every MCP server as last known, without asking them.
@@ -22,6 +24,38 @@ pub async fn mcp_connect_key(
 ) -> AppResult<McpServer> {
     let mcp = mcp.inner().clone();
     blocking(move || mcp.connect_key(&id, &key)).await
+}
+
+/// Signs in to one of Google's servers in the browser and waits for it to end. Without a
+/// `client_id` it uses the OAuth client given before.
+#[tauri::command]
+pub async fn mcp_connect_google(
+    id: String,
+    client_id: Option<String>,
+    client_secret: Option<String>,
+    app: AppHandle,
+    mcp: State<'_, Arc<Mcp>>,
+) -> AppResult<McpSignInResult> {
+    let mcp = mcp.inner().clone();
+    let client = client_id.map(|id| Client {
+        id,
+        secret: client_secret.unwrap_or_default(),
+    });
+    blocking(move || {
+        mcp.connect_google(&id, client, |url| {
+            let opener = app.opener();
+            opener
+                .open_url(url, None::<&str>)
+                .map_err(AppError::internal)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn mcp_cancel_google(mcp: State<'_, Arc<Mcp>>) -> AppResult<()> {
+    mcp.cancel_google();
+    Ok(())
 }
 
 /// Adds a server of the user's. `key` is empty for one that takes none.

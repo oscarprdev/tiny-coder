@@ -150,7 +150,7 @@ pub enum LoginOutcome {
 
 /// One browser sign-in at a time. Starting another, cancelling or ending stops one still waiting.
 #[derive(Default)]
-struct SignIn {
+pub struct SignIn {
     /// Tells the last one started to stop.
     cancel: Mutex<Arc<AtomicBool>>,
     /// Held by the one running until its process is gone.
@@ -158,7 +158,7 @@ struct SignIn {
 }
 
 impl SignIn {
-    fn run(
+    pub fn run(
         &self,
         login: impl FnOnce(&AtomicBool) -> AppResult<LoginOutcome>,
     ) -> AppResult<LoginOutcome> {
@@ -173,7 +173,7 @@ impl SignIn {
         login(&cancel)
     }
 
-    fn cancel(&self) {
+    pub fn cancel(&self) {
         lock(&self.cancel).store(true, Ordering::SeqCst);
     }
 

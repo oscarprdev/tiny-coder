@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -58,6 +58,59 @@ impl Grant {
             expires_in: body["expires_in"].as_u64(),
         })
     }
+}
+
+/// A browser sign-in whose access token stops working after an hour or two and is renewed with the
+/// refresh token. GitLab replaces that one too each time.
+#[derive(Clone)]
+pub struct Session {
+    pub access: String,
+    pub refresh: String,
+    /// Seconds since 1970.
+    pub expires_at: u64,
+}
+
+impl Session {
+    pub fn of(grant: Grant) -> Option<Self> {
+        Some(Self {
+            expires_at: now() + grant.expires_in?,
+            access: grant.access_token,
+            refresh: grant.refresh_token?,
+        })
+    }
+
+    /// Reads what `keep` writes.
+    pub fn parse(kept: &str) -> Option<Self> {
+        let mut parts = kept.split(':');
+        let session = Self {
+            access: parts.next()?.to_string(),
+            refresh: parts.next()?.to_string(),
+            expires_at: parts.next()?.parse().ok()?,
+        };
+        parts.next().is_none().then_some(session)
+    }
+
+    /// As one Keychain item, so the three are never out of step.
+    pub fn keep(&self) -> String {
+        format!("{}:{}:{}", self.access, self.refresh, self.expires_at)
+    }
+
+    /// Whether the access token still works in `seconds`.
+    pub fn lasts(&self, seconds: u64) -> bool {
+        now() + seconds < self.expires_at
+    }
+}
+
+/// Why a browser sign-in gave no token.
+pub enum NoSession {
+    Expired,
+    Unreachable(String),
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 pub enum Outcome {
