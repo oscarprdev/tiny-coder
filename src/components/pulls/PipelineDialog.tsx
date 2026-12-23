@@ -272,7 +272,7 @@ function JobDetails({ job, pending }: { job: PipelineJob; pending: boolean }) {
   return (
     <section className="pipeline-details" aria-label="Job details">
       {/* The box has a background, which the fade would take along: what scrolls is inside. */}
-      <FadeScroll padding={10} className="pipeline-details-scroll">
+      <FadeScroll padding={10} top={10} className="pipeline-details-scroll">
         <header className="pipeline-group-head">
           <StatusMark {...JOB_STATUS[job.status]} />
           <span className="truncate">{job.name}</span>

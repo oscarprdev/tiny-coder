@@ -135,7 +135,7 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
 
   return (
     <div className="pull-messages">
-      <FadeScroll scroller={list} top={0} padding={4} className="pull-thread fade-list">
+      <FadeScroll scroller={list} padding={4} className="pull-thread fade-list">
         {error && (
           <span className="field-error" role="alert">
             {error.message}

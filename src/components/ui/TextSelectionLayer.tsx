@@ -3,14 +3,14 @@ import type { LineBox } from "../../lib/selectionShape";
 import { textLines, type TextRect } from "../../lib/textLines";
 import { useSurface, watchLayout, type Surface } from "./SelectionLayer";
 
-/** The drawn selection of flowing text: the chat's history and a sub-agent's thread. */
+/** The drawn selection of flowing text: the chat's history and a sub-agent's thread. The composer's measures with it too. */
 
 /** Measured this far above and below what is in view, so a small scroll shows no gap. */
 const MARGIN = 200;
 
-type Boundaries = [Node, number, Node, number];
+export type Boundaries = [Node, number, Node, number];
 
-const sameBounds = (a: Boundaries | null, b: Boundaries) => a !== null && a.every((part, i) => part === b[i]);
+export const sameBounds = (a: Boundaries | null, b: Boundaries) => a !== null && a.every((part, i) => part === b[i]);
 
 interface Box {
   left: number;
@@ -36,8 +36,8 @@ function intersect(a: Box, b: Box): Box {
   };
 }
 
-/** The rects of the selected text in view, against the container. */
-function measure(container: HTMLElement, view: Element, range: Range): TextRect[] {
+/** The rects of the selected text in view, against the container. `skip` leaves out what is drawn as one piece. */
+export function measure(container: HTMLElement, view: Element, range: Range, skip?: (element: Element) => boolean): TextRect[] {
   const origin = container.getBoundingClientRect();
   const seen = view.getBoundingClientRect();
   const holders = new Map<Element, Holder>();
@@ -74,7 +74,7 @@ function measure(container: HTMLElement, view: Element, range: Range): TextRect[
     if (!range.intersectsNode(node)) return NodeFilter.FILTER_REJECT;
     if (node instanceof Text) return NodeFilter.FILTER_ACCEPT;
     const element = node as Element;
-    if (element.hasAttribute("inert") || element.classList.contains("sel-layer")) return NodeFilter.FILTER_REJECT;
+    if (element.hasAttribute("inert") || element.classList.contains("sel-layer") || skip?.(element)) return NodeFilter.FILTER_REJECT;
     const { top, bottom, height } = element.getBoundingClientRect();
     const away = height > 0 && (bottom < seen.top - MARGIN || top > seen.bottom + MARGIN);
     return away ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;

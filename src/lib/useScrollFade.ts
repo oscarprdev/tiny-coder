@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from "react";
-import { hasMoreAbove, hasMoreBelow } from "./scrollFade";
+import { hasMoreAbove, hasMoreBelow, hasPassedTop } from "./scrollFade";
 
 interface FadeOptions {
   /** The scroller's top padding, as the CSS has it. Given, the top fades too: it takes `.fade-top`. */
   top?: number;
   /** What fills it, for changes that move no element (a textarea's text). */
   content?: unknown;
+  /**
+   * The boxes in it whose head sticks to its top, which a top fade of the scroller would take along.
+   * Each is marked `data-above` while it starts above the view, so its head can cast the fade.
+   */
+  boxes?: string;
 }
 
 /** Follows a scroller and says which ways its content goes on, for the `.scroll-fade` class. */
-export function useScrollFades(ref: RefObject<HTMLElement | null>, padding: number, { top, content }: FadeOptions = {}) {
+export function useScrollFades(ref: RefObject<HTMLElement | null>, padding: number, { top, content, boxes }: FadeOptions = {}) {
   const [below, setBelow] = useState(false);
   const [above, setAbove] = useState(false);
   const read = useCallback(() => {
@@ -17,7 +22,11 @@ export function useScrollFades(ref: RefObject<HTMLElement | null>, padding: numb
     if (!el) return;
     setBelow(hasMoreBelow(el, padding));
     if (top !== undefined) setAbove(hasMoreAbove(el, top));
-  }, [ref, padding, top]);
+    if (boxes) {
+      const viewTop = el.getBoundingClientRect().top;
+      for (const box of el.querySelectorAll(boxes)) box.toggleAttribute("data-above", hasPassedTop(box.getBoundingClientRect(), viewTop));
+    }
+  }, [ref, padding, top, boxes]);
 
   useEffect(() => {
     const el = ref.current;

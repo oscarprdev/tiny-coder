@@ -24,6 +24,7 @@ export type UsageTab = "all" | "current";
 export type QuickSheet = { kind: "newAction" } | { kind: "models"; provider: Provider };
 
 import { DEFAULT_EFFORT } from "../lib/effort";
+import { clampPanelWidth, PANEL_DEFAULT } from "../lib/layoutWidth";
 import { DEFAULT_MODEL } from "../lib/models";
 import { omit } from "../lib/omit";
 import { DEFAULT_PERMISSION } from "../lib/permission";
@@ -146,12 +147,10 @@ let diffSeq = 0;
 export const SIDEBAR_DEFAULT = 280;
 export const SIDEBAR_MIN = 220;
 export const SIDEBAR_MAX = 480;
-export const PANEL_MIN = 380;
-export const PANEL_MAX = 1100;
 export const FILES_TREE_DEFAULT = 240;
 export const FILES_TREE_MIN = 180;
 export const FILES_TREE_MAX = 480;
-/** What the file viewer keeps beside the tree. With the tree's minimum it adds up to the panel's. */
+/** What the file viewer keeps beside the tree. With the tree's minimum it fits in the panel's. */
 export const FILES_VIEWER_MIN = 200;
 const RECENT_MAX = 12;
 
@@ -192,7 +191,7 @@ export const useUi = create<UiState>()(
       sidebarWidth: SIDEBAR_DEFAULT,
       panelOpen: false,
       panelExpanded: false,
-      panelWidth: 560,
+      panelWidth: PANEL_DEFAULT,
       panelTab: "changes",
       overviewOpen: true,
       search: null,
@@ -224,7 +223,7 @@ export const useUi = create<UiState>()(
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
       toggleExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded, panelOpen: true })),
       shrinkPanel: () => set({ panelExpanded: false }),
-      setPanelWidth: (width) => set({ panelWidth: Math.min(PANEL_MAX, Math.max(PANEL_MIN, width)) }),
+      setPanelWidth: (width) => set({ panelWidth: clampPanelWidth(width) }),
       // Arriving on Changes from somewhere else starts on the whole branch again.
       openPanel: (tab) =>
         set((s) => ({
@@ -401,6 +400,11 @@ export const useUi = create<UiState>()(
       migrate: (persisted) => {
         const { panelOpen: _open, panelExpanded: _expanded, showDone: _showDone, ...rest } = (persisted ?? {}) as Record<string, unknown>;
         return rest as unknown as UiState;
+      },
+      // A width saved under an older minimum comes back within today's.
+      merge: (persisted, current) => {
+        const state = { ...current, ...(persisted as Partial<UiState> | undefined) };
+        return { ...state, panelWidth: clampPanelWidth(state.panelWidth) };
       },
     },
   ),

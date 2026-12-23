@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ChevronRight,
-  Copy,
   Edit2,
   FilePlus,
   Folder,
@@ -17,13 +16,12 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { copyText } from "../../lib/clipboard";
-import { createFile, createFolder, deletePath, listDir, readFile, renamePath, revealInFinder, writeFile } from "../../lib/commands";
+import { createFile, createFolder, deletePath, listDir, readFile, renamePath, writeFile } from "../../lib/commands";
 import { sameJson } from "../../lib/equal";
 import { toAppError } from "../../lib/ipc";
 import type { DirEntry, FileContent, Root } from "../../lib/types";
 import { useLeave } from "../../lib/useLeave";
-import { useScrollFade } from "../../lib/useScrollFade";
+import { useScrollFades } from "../../lib/useScrollFade";
 import { scheduleGitRefresh } from "../../store/git";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { reportError, useToasts } from "../../store/toasts";
@@ -35,6 +33,7 @@ import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
+import { Breadcrumbs } from "./Breadcrumbs";
 import { CodeEditor } from "./CodeEditor";
 
 function ancestors(path: string): string[] {
@@ -46,9 +45,10 @@ function parentOf(path: string): string {
   return path.split("/").slice(0, -1).join("/");
 }
 
-/** The bottom padding of `.files-tree-scroll`: not content to scroll to. */
+/** The top and bottom padding of `.files-tree-scroll`: not content to scroll to. */
 const TREE_PADDING = 4;
-/** The bottom padding of `.no-file-scroll`, likewise. */
+/** The top and bottom padding of `.no-file-scroll`, likewise. */
+const NO_FILE_TOP = 4;
 const NO_FILE_PADDING = 40;
 
 // A stable fallback: a selector that returns a fresh `[]` re-renders forever.
@@ -75,7 +75,7 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
   const [createDialog, setCreateDialog] = useState<{ parent: string; type: "file" | "folder"; name: string } | null>(null);
   const [renameDialog, setRenameDialog] = useState<{ path: string; name: string } | null>(null);
   const tree = useRef<HTMLDivElement>(null);
-  const moreBelow = useScrollFade(tree, TREE_PADDING);
+  const fade = useScrollFades(tree, TREE_PADDING, { top: TREE_PADDING });
 
   const loadDir = useCallback(
     async (path: string) => {
@@ -84,8 +84,11 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
         setDirs((d) => (sameJson(d[path], entries) ? d : { ...d, [path]: entries }));
       } catch (e) {
         // An open folder that was removed outside the app just leaves the tree.
-        if (path && toAppError(e).kind === "notFound") setOpen((o) => ({ ...o, [path]: false }));
-        else reportError(e);
+        if (path && toAppError(e).kind === "notFound") {
+          setOpen((o) => ({ ...o, [path]: false }));
+          // A breadcrumb menu on it shows it empty, not loading for good.
+          setDirs((d) => ({ ...d, [path]: [] }));
+        } else reportError(e);
       }
     },
     [project.id],
@@ -119,13 +122,6 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
   };
 
   const newFile = () => setCreateDialog({ parent: "", type: "file", name: "" });
-
-  /** Opens a folder and everything above it in the tree (breadcrumb clicks). */
-  const openDir = (path: string) => {
-    const chain = [...ancestors(path), path].filter(Boolean);
-    setOpen((o) => ({ ...o, ...Object.fromEntries(chain.map((p) => [p, true])) }));
-    for (const p of chain) void loadDir(p);
-  };
 
   const doCreate = async (parent: string, type: "file" | "folder", name: string) => {
     const path = parent ? `${parent}/${name}` : name;
@@ -199,7 +195,8 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
         path={selected}
         treeOpen={treeOpen}
         onToggleTree={toggleTree}
-        onOpenDir={openDir}
+        dirs={dirs}
+        onLoadDir={loadDir}
         onNewFile={newFile}
       />
 
@@ -221,7 +218,10 @@ export const FilesView = memo(function FilesView({ project }: { project: Root })
             </IconButton>
           </div>
         </div>
-        <HoverList ref={tree} className={`files-tree-scroll scroll-fade${moreBelow ? " has-more" : ""}`}>
+        <HoverList
+          ref={tree}
+          className={`files-tree-scroll scroll-fade fade-top${fade.above ? " has-above" : ""}${fade.below ? " has-more" : ""}`}
+        >
           <TreeLevel path="" depth={0} dirs={dirs} open={open} selected={selected} actions={actions} />
         </HoverList>
       </TreePane>
@@ -429,12 +429,6 @@ const TreeRow = memo(function TreeRow({ entry, depth, isOpen, isSelected, action
   );
 });
 
-function formatSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 /** Unsaved edits survive switching files; keyed by project and path. */
 const drafts = new Map<string, string>();
 
@@ -454,11 +448,12 @@ interface FileViewerProps {
   path: string | null;
   treeOpen: boolean;
   onToggleTree: () => void;
-  onOpenDir: (path: string) => void;
+  dirs: TreeState["dirs"];
+  onLoadDir: (path: string) => Promise<void>;
   onNewFile: () => void;
 }
 
-function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFile }: FileViewerProps) {
+function FileViewer({ project, path, treeOpen, onToggleTree, dirs, onLoadDir, onNewFile }: FileViewerProps) {
   const projectId = project.id;
   const forgetFile = useUi((s) => s.forgetFile);
   const jumpLine = useUi((s) => s.fileLine[projectId] ?? null);
@@ -473,7 +468,6 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFil
   const draftKey = path ? `${projectId}:${path}` : null;
   /** The file (its `draftKey`) that `file` and `content` belong to: for one render after a switch they do not. */
   const [shownKey, setShownKey] = useState<string | null>(null);
-  const statusRef = useRef<HTMLSpanElement>(null);
   const canBack = useUi((s) => {
     const places = s.places[projectId];
     // Off the current place (its file is gone), Back leads to it.
@@ -558,16 +552,6 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFil
     }
   };
 
-  const copyPath = async () => {
-    if (!path) return;
-    try {
-      await copyText(`${project.path}/${path}`);
-      useToasts.getState().show("Path copied", path);
-    } catch (e) {
-      reportError(e);
-    }
-  };
-
   const treeToggle = !treeOpen && (
     <IconButton label="Show tree" size="sm" onClick={onToggleTree}>
       <PanelRightOpen size={14} />
@@ -587,11 +571,7 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFil
             <ArrowRight size={14} />
           </IconButton>
         </div>
-        <Breadcrumb path={path} onOpenDir={onOpenDir} />
-        {dirty && <span className="unsaved-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
-        <div className="flex-1" />
-        <span ref={statusRef} className="caret-status text-3" />
-        {file && !dirty && <span className="text-3 file-size">{formatSize(file.size)}</span>}
+        <Breadcrumbs key={path} rootId={projectId} path={path} dirty={dirty} dirs={dirs} onLoadDir={onLoadDir} />
         {dirty && (
           <>
             <IconButton label="Discard" size="sm" onClick={revert} disabled={saving}>
@@ -603,12 +583,6 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFil
             </Button>
           </>
         )}
-        <IconButton label="Copy path" size="sm" onClick={() => void copyPath()}>
-          <Copy size={13} />
-        </IconButton>
-        <IconButton label="Show in Finder" size="sm" onClick={() => revealInFinder(projectId, path).catch(reportError)}>
-          <FolderOpen size={13} />
-        </IconButton>
         {treeToggle}
       </div>
       {readOnlyReason && <div className="diff-note">{readOnlyReason}</div>}
@@ -627,7 +601,6 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFil
             readOnly={readOnlyReason !== null}
             jumpLine={readKey === draftKey ? jumpLine : null}
             restore={jumpLine === null}
-            statusRef={statusRef}
             onJumped={onJumped}
             onChange={change}
             onSave={() => void save()}
@@ -635,31 +608,6 @@ function FileViewer({ project, path, treeOpen, onToggleTree, onOpenDir, onNewFil
         </ErrorBoundary>
       )}
     </div>
-  );
-}
-
-/** `src › components › FilesView.tsx`; folder segments open that folder in the tree. */
-function Breadcrumb({ path, onOpenDir }: { path: string; onOpenDir: (path: string) => void }) {
-  const parts = path.split("/");
-  const name = parts[parts.length - 1] ?? path;
-  return (
-    <nav className="breadcrumb" aria-label="File location" title={path}>
-      {parts.slice(0, -1).map((part, i) => {
-        const dir = parts.slice(0, i + 1).join("/");
-        return (
-          <span className="crumb-wrap" key={dir}>
-            <button type="button" className="crumb" onClick={() => onOpenDir(dir)}>
-              {part}
-            </button>
-            <ChevronRight size={12} className="crumb-sep" />
-          </span>
-        );
-      })}
-      <span className="crumb is-current">
-        <FileTypeIcon name={name} size={13} />
-        {name}
-      </span>
-    </nav>
   );
 }
 
@@ -678,12 +626,15 @@ function NoFile({ project, trailing, onNewFile }: NoFileProps) {
   const setSearchOpen = useUi((s) => s.setSearchOpen);
   const searchKey = useShortcutLabel("search");
   const scroller = useRef<HTMLDivElement>(null);
-  const moreBelow = useScrollFade(scroller, NO_FILE_PADDING);
+  const fade = useScrollFades(scroller, NO_FILE_PADDING, { top: NO_FILE_TOP });
 
   return (
     <div className="file-viewer no-file">
       {trailing && <div className="no-file-toggle">{trailing}</div>}
-      <div ref={scroller} className={`no-file-scroll scroll-fade${moreBelow ? " has-more" : ""}`}>
+      <div
+        ref={scroller}
+        className={`no-file-scroll scroll-fade fade-top${fade.above ? " has-above" : ""}${fade.below ? " has-more" : ""}`}
+      >
         <HoverList className="no-file-column">
           <div className="list-section">
             <button type="button" className="no-file-row hover-item" onClick={() => setSearchOpen(true)}>

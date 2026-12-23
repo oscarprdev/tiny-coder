@@ -1,11 +1,12 @@
 import { useRef, type HTMLAttributes, type RefObject } from "react";
+import { fadeClasses } from "../../lib/scrollFade";
 import { useScrollFades } from "../../lib/useScrollFade";
 import { HoverList } from "./HoverList";
 
 interface FadeScrollProps extends HTMLAttributes<HTMLDivElement> {
   /** The scroller's bottom padding, as the CSS has it. */
   padding?: number;
-  /** The scroller's top padding. Given, the top fades too while there is more above. */
+  /** The scroller's top padding, as the CSS has it. */
   top?: number;
   /** For an owner that also has to scroll it. */
   scroller?: RefObject<HTMLDivElement | null>;
@@ -14,14 +15,13 @@ interface FadeScrollProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 /**
- * A scroller that fades at its bottom while there is more below. Use it for one that shows up later
- * than what draws it: `useScrollFade` only follows an element that mounts along with it.
+ * A scroller that fades at its top and bottom while there is more that way. Use it for one that shows
+ * up later than what draws it: `useScrollFades` only follows an element that mounts along with it.
  */
-export function FadeScroll({ padding = 0, top, scroller, hover, className, ...rest }: FadeScrollProps) {
+export function FadeScroll({ padding = 0, top = 0, scroller, hover, className, ...rest }: FadeScrollProps) {
   const own = useRef<HTMLDivElement>(null);
   const ref = scroller ?? own;
-  const { above, below } = useScrollFades(ref, padding, { top });
+  const fades = useScrollFades(ref, padding, { top });
   const Box = hover ? HoverList : "div";
-  const fadeTop = top === undefined ? "" : ` fade-top${above ? " has-above" : ""}`;
-  return <Box ref={ref} className={`${className ?? ""} scroll-fade${fadeTop}${below ? " has-more" : ""}`} {...rest} />;
+  return <Box ref={ref} className={`${className ?? ""} ${fadeClasses(fades)}`} {...rest} />;
 }

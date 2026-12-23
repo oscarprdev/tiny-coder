@@ -127,6 +127,8 @@
   /* Space between the sidebar and the chat; the window's minimum width counts it too. */
   --sidebar-inset: 6px;
   --overview-w: 230px;
+  /* The side panel is never narrower; `PANEL_MIN` in lib/layoutWidth.ts. */
+  --panel-min-w: 430px;
   /* The side panel: below its tabs on every tab, and around the file tree's card. */
   --panel-gap: 10px;
 
@@ -1250,7 +1252,8 @@ button.status-chip:hover:not(:disabled) {
 /* "There is more below": the last stretch fades out. The fade is a mask, so it needs no colour of
    its own, and `--fade` is registered so it can animate. Shared by a folded message, a folded
    changes card and the scrollers that say they go on (`.scroll-fade`, `lib/useScrollFade.ts`).
-   A scroller that also says there is more above takes `.fade-top`. */
+   A scroller that also says there is more above takes `.fade-top`. One with a sticky head doesn't,
+   as the mask would take the head along: the head casts the fade under itself instead. */
 @property --fade {
   syntax: "<length>";
   inherits: false;
@@ -2682,11 +2685,14 @@ button.status-chip:hover:not(:disabled) {
   background-color: var(--border-strong);
 }
 /* A `contenteditable`, so a skill token can be a chip in the text. It grows with its content. */
-.composer-field {
+.composer-text {
   position: relative;
   order: 1;
   flex: 1;
   min-width: 0;
+}
+.composer-field {
+  position: relative;
   outline: none;
   padding: 5px 0;
   min-height: 28px;
@@ -2700,10 +2706,12 @@ button.status-chip:hover:not(:disabled) {
   -webkit-user-select: text;
   user-select: text;
 }
-.composer.is-stacked .composer-field {
+.composer.is-stacked .composer-text {
   order: 0;
   flex: none;
   width: 100%;
+}
+.composer.is-stacked .composer-field {
   padding-right: 8px;
 }
 .composer-field[data-empty="true"]::before {
@@ -3022,7 +3030,7 @@ svg.pr-merged,
 /* Leaves the chat its minimum width, but never squeezes the panel below its own. A width rather
    than a max-width, so going back from expanded animates the whole way instead of jumping first. */
 .panel:not(.is-expanded) {
-  width: min(var(--panel-w, 560px), max(380px, calc(100vw - var(--sidebar-slot) - var(--chat-min-w))));
+  width: min(var(--panel-w, 560px), max(var(--panel-min-w), calc(100vw - var(--sidebar-slot) - var(--chat-min-w))));
 }
 /* Everything but the left sidebar. */
 .panel.is-expanded {
@@ -3041,7 +3049,7 @@ body.is-resizing .panel {
   flex-direction: column;
   height: 100%;
   width: 100%;
-  min-width: 380px;
+  min-width: var(--panel-min-w);
 }
 
 /* The only line on the right side: a short grip that grows to the full height on hover. */
@@ -3620,12 +3628,29 @@ body.is-resizing-tree .files-tree-resize::after {
   display: flex;
   flex-direction: column;
 }
-.file-size {
-  font-size: 12px;
-  white-space: nowrap;
+/* Breadcrumb (`panel/Breadcrumbs.tsx`). Its box is what the header has left, whatever shows in it. */
+.file-crumbs {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  overflow: hidden;
 }
-
-/* Breadcrumb */
+/* The longer forms at their natural width, to tell which one fits. */
+.crumb-ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.crumb-ruler > .breadcrumb {
+  width: max-content;
+}
 .breadcrumb {
   display: flex;
   align-items: center;
@@ -3633,11 +3658,11 @@ body.is-resizing-tree .files-tree-resize::after {
   white-space: nowrap;
   font-size: 12.5px;
 }
+/* Only the file name gives up width. */
 .crumb-wrap {
   display: inline-flex;
   align-items: center;
-  min-width: 0;
-  flex: 0 1 auto;
+  flex: none;
 }
 .crumb {
   display: inline-flex;
@@ -3657,10 +3682,34 @@ button.crumb:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
+.crumb:focus-visible {
+  outline-offset: -2px;
+}
 .crumb.is-current {
-  flex: none;
+  flex: 0 1 auto;
   color: var(--text);
   font-weight: 500;
+}
+.crumb.is-current svg {
+  flex: none;
+}
+/* A click copies the path, as with inline code in the chat. */
+button.crumb.is-current {
+  cursor: pointer;
+}
+button.crumb.is-current:hover,
+button.crumb.is-current:focus-visible {
+  background: var(--link-hover-bg);
+  color: var(--link);
+}
+.breadcrumb .unsaved-dot {
+  margin-left: 4px;
+}
+.crumb-menu .menu-scroll {
+  max-height: min(320px, 100vh - 160px);
+}
+.crumb-menu .menu-item.is-checked {
+  background: var(--bg-active);
 }
 .crumb-sep {
   flex: none;
@@ -4701,7 +4750,7 @@ pre code.hljs {
     padding-right: 6px;
     overflow-y: scroll;
     mask-image:
-      linear-gradient(to bottom, black calc(100% - var(--fade)), transparent),
+      linear-gradient(to bottom, transparent, black var(--fade-top), black calc(100% - var(--fade)), transparent),
       linear-gradient(var(--scrollbar-ink) 0 0);
     mask-size:
       calc(100% - 10px) 100%,
@@ -4710,7 +4759,10 @@ pre code.hljs {
       left top,
       right top;
     mask-repeat: no-repeat;
-    transition: --fade var(--t-move) var(--ease), --scrollbar-ink var(--t-fast) var(--ease);
+    transition:
+      --fade var(--t-move) var(--ease),
+      --fade-top var(--t-move) var(--ease),
+      --scrollbar-ink var(--t-fast) var(--ease);
   }
   .pull-description > .pull-main:hover {
     --scrollbar-ink: black;
@@ -5195,6 +5247,22 @@ pre code.hljs {
 }
 .commit-file > .pull-card-head:last-child {
   border-bottom: 0;
+}
+/* The top fade of this list: under the name, over its own file's lines. The card clips it, so a
+   closed file casts none. */
+.commit-file > .pull-card-head::after {
+  content: "";
+  position: absolute;
+  /* Below the name's own border. */
+  inset: calc(100% + 1px) 0 auto;
+  height: 1.6em;
+  background: linear-gradient(var(--bg-input), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-move) var(--ease);
+}
+.commit-file[data-above] > .pull-card-head::after {
+  opacity: 1;
 }
 
 /* A commit's lines, one below the other, numbered in the old and the new file. Long ones wrap. */
@@ -6350,7 +6418,8 @@ button.stage-bubble:hover {
   padding: 4px 10px 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-bottom: 28px;
+  /* What takes the focus is not left under a fade. */
+  scroll-padding-block: 28px;
 }
 .settings-menu[hidden] {
   display: none;
@@ -6418,8 +6487,8 @@ button.stage-bubble:hover {
   /* Always the room of its bar, so the column is as wide on every page. */
   overflow-y: scroll;
   overscroll-behavior: contain;
-  /* What takes the focus is not left under the page's title, or under the bottom fade. */
-  scroll-padding: 56px 0 28px;
+  /* What takes the focus is not left under the page's title and its fade, or under the bottom one. */
+  scroll-padding: 68px 0 28px;
 }
 .settings-close {
   position: absolute;
@@ -6446,6 +6515,19 @@ button.stage-bubble:hover {
   padding: 14px 54px 10px 28px;
   background: linear-gradient(var(--bg-modal) 80%, transparent);
   font-size: 16px;
+}
+/* While the page has gone past it, the title's fade grows into the top fade of any scroller. */
+.settings-section h2::after {
+  content: "";
+  position: absolute;
+  inset: 80% 0 -20px;
+  background: linear-gradient(var(--bg-modal), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-move) var(--ease);
+}
+.settings-body.has-above h2::after {
+  opacity: 1;
 }
 /* A titled section of a page (Models, Themes, Fonts). */
 .settings-panel {
@@ -7567,13 +7649,6 @@ button.stage-bubble:hover {
   flex: none;
   margin-left: -6px;
 }
-.caret-status {
-  overflow: hidden;
-  min-width: 0;
-  font-size: 12px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
 .editor-highlight,
 .editor-input {
   position: absolute;
@@ -7624,6 +7699,11 @@ button.stage-bubble:hover {
 :is(.messages, .agent-window .agent-thread) ::selection {
   background: transparent;
 }
+/* And the composer's text (`chat/ComposerSelectionLayer.tsx`). */
+.composer-field::selection,
+.composer-field ::selection {
+  background: transparent;
+}
 .sel-layer {
   position: absolute;
   top: 0;
@@ -7635,13 +7715,15 @@ button.stage-bubble:hover {
   overflow: visible;
   pointer-events: none;
 }
-.editor-selection {
+.editor-selection,
+.composer-selection {
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
 }
-.editor-selection > .sel-layer {
+.editor-selection > .sel-layer,
+.composer-selection > .sel-layer {
   overflow: hidden;
 }
 .sel-fill {

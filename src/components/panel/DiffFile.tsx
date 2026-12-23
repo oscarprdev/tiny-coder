@@ -18,6 +18,8 @@ const LARGE_DIFF_LINES = 800;
 /** Row heights of `.diff-table` in app.css. */
 const LINE_HEIGHT = 20;
 const GAP_HEIGHT = 24;
+/** Left over a file scrolled to, so its name is clear of the list's top fade. */
+const FADE_ROOM = 24;
 
 const STATUS_LABEL: Record<FileDiff["status"], string> = {
   modified: "M",
@@ -67,7 +69,7 @@ export const DiffFile = memo(function DiffFile({ projectId, file, viewed, onView
     const list = el?.closest<HTMLElement>(".changes-scroll");
     if (el && list) {
       const offset = el.getBoundingClientRect().top - list.getBoundingClientRect().top;
-      list.scrollTo({ top: list.scrollTop + offset, behavior: "smooth" });
+      list.scrollTo({ top: list.scrollTop + offset - FADE_ROOM, behavior: "smooth" });
     }
     useUi.setState({ diffFocus: null });
   }, [focus]);

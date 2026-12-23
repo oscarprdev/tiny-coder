@@ -14,7 +14,8 @@ import type {
   ReviewState,
 } from "../../lib/types";
 import type { Remote } from "../../lib/useRemote";
-import { useScrollFade } from "../../lib/useScrollFade";
+import { fadeClasses } from "../../lib/scrollFade";
+import { useScrollFades } from "../../lib/useScrollFade";
 import { useForge, useMe } from "../../store/forge";
 import type { PullTab } from "../../store/pullDialog";
 import { useDraft } from "../../store/pullDrafts";
@@ -69,7 +70,7 @@ export function DescriptionTab({ rootId, pull, options, checks, messages, busy, 
 
   return (
     <div className="pull-description">
-      <FadeScroll padding={20} className="pull-main fade-list">
+      <FadeScroll padding={20} top={4} className="pull-main fade-list">
         <MergeBox
           forge={forge}
           pull={pull}
@@ -174,7 +175,7 @@ function Side({ rootId, pull, options, reload }: SideProps) {
   /** Changes on their way, by `field:name`. */
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const column = useRef<HTMLElement>(null);
-  const moreBelow = useScrollFade(column, 20);
+  const fades = useScrollFades(column, 20, { top: 4 });
   const error = options.error?.message ?? null;
 
   const set = async (field: FieldName, name: string, on: boolean) => {
@@ -216,7 +217,7 @@ function Side({ rootId, pull, options, reload }: SideProps) {
   const remove = (field: FieldName, name: string) => (pull.canEdit ? () => void set(field, name, false) : undefined);
 
   return (
-    <aside ref={column} className={`pull-side fade-list scroll-fade${moreBelow ? " has-more" : ""}`} aria-label="Details">
+    <aside ref={column} className={`pull-side fade-list ${fadeClasses(fades)}`} aria-label="Details">
       <PullField
         label="Reviewers"
         placeholder="Find a reviewer"

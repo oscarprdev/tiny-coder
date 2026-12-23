@@ -10,3 +10,13 @@ export function hasMoreBelow(el: { scrollTop: number; clientHeight: number; scro
 export function hasMoreAbove(el: { scrollTop: number }, padding = 0) {
   return el.scrollTop > padding + 1;
 }
+
+/** Whether a box in a scroller starts above the view, given where each is on screen. */
+export function hasPassedTop(box: { top: number }, viewTop: number) {
+  return hasMoreAbove({ scrollTop: viewTop - box.top });
+}
+
+/** The classes of a scroller that fades at each end it goes on past. */
+export function fadeClasses({ above, below }: { above: boolean; below: boolean }) {
+  return `scroll-fade fade-top${above ? " has-above" : ""}${below ? " has-more" : ""}`;
+}

@@ -14,7 +14,7 @@ import { buildTree, treeRows } from "../../lib/fileTree";
 import { toAppError } from "../../lib/ipc";
 import { timeAgo } from "../../lib/links";
 import type { FileDiff, PullCommit } from "../../lib/types";
-import { useScrollFade } from "../../lib/useScrollFade";
+import { useScrollFades } from "../../lib/useScrollFade";
 import { useForge } from "../../store/forge";
 import { reportError } from "../../store/toasts";
 import { CopyButton } from "../chat/CopyButton";
@@ -185,7 +185,8 @@ function startOpen(files: FileDiff[]): Set<string> {
 
 function Changes({ files, treeOpen }: { files: FileDiff[]; treeOpen: boolean }) {
   const list = useRef<HTMLDivElement>(null);
-  const moreBelow = useScrollFade(list, 20);
+  // No top fade over the list, which would take a stuck file name along: each file casts its own.
+  const { below } = useScrollFades(list, 20, { boxes: ".commit-file" });
   const short = useMemo(() => startOpen(files), [files]);
   /** The files the user opened or closed. */
   const [folds, setFolds] = useState<Record<string, boolean>>({});
@@ -210,7 +211,7 @@ function Changes({ files, treeOpen }: { files: FileDiff[]; treeOpen: boolean }) 
       <div className={`commit-side-slot${treeOpen ? "" : " is-closed"}`} inert={!treeOpen}>
         <FileTree files={files} picked={picked?.path ?? null} onPick={onPick} />
       </div>
-      <div ref={list} className={`commit-files fade-list scroll-fade${moreBelow ? " has-more" : ""}`}>
+      <div ref={list} className={`commit-files fade-list scroll-fade${below ? " has-more" : ""}`}>
         {files.length === 0 && <span className="text-3">This commit changes no files</span>}
         {files.map((file) => (
           <CommitFile

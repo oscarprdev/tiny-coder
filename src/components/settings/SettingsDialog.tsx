@@ -4,7 +4,8 @@ import { searchPages } from "../../lib/settingsSearch";
 import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
-import { useScrollFade } from "../../lib/useScrollFade";
+import { fadeClasses } from "../../lib/scrollFade";
+import { useScrollFades } from "../../lib/useScrollFade";
 import { type SettingsSection, useUi } from "../../store/ui";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
@@ -74,9 +75,10 @@ function Dialog({ section }: { section: SettingsSection }) {
 function Body({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   // The page's bottom padding is not content left to see.
-  const more = useScrollFade(ref, 28);
+  const { above, below } = useScrollFades(ref, 28, { top: 0 });
+  // No `.fade-top`: the mask would take the sticky title along, so the title casts the fade itself.
   return (
-    <div ref={ref} className={`settings-body scroll-fade${more ? " has-more" : ""}`}>
+    <div ref={ref} className={`settings-body scroll-fade${above ? " has-above" : ""}${below ? " has-more" : ""}`}>
       {children}
     </div>
   );
@@ -95,7 +97,7 @@ interface NavProps {
 function Nav({ section, query, field, onSearch, onClear }: NavProps) {
   const select = useUi((s) => s.setSettingsSection);
   const list = useRef<HTMLDivElement>(null);
-  const more = useScrollFade(list, 16);
+  const fades = useScrollFades(list, 16, { top: 4 });
   const searching = query.trim() !== "";
   const hits = searchPages(SEARCHABLE, query);
   const empty = hits.length === 0;
@@ -160,7 +162,7 @@ function Nav({ section, query, field, onSearch, onClear }: NavProps) {
       {/* Stays with no results, so the fade keeps following it. */}
       <HoverList
         ref={list}
-        className={`settings-menu scroll-fade${more ? " has-more" : ""}`}
+        className={`settings-menu ${fadeClasses(fades)}`}
         hidden={empty}
         onKeyDown={onRowKey}
       >

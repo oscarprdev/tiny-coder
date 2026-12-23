@@ -666,6 +666,78 @@ add-zle-hook-widget line-pre-redraw paint
         }
     }
 
+    #[test]
+    fn a_widget_of_the_users_takes_no_suggestion_even_with_w() {
+        let mut taken = Vec::new();
+        for map in ["emacs", "viins", "vicmd"] {
+            for widget in [
+                "forward-char",
+                "end-of-line",
+                "vi-forward-char",
+                "vi-end-of-line",
+            ] {
+                let mode = if map == "emacs" { "-e" } else { "-v" };
+                let rc = format!(
+                    "bindkey {mode}\ngo() {{ zle {widget} -w }}\nzle -N go\nbindkey -M {map} '^O' go"
+                );
+                let shell = Shell::start(Setup {
+                    history: &["echo typed-and-more"],
+                    rc: &rc,
+                    ..Setup::default()
+                });
+                assert_eq!(shell.line("echo typed").ghost, "-and-more", "{rc}");
+                if map == "vicmd" {
+                    shell.line("\x1b");
+                }
+                if shell.line("\x0f").buffer != "echo typed" {
+                    taken.push(format!("{map} {widget}"));
+                }
+            }
+        }
+        assert_eq!(taken, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_widget_of_the_users_that_accepts_the_line_runs_only_what_was_typed() {
+        for rc in [
+            "go() { zle end-of-line -w; zle .accept-line }".to_string(),
+            "go() { zle forward-char -w; zle .accept-line }".to_string(),
+            "go() { zle vi-end-of-line -w; zle .accept-line }".to_string(),
+            // With another plugin's wrappers around ours.
+            format!(
+                "{HIGHLIGHTING}late() {{ highlighting; precmd_functions=(${{precmd_functions:#late}}) }}\n\
+                 precmd_functions+=(late)\n\
+                 go() {{ zle end-of-line -w; zle .accept-line }}"
+            ),
+        ] {
+            let rc = format!("{rc}\nzle -N go\nbindkey '^O' go");
+            let mut shell = Shell::start(Setup {
+                history: &["echo typed-and-more"],
+                rc: &rc,
+                ..Setup::default()
+            });
+            assert_eq!(shell.line("echo typed").ghost, "-and-more", "{rc}");
+            shell.keys("\x0f");
+            let screen = shell.screen_at_prompt(2);
+            assert!(screen.contains("\ntyped\nREADY>"), "{rc}\n{screen}");
+            assert!(!screen.contains("-and-more"), "{rc}\n{screen}");
+        }
+    }
+
+    #[test]
+    fn wrappers_installed_before_ours_may_call_the_original_with_w() {
+        let rc = r#"
+for w in forward-char end-of-line; do
+  zle -A $w orig-$w
+  functions[_theirs_$w]="zle orig-$w -w -- \"\$@\""
+  zle -N $w _theirs_$w
+done
+"#;
+        for key in [RIGHT, "\x05"] {
+            assert_eq!(after(rc, key).buffer, "echo typed-and-more", "{key:?}");
+        }
+    }
+
     /// Wrappers as zsh-syntax-highlighting makes them.
     const HIGHLIGHTING: &str = r#"
 call() { builtin zle "$@" && : }

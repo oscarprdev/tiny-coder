@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { textLines, type TextRect } from "./textLines.ts";
+import { scrolled, textLines, type TextRect } from "./textLines.ts";
 
 const rect = (x1: number, x2: number, y1: number, height = 16, lineHeight = 20): TextRect => ({
   x1,
@@ -63,4 +63,14 @@ test("a line keeps the key of the one drawn before at its height", () => {
 test("one earlier line gives its key once", () => {
   const before = [{ key: 7, x1: 0, x2: 10, y1: 0, y2: 100 }];
   assert.deepEqual(lines([rect(0, 10, 2), rect(0, 10, 42)], before, 20).map((l) => l.key), [7, 20]);
+});
+
+test("rects measured in a scrolled box move into its content, cuts included", () => {
+  const cut = { ...rect(10, 50, 2), clipTop: 0, clipBottom: 100 };
+  assert.deepEqual(scrolled([cut], 40), [{ ...cut, y1: 42, y2: 58, clipTop: 40, clipBottom: 140 }]);
+});
+
+test("a rect with no cut stays uncut once moved", () => {
+  const [moved] = scrolled([rect(10, 50, 2)], 40);
+  assert.deepEqual([moved?.clipTop, moved?.clipBottom], [-Infinity, Infinity]);
 });

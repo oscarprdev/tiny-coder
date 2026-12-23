@@ -68,7 +68,7 @@ export function StageMenu({ group, index, anchor, actions, onClose }: StageMenuP
           </span>
         )}
       </header>
-      <FadeScroll padding={4} className="stage-jobs">
+      <FadeScroll padding={4} top={4} className="stage-jobs">
         {group.stages[index]?.map((job) => (
           <Job key={job.id} group={group} job={job} actions={actions} />
         ))}

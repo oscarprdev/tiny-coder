@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasMoreAbove, hasMoreBelow } from "./scrollFade.ts";
+import { fadeClasses, hasMoreAbove, hasMoreBelow, hasPassedTop } from "./scrollFade.ts";
 
 const view = (scrollTop: number) => ({ scrollTop, clientHeight: 100, scrollHeight: 300 });
 
@@ -31,4 +31,18 @@ test("a rounding pixel or the top padding is not more content above", () => {
   assert.equal(hasMoreAbove(view(-20)), false);
   assert.equal(hasMoreAbove(view(16), 16), false);
   assert.equal(hasMoreAbove(view(18), 16), true);
+});
+
+test("a scroller fades at the ends it goes on past, and at neither at rest", () => {
+  assert.equal(fadeClasses({ above: false, below: false }), "scroll-fade fade-top");
+  assert.equal(fadeClasses({ above: false, below: true }), "scroll-fade fade-top has-more");
+  assert.equal(fadeClasses({ above: true, below: false }), "scroll-fade fade-top has-above");
+  assert.equal(fadeClasses({ above: true, below: true }), "scroll-fade fade-top has-above has-more");
+});
+
+test("a box has passed the top once it starts above the view", () => {
+  assert.equal(hasPassedTop({ top: 80 }, 100), true);
+  assert.equal(hasPassedTop({ top: 100 }, 100), false);
+  assert.equal(hasPassedTop({ top: 99.5 }, 100), false);
+  assert.equal(hasPassedTop({ top: 140 }, 100), false);
 });

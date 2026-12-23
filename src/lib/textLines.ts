@@ -14,6 +14,17 @@ export interface TextRect {
   clipBottom: number;
 }
 
+/** Rects measured against what shows of a box scrolled by `scrollTop`, as places in its content. */
+export function scrolled(rects: TextRect[], scrollTop: number): TextRect[] {
+  return rects.map((r) => ({
+    ...r,
+    y1: r.y1 + scrollTop,
+    y2: r.y2 + scrollTop,
+    clipTop: r.clipTop + scrollTop,
+    clipBottom: r.clipBottom + scrollTop,
+  }));
+}
+
 /** Lines closer than this meet: a paragraph is one outline, and paragraphs stay apart. */
 const JOIN = 6;
 /** What shows of a line with nothing wider selected, such as an empty one. */

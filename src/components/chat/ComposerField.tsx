@@ -9,10 +9,12 @@ import {
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
-import { chipBeside, sameSegments, segmentsText, type Chip, type Segment } from "../../lib/composerText";
+import { chipBeside, chipsIn, sameSegments, segmentsText, type Chip, type Segment } from "../../lib/composerText";
 import { CHIP_ATTRIBUTE, offsetAt, positionAt, readField } from "../../lib/fieldDom";
 import { useFonts } from "../../store/fonts";
+import { ComposerSelectionLayer } from "./ComposerSelectionLayer";
 import { SkillChip } from "./ReferenceChip";
+import { onSelectionEnd } from "./SelectionTooltip";
 
 /** Height of the field with one line of text; taller content means the text outgrew its row. */
 const ONE_LINE_HEIGHT = 30;
@@ -231,7 +233,7 @@ export function ComposerField({
     const selection = el && readSelection(el);
     if (!selection) return;
     const { start, end } = selection;
-    if (!segments.some((s) => s.kind === "chip" && s.start < end && s.end > start)) return;
+    if (chipsIn(segments, start, end).length === 0) return;
     e.preventDefault();
     e.clipboardData.setData("text/plain", value.slice(start, end));
     // Deleted by the browser, so it can be undone.
@@ -247,55 +249,60 @@ export function ComposerField({
 
   return (
     <>
-      <div
-        ref={fieldRef}
-        className="composer-field"
-        role="textbox"
-        aria-multiline="true"
-        aria-label="Message"
-        aria-placeholder={placeholder}
-        aria-expanded={listOpen}
-        aria-haspopup="listbox"
-        contentEditable="plaintext-only"
-        suppressContentEditableWarning
-        data-placeholder={placeholder}
-        data-empty={value === ""}
-        onInput={(e) => emit(!NOT_TYPED.has((e.nativeEvent as InputEvent).inputType))}
-        onCompositionStart={() => {
-          composing.current = true;
-        }}
-        onCompositionEnd={() => {
-          composing.current = false;
-          setSync((n) => n + 1);
-          emit(true);
-        }}
-        onPointerDown={() => {
-          byPointer.current = true;
-        }}
-        onPointerUp={() => {
-          byPointer.current = false;
-        }}
-        onFocus={(e) => {
-          // A click puts the caret where it lands; any other focus brings it back.
-          if (!byPointer.current) {
-            const end = value.length;
-            select(e.currentTarget, saved.current ?? { start: end, end });
-          }
-          byPointer.current = false;
-          onFocus();
-        }}
-        onBlur={() => {
-          // A drag released outside the field never sends it the pointer up.
-          byPointer.current = false;
-          onBlur();
-        }}
-        onKeyDown={(e) => {
-          onKeyDown(e);
-          if (!e.defaultPrevented && !e.nativeEvent.isComposing) crossChip(e);
-        }}
-        onCopy={(e) => copy(e, false)}
-        onCut={(e) => copy(e, true)}
-      />
+      {/* The drawn selection lies over the field: nothing is added inside it. */}
+      <div className="composer-text">
+        <div
+          ref={fieldRef}
+          className="composer-field"
+          role="textbox"
+          aria-multiline="true"
+          aria-label="Message"
+          aria-placeholder={placeholder}
+          aria-expanded={listOpen}
+          aria-haspopup="listbox"
+          contentEditable="plaintext-only"
+          suppressContentEditableWarning
+          data-placeholder={placeholder}
+          data-empty={value === ""}
+          onInput={(e) => emit(!NOT_TYPED.has((e.nativeEvent as InputEvent).inputType))}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+            setSync((n) => n + 1);
+            emit(true);
+          }}
+          onMouseDown={(e) => onSelectionEnd(e)}
+          onPointerDown={() => {
+            byPointer.current = true;
+          }}
+          onPointerUp={() => {
+            byPointer.current = false;
+          }}
+          onFocus={(e) => {
+            // A click puts the caret where it lands; any other focus brings it back.
+            if (!byPointer.current) {
+              const end = value.length;
+              select(e.currentTarget, saved.current ?? { start: end, end });
+            }
+            byPointer.current = false;
+            onFocus();
+          }}
+          onBlur={() => {
+            // A drag released outside the field never sends it the pointer up.
+            byPointer.current = false;
+            onBlur();
+          }}
+          onKeyDown={(e) => {
+            onKeyDown(e);
+            if (!e.defaultPrevented && !e.nativeEvent.isComposing) crossChip(e);
+          }}
+          onCopy={(e) => copy(e, false)}
+          onCut={(e) => copy(e, true)}
+        />
+        <ComposerSelectionLayer fieldRef={fieldRef} />
+      </div>
       {hosts.map((host) =>
         createPortal(
           <SkillChip

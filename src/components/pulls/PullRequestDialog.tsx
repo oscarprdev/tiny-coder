@@ -114,6 +114,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
       <FadeScroll
         key={id}
         padding={20}
+        top={4}
         id={`pull-panel-${id}`}
         className={`pull-body is-${id}`}
         role="tabpanel"

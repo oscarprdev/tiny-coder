@@ -1,7 +1,8 @@
 import { memo, useCallback, useRef, useState } from "react";
 import { GitCompareArrows, RefreshCw } from "lucide-react";
+import { fadeClasses } from "../../lib/scrollFade";
 import type { FileDiff, Root } from "../../lib/types";
-import { useScrollFade } from "../../lib/useScrollFade";
+import { useScrollFades } from "../../lib/useScrollFade";
 import { useGit, type GitProjectState } from "../../store/git";
 import { useUi, type ChangesScope } from "../../store/ui";
 import { IconButton } from "../ui/IconButton";
@@ -34,7 +35,7 @@ export const ChangesView = memo(function ChangesView({ project, git }: ChangesVi
   const refresh = useGit((s) => s.refresh);
   const [viewed, setViewed] = useState<Record<string, boolean>>({});
   const scroller = useRef<HTMLDivElement>(null);
-  const moreBelow = useScrollFade(scroller, SCROLL_PADDING);
+  const fades = useScrollFades(scroller, SCROLL_PADDING, { top: 0 });
   const onViewed = useCallback((file: FileDiff, value: boolean) => {
     const key = viewedKey(file);
     setViewed((v) => ((v[key] ?? false) === value ? v : { ...v, [key]: value }));
@@ -74,7 +75,7 @@ export const ChangesView = memo(function ChangesView({ project, git }: ChangesVi
         </IconButton>
       </div>
 
-      <div ref={scroller} className={`changes-scroll scroll-fade${moreBelow ? " has-more" : ""}`}>
+      <div ref={scroller} className={`changes-scroll ${fadeClasses(fades)}`}>
         {firstLoad ? (
           <div className="panel-empty is-late">Loading…</div>
         ) : git.error?.kind === "notGitRepo" ? (

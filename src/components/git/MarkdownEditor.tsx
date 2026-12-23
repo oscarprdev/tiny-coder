@@ -133,7 +133,7 @@ export function MarkdownEditor({
         onKeyDown={onKey}
       />
       {preview && (
-        <FadeScroll padding={9} className="md-editor-preview">
+        <FadeScroll padding={9} top={9} className="md-editor-preview">
           {value.trim() ? <Markdown text={value} /> : <span className="text-3">Nothing to preview</span>}
         </FadeScroll>
       )}

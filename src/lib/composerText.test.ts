@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   chipBeside,
+  chipsIn,
   removeChip,
   sameSegments,
   segmentText,
@@ -107,4 +108,17 @@ test("finds the chip the caret touches in a direction", () => {
   assert.deepEqual(chipBeside(segments, 2, "forward"), chip("tauri", 2));
   assert.equal(chipBeside(segments, 8, "forward"), null);
   assert.equal(chipBeside(segments, 2, "back"), null);
+});
+
+test("a selection takes the chips it covers, by their order", () => {
+  const segments = segmentText("/tauri and /vercel now", known, null);
+  assert.deepEqual(chipsIn(segments, 0, 22), [0, 1]);
+  assert.deepEqual(chipsIn(segments, 6, 12), [1]);
+});
+
+test("a selection that only touches a chip does not take it", () => {
+  const segments = segmentText("a /tauri b", known, null);
+  assert.deepEqual(chipsIn(segments, 0, 2), []);
+  assert.deepEqual(chipsIn(segments, 8, 10), []);
+  assert.deepEqual(chipsIn(segments, 4, 4), []);
 });

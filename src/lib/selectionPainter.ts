@@ -1,5 +1,5 @@
 /**
- * Draws the code selection into an <svg> by hand, so a drag renders nothing in React, and
+ * Draws a selection into an <svg> by hand, so a drag renders nothing in React, and
  * holds the one set of document listeners every drawn selection shares.
  */
 
@@ -52,6 +52,8 @@ export function createSelectionPainter(svg: SVGSVGElement) {
   const body = node("g", svg);
   const fill = node("path", body, { class: "sel-fill" });
   const flash = node("path", body, { class: "sel-flash" });
+  /** The flash of words that were cut: it keeps their shape once they are gone. */
+  const ghost = node("path", body, { class: "sel-flash" });
   const gutter = node("g", svg);
   const bar = node("rect", gutter, { class: "sel-bar", width: "0", height: "0", rx: "1" });
 
@@ -114,9 +116,14 @@ export function createSelectionPainter(svg: SVGSVGElement) {
       body.setAttribute("transform", `translate(${-x} ${-y})`);
       gutter.setAttribute("transform", `translate(0 ${-y})`);
     },
-    /** The selected words blink once: they were copied. */
-    blink() {
+    /** The selected words blink once: they were copied. `leaving`: cut too, so where they were blinks. */
+    blink(leaving = false) {
       if (!target || reducedMotion()) return;
+      if (leaving) {
+        ghost.setAttribute("d", shapePath(target.lines, RADIUS));
+        ghost.animate(flashFrames("opacity", 0, 1), BLINK);
+        return;
+      }
       fill.animate([{ opacity: 1 }, { opacity: 0.15, offset: 0.25 }, { opacity: 1 }], BLINK);
       flash.animate(flashFrames("opacity", 0, 1), BLINK);
     },
@@ -132,7 +139,9 @@ export interface SelectionSurface {
   refresh: () => void;
   /** Whether what this copy takes is selected here. */
   copies: (e: ClipboardEvent) => boolean;
-  blink: () => void;
+  blink: (leaving?: boolean) => void;
+  /** A cut of its selection blinks too. */
+  cuts?: boolean;
 }
 
 const surfaces = new Set<SelectionSurface>();
@@ -155,10 +164,20 @@ function onCopy(e: ClipboardEvent) {
   }
 }
 
+/** Heard on the way down, before anything on the target takes the selected text away. */
+function onCut(e: ClipboardEvent) {
+  for (const surface of surfaces) {
+    if (!surface.cuts || !surface.copies(e)) continue;
+    surface.refresh();
+    surface.blink(true);
+  }
+}
+
 export function registerSelectionSurface(surface: SelectionSurface) {
   if (surfaces.size === 0) {
     document.addEventListener("selectionchange", scheduleSelectionRead);
     document.addEventListener("copy", onCopy);
+    document.addEventListener("cut", onCut, true);
   }
   surfaces.add(surface);
   return () => {
@@ -166,6 +185,7 @@ export function registerSelectionSurface(surface: SelectionSurface) {
     if (surfaces.size > 0) return;
     document.removeEventListener("selectionchange", scheduleSelectionRead);
     document.removeEventListener("copy", onCopy);
+    document.removeEventListener("cut", onCut, true);
     cancelAnimationFrame(scheduled);
     scheduled = 0;
   };

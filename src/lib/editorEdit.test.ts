@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   backspacePair,
-  caretStatus,
   detectIndent,
   duplicateLines,
   indent,
@@ -171,11 +170,4 @@ test("a range of lines takes their line breaks", () => {
   assert.deepEqual(linesRange(starts, 8, 2, 2), { start: 6, end: 8 });
   assert.deepEqual(linesRange(starts, 8, 2, 0), { start: 0, end: 8 });
   assert.deepEqual(linesRange(starts, 8, 1, 2), { start: 3, end: 8 });
-});
-
-test("the caret's place is that of the end being moved", () => {
-  const starts = [0, 3]; // "ab\ncd"
-  assert.equal(caretStatus(starts, 4, 4, false), "Ln 2, Col 2");
-  assert.equal(caretStatus(starts, 0, 4, false), "Ln 2, Col 2 · 4 selected");
-  assert.equal(caretStatus(starts, 1, 4, true), "Ln 1, Col 2 · 3 selected");
 });

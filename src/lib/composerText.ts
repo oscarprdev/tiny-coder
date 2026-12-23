@@ -77,6 +77,12 @@ export function removeChip(text: string, { start, end }: Chip): { text: string; 
   return { text: before + after, caret: before.length };
 }
 
+/** Which chips `[start, end)` of the draft takes, by their order in the field. */
+export function chipsIn(segments: Segment[], start: number, end: number): number[] {
+  const chips = segments.filter((s): s is Chip => s.kind === "chip");
+  return chips.flatMap((chip, i) => (start < end && chip.start < end && chip.end > start ? [i] : []));
+}
+
 /** The chip the caret touches: before it going `back`, after it going `forward`. */
 export function chipBeside(segments: Segment[], caret: number, direction: "back" | "forward"): Chip | null {
   const chip = segments.find(

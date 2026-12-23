@@ -1,11 +1,11 @@
 /**
  * What the code viewer draws and follows by hand, so a caret or pointer move renders
- * nothing in React: the current line, the matching brackets, the link under ⌘, the
- * caret's status and the line numbers' selection. Positions are measured on the
- * highlighted layer, which lays out the same text as the textarea.
+ * nothing in React: the current line, the matching brackets, the link under ⌘ and
+ * the line numbers' selection. Positions are measured on the highlighted layer,
+ * which lays out the same text as the textarea.
  */
 
-import { caretStatus, linesRange, matchBracket } from "../../lib/editorEdit";
+import { linesRange, matchBracket } from "../../lib/editorEdit";
 import { type EditorView, saveView } from "../../lib/editorViews";
 import { type Target, targetAt } from "../../lib/navigate";
 import { scheduleSelectionRead } from "../../lib/selectionPainter";
@@ -37,7 +37,6 @@ export interface EditorParts {
   openBracket: HTMLElement;
   closeBracket: HTMLElement;
   link: HTMLElement;
-  status: () => HTMLElement | null;
   /** The pointer let go of a selection made on the line numbers. */
   onSelected: (x: number, y: number) => void;
   /** Something to follow was picked, at `at` on screen, on the 1-based `line`. */
@@ -107,9 +106,6 @@ export function createEditorView(parts: EditorParts) {
       lineBand.style.transform = lineNumber.style.transform = move;
       lineNumber.textContent = String(first + 1);
     }
-
-    const status = parts.status();
-    if (status) status.textContent = caretStatus(lines, start, end, backward);
 
     // Hidden, it has no scroll to remember.
     if (input.clientHeight > 0) {
@@ -380,8 +376,6 @@ export function createEditorView(parts: EditorParts) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", clearLink);
-      const status = parts.status();
-      if (status) status.textContent = "";
     },
   };
 }

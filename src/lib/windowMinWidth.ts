@@ -2,9 +2,10 @@ import { useEffect } from "react";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useUi } from "../store/ui";
+import { useActiveRoot } from "../store/workspace";
+import { windowMinWidth } from "./layoutWidth";
 
-/** Used while there is no composer to measure. Keep in step with `minWidth` and `minHeight` in tauri.conf.json. */
-const FALLBACK_MIN_WIDTH = 960;
+/** Keep in step with `minHeight` in tauri.conf.json. */
 const MIN_HEIGHT = 600;
 const SETTLE_MS = 100;
 
@@ -15,20 +16,28 @@ const sidebarSlotWidth = () => cssPx("--sidebar-w") + cssPx("--sidebar-inset");
 
 /**
  * Keeps the window from getting narrower than the open sidebar, the open overview column
- * (it shares the chat's width with the composer) and the stacked composer, whose text sits
- * on the top row once there is no room beside the controls.
+ * (it shares the chat's width with the composer), the stacked composer, whose text sits
+ * on the top row once there is no room beside the controls, and the side panel while it shows.
  */
 export function useWindowMinWidth() {
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   const sidebarWidth = useUi((s) => s.sidebarWidth);
   const overviewOpen = useUi((s) => s.overviewOpen);
   const composerMinWidth = useUi((s) => s.composerMinWidth);
+  const panelOpen = useUi((s) => s.panelOpen);
+  // The panel only shows with a folder to work on (see `RightPanel`).
+  const panelShown = useActiveRoot() !== null && panelOpen;
 
   useEffect(() => {
     // Once the drag of an edge settles, not for every pixel of it.
     const timer = window.setTimeout(() => {
-      const sides = (sidebarOpen ? sidebarSlotWidth() : 0) + (overviewOpen ? cssPx("--overview-w") : 0);
-      const width = composerMinWidth === null ? FALLBACK_MIN_WIDTH : Math.ceil(sides + composerMinWidth);
+      const width = windowMinWidth({
+        sidebar: sidebarOpen ? sidebarSlotWidth() : 0,
+        overview: overviewOpen ? cssPx("--overview-w") : 0,
+        composer: composerMinWidth,
+        panelShown,
+        screen: window.screen.availWidth,
+      });
       getCurrentWindow()
         .setMinSize(new LogicalSize(width, MIN_HEIGHT))
         .catch(() => {
@@ -36,5 +45,5 @@ export function useWindowMinWidth() {
         });
     }, SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [sidebarOpen, sidebarWidth, overviewOpen, composerMinWidth]);
+  }, [sidebarOpen, sidebarWidth, overviewOpen, composerMinWidth, panelShown]);
 }

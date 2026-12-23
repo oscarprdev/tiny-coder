@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import { markOf } from "../../lib/providers";
+import { blinkBlock } from "../../lib/selectionPainter";
 import { formatClock, groupTurns } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useComposerGlide } from "../../lib/useComposerGlide";
@@ -233,6 +234,7 @@ function ModelSwitch({ name, id }: { name: string; id: string | null | undefined
 
 /** What is not the agent's: the user's messages and the dividers. */
 const MessageItem = memo(function MessageItem({ message }: { message: Message }) {
+  const bubble = useRef<HTMLDivElement>(null);
   if (message.role === "model") return <ModelSwitch name={message.text} id={message.model} />;
   if (message.role === "summary") {
     // "Summarizing thread..." while /compact runs, "Summarized thread" once it is done.
@@ -251,7 +253,7 @@ const MessageItem = memo(function MessageItem({ message }: { message: Message })
   const comments = message.comments ?? [];
   return (
     <div className="message message-user">
-      <div className="bubble">
+      <div className="bubble" ref={bubble}>
         {(message.references.length > 0 || comments.length > 0) && (
           <div className="bubble-refs">
             {comments.map((c) => (
@@ -266,7 +268,7 @@ const MessageItem = memo(function MessageItem({ message }: { message: Message })
       </div>
       <div className="user-meta">
         <time dateTime={new Date(message.createdAt).toISOString()}>{formatClock(message.createdAt)}</time>
-        <CopyButton text={message.text} label="Copy message" />
+        <CopyButton text={message.text} label="Copy message" onCopied={() => blinkBlock(bubble.current)} />
       </div>
     </div>
   );

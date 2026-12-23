@@ -1,6 +1,4 @@
-/** What the code editor's keys do to a text, and what it shows about the caret. No DOM. */
-
-import { lineAt } from "./selectionShape.ts";
+/** What the code editor's keys do to a text, and which brackets the caret is by. No DOM. */
 
 export interface TextRange {
   start: number;
@@ -320,12 +318,4 @@ export function duplicateLines(value: string, sel: TextRange, step: -1 | 1): Edi
 /** The selection of the 0-based lines from `anchor` to `head`, line breaks included. */
 export function linesRange(starts: number[], length: number, anchor: number, head: number): TextRange {
   return { start: starts[Math.min(anchor, head)] ?? 0, end: starts[Math.max(anchor, head) + 1] ?? length };
-}
-
-/** `Ln 3, Col 5`, plus how much is selected. */
-export function caretStatus(starts: number[], start: number, end: number, backward: boolean): string {
-  const caret = backward ? start : end;
-  const line = lineAt(starts, caret);
-  const place = `Ln ${line + 1}, Col ${caret - (starts[line] ?? 0) + 1}`;
-  return end > start ? `${place} · ${end - start} selected` : place;
 }

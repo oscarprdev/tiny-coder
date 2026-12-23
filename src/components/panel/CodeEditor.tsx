@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { findDefinition } from "../../lib/commands";
 import {
   backspacePair,
@@ -17,7 +17,7 @@ import { escapeHtml, highlightToHtml } from "../../lib/highlight";
 import type { Target } from "../../lib/navigate";
 import { selectedLines } from "../../lib/selection";
 import type { Definition } from "../../lib/types";
-import { useScrollFade } from "../../lib/useScrollFade";
+import { useScrollFades } from "../../lib/useScrollFade";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { onSelectionEnd, useSelectionTooltip } from "../chat/SelectionTooltip";
@@ -25,7 +25,8 @@ import { Menu, MenuItem } from "../ui/Menu";
 import { EditorSelectionLayer } from "../ui/SelectionLayer";
 import { createEditorView, type EditorController, type Point } from "./editorView";
 
-/** The bottom padding of `.editor-input`: not content to scroll to. */
+/** The top and bottom padding of `.editor-input`: not content to scroll to. */
+const INPUT_PADDING_TOP = 8;
 const INPUT_PADDING_BOTTOM = 30;
 
 /** A longer file opens as plain text first and gets its colours right after. */
@@ -83,8 +84,6 @@ interface CodeEditorProps {
   jumpLine?: number | null;
   /** No line is asked for: the file comes back where it was left. */
   restore: boolean;
-  /** Where the caret's position is written. */
-  statusRef: RefObject<HTMLSpanElement | null>;
   onJumped?: () => void;
   onChange: (value: string) => void;
   onSave: () => void;
@@ -94,7 +93,7 @@ interface CodeEditorProps {
  * A syntax-highlighted editor: a transparent <textarea> on top of a highlighted
  * <pre>. The textarea owns scrolling, caret and undo; the layers behind follow it.
  */
-export function CodeEditor({ rootId, path, value, readOnly, jumpLine, restore, statusRef, onJumped, onChange, onSave }: CodeEditorProps) {
+export function CodeEditor({ rootId, path, value, readOnly, jumpLine, restore, onJumped, onChange, onSave }: CodeEditorProps) {
   const gutterPaneRef = useRef<HTMLDivElement>(null);
   const gutterRef = useRef<HTMLPreElement>(null);
   const highlightRef = useRef<HTMLPreElement>(null);
@@ -109,7 +108,8 @@ export function CodeEditor({ rootId, path, value, readOnly, jumpLine, restore, s
   /** The file and the last text the textarea handed out: any other `value` was put there from outside. */
   const typed = useRef({ rootId, path, text: value });
   // On the layers that show the text, not on the textarea, so its scrollbars never fade.
-  const fade = `scroll-fade${useScrollFade(inputRef, INPUT_PADDING_BOTTOM, value) ? " has-more" : ""}`;
+  const { above, below } = useScrollFades(inputRef, INPUT_PADDING_BOTTOM, { top: INPUT_PADDING_TOP, content: value });
+  const fade = `scroll-fade fade-top${above ? " has-above" : ""}${below ? " has-more" : ""}`;
 
   // Highlighting can lag a frame behind typing on big files; the textarea never does.
   const deferred = useDeferredValue(value, value.length > PLAIN_FIRST_CHARS ? null : value);
@@ -193,7 +193,6 @@ export function CodeEditor({ rootId, path, value, readOnly, jumpLine, restore, s
       openBracket,
       closeBracket,
       link,
-      status: () => statusRef.current,
       onSelected: (x, y) => handlers.current.showTip(x, y),
       onDefinition: (target, at, line) => void handlers.current.goTo(target, at, line),
     });
@@ -205,7 +204,7 @@ export function CodeEditor({ rootId, path, value, readOnly, jumpLine, restore, s
       controller.current = null;
     };
     // `restore` only matters as the file opens.
-  }, [rootId, path, statusRef]);
+  }, [rootId, path]);
 
   // Text replaced from outside (a re-read, Discard) leaves the caret at the end: put it back
   // before the next paint remembers that. A layout effect, so a pending jump still wins.

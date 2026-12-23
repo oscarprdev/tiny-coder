@@ -97,10 +97,12 @@
   # the end of the line it was made for.
   _tiny_coder_suggest_accept() {
     emulate -L zsh
-    # A widget called by another one keeps the caller's name in WIDGET, so a user's Enter or
-    # widget that moves the cursor runs no suggestion. Wrappers of $1 keep the name. Enter and
+    # A user's Enter or widget that moves the cursor runs no suggestion. A widget called by
+    # another one keeps the caller's name in WIDGET, unless it is called with -w, so the
+    # outermost function running has to be the one of $1 too: its wrapper's, or ours. Enter and
     # Tab are refused whatever they are bound to.
-    [[ $WIDGET == $1 && $KEYS != *[$'\r\n\t']* ]] || return 1
+    [[ $WIDGET == $1 && ${widgets[$1]} == "user:${funcstack[-1]}" &&
+       $KEYS != *[$'\r\n\t']* ]] || return 1
     (( ${NUMERIC-1} > 0 )) || return 1
     [[ -n $_tiny_coder_ghost && $POSTDISPLAY == $_tiny_coder_ghost &&
        $BUFFER == $_tiny_coder_line ]] || return 1

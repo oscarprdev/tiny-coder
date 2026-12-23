@@ -3,7 +3,8 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { Copy, RefreshCw, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
 import type { ProviderState } from "../../lib/types";
-import { useScrollFade } from "../../lib/useScrollFade";
+import { fadeClasses } from "../../lib/scrollFade";
+import { useScrollFades } from "../../lib/useScrollFade";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
@@ -361,9 +362,9 @@ export function SettingsSheet({ title, lead, onClose, top, children }: SettingsS
 
 function SheetBody({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const more = useScrollFade(ref, 24);
+  const fades = useScrollFades(ref, 24, { top: 0 });
   return (
-    <div ref={ref} className={`settings-sheet-body scroll-fade${more ? " has-more" : ""}`}>
+    <div ref={ref} className={`settings-sheet-body ${fadeClasses(fades)}`}>
       <div className="settings-sheet-column">{children}</div>
     </div>
   );
