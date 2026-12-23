@@ -26,9 +26,9 @@ const queues = new Map<string, TurnEvent[]>();
 
 let seq = 0;
 
-export function beginTurn(threadId: string) {
+export function beginTurn(threadId: string, startedAt = Date.now()) {
   queues.set(threadId, []);
-  const turn: LiveTurn = { startedAt: Date.now(), messages: [], draft: "", notice: null };
+  const turn: LiveTurn = { startedAt, messages: [], draft: "", notice: null };
   useLive.setState((s) => ({ turns: { ...s.turns, [threadId]: turn } }));
 }
 

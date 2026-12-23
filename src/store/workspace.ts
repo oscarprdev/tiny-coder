@@ -375,6 +375,105 @@ async function runSummary(threadId: string, model: string) {
   }
 }
 
+// Turns Rust starts by itself (an automation's run), followed as `deliver` follows the user's.
+
+/** The turns being followed, by thread: what ends each one's tracking. */
+const followed = new Map<string, () => void>();
+/** Threads whose followed turn ended, for a recovery still reading when it did. */
+const ended = new Set<string>();
+
+function follow(thread: ThreadSummary, startedAt?: number) {
+  const id = thread.id;
+  stopped.delete(id);
+  useWorkspace.setState((s) => ({
+    threads: upsertThread(s.threads, thread),
+    sending: { ...s.sending, [id]: true },
+    finished: { ...s.finished, [id]: false },
+  }));
+  beginTurn(id, startedAt);
+  followed.set(id, track(id));
+}
+
+/** Reads the messages of a followed turn's thread, again if the turn ended meanwhile. */
+async function readFollowed(threadId: string) {
+  let turn;
+  do {
+    turn = followed.get(threadId);
+    const saved = await api.getThreadMessages(threadId).catch(() => null);
+    if (!saved) return;
+    useWorkspace.setState((s) => ({ messages: { ...s.messages, [threadId]: mergeSaved(saved, s.messages[threadId] ?? []) } }));
+  } while (followed.get(threadId) !== turn);
+}
+
+/** A turn began: `saved` is what it put in the thread. A message sent meanwhile queues, as beside any turn. */
+export function followTurn(thread: ThreadSummary, saved: Message[]) {
+  const id = thread.id;
+  if (!followed.has(id)) follow(thread);
+  const shown = useWorkspace.getState().messages[id];
+  if (!shown) return void readFollowed(id);
+  const known = new Set(shown.map((m) => m.id));
+  useWorkspace.setState((s) => ({ messages: { ...s.messages, [id]: [...shown, ...saved.filter((m) => !known.has(m.id))] } }));
+}
+
+function whenLoaded(): Promise<void> {
+  if (useWorkspace.getState().loaded) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useWorkspace.subscribe((s) => {
+      if (!s.loaded) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
+/** Follows a turn that was already going when the app started listening, as after a reload. */
+export async function followRunning(threadId: string, startedAt: number) {
+  await whenLoaded();
+  const find = () => useWorkspace.getState().threads.find((t) => t.id === threadId);
+  if (!find()) {
+    // Made by the run: added without touching the selection.
+    const workspace = await api.getWorkspace().catch(() => null);
+    if (!workspace) return;
+    useWorkspace.setState((s) => ({
+      threads: [...s.threads, ...workspace.threads.filter((t) => !s.threads.some((known) => known.id === t.id))],
+    }));
+  }
+  const thread = find();
+  if (!thread || ended.has(threadId) || inflight.has(threadId)) return;
+  follow(thread, startedAt);
+  await readFollowed(threadId);
+}
+
+/** The end of a followed turn. `thread` is null and `saved` empty when it could not be saved. */
+export function endFollowedTurn(threadId: string, thread: ThreadSummary | null, saved: Message[], completed: boolean) {
+  const done = followed.get(threadId);
+  followed.delete(threadId);
+  ended.add(threadId);
+  const ids = new Set(saved.map((m) => m.id));
+  useWorkspace.setState((s) => {
+    const shown = s.messages[threadId];
+    return {
+      sending: done ? { ...s.sending, [threadId]: false } : s.sending,
+      finished: done ? { ...s.finished, [threadId]: true } : s.finished,
+      // Not added when it is not there: it was deleted meanwhile.
+      threads: thread ? s.threads.map((t) => (t.id === thread.id ? thread : t)) : s.threads,
+      messages:
+        shown && saved.length > 0
+          ? { ...s.messages, [threadId]: replaceInPlace(shown, (m) => ids.has(m.id), saved) ?? [...shown, ...saved] }
+          : s.messages,
+    };
+  });
+  if (!done) return;
+  endTurn(threadId);
+  done();
+  afterTurn(threadId, completed);
+}
+
+/** Lets go of a followed turn whose run is over without its end having been told. */
+export function releaseFollowed(threadId: string) {
+  if (followed.has(threadId)) endFollowedTurn(threadId, null, [], false);
+}
+
 /** Runs a message next to the thread's turn. False when it was not saved. */
 async function deliverRun(id: string, message: QueuedMessage): Promise<boolean> {
   const set = useWorkspace.setState;

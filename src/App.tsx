@@ -11,6 +11,7 @@ import { gitUnwatch, gitWatch } from "./lib/commands";
 import { type CommandId, commandFor, comboFromEvent } from "./lib/shortcuts";
 import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
+import { useAutomations } from "./store/automations";
 import { isNotRepo, useGit } from "./store/git";
 import { useProfile } from "./store/profile";
 import { usePullDialog } from "./store/pullDialog";
@@ -35,6 +36,7 @@ export function App() {
     void useAi.getState().load();
     void useGithub.getState().load();
     void useGitlab.getState().load();
+    void useAutomations.getState().load();
   }, [load]);
 
   useShortcuts();
