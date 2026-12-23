@@ -9,22 +9,24 @@ use std::time::Duration;
 
 use tauri::{Manager, RunEvent};
 
-use services::agent::{Agent, ClaudeCodeAgent, GrokAgent, MeteredAgent};
+use models::Provider;
+use services::agent::{Agent, CliAgent, MeteredAgent};
 use services::attachments::AttachmentStore;
 use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
-use services::claude_models::ModelCatalog;
 use services::fonts::FontCatalog;
-use services::git;
 use services::github::GithubAuth;
-use services::grok::{GrokAuth, GrokCli};
+use services::grok::GrokCli;
 use services::link_info::{GithubLinkInfo, Links};
+use services::model_catalog::ModelCatalog;
 use services::profile::ProfileStore;
+use services::provider::{ProviderEntry, Providers};
 use services::pulls::{GithubPullRequests, Pulls};
 use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
 use services::usage::UsageStore;
 use services::workspace::WorkspaceStore;
+use services::{claude_models, git, grok};
 use state::{ProfileState, WorkspaceState, WorktreesDir};
 
 /// How long quitting waits for running turns: what a stopped agent gets to end, and to be saved.
@@ -67,23 +69,29 @@ pub fn run() {
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
             app.manage(claude.clone());
-            let catalog = Arc::new(ModelCatalog::load(data_dir.join("models.json")));
-            app.manage(catalog.clone());
             let grok = Arc::new(GrokCli);
-            app.manage(grok.clone());
-            app.manage(Arc::new(GrokAuth::default()));
-            let usage = Arc::new(UsageStore::load(data_dir.join("usage.json"))?);
-            app.manage(usage.clone());
             app.manage(Arc::new(BuiltinSkills::new(
                 BuiltinSkillCatalog::load(claude.clone(), data_dir.join("claude-skills.json")),
                 BuiltinSkillCatalog::load(grok.clone(), data_dir.join("grok-skills.json")),
             )));
-            let claude = ClaudeCodeAgent::new(claude, catalog);
-            let grok = GrokAgent::new(grok);
-            app.manage(Agent::new(
-                Arc::new(MeteredAgent::new(claude, usage.clone())),
-                Arc::new(MeteredAgent::new(grok, usage)),
-            ));
+            let models = |provider, file, fallback| {
+                ModelCatalog::load(provider, data_dir.join(file), fallback)
+            };
+            let providers = Arc::new(Providers {
+                claude: ProviderEntry::new(
+                    claude,
+                    models(Provider::Claude, "models.json", claude_models::fallback()),
+                ),
+                grok: ProviderEntry::new(
+                    grok,
+                    models(Provider::Grok, "grok-models.json", grok::fallback()),
+                ),
+            });
+            app.manage(providers.clone());
+            let usage = Arc::new(UsageStore::load(data_dir.join("usage.json"))?);
+            app.manage(usage.clone());
+            let agent = MeteredAgent::new(CliAgent::new(providers), usage);
+            app.manage(Agent(Arc::new(agent)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -112,11 +120,10 @@ pub fn run() {
             commands::ai::refresh_models,
             commands::ai::get_usage,
             commands::ai::get_plan_usage,
-            commands::ai::get_claude_status,
-            commands::ai::get_grok_status,
-            commands::ai::grok_login,
-            commands::ai::grok_cancel_login,
-            commands::ai::grok_logout,
+            commands::ai::provider_status,
+            commands::ai::provider_login,
+            commands::ai::provider_cancel_login,
+            commands::ai::provider_logout,
             commands::ai::link_info,
             commands::ai::open_link,
             commands::profile::get_profile,
@@ -181,7 +188,11 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            handle.state::<TurnRegistry>().stop_all(QUIT_LIMIT);
+            // At the same time: both wait for processes that may take seconds to end.
+            std::thread::scope(|scope| {
+                scope.spawn(|| handle.state::<Arc<Providers>>().end_logins());
+                handle.state::<TurnRegistry>().stop_all(QUIT_LIMIT);
+            });
             handle.state::<TerminalManager>().close_all();
         }
     });

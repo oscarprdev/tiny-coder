@@ -1,4 +1,4 @@
-/** Effort levels `claude --effort` accepts, lowest first. Validated again in `services::claude`. */
+/** Effort levels `claude --effort` accepts, lowest first. Validated again in `services::model_catalog`. */
 export const EFFORTS = [
   { id: "low", name: "Low" },
   { id: "medium", name: "Medium" },

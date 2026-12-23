@@ -1,7 +1,6 @@
-//! The coding agent behind a thread. `AgentProvider` is the strategy interface;
-//! the app injects the implementations at startup: `ClaudeCodeAgent` (the user's local
-//! Claude Code) and `GrokAgent` (their local Grok CLI). `Agent` picks one per turn from the
-//! thread's model. `MeteredAgent` wraps either to count its tokens. `OfflineAgent` stays as a
+//! The coding agent behind a thread. `AgentProvider` is the strategy interface; the app injects
+//! `CliAgent` at startup, which runs each turn through the CLI of the thread's model (the user's
+//! own subscription), inside `MeteredAgent`, which counts its tokens. `OfflineAgent` stays as a
 //! no-op fallback.
 
 use std::path::{Path, PathBuf};
@@ -14,9 +13,9 @@ use crate::models::{
     Message, MessageRole, ModelUsage, Project, Provider, StepKind, SubTask, Thread, ToolStep,
     TurnEvent,
 };
-use crate::services::claude::{ClaudeCli, Permission, TurnConfig, TurnEnd, TurnError};
-use crate::services::claude_models::ModelCatalog;
-use crate::services::grok::GrokCli;
+use crate::services::provider::{
+    Permission, ProviderEntry, Providers, TurnConfig, TurnEnd, TurnError,
+};
 use crate::services::skills::{with_skills, Requested};
 use crate::services::usage::UsageStore;
 use crate::services::workspace::{new_id, now_millis};
@@ -30,15 +29,16 @@ pub struct AgentRequest<'a> {
     pub cwd: &'a Path,
     pub thread: &'a Thread,
     pub prompt: &'a str,
-    /// Model alias, already validated against the catalog.
+    /// The provider that runs `model`.
+    pub provider: Provider,
+    /// Model id, already checked.
     pub model: &'a str,
     /// Effort level, already validated.
     pub effort: &'a str,
-    /// What Claude may do; Grok ignores it.
     pub permission: Permission,
     /// Folders outside `cwd` the agent may read (where attached files live).
     pub extra_dirs: &'a [PathBuf],
-    /// Skills the prompt asks for by name; Grok ignores them.
+    /// Skills the prompt asks for by name.
     pub skills: &'a [Requested],
     /// Set when the user stops the turn.
     pub cancel: &'a AtomicBool,
@@ -78,6 +78,7 @@ fn message(role: MessageRole, text: String) -> Message {
         attachments: Vec::new(),
         step: None,
         duration_ms: None,
+        model: None,
     }
 }
 
@@ -209,25 +210,25 @@ impl AgentProvider for OfflineAgent {
     }
 }
 
-/// Runs each turn through the user's local Claude Code (their own subscription).
-pub struct ClaudeCodeAgent {
-    cli: Arc<ClaudeCli>,
-    catalog: Arc<ModelCatalog>,
+/// Runs each turn through the local CLI of its model's provider.
+pub struct CliAgent {
+    providers: Arc<Providers>,
 }
 
-impl ClaudeCodeAgent {
-    pub fn new(cli: Arc<ClaudeCli>, catalog: Arc<ModelCatalog>) -> Self {
-        Self { cli, catalog }
+impl CliAgent {
+    pub fn new(providers: Arc<Providers>) -> Self {
+        Self { providers }
     }
 }
 
-impl AgentProvider for ClaudeCodeAgent {
+impl AgentProvider for CliAgent {
     fn respond(
         &self,
         request: AgentRequest<'_>,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> AppResult<AgentReply> {
         let started = Instant::now();
+        let ProviderEntry { cli, catalog, .. } = self.providers.of(request.provider);
         let mut log = TurnLog::default();
         let mut inlined: Vec<TurnEvent> = request
             .skills
@@ -235,11 +236,11 @@ impl AgentProvider for ClaudeCodeAgent {
             .filter(|s| s.inline.is_some())
             .map(|s| loaded_skill(&s.name))
             .collect();
-        let end = self.cli.run_turn(
+        let end = cli.run_turn(
             request.cwd,
             TurnConfig {
-                model: request.model,
-                effort: self.catalog.effort(request.model, request.effort),
+                model: catalog.cli_id(request.model),
+                effort: catalog.effort(request.model, request.effort),
                 permission: request.permission,
                 extra_dirs: request.extra_dirs,
                 session_id: request.thread.session_id.as_deref(),
@@ -253,46 +254,7 @@ impl AgentProvider for ClaudeCodeAgent {
                 });
             },
         );
-        Ok(reply_from(end, log, started, "Claude Code", describe_error))
-    }
-}
-
-/// Runs each turn through the user's local Grok CLI.
-pub struct GrokAgent {
-    cli: Arc<GrokCli>,
-}
-
-impl GrokAgent {
-    pub fn new(cli: Arc<GrokCli>) -> Self {
-        Self { cli }
-    }
-}
-
-impl AgentProvider for GrokAgent {
-    fn respond(
-        &self,
-        request: AgentRequest<'_>,
-        on_event: &mut dyn FnMut(TurnEvent),
-    ) -> AppResult<AgentReply> {
-        let started = Instant::now();
-        let mut log = TurnLog::default();
-        let end = self.cli.run_turn(
-            request.cwd,
-            TurnConfig {
-                model: request.model,
-                effort: Some(request.effort),
-                permission: request.permission,
-                extra_dirs: request.extra_dirs,
-                session_id: request.thread.session_id.as_deref(),
-                cancel: request.cancel,
-            },
-            request.prompt,
-            &mut |event| {
-                log.record(&event);
-                on_event(event);
-            },
-        );
-        Ok(reply_from(end, log, started, "Grok", describe_grok_error))
+        Ok(reply_from(end, log, started, request.provider))
     }
 }
 
@@ -324,15 +286,8 @@ impl<P: AgentProvider> AgentProvider for MeteredAgent<P> {
 }
 
 /// Turns what a CLI turn returned into the messages to save: the steps and text blocks it
-/// went through, then its answer. `name` is the agent's name, for the reply when it wrote
-/// nothing. The last message carries how long the turn ran.
-fn reply_from(
-    end: TurnEnd,
-    log: TurnLog,
-    started: Instant,
-    name: &str,
-    describe: fn(&TurnError) -> String,
-) -> AgentReply {
+/// went through, then its answer. The last message carries how long the turn ran.
+fn reply_from(end: TurnEnd, log: TurnLog, started: Instant, provider: Provider) -> AgentReply {
     let TurnLog {
         mut messages,
         draft,
@@ -364,6 +319,7 @@ fn reply_from(
                     messages.push(answer);
                 }
                 _ if text.is_empty() => {
+                    let name = wording(provider).name;
                     messages.push(assistant_message(format!("{name} returned no text.")))
                 }
                 _ => messages.push(assistant_message(text)),
@@ -374,10 +330,10 @@ fn reply_from(
             if !draft.is_empty() {
                 messages.push(assistant_message(draft.to_string()));
             }
-            let note = format!("Interrupted. {}", describe(&e));
+            let note = format!("Interrupted. {}", describe_error(&e, provider));
             messages.push(message(MessageRole::Activity, note));
         }
-        Err(e) => messages.push(assistant_message(describe(&e))),
+        Err(e) => messages.push(assistant_message(describe_error(&e, provider))),
     }
     if let Some(last) = messages.last_mut() {
         last.duration_ms = Some(started.elapsed().as_millis() as u64);
@@ -390,38 +346,30 @@ fn reply_from(
     }
 }
 
-/// A short message for the thread that says what to do next.
-fn describe_error(error: &TurnError) -> String {
-    match error {
-        TurnError::NotInstalled => {
-            "Claude Code isn't installed. Install it, then run `claude login` in a terminal.".into()
-        }
-        TurnError::TimedOut => "Claude Code took too long to answer. Try again.".into(),
-        TurnError::Cancelled => "Stopped.".into(),
-        TurnError::Failed(msg) => {
-            let lower = msg.to_lowercase();
-            if ["login", "not logged in", "authenticat", "oauth"]
-                .iter()
-                .any(|k| lower.contains(k))
-            {
-                "Claude Code isn't signed in. Run `claude login` in a terminal, then try again."
-                    .into()
-            } else {
-                let short: String = msg.chars().take(300).collect();
-                format!("Claude Code failed: {short}")
-            }
-        }
-    }
+/// What a thread says about a provider that can't answer.
+struct Wording {
+    name: &'static str,
+    /// What to do when it isn't installed.
+    install: &'static str,
+    /// What to do when it isn't signed in.
+    sign_in: &'static str,
+    /// What its CLI's errors have in them then, in lower case.
+    signed_out: &'static [&'static str],
 }
 
-fn describe_grok_error(error: &TurnError) -> String {
-    match error {
-        TurnError::NotInstalled => "Grok isn't installed. See Settings > Grok.".into(),
-        TurnError::TimedOut => "Grok took too long to answer. Try again.".into(),
-        TurnError::Cancelled => "Stopped.".into(),
-        TurnError::Failed(msg) => {
-            let lower = msg.to_lowercase();
-            if [
+fn wording(provider: Provider) -> Wording {
+    match provider {
+        Provider::Claude => Wording {
+            name: "Claude Code",
+            install: "Install it, then run `claude auth login` in a terminal.",
+            sign_in: "Run `claude auth login` in a terminal, then try again.",
+            signed_out: &["login", "not logged in", "authenticat", "oauth"],
+        },
+        Provider::Grok => Wording {
+            name: "Grok",
+            install: "See Settings > Grok.",
+            sign_in: "Connect it in Settings > Grok, then try again.",
+            signed_out: &[
                 "login",
                 "sign in",
                 "signed in",
@@ -429,38 +377,37 @@ fn describe_grok_error(error: &TurnError) -> String {
                 "oauth",
                 "unauthorized",
                 "api key",
-            ]
-            .iter()
-            .any(|k| lower.contains(k))
-            {
-                "Grok isn't signed in. Connect it in Settings > Grok, then try again.".into()
+            ],
+        },
+    }
+}
+
+/// A short message for the thread that says what to do next.
+fn describe_error(error: &TurnError, provider: Provider) -> String {
+    let Wording {
+        name,
+        install,
+        sign_in,
+        signed_out,
+    } = wording(provider);
+    match error {
+        TurnError::NotInstalled => format!("{name} isn't installed. {install}"),
+        TurnError::TimedOut => format!("{name} took too long to answer. Try again."),
+        TurnError::Cancelled => "Stopped.".into(),
+        TurnError::Failed(msg) => {
+            let lower = msg.to_lowercase();
+            if signed_out.iter().any(|k| lower.contains(k)) {
+                format!("{name} isn't signed in. {sign_in}")
             } else {
                 let short: String = msg.chars().take(300).collect();
-                format!("Grok failed: {short}")
+                format!("{name} failed: {short}")
             }
         }
     }
 }
 
-/// Managed state holding the injected providers. Shared so a turn can run off the command thread.
-pub struct Agent {
-    claude: Arc<dyn AgentProvider>,
-    grok: Arc<dyn AgentProvider>,
-}
-
-impl Agent {
-    pub fn new(claude: Arc<dyn AgentProvider>, grok: Arc<dyn AgentProvider>) -> Self {
-        Self { claude, grok }
-    }
-
-    /// The provider that runs `model`.
-    pub fn for_model(&self, model: &str) -> Arc<dyn AgentProvider> {
-        match Provider::of_model(model) {
-            Provider::Claude => self.claude.clone(),
-            Provider::Grok => self.grok.clone(),
-        }
-    }
-}
+/// Managed state holding the injected agent. Shared so a turn can run off the command thread.
+pub struct Agent(pub Arc<dyn AgentProvider>);
 
 #[cfg(test)]
 mod tests {
@@ -469,16 +416,16 @@ mod tests {
 
     #[test]
     fn auth_failures_ask_for_login() {
-        let msg = describe_error(&TurnError::Failed("Please run /login".into()));
-        assert!(msg.contains("claude login"));
-        assert!(describe_error(&TurnError::Failed("boom".into())).starts_with("Claude Code failed"));
+        let describe = |msg: &str| describe_error(&TurnError::Failed(msg.into()), Provider::Claude);
+        assert!(describe("Please run /login").contains("claude auth login"));
+        assert!(describe("boom").starts_with("Claude Code failed"));
     }
 
     #[test]
     fn grok_auth_failures_point_to_settings() {
-        let msg = describe_grok_error(&TurnError::Failed("Unauthorized".into()));
-        assert!(msg.contains("Settings > Grok"));
-        assert!(describe_grok_error(&TurnError::Failed("boom".into())).starts_with("Grok failed"));
+        let describe = |msg: &str| describe_error(&TurnError::Failed(msg.into()), Provider::Grok);
+        assert!(describe("Unauthorized").contains("Settings > Grok"));
+        assert!(describe("boom").starts_with("Grok failed"));
     }
 
     fn end(answer: Result<String, TurnError>, log: TurnLog) -> AgentReply {
@@ -487,7 +434,7 @@ mod tests {
             session_id: Some("s1".into()),
             usage: Vec::new(),
         };
-        reply_from(end, log, Instant::now(), "Claude Code", describe_error)
+        reply_from(end, log, Instant::now(), Provider::Claude)
     }
 
     #[test]

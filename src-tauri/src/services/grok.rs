@@ -3,52 +3,34 @@
 //! turn. Plain Rust, no Tauri types.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{GrokStatus, ModelInfo, ModelUsage, Provider, ProviderState, TurnEvent};
+use crate::models::{ModelUsage, Provider, ProviderState, ProviderStatus, TurnEvent};
 use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkillSource};
-use crate::services::claude::{
-    command, first_line, locate_with_login_shell, run_streaming, run_with_timeout, Deadline,
-    RunError, TurnConfig, TurnEnd, TurnError,
+use crate::services::model_catalog::CatalogModel;
+use crate::services::process::{
+    command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError, TERMINATE,
 };
+use crate::services::provider::{LoginOutcome, ProviderCli, TurnConfig, TurnEnd, TurnError};
 
-const MODEL_PREFIX: &str = "grok:";
 /// The only model for now: it runs without `--model`, so the CLI picks its default.
-pub const DEFAULT_MODEL: &str = "grok:default";
-
-const MODELS: &[(&str, &str)] = &[(DEFAULT_MODEL, "Grok")];
+const DEFAULT_MODEL: &str = "default";
 
 /// How long a turn may stay silent.
 const TURN_SILENCE: Duration = Duration::from_secs(5 * 60);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(15);
 
-pub fn models() -> Vec<ModelInfo> {
-    MODELS
-        .iter()
-        .map(|(id, name)| ModelInfo {
-            id: (*id).to_string(),
-            name: (*name).to_string(),
-            provider: Provider::Grok,
-            efforts: Some(Vec::new()),
-            overflow: false,
-        })
-        .collect()
-}
-
-/// The name the picker shows for a model id; the id itself when it is unknown.
-pub fn model_name(id: &str) -> String {
-    MODELS
-        .iter()
-        .find(|(known, _)| *known == id)
-        .map_or_else(|| id.to_string(), |(_, name)| (*name).to_string())
-}
-
-pub fn is_known_model(id: &str) -> bool {
-    MODELS.iter().any(|(known, _)| *known == id)
+/// Its only model, as `grok` has no verified way to list them.
+pub fn fallback() -> Vec<CatalogModel> {
+    vec![CatalogModel {
+        id: DEFAULT_MODEL.into(),
+        name: "Grok".into(),
+        efforts: Some(Vec::new()),
+        overflow: false,
+    }]
 }
 
 /// The `grok` command line tool.
@@ -63,26 +45,15 @@ impl BuiltinSkillSource for GrokCli {
 }
 
 impl GrokCli {
-    /// Finds `grok`: known install locations first, then the user's login shell,
-    /// because an app opened from Finder does not inherit the shell's PATH.
-    pub fn locate(&self) -> Option<PathBuf> {
-        let mut candidates = vec![
-            PathBuf::from("/opt/homebrew/bin/grok"),
-            PathBuf::from("/usr/local/bin/grok"),
-        ];
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            candidates.push(home.join(".grok/bin/grok"));
-            candidates.push(home.join(".local/bin/grok"));
-        }
-        candidates
-            .into_iter()
-            .find(|p| p.is_file())
-            .or_else(|| locate_with_login_shell("grok"))
+    fn locate(&self) -> Option<PathBuf> {
+        locate("grok", &[".grok/bin", ".local/bin"])
     }
+}
 
+impl ProviderCli for GrokCli {
     /// `grok` has no status command: it is connected when its sign-in file or an API key exists.
     /// The file is only checked for, never read.
-    pub fn status(&self) -> GrokStatus {
+    fn status(&self) -> ProviderStatus {
         let state = if self.locate().is_none() {
             ProviderState::NotInstalled
         } else if has_credentials() {
@@ -90,20 +61,46 @@ impl GrokCli {
         } else {
             ProviderState::LoggedOut
         };
-        GrokStatus { state }
+        state.into()
     }
 
-    /// Signs out and clears the cached credentials.
-    pub fn logout(&self) {
-        let Some(bin) = self.locate() else { return };
+    /// Runs `grok login`, which opens the browser, and blocks until it ends. No polling: the
+    /// answer is the process ending. Success needs exit 0 and a sign-in on disk; a non-zero
+    /// exit means the user denied or cancelled in the browser.
+    fn login(&self, cancel: &AtomicBool) -> AppResult<LoginOutcome> {
+        let bin = self
+            .locate()
+            .ok_or_else(|| AppError::InvalidInput("Grok isn't installed".into()))?;
         let mut cmd = command(&bin);
-        cmd.arg("logout");
-        let _ = run_with_timeout(cmd, None, LOGOUT_TIMEOUT);
+        cmd.arg("login");
+        let limit = Deadline::Total(LOGIN_TIMEOUT);
+        match run_streaming(cmd, None, limit, cancel, TERMINATE, |_| {}) {
+            Ok(out) if out.success && self.status().state == ProviderState::Connected => {
+                Ok(LoginOutcome::Connected)
+            }
+            Ok(_) => Ok(LoginOutcome::Denied),
+            Err(RunError::Cancelled) => Ok(LoginOutcome::Cancelled),
+            Err(RunError::TimedOut) => Ok(LoginOutcome::Expired),
+            Err(RunError::Spawn(e)) => Err(AppError::internal(e)),
+        }
     }
 
-    /// Runs one prompt in `cwd` and returns the final answer, reporting the reply text
-    /// to `on_event` as it is written. Grok may edit files in `cwd`; shell commands are denied.
-    pub fn run_turn(
+    /// Signs out and clears the cached credentials. How it ended shows in the status.
+    fn logout(&self) -> AppResult<()> {
+        if let Some(bin) = self.locate() {
+            let mut cmd = command(&bin);
+            cmd.arg("logout");
+            let _ = run_with_timeout(cmd, None, LOGOUT_TIMEOUT);
+        }
+        Ok(())
+    }
+
+    fn models(&self, _dir: &Path) -> Option<Vec<CatalogModel>> {
+        None
+    }
+
+    /// Grok may edit files in `cwd`; shell commands are denied.
+    fn run_turn(
         &self,
         cwd: &Path,
         config: TurnConfig<'_>,
@@ -119,6 +116,8 @@ impl GrokCli {
             on_event(event);
         });
         // A session that cannot be resumed fails before anything is written; start a fresh one.
+        // This is Grok's alone, as its error for a missing session is not known: a CLI that had
+        // already run tools would do the work twice.
         if config.session_id.is_some()
             && !streamed
             && matches!(first.answer, Err(TurnError::Failed(_)))
@@ -161,7 +160,7 @@ fn run_once(
         // The same policy as Claude's `acceptEdits`: edits yes, shell no.
         .args(["--allow", "Edit(**)", "--deny", "Bash(*)"]);
     if config.model != DEFAULT_MODEL {
-        cmd.args(["--model", config.model.trim_start_matches(MODEL_PREFIX)]);
+        cmd.args(["--model", config.model]);
     }
     if let Some(id) = config.session_id {
         cmd.args(["--resume", id]);
@@ -177,7 +176,7 @@ fn run_once(
     let mut error = None;
     let mut usage = Vec::new();
     let limit = Deadline::Silence(TURN_SILENCE);
-    let run = run_streaming(cmd, None, limit, config.cancel, |line| {
+    let run = run_streaming(cmd, None, limit, config.cancel, TERMINATE, |line| {
         let parsed = parse_line(line);
         if let Some(delta) = parsed.text {
             text.push_str(&delta);
@@ -260,79 +259,21 @@ fn parse_usage(models: &serde_json::Value) -> Vec<ModelUsage> {
         .collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoginOutcome {
-    Connected,
-    Denied,
-    Expired,
-    Cancelled,
-}
-
-/// One browser sign-in at a time. Starting or cancelling ends a login still waiting.
-#[derive(Default)]
-pub struct GrokAuth {
-    current: Mutex<Option<Arc<AtomicBool>>>,
-}
-
-impl GrokAuth {
-    /// Runs `grok login`, which opens the browser, and blocks until it ends. No polling: the
-    /// answer is the process ending. Success needs exit 0 and a sign-in on disk; a non-zero
-    /// exit means the user denied or cancelled in the browser.
-    pub fn login(&self, cli: &GrokCli) -> AppResult<LoginOutcome> {
-        let bin = cli
-            .locate()
-            .ok_or_else(|| AppError::InvalidInput("Grok isn't installed".into()))?;
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.swap(Some(cancel.clone()));
-        let mut cmd = command(&bin);
-        cmd.arg("login");
-        let limit = Deadline::Total(LOGIN_TIMEOUT);
-        let result = run_streaming(cmd, None, limit, &cancel, |_| {});
-        // Only clear the slot when no newer login took it.
-        if self.current_is(&cancel) {
-            self.swap(None);
-        }
-        match result {
-            Ok(out) if out.success && cli.status().state == ProviderState::Connected => {
-                Ok(LoginOutcome::Connected)
-            }
-            Ok(_) => Ok(LoginOutcome::Denied),
-            Err(RunError::Cancelled) => Ok(LoginOutcome::Cancelled),
-            Err(RunError::TimedOut) => Ok(LoginOutcome::Expired),
-            Err(RunError::Spawn(e)) => Err(AppError::internal(e)),
-        }
-    }
-
-    /// Ends a login that is still waiting.
-    pub fn cancel(&self) {
-        self.swap(None);
-    }
-
-    /// Replaces the running login's stop flag, stopping the old one.
-    fn swap(&self, next: Option<Arc<AtomicBool>>) {
-        let mut slot = self.current.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(old) = slot.take() {
-            old.store(true, Ordering::SeqCst);
-        }
-        *slot = next;
-    }
-
-    fn current_is(&self, flag: &Arc<AtomicBool>) -> bool {
-        let slot = self.current.lock().unwrap_or_else(|e| e.into_inner());
-        slot.as_ref().is_some_and(|c| Arc::ptr_eq(c, flag))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::model_catalog::ModelCatalog;
 
     #[test]
     fn model_ids_are_grok_only_with_the_prefix() {
-        assert!(is_known_model(DEFAULT_MODEL));
-        assert!(!is_known_model("sonnet"));
-        assert_eq!(Provider::of_model(DEFAULT_MODEL), Provider::Grok);
-        assert_eq!(Provider::of_model("opus"), Provider::Claude);
+        let catalog = ModelCatalog::load(Provider::Grok, "/nowhere/models.json".into(), fallback());
+        let id = &catalog.list()[0].id;
+        assert_eq!(id, "grok:default");
+        assert_eq!(catalog.cli_id(id), DEFAULT_MODEL);
+        assert!(catalog.accepts(id, &[]));
+        assert!(!catalog.accepts(DEFAULT_MODEL, &[]));
+        assert_eq!(Provider::of_model(id), Some(Provider::Grok));
+        assert_eq!(Provider::of_model("opus"), Some(Provider::Claude));
     }
 
     #[test]
@@ -357,15 +298,5 @@ mod tests {
         assert_eq!(end.usage.len(), 1);
         assert_eq!(end.usage[0].model, "grok-4.6");
         assert_eq!(end.usage[0].tokens, 50_103);
-    }
-
-    #[test]
-    fn a_new_login_stops_the_one_still_waiting() {
-        let auth = GrokAuth::default();
-        let first = Arc::new(AtomicBool::new(false));
-        auth.swap(Some(first.clone()));
-        auth.swap(Some(Arc::new(AtomicBool::new(false))));
-        assert!(first.load(Ordering::SeqCst));
-        auth.cancel();
     }
 }

@@ -6,7 +6,6 @@ import type {
   AttachmentPreview,
   BranchChanges,
   CodeSelection,
-  ClaudeStatus,
   CommentSelection,
   Conversation,
   Definition,
@@ -18,8 +17,6 @@ import type {
   PullEdit,
   PullField,
   RunAction,
-  GrokLoginResult,
-  GrokStatus,
   DeviceFlowInfo,
   DirEntry,
   FileDiff,
@@ -29,12 +26,15 @@ import type {
   GitSnapshot,
   GithubResult,
   LinkInfo,
+  LoginResult,
   MergeMethod,
   Message,
   ModelInfo,
   PlanUsage,
   Profile,
   Project,
+  Provider,
+  ProviderStatus,
   NewPullRequest,
   PullCommit,
   PullRequest,
@@ -155,18 +155,18 @@ export const listFonts = () => call<FontFamily[]>("list_fonts");
 
 // AI
 export const listModels = () => call<ModelInfo[]>("list_models");
-/** Asks Claude Code again (throttled in Rust) and resolves to the list after it. */
-export const refreshModels = () => call<ModelInfo[]>("refresh_models");
+/** Asks one provider for its models now, or all of them (throttled in Rust). Resolves to the whole list after it. */
+export const refreshModels = (provider?: Provider) => call<ModelInfo[]>("refresh_models", { provider });
 /** The tokens every turn of the app used, per model. */
 export const getUsage = () => call<UsageStats>("get_usage");
 /** The subscription's limits from Claude Code; null when it can't say. */
 export const getPlanUsage = () => call<PlanUsage | null>("get_plan_usage");
-export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
-export const getGrokStatus = () => call<GrokStatus>("get_grok_status");
+export const providerStatus = (provider: Provider) => call<ProviderStatus>("provider_status", { provider });
 /** Opens the browser sign-in and resolves when it ends. */
-export const grokLogin = () => call<GrokLoginResult>("grok_login");
-export const grokCancelLogin = () => call<void>("grok_cancel_login");
-export const grokLogout = () => call<GrokStatus>("grok_logout");
+export const providerLogin = (provider: Provider) => call<LoginResult>("provider_login", { provider });
+/** Ends a sign-in that is still waiting: `providerLogin` resolves with `cancelled`. */
+export const providerCancelLogin = (provider: Provider) => call<void>("provider_cancel_login", { provider });
+export const providerLogout = (provider: Provider) => call<ProviderStatus>("provider_logout", { provider });
 /** Details of a GitHub link; null for any other URL. Rejects when GitHub can't be read. */
 /** Opens an http(s) link in the default browser. */
 export const openLink = (url: string) => call<void>("open_link", { url });

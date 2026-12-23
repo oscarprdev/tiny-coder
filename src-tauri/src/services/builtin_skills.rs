@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::models::Provider;
-use crate::services::claude_models::save;
+use crate::services::model_catalog::save;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(10 * 60);
 

@@ -3,6 +3,7 @@ import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import { once } from "../lib/once";
 import { omit } from "../lib/omit";
+import { providerOf, PROVIDERS } from "../lib/providers";
 import type {
   AttachmentInfo,
   CodeSelection,
@@ -22,7 +23,7 @@ import { reportError, useToasts } from "./toasts";
 import { useOrder } from "./order";
 import { forgetDrafts } from "./pullDrafts";
 import { usePulls } from "./pulls";
-import { providerOf, useSkills } from "./skills";
+import { useSkills } from "./skills";
 import { useUi } from "./ui";
 
 /** Where a new thread goes: a project folder, or one of its worktrees. */
@@ -459,12 +460,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   summarizeThread: async (threadId) => {
     const thread = get().threads.find((t) => t.id === threadId);
     const model = modelFor(thread);
-    if (providerOf(model) === "grok") {
+    if (!PROVIDERS[providerOf(model)].commands) {
       useToasts.getState().show("Commands need Claude Code");
       return;
     }
     if (!thread?.turnModel) {
       useToasts.getState().show("Nothing to summarize yet");
+      return;
+    }
+    // Rust refuses it too, but only once the running turn is stopped.
+    if (providerOf(thread.turnModel) !== providerOf(model)) {
+      useToasts.getState().show("Only a conversation with Claude Code can be summarized");
       return;
     }
     await settleTurns([threadId]);
@@ -544,6 +550,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
             id: `pending-model-${Date.now()}`,
             role: "model",
             text: useAi.getState().models.find((m) => m.id === model)?.name ?? model,
+            model,
             createdAt: Date.now(),
             references: [],
             attachments: [],

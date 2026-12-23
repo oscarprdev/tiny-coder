@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::services::claude::Permission;
+use crate::services::provider::Permission;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -211,6 +211,9 @@ pub struct Message {
     /// How long the turn ran. Set on the last message the turn saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+    /// The id of the model a `Model` message switched to. The older ones only have its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// Live progress of one agent turn, streamed to the chat while the agent works.
@@ -782,12 +785,24 @@ pub enum Provider {
 }
 
 impl Provider {
-    /// Grok model ids are prefixed `grok:`; every other id is a Claude alias.
-    pub fn of_model(id: &str) -> Self {
-        if id.starts_with("grok:") {
-            Self::Grok
-        } else {
-            Self::Claude
+    /// What the ids of its models start with in the app: its name in JSON and a colon. Claude's
+    /// have none.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Claude => "",
+            Self::Grok => "grok:",
+        }
+    }
+
+    /// Whose model `id` is. `None` when a plain word before its first colon names no provider:
+    /// another version of the app saved it, for one this version does not know. Claude's own ids
+    /// may have a colon too, but never after a plain word (`us.anthropic.claude-opus-4-1-v1:0`).
+    pub fn of_model(id: &str) -> Option<Self> {
+        match id.split_once(':') {
+            Some((name, _)) if name.bytes().all(|b| b.is_ascii_lowercase()) => {
+                serde_json::from_value(name.into()).ok()
+            }
+            _ => Some(Self::Claude),
         }
     }
 }
@@ -905,21 +920,28 @@ pub enum ProviderState {
     NotInstalled,
 }
 
-/// Whether the local Claude Code install can be used, and as whom.
+/// Whether a provider's CLI can be used, and as whom. What its CLI doesn't say is `None`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ClaudeStatus {
+pub struct ProviderStatus {
     pub state: ProviderState,
-    pub email: Option<String>,
-    /// Subscription plan as Claude Code reports it, e.g. "pro".
+    /// Who is signed in, e.g. an email.
+    pub account: Option<String>,
+    /// Subscription plan as the CLI reports it, e.g. "pro".
     pub plan: Option<String>,
+    /// Why it can't be used, when the state alone doesn't tell.
+    pub detail: Option<String>,
 }
 
-/// Whether the local Grok CLI can be used. It reports no account, only whether a sign-in exists.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GrokStatus {
-    pub state: ProviderState,
+impl From<ProviderState> for ProviderStatus {
+    fn from(state: ProviderState) -> Self {
+        Self {
+            state,
+            account: None,
+            plan: None,
+            detail: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

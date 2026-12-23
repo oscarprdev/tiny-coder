@@ -1,13 +1,9 @@
 import { create } from "zustand";
 import { listSkills, refreshSkills } from "../lib/commands";
 import { omit } from "../lib/omit";
+import { PROVIDER_IDS, providerOf } from "../lib/providers";
 import type { Provider, Skill } from "../lib/types";
 import { reportError } from "./toasts";
-
-/** Mirrors `Provider::of_model` in Rust: Grok ids start with `grok:`. */
-export function providerOf(model: string): Provider {
-  return model.startsWith("grok:") ? "grok" : "claude";
-}
 
 const key = (rootId: string, provider: Provider) => `${rootId}:${provider}`;
 
@@ -46,7 +42,7 @@ export const useSkills = create<SkillsState>((set) => {
   return {
     byKey: {},
     forget: (rootIds) => {
-      const keys = rootIds.flatMap((id) => [key(id, "claude"), key(id, "grok")]);
+      const keys = rootIds.flatMap((id) => PROVIDER_IDS.map((provider) => key(id, provider)));
       set((s) => ({ byKey: omit(s.byKey, keys) }));
     },
     load: async (rootId, model) => {

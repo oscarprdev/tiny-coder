@@ -1,74 +1,117 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { sameJson } from "../lib/equal";
-import type { ClaudeStatus, GrokStatus, ModelInfo } from "../lib/types";
-import { reportError } from "./toasts";
+import { toAppError } from "../lib/ipc";
+import { perProvider, PROVIDER_IDS, PROVIDERS } from "../lib/providers";
+import type { LoginOutcome, ModelInfo, Provider, ProviderStatus } from "../lib/types";
+import { reportError, useToasts } from "./toasts";
+import { useUi } from "./ui";
+
+/** A sign-in through the browser: still going on, or why the last one failed. */
+type SignIn = { phase: "idle" } | { phase: "waiting" } | { phase: "failed"; message: string };
+
+const IDLE: SignIn = { phase: "idle" };
+
+/** What the user is told when a sign-in ends. Nothing about one they cancelled. */
+const ENDED: Record<LoginOutcome, string | null> = {
+  connected: "Connected",
+  denied: "Authorization was denied.",
+  expired: "The login expired.",
+  cancelled: null,
+};
+
+/** What is known of a provider's CLI. */
+export interface Connection {
+  /** `null` until the first check finishes. */
+  status: ProviderStatus | null;
+  checking: boolean;
+  signIn: SignIn;
+}
 
 interface AiState {
   models: ModelInfo[];
-  /** `null` until the first check finishes. */
-  status: ClaudeStatus | null;
-  checking: boolean;
-  grokStatus: GrokStatus | null;
-  grokChecking: boolean;
+  providers: Record<Provider, Connection>;
   load: () => Promise<void>;
-  /** Syncs the model list with the CLI in the background; Rust throttles it. */
-  refreshModels: () => Promise<void>;
-  /** Looks at the local Claude Code again. */
-  refresh: () => Promise<void>;
-  /** Looks at the local Grok CLI again. */
-  refreshGrok: () => Promise<void>;
-  setGrokStatus: (status: GrokStatus) => void;
+  /** Syncs the model list with the CLIs in the background. Rust throttles it, unless it is one provider's. */
+  refreshModels: (provider?: Provider) => Promise<void>;
+  /** Looks at a provider's CLI again. */
+  refresh: (provider: Provider) => Promise<void>;
+  /** Waits for the browser, also with Settings closed. How it ended is a toast unless the provider's page is open. */
+  signIn: (provider: Provider) => Promise<void>;
+  cancelSignIn: (provider: Provider) => void;
+  signOut: (provider: Provider) => Promise<void>;
 }
 
-export const useAi = create<AiState>((set, get) => ({
-  models: [],
-  status: null,
-  checking: false,
-  grokStatus: null,
-  grokChecking: false,
-  load: async () => {
-    try {
-      set({ models: await api.listModels() });
-    } catch (e) {
-      reportError(e);
-    }
-    void get().refreshModels();
-    await Promise.all([get().refresh(), get().refreshGrok()]);
-  },
-  refreshModels: async () => {
-    try {
-      const models = await api.refreshModels();
-      // The same list keeps the same objects, so nothing renders for it.
-      if (!sameJson(models, get().models)) set({ models });
-    } catch (e) {
-      reportError(e);
-    }
-  },
-  refresh: async () => {
-    if (get().checking) return;
-    set({ checking: true });
-    try {
-      set({ status: await api.getClaudeStatus() });
-    } catch (e) {
-      reportError(e);
-    } finally {
-      set({ checking: false });
-    }
-  },
-  refreshGrok: async () => {
-    if (get().grokChecking) return;
-    set({ grokChecking: true });
-    try {
-      set({ grokStatus: await api.getGrokStatus() });
-    } catch (e) {
-      reportError(e);
-    } finally {
-      set({ grokChecking: false });
-    }
-  },
-  setGrokStatus: (grokStatus) => set({ grokStatus }),
-}));
+export const useAi = create<AiState>((set, get) => {
+  const patch = (provider: Provider, change: Partial<Connection>) =>
+    set(({ providers }) => ({ providers: { ...providers, [provider]: { ...providers[provider], ...change } } }));
+
+  return {
+    models: [],
+    providers: perProvider(() => ({ status: null, checking: false, signIn: IDLE })),
+    load: async () => {
+      try {
+        set({ models: await api.listModels() });
+      } catch (e) {
+        reportError(e);
+      }
+      void get().refreshModels();
+      await Promise.all(PROVIDER_IDS.map((id) => get().refresh(id)));
+    },
+    refreshModels: async (provider) => {
+      try {
+        const models = await api.refreshModels(provider);
+        // The same list keeps the same objects, so nothing renders for it.
+        if (!sameJson(models, get().models)) set({ models });
+      } catch (e) {
+        reportError(e);
+      }
+    },
+    refresh: async (provider) => {
+      const { checking, status: before } = get().providers[provider];
+      if (checking) return;
+      patch(provider, { checking: true });
+      try {
+        const status = await api.providerStatus(provider);
+        const { status: now, signIn } = get().providers[provider];
+        // Signed in from elsewhere: how the last try here failed is over.
+        const over = status.state === "connected" && signIn.phase === "failed";
+        // Unless a sign-in or sign-out that ended meanwhile brought a newer one.
+        if (now === before) patch(provider, { status, signIn: over ? IDLE : signIn });
+      } catch (e) {
+        reportError(e);
+      } finally {
+        patch(provider, { checking: false });
+      }
+    },
+    signIn: async (provider) => {
+      const waiting: SignIn = { phase: "waiting" };
+      patch(provider, { signIn: waiting });
+      const { connected, status, message } = await api.providerLogin(provider).then(
+        ({ outcome, status }) => ({ connected: outcome === "connected", status, message: ENDED[outcome] }),
+        (e) => ({ connected: false, status: get().providers[provider].status, message: toAppError(e).message }),
+      );
+      // Cancelled or started again meanwhile: how this one ended no longer counts.
+      if (get().providers[provider].signIn !== waiting) return;
+      patch(provider, { status, signIn: connected || message === null ? IDLE : { phase: "failed", message } });
+      if (message !== null && useUi.getState().settings !== provider) {
+        useToasts.getState().show(message, PROVIDERS[provider].name);
+      }
+      if (connected) void get().refreshModels(provider);
+    },
+    cancelSignIn: (provider) => {
+      patch(provider, { signIn: IDLE });
+      void api.providerCancelLogin(provider).catch(() => {});
+    },
+    signOut: async (provider) => {
+      try {
+        patch(provider, { status: await api.providerLogout(provider), signIn: IDLE });
+      } catch (e) {
+        reportError(e);
+      }
+    },
+  };
+});
 
 /** "pro" → "Pro". */
 export function planLabel(plan: string | null): string | null {

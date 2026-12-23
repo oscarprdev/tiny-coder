@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { BookOpen, BrushCleaning, ChartPie, ChevronDown, FoldVertical, type LucideIcon } from "lucide-react";
+import { PROVIDERS } from "../../lib/providers";
 import { reveal } from "../../lib/reveal";
 import {
   headingKey,
@@ -23,9 +24,6 @@ const COMMAND_ICONS: Record<CommandId, LucideIcon> = {
   clean: BrushCleaning,
   usage: ChartPie,
 };
-
-/** Whose the built-in skills are. */
-const PROVIDER_NAMES: Record<Provider, string> = { claude: "Claude Code", grok: "Grok" };
 
 /** Rows after this many appear together, so a long section does not trail behind its fold. */
 const STAGGER_MAX = 6;
@@ -123,7 +121,7 @@ export function SkillPopover({ sections, rows, active, provider, onActive, onSel
                   onClick={() => toggles && onToggle(id)}
                 >
                   <span>{title}</span>
-                  {id === "builtin" && <span className="skill-provider">{PROVIDER_NAMES[provider]}</span>}
+                  {id === "builtin" && <span className="skill-provider">{PROVIDERS[provider].name}</span>}
                   {toggles && <ChevronDown size={12} className="model-caret skill-caret" />}
                 </button>
                 <div

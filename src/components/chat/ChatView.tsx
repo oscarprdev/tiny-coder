@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { providerOf } from "../../lib/providers";
 import { formatClock, groupTurns } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useAi } from "../../store/ai";
@@ -186,9 +187,9 @@ export function ChatView() {
   );
 }
 
-/** "Switched to <model>" between two messages. */
-function ModelSwitch({ name }: { name: string }) {
-  const provider = useAi((s) => s.models.find((m) => m.name === name)?.provider ?? "claude");
+/** "Switched to <model>" between two messages. Those saved before the id was have only the name. */
+function ModelSwitch({ name, id }: { name: string; id: string | null | undefined }) {
+  const provider = useAi((s) => providerOf(id ?? s.models.find((m) => m.name === name)?.id ?? name));
   return (
     <div className="model-switch" role="separator">
       <span className="model-switch-line" />
@@ -203,7 +204,7 @@ function ModelSwitch({ name }: { name: string }) {
 
 /** What is not the agent's: the user's messages and the dividers. */
 const MessageItem = memo(function MessageItem({ message }: { message: Message }) {
-  if (message.role === "model") return <ModelSwitch name={message.text} />;
+  if (message.role === "model") return <ModelSwitch name={message.text} id={message.model} />;
   if (message.role === "summary") {
     // "Summarizing thread..." while /compact runs, "Summarized thread" once it is done.
     const running = message.text.endsWith("...");

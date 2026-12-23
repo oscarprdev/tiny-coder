@@ -162,6 +162,8 @@ export interface Message {
   step?: ToolStep | null;
   /** How long the turn ran; set on the last message it saved. */
   durationMs?: number | null;
+  /** The id of the model a `model` message switched to. The older ones only have its name. */
+  model?: string | null;
 }
 
 /** A file picked for the message being written; Rust keeps it until the message is sent. */
@@ -261,7 +263,7 @@ export interface FontFamily {
 }
 
 export interface ModelInfo {
-  /** The alias the agent accepts; Grok ids start with `grok:`. */
+  /** What its CLI calls it, after the provider's prefix (`grok:`); Claude's have none. */
   id: string;
   name: string;
   provider: Provider;
@@ -315,24 +317,23 @@ export interface PlanUsage {
 
 export type ProviderState = "connected" | "loggedOut" | "notInstalled";
 
-export interface ClaudeStatus {
+/** Whether a provider's CLI can be used, and as whom. What its CLI doesn't say is null. */
+export interface ProviderStatus {
   state: ProviderState;
-  email: string | null;
-  /** Subscription plan as Claude Code reports it, e.g. "pro". */
+  /** Who is signed in, e.g. an email. */
+  account: string | null;
+  /** Subscription plan as the CLI reports it, e.g. "pro". */
   plan: string | null;
-}
-
-/** Grok reports no account, only whether a sign-in exists. */
-export interface GrokStatus {
-  state: ProviderState;
+  /** Why it can't be used, when the state alone doesn't tell. */
+  detail: string | null;
 }
 
 /** How the browser sign-in ended; a cancel or denial in the browser is `denied`. */
-export type GrokLoginOutcome = "connected" | "denied" | "expired" | "cancelled";
+export type LoginOutcome = "connected" | "denied" | "expired" | "cancelled";
 
-export interface GrokLoginResult {
-  outcome: GrokLoginOutcome;
-  status: GrokStatus;
+export interface LoginResult {
+  outcome: LoginOutcome;
+  status: ProviderStatus;
 }
 
 // ---------- Git ----------

@@ -15,11 +15,10 @@ use crate::models::{
 use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
 use crate::services::builtin_skills::BuiltinSkills;
-use crate::services::claude::{is_known_effort, Permission};
-use crate::services::claude_models::ModelCatalog;
 use crate::services::comments::{self, CommentInput};
 use crate::services::git;
-use crate::services::grok;
+use crate::services::model_catalog::is_known_effort;
+use crate::services::provider::{Permission, Providers};
 use crate::services::references::{self, ReferenceInput};
 use crate::services::skills;
 use crate::services::turns::TurnRegistry;
@@ -207,10 +206,10 @@ pub async fn set_thread_model(
     thread_id: String,
     model: String,
     workspace: State<'_, WorkspaceState>,
-    catalog: State<'_, Arc<ModelCatalog>>,
+    providers: State<'_, Arc<Providers>>,
 ) -> AppResult<ThreadSummary> {
     let mut store = workspace.lock()?;
-    check_model(&catalog, &model, store.thread(&thread_id)?)?;
+    check_model(&providers, &model, store.thread(&thread_id)?)?;
     store.set_thread_model(&thread_id, &model)
 }
 
@@ -241,22 +240,12 @@ fn check_effort(effort: &str) -> AppResult<()> {
     }
 }
 
-fn model_name(catalog: &ModelCatalog, model: &str) -> String {
-    match Provider::of_model(model) {
-        Provider::Claude => catalog.name(model),
-        Provider::Grok => grok::model_name(model),
-    }
-}
-
-/// The model must be listed, or the one the thread already has: a model that left the list
-/// does not lock its threads.
-fn check_model(catalog: &ModelCatalog, model: &str, thread: &Thread) -> AppResult<()> {
-    let saved = [thread.model.as_deref(), thread.turn_model.as_deref()];
-    if grok::is_known_model(model) || catalog.accepts(model, &saved) {
-        Ok(())
-    } else {
-        Err(AppError::InvalidInput("Unknown model".into()))
-    }
+/// The provider that runs `model`, if this thread may use it.
+fn check_model(providers: &Providers, model: &str, thread: &Thread) -> AppResult<Provider> {
+    providers.check_model(
+        model,
+        &[thread.model.as_deref(), thread.turn_model.as_deref()],
+    )
 }
 
 /// Shows the native file picker in Rust and copies the picks into the attachments
@@ -300,7 +289,7 @@ pub async fn send_message(
     agent: State<'_, Agent>,
     attachments: State<'_, Arc<AttachmentStore>>,
     turns: State<'_, TurnRegistry>,
-    catalog: State<'_, Arc<ModelCatalog>>,
+    providers: State<'_, Arc<Providers>>,
     builtins: State<'_, Arc<BuiltinSkills>>,
 ) -> AppResult<SendMessageResult> {
     let SendRequest {
@@ -313,7 +302,7 @@ pub async fn send_message(
         references: reference_inputs,
         comments: comment_inputs,
     } = request;
-    check_model(&catalog, &model, workspace.lock()?.thread(&thread_id)?)?;
+    let provider = check_model(&providers, &model, workspace.lock()?.thread(&thread_id)?)?;
     check_effort(&effort)?;
     let text = text.trim().to_string();
     if text.is_empty() {
@@ -341,7 +330,7 @@ pub async fn send_message(
         if thread
             .turn_model
             .as_deref()
-            .is_some_and(|last| Provider::of_model(last) != Provider::of_model(&model))
+            .is_some_and(|last| Provider::of_model(last) != Some(provider))
         {
             thread.session_id = None;
         }
@@ -361,6 +350,7 @@ pub async fn send_message(
         attachments: infos(&files),
         step: None,
         duration_ms: None,
+        model: None,
     };
     // Registered before the message is saved, so a stop from now on reaches this turn, and
     // until the reply is.
@@ -375,13 +365,14 @@ pub async fn send_message(
         saved.push(Message {
             id: new_id(),
             role: MessageRole::Model,
-            text: model_name(&catalog, &model),
+            text: providers.of(provider).catalog.name(&model),
             created_at: now_millis(),
             references: Vec::new(),
             comments: Vec::new(),
             attachments: Vec::new(),
             step: None,
             duration_ms: None,
+            model: Some(model.clone()),
         });
     }
     saved.push(user_message.clone());
@@ -389,7 +380,7 @@ pub async fn send_message(
         .lock()?
         .append_messages(&thread_id, saved.clone(), &model, &effort, permission, None)?;
     // The agent can run for minutes; keep it off the async runtime.
-    let provider = agent.for_model(&model);
+    let agent = agent.0.clone();
     let prompt = format!(
         "{text}{}{}{}",
         references::prompt_suffix(&code_refs, &reference_inputs),
@@ -400,22 +391,21 @@ pub async fn send_message(
     let turn_effort = effort.clone();
     let turn_cancel = turn.cancel.clone();
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let shipped = builtins.of(Provider::Claude).list();
+    let shipped = builtins.of(provider).list();
     let joined = tauri::async_runtime::spawn_blocking(move || {
         // Only the user's own text asks for skills, never the code or comments sent with it.
         // Grok only streams text, so there would be nothing to show of what it loads.
-        let requested = match Provider::of_model(&turn_model) {
-            Provider::Claude => {
-                skills::requested(&text, Provider::Claude, &cwd, home.as_deref(), &shipped)
-            }
+        let requested = match provider {
+            Provider::Claude => skills::requested(&text, provider, &cwd, home.as_deref(), &shipped),
             Provider::Grok => Vec::new(),
         };
-        provider.respond(
+        agent.respond(
             AgentRequest {
                 project: &project,
                 cwd: &cwd,
                 thread: &thread,
                 prompt: &prompt,
+                provider,
                 model: &turn_model,
                 effort: &turn_effort,
                 permission,
@@ -470,7 +460,7 @@ pub async fn summarize_thread(
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
     turns: State<'_, TurnRegistry>,
-    catalog: State<'_, Arc<ModelCatalog>>,
+    providers: State<'_, Arc<Providers>>,
 ) -> AppResult<ThreadSummary> {
     let SummarizeRequest {
         thread_id,
@@ -478,9 +468,9 @@ pub async fn summarize_thread(
         effort,
         permission,
     } = request;
-    check_model(&catalog, &model, workspace.lock()?.thread(&thread_id)?)?;
+    let provider = check_model(&providers, &model, workspace.lock()?.thread(&thread_id)?)?;
     check_effort(&effort)?;
-    if Provider::of_model(&model) == Provider::Grok {
+    if provider != Provider::Claude {
         return Err(AppError::InvalidInput("Commands need Claude Code".into()));
     }
 
@@ -489,6 +479,16 @@ pub async fn summarize_thread(
         let thread = store.thread(&thread_id)?.without_messages();
         if thread.session_id.is_none() {
             return Err(AppError::InvalidInput("Nothing to summarize yet".into()));
+        }
+        // The model picked since may be Claude's, but only the agent that made a session has it.
+        if thread
+            .turn_model
+            .as_deref()
+            .is_some_and(|last| Provider::of_model(last) != Some(provider))
+        {
+            return Err(AppError::InvalidInput(
+                "Only a conversation with Claude Code can be summarized".into(),
+            ));
         }
         let project = store.project(&thread.project_id)?.clone();
         let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
@@ -507,6 +507,7 @@ pub async fn summarize_thread(
         attachments: Vec::new(),
         step: None,
         duration_ms: None,
+        model: None,
     };
     workspace.lock()?.append_messages(
         &thread_id,
@@ -516,16 +517,17 @@ pub async fn summarize_thread(
         permission,
         None,
     )?;
-    let provider = agent.for_model(&model);
+    let agent = agent.0.clone();
     let (turn_model, turn_effort) = (model.clone(), effort.clone());
     let turn_cancel = turn.cancel.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
-        provider.respond(
+        agent.respond(
             AgentRequest {
                 project: &project,
                 cwd: &cwd,
                 thread: &thread,
                 prompt: COMPACT_PROMPT,
+                provider,
                 model: &turn_model,
                 effort: &turn_effort,
                 permission,

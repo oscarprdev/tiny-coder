@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
+import { providerOf, PROVIDERS } from "../../lib/providers";
 import type { AttachmentInfo } from "../../lib/types";
 import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
 import { reportError } from "../../store/toasts";
 import { useModelFor } from "../../store/models";
 import { useReferences, useThreadComments, useThreadReferences } from "../../store/references";
 import { useSkillPreview } from "../../store/skillPreview";
-import { providerOf, slashToken, useRootSkills, useSkills } from "../../store/skills";
+import { slashToken, useRootSkills, useSkills } from "../../store/skills";
 import {
   holdHighlight,
   recordSkills,
@@ -138,7 +139,7 @@ export function Composer() {
   const commandOff = (id: CommandId) => {
     if (id === "usage") return null;
     if (!thread) return "Open a thread first";
-    return providerOf(model) === "grok" ? "Commands need Claude Code" : null;
+    return PROVIDERS[providerOf(model)].commands ? null : "Commands need Claude Code";
   };
   const recent = useUi((s) => s.recentSkills);
   const folded = useUi((s) => s.foldedSkills);

@@ -1,5 +1,6 @@
 // The subscription's current usage: the Current tab of Settings > Usage and, compact, /usage.
 import { useEffect, useState } from "react";
+import { PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
 import type { PlanLimit, PlanUsage } from "../../lib/types";
 import { formatPercent, formatReset, modelLabel } from "../../lib/usage";
 import { useAi } from "../../store/ai";
@@ -19,6 +20,9 @@ import {
   staggerStyle,
   useReveal,
 } from "./UsageChart";
+
+/** Whose limits these are: only one provider tells them. */
+const PROVIDER = PROVIDER_IDS.find((id) => PROVIDERS[id].planLimits)!;
 
 /** `compact` is only the limit bars: no chart, per model rows or notes about them. */
 export function PlanView({ compact = false }: { compact?: boolean }) {
@@ -60,7 +64,8 @@ function FullPlan() {
   const usage = usePlanUsage((s) => s.usage);
   const failed = usePlanUsage((s) => s.failed);
   const load = usePlanUsage((s) => s.load);
-  const grok = useAi((s) => s.grokStatus?.state === "connected");
+  const providers = useAi((s) => s.providers);
+  const without = PROVIDER_IDS.filter((id) => !PROVIDERS[id].planLimits && providers[id].status?.state === "connected");
 
   return (
     <>
@@ -71,7 +76,11 @@ function FullPlan() {
         />
       )}
       {usage ? <Plan usage={usage} /> : !failed && <PlanSkeleton />}
-      {grok && <p className="usage-note">Grok reports no plan limits.</p>}
+      {without.map((id) => (
+        <p key={id} className="usage-note">
+          {PROVIDERS[id].name} reports no plan limits.
+        </p>
+      ))}
     </>
   );
 }
@@ -82,7 +91,7 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
   const weekly = usage.limits.find((l) => l.kind === "weekly");
   const models = [...usage.models]
     .sort((a, b) => b.share - a.share)
-    .map((m, rank) => ({ ...m, name: modelLabel(m.model), color: modelColor("claude", rank) }));
+    .map((m, rank) => ({ ...m, name: modelLabel(m.model), color: modelColor(PROVIDER, rank) }));
   const total = models.reduce((n, m) => n + m.share, 0);
 
   return (
@@ -96,7 +105,7 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
                 value: formatPercent(m.share),
                 share: m.share / total,
                 color: m.color,
-                provider: "claude",
+                provider: PROVIDER,
               }))}
             />
             <div className="usage-total">
@@ -117,10 +126,10 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
       {!compact && models.length > 0 && (
         <ul className="usage-list">
           {models.map((m, i) => (
-            <li key={m.model} data-provider="claude" style={partStyle(m.color)}>
-              <Row name={m.name} detail="Claude Code" value={formatPercent(m.share)}>
-                <span className="usage-icon" style={partStyle(providerColor("claude"))}>
-                  <ProviderIcon provider="claude" size={18} />
+            <li key={m.model} data-provider={PROVIDER} style={partStyle(m.color)}>
+              <Row name={m.name} detail={PROVIDERS[PROVIDER].name} value={formatPercent(m.share)}>
+                <span className="usage-icon" style={partStyle(providerColor(PROVIDER))}>
+                  <ProviderIcon provider={PROVIDER} size={18} />
                 </span>
               </Row>
               <ShareBar share={m.share / 100} index={usage.limits.length + i} />
@@ -134,7 +143,7 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
 
 const SESSION = "Current session";
 const WEEK = "This week";
-const SPLIT_NOTE = "Model split: Claude Code on this Mac.";
+const SPLIT_NOTE = `Model split: ${PROVIDERS[PROVIDER].name} on this Mac.`;
 
 function limitLabel({ kind, model }: PlanLimit): string {
   if (kind === "session") return SESSION;

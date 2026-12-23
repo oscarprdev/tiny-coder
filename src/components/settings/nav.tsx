@@ -1,15 +1,14 @@
 import type { ComponentType, ReactNode } from "react";
 import { ChartPie, Keyboard, Palette, UserRound } from "lucide-react";
+import { perProvider, PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
 import { COMMANDS } from "../../lib/shortcuts";
 import type { SettingsSection } from "../../store/ui";
-import { ClaudeIcon } from "../ui/ClaudeIcon";
 import { GithubIcon } from "../ui/GithubIcon";
-import { GrokIcon } from "../ui/GrokIcon";
+import { ProviderIcon } from "../ui/ProviderIcon";
 import { AccountSection } from "./AccountSection";
 import { AppearanceSection } from "./AppearanceSection";
-import { ClaudeSection } from "./ClaudeSection";
 import { GithubSection } from "./GithubSection";
-import { GrokSection } from "./GrokSection";
+import { ProviderSection } from "./ProviderSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { UsageSection } from "./UsageSection";
 
@@ -21,7 +20,10 @@ interface NavPage {
   page: ComponentType;
 }
 
-/** The pages of Settings. A new one is a member of `SettingsSection`, an entry here and its id in `NAV`. */
+/**
+ * The pages of Settings. A new one is a member of `SettingsSection`, an entry here and its id in `NAV`.
+ * An AI provider's needs nothing here: it is made from its row in `PROVIDERS`.
+ */
 export const PAGES: Record<SettingsSection, NavPage> = {
   account: {
     label: "Account",
@@ -41,18 +43,14 @@ export const PAGES: Record<SettingsSection, NavPage> = {
     keywords: ["Keyboard", "Hotkeys", "Reset", ...COMMANDS.map((command) => command.label)],
     page: ShortcutsSection,
   },
-  claude: {
-    label: "Claude Code",
-    icon: <ClaudeIcon size={15} />,
-    keywords: ["AI", "Provider", "Anthropic", "CLI", "Models", "Login", "Sign in"],
-    page: ClaudeSection,
-  },
-  grok: {
-    label: "Grok",
-    icon: <GrokIcon size={15} />,
-    keywords: ["AI", "Provider", "xAI", "CLI", "Models", "Login", "Sign in", "Disconnect"],
-    page: GrokSection,
-  },
+  ...perProvider(
+    (id): NavPage => ({
+      label: PROVIDERS[id].name,
+      icon: <ProviderIcon provider={id} size={15} />,
+      keywords: ["AI", "Provider", ...PROVIDERS[id].keywords, "CLI", "Models", "Login", "Sign in"],
+      page: () => <ProviderSection provider={id} />,
+    }),
+  ),
   usage: {
     label: "Usage",
     icon: <ChartPie size={15} />,
@@ -76,7 +74,7 @@ interface NavGroup {
 
 export const NAV: NavGroup[] = [
   { label: "Preferences", untitled: true, pages: ["account", "appearance", "shortcuts"] },
-  { label: "AI providers", pages: ["claude", "grok", "usage"] },
+  { label: "AI providers", pages: [...PROVIDER_IDS, "usage"] },
   { label: "Connectors", pages: ["github"] },
 ];
 

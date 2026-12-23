@@ -5,40 +5,33 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
+use super::blocking;
 use crate::error::{AppError, AppResult};
-use crate::models::{ClaudeStatus, GrokStatus, LinkInfo, ModelInfo, PlanUsage, UsageStats};
+use crate::models::{LinkInfo, ModelInfo, PlanUsage, Provider, ProviderStatus, UsageStats};
 use crate::services::claude::ClaudeCli;
-use crate::services::claude_models::ModelCatalog;
-use crate::services::grok::{self, GrokAuth, GrokCli, LoginOutcome};
 use crate::services::link_info::{is_openable_url, Links};
+use crate::services::provider::{LoginOutcome, Providers};
 use crate::services::usage::UsageStore;
 
-/// The models known now: the synced or cached Claude list (a static one before that) and Grok's.
+/// The models known now, of every provider. Never asks a CLI.
 #[tauri::command]
-pub async fn list_models(catalog: State<'_, Arc<ModelCatalog>>) -> AppResult<Vec<ModelInfo>> {
-    Ok(all_models(&catalog))
+pub async fn list_models(providers: State<'_, Arc<Providers>>) -> AppResult<Vec<ModelInfo>> {
+    Ok(providers.models())
 }
 
-/// Asks Claude Code for its models again and returns the list. The catalog throttles it, so
-/// calling on every window focus is cheap.
+/// Asks the providers for their models again and returns the whole list. Without `provider` each
+/// catalog throttles it, so calling on every window focus is cheap; with one, that one is asked now.
 #[tauri::command]
 pub async fn refresh_models(
-    cli: State<'_, Arc<ClaudeCli>>,
-    catalog: State<'_, Arc<ModelCatalog>>,
+    provider: Option<Provider>,
+    providers: State<'_, Arc<Providers>>,
 ) -> AppResult<Vec<ModelInfo>> {
-    let (cli, catalog) = (cli.inner().clone(), catalog.inner().clone());
-    tauri::async_runtime::spawn_blocking(move || {
-        catalog.refresh(|| cli.models(catalog.dir()));
-        all_models(&catalog)
+    let providers = providers.inner().clone();
+    blocking(move || {
+        providers.refresh_models(provider);
+        Ok(providers.models())
     })
     .await
-    .map_err(AppError::internal)
-}
-
-fn all_models(catalog: &ModelCatalog) -> Vec<ModelInfo> {
-    let mut models = catalog.list();
-    models.extend(grok::models());
-    models
 }
 
 /// The tokens every turn of the app used, per model.
@@ -51,21 +44,10 @@ pub async fn get_usage(usage: State<'_, Arc<UsageStore>>) -> AppResult<UsageStat
 #[tauri::command]
 pub async fn get_plan_usage(
     cli: State<'_, Arc<ClaudeCli>>,
-    catalog: State<'_, Arc<ModelCatalog>>,
+    providers: State<'_, Arc<Providers>>,
 ) -> AppResult<Option<PlanUsage>> {
-    let (cli, catalog) = (cli.inner().clone(), catalog.inner().clone());
-    tauri::async_runtime::spawn_blocking(move || cli.plan_usage(catalog.dir()))
-        .await
-        .map_err(AppError::internal)
-}
-
-/// Checks the local Claude Code install and its sign-in. Spawns the CLI, so it runs off the runtime.
-#[tauri::command]
-pub async fn get_claude_status(cli: State<'_, Arc<ClaudeCli>>) -> AppResult<ClaudeStatus> {
-    let cli = cli.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || cli.status())
-        .await
-        .map_err(AppError::internal)
+    let (cli, providers) = (cli.inner().clone(), providers.inner().clone());
+    blocking(move || Ok(cli.plan_usage(providers.claude.catalog.dir()))).await
 }
 
 /// Details for a link in the chat (a GitHub pull request, issue, commit or repo). `None`
@@ -90,69 +72,62 @@ pub async fn open_link(url: String, app: AppHandle) -> AppResult<()> {
         .map_err(AppError::internal)
 }
 
-/// Checks the local Grok CLI. It may start a login shell to find the binary, so it runs off the runtime.
+/// Checks a provider's CLI and its sign-in. It may run the CLI, so it runs off the runtime.
 #[tauri::command]
-pub async fn get_grok_status(cli: State<'_, Arc<GrokCli>>) -> AppResult<GrokStatus> {
-    let cli = cli.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || cli.status())
-        .await
-        .map_err(AppError::internal)
+pub async fn provider_status(
+    provider: Provider,
+    providers: State<'_, Arc<Providers>>,
+) -> AppResult<ProviderStatus> {
+    let providers = providers.inner().clone();
+    blocking(move || Ok(providers.of(provider).cli.status())).await
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub enum GrokLoginOutcome {
-    Connected,
-    Denied,
-    Expired,
-    Cancelled,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GrokLoginResult {
-    pub outcome: GrokLoginOutcome,
-    pub status: GrokStatus,
+pub struct LoginResult {
+    pub outcome: LoginOutcome,
+    pub status: ProviderStatus,
 }
 
 /// Opens the browser sign-in and waits for it to end, then answers with how it ended and the
 /// new status. A cancel or denial in the browser comes back as `denied`; nothing polls.
 #[tauri::command]
-pub async fn grok_login(
-    cli: State<'_, Arc<GrokCli>>,
-    auth: State<'_, Arc<GrokAuth>>,
-) -> AppResult<GrokLoginResult> {
-    let (cli, auth) = (cli.inner().clone(), auth.inner().clone());
-    tauri::async_runtime::spawn_blocking(move || {
-        let outcome = match auth.login(&cli)? {
-            LoginOutcome::Connected => GrokLoginOutcome::Connected,
-            LoginOutcome::Denied => GrokLoginOutcome::Denied,
-            LoginOutcome::Expired => GrokLoginOutcome::Expired,
-            LoginOutcome::Cancelled => GrokLoginOutcome::Cancelled,
-        };
-        Ok(GrokLoginResult {
-            outcome,
-            status: cli.status(),
+pub async fn provider_login(
+    provider: Provider,
+    providers: State<'_, Arc<Providers>>,
+) -> AppResult<LoginResult> {
+    let providers = providers.inner().clone();
+    blocking(move || {
+        let entry = providers.of(provider);
+        Ok(LoginResult {
+            outcome: entry.login()?,
+            status: entry.cli.status(),
         })
     })
     .await
-    .map_err(AppError::internal)?
 }
 
+/// Ends a sign-in that is still waiting: its `provider_login` answers `cancelled`.
 #[tauri::command]
-pub async fn grok_cancel_login(auth: State<'_, Arc<GrokAuth>>) -> AppResult<()> {
-    auth.cancel();
+pub async fn provider_cancel_login(
+    provider: Provider,
+    providers: State<'_, Arc<Providers>>,
+) -> AppResult<()> {
+    providers.of(provider).cancel_login();
     Ok(())
 }
 
-/// Signs out of Grok and returns the new status.
+/// Signs out of a provider, ending a sign-in that still waits, and returns the new status.
 #[tauri::command]
-pub async fn grok_logout(cli: State<'_, Arc<GrokCli>>) -> AppResult<GrokStatus> {
-    let cli = cli.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        cli.logout();
-        cli.status()
+pub async fn provider_logout(
+    provider: Provider,
+    providers: State<'_, Arc<Providers>>,
+) -> AppResult<ProviderStatus> {
+    let providers = providers.inner().clone();
+    blocking(move || {
+        let entry = providers.of(provider);
+        entry.logout()?;
+        Ok(entry.cli.status())
     })
     .await
-    .map_err(AppError::internal)
 }

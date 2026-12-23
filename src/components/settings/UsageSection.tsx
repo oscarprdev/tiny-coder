@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Zap } from "lucide-react";
 import * as api from "../../lib/commands";
-import type { Provider, UsageStats } from "../../lib/types";
+import { PROVIDERS } from "../../lib/providers";
+import type { UsageStats } from "../../lib/types";
 import { breakdown, formatRange, formatShare, formatTokens, modelLabel } from "../../lib/usage";
 import { useLive } from "../../store/live";
 import { type UsageTab, useUi } from "../../store/ui";
@@ -22,8 +23,6 @@ import {
   useReveal,
 } from "../usage/UsageChart";
 import { SettingsPage } from "./parts";
-
-const PROVIDERS: Record<Provider, string> = { claude: "Claude Code", grok: "Grok" };
 
 const TABS: { id: UsageTab; label: string }[] = [
   { id: "all", label: "All" },
@@ -119,7 +118,7 @@ function Usage({ stats }: { stats: UsageStats }) {
       <ul className="usage-list">
         {rows.map(({ model, name, provider, tokens, color, share }, i) => (
           <li key={`${provider}:${model}`} data-provider={provider} style={partStyle(color)}>
-            <Row name={name} detail={PROVIDERS[provider]} value={formatTokens(tokens)} sub={formatShare(share)}>
+            <Row name={name} detail={PROVIDERS[provider].name} value={formatTokens(tokens)} sub={formatShare(share)}>
               <span className="usage-icon" style={partStyle(providerColor(provider))}>
                 <ProviderIcon provider={provider} size={18} />
               </span>

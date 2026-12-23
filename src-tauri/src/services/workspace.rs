@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::services::claude::Permission;
+use crate::services::provider::Permission;
 use crate::models::{
     Message, MessageRole, Project, Provider, Thread, ThreadSummary, Workspace,
     Worktree,
@@ -415,6 +415,7 @@ mod tests {
             attachments: Vec::new(),
             step: None,
             duration_ms: None,
+            model: None,
         };
         store
             .append_messages(&id, vec![hello], "sonnet", "high", Permission::Edit, Some("s1".into()))
@@ -450,6 +451,7 @@ mod tests {
             attachments: Vec::new(),
             step: None,
             duration_ms: None,
+            model: None,
         };
         let divider = message(MessageRole::Summary, "Summarizing thread...");
         let divider_id = divider.id.clone();

@@ -133,8 +133,14 @@ export function HalfRing({ parts }: { parts: Part[] }) {
         </mask>
         <g mask={`url(#${id}reveal)`}>
           {used.map(({ color, provider }, i) => (
-            <g key={i} style={partStyle(color)} onPointerMove={follow(i)} onPointerLeave={() => setHover(null)}>
-              {provider === "grok" && <path className="usage-arc-edge" d={paths[i]} strokeWidth={CORNER * 2 + 2} />}
+            <g
+              key={i}
+              data-provider={provider}
+              style={partStyle(color)}
+              onPointerMove={follow(i)}
+              onPointerLeave={() => setHover(null)}
+            >
+              <path className="usage-arc-edge" d={paths[i]} strokeWidth={CORNER * 2 + 2} />
               <linearGradient id={`${id}${i}`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" className="usage-arc-top" />
                 <stop offset="1" className="usage-arc-bottom" />

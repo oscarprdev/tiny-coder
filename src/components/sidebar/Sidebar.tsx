@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { prepareWorktree, revealInFinder } from "../../lib/commands";
+import { PROVIDER_IDS } from "../../lib/providers";
 import type { Project, ThreadSummary } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
 import { useGit } from "../../store/git";
@@ -148,7 +149,8 @@ export function Sidebar() {
 /** The user's avatar, name and plan; opens Settings. */
 function ProfileRow() {
   const profile = useProfile((s) => s.profile);
-  const plan = useAi((s) => (s.status?.state === "connected" ? planLabel(s.status.plan) : null));
+  // The first provider's that says one.
+  const plan = useAi((s) => planLabel(PROVIDER_IDS.map((id) => s.providers[id].status?.plan).find(Boolean) ?? null));
   const openSettings = useUi((s) => s.openSettings);
   const tip = useTooltip("Settings", useShortcutLabel("settings"));
   const name = profile?.name ?? "Default user";

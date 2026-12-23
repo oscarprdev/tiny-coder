@@ -1,12 +1,11 @@
 //! The user's local GitHub CLI (`gh`): reuses its sign-in when this build has no OAuth
 //! client ID. Plain Rust, no Tauri types.
 
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
-use crate::services::claude::{command, locate_with_login_shell, run_with_timeout, RunError};
+use crate::services::process::{command, locate, run_with_timeout, RunError};
 
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a token is used before `gh` is asked again.
@@ -18,25 +17,9 @@ const RETRY: Duration = Duration::from_secs(15);
 pub struct GithubCli;
 
 impl GithubCli {
-    /// Finds `gh`: known install locations first, then the user's login shell,
-    /// because an app opened from Finder does not inherit the shell's PATH.
-    fn locate(&self) -> Option<PathBuf> {
-        let mut candidates = vec![
-            PathBuf::from("/opt/homebrew/bin/gh"),
-            PathBuf::from("/usr/local/bin/gh"),
-        ];
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            candidates.push(home.join(".local/bin/gh"));
-        }
-        candidates
-            .into_iter()
-            .find(|p| p.is_file())
-            .or_else(|| locate_with_login_shell("gh"))
-    }
-
     /// The token `gh` is signed in to github.com with. Never log it.
     pub fn token(&self) -> AppResult<String> {
-        let bin = self.locate().ok_or_else(not_installed)?;
+        let bin = locate("gh", &[".local/bin"]).ok_or_else(not_installed)?;
         let mut cmd = command(&bin);
         cmd.args(["auth", "token", "--hostname", "github.com"]);
         match run_with_timeout(cmd, None, TOKEN_TIMEOUT) {

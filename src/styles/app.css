@@ -6194,9 +6194,13 @@ button.stage-bubble:hover {
 }
 /* Grok's black is close to the dark backgrounds: a faint edge keeps it visible. */
 .usage-arc-edge {
+  display: none;
   fill: var(--chart-edge);
   stroke: var(--chart-edge);
   stroke-linejoin: round;
+}
+[data-provider="grok"] > .usage-arc-edge {
+  display: inline;
 }
 .usage [data-provider="grok"] .usage-icon,
 .usage-tip[data-provider="grok"] .usage-icon,
