@@ -4110,6 +4110,186 @@ pre code.hljs {
   gap: 6px;
   margin-top: 8px;
 }
+/* The pane slides by its slot's width; inside it keeps its own, so nothing reflows mid-motion. */
+.automation-pane-slot {
+  --pane-w: min(560px, 56cqw);
+  flex: none;
+  width: 0;
+  overflow: hidden;
+  transition: width var(--t-move) var(--ease);
+}
+.automation-pane-slot.is-open {
+  width: var(--pane-w);
+}
+.automation-pane {
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--pane-w) - 6px);
+  height: calc(100% - 6px);
+  margin-right: 6px;
+  background: var(--bg-sidebar);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 0 16px;
+}
+.pane-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.icon-btn.pane-back {
+  display: none;
+}
+.pane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+}
+.pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 0 16px 16px;
+}
+.pane-scroll > * {
+  flex: none;
+}
+.pane-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pane-state p {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+  margin: 0;
+}
+.pane-status {
+  max-width: 100%;
+}
+.pane-section h3 {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.pane-section > p {
+  margin: 0;
+}
+.run-list {
+  --hover-radius: var(--radius-sm);
+}
+.run-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+.run-status {
+  font-weight: 500;
+}
+.run-when {
+  flex: 1;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.run-meta {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+/* Lined up with the status word, past the mark and its gap. */
+.run-detail {
+  padding: 0 6px 4px 30px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.run-detail p {
+  margin: 0;
+}
+.run-detail p.is-open {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.run-detail .expandable-toggle {
+  margin: 2px 0 0;
+}
+.automation-prompt {
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.pane-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+}
+.pane-facts dt {
+  color: var(--text-2);
+}
+.pane-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pane-model {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* No room beside the list: the pane covers it, and its way out is back. */
+@container (max-width: 820px) {
+  .automation-pane-slot {
+    --pane-w: 100cqw;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+  }
+  .automation-pane {
+    margin-left: 6px;
+    width: calc(var(--pane-w) - 12px);
+  }
+  .automation-pane-slot.is-open {
+    background: var(--bg);
+  }
+  /* Covered, it takes no focus either; hidden once the pane is over it. */
+  .automations-main:has(~ .automation-pane-slot.is-open) {
+    visibility: hidden;
+    transition: visibility 0s var(--t-move);
+  }
+  .icon-btn.pane-back {
+    display: inline-flex;
+  }
+  .icon-btn.pane-close {
+    display: none;
+  }
+}
 
 /* ---------- Coming and going ----------
    What floats comes in with the rule of its own class and goes out with the ones here, both in

@@ -2,6 +2,7 @@ import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
 import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
 import { AutomationList } from "./AutomationList";
+import { AutomationPane } from "./AutomationPane";
 import { useMinute } from "./parts";
 
 /** The main view of the automations, a peer of the chat. */
@@ -28,6 +29,7 @@ export function AutomationWorkspace() {
       </header>
       <div className="automations-body">
         <AutomationList now={now} />
+        <AutomationPane now={now} />
       </div>
     </main>
   );
