@@ -54,18 +54,22 @@ const EDIT_DENIED: [&str; 8] = [
 
 /// Files of the home folder that lead to running code, or hold keys. A repo's
 /// `.claude/settings.json` can allow writes outside its folder, and a deny rule wins over that.
-const HOME_DENIED: [&str; 11] = [
+const HOME_DENIED: [&str; 14] = [
     "Write(~/.zshrc)",
     "Write(~/.zshenv)",
     "Write(~/.zprofile)",
     "Write(~/.zlogin)",
     "Write(~/.bashrc)",
     "Write(~/.bash_profile)",
+    "Write(~/.bash_login)",
     "Write(~/.profile)",
     "Write(~/.ssh/**)",
     "Write(~/Library/LaunchAgents/**)",
     "Write(~/.gitconfig)",
     "Write(~/.config/**)",
+    // Where `cursor-agent` itself is installed, and other commands.
+    "Write(~/.local/bin/**)",
+    "Write(~/.local/share/cursor-agent/**)",
 ];
 
 const CONFIG_FILE: &str = "cli-config.json";
