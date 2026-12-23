@@ -292,6 +292,8 @@ export interface ModelInfo {
   /** What its CLI calls it, after the provider's prefix (`grok:`); Claude's have none. */
   id: string;
   name: string;
+  /** What the CLI says about it, `null` when it says nothing. */
+  description: string | null;
   provider: Provider;
   /** The effort levels it takes: `null` when unknown, empty when it takes none. */
   efforts: string[] | null;

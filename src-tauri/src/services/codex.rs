@@ -19,7 +19,7 @@ use crate::models::{
 };
 use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkillSource};
 use crate::services::codex_stream::StreamParser;
-use crate::services::model_catalog::{is_known_effort, CatalogModel};
+use crate::services::model_catalog::{description_of, is_known_effort, CatalogModel};
 use crate::services::process::{
     ask, command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError,
     INTERRUPT, TERMINATE,
@@ -78,6 +78,7 @@ pub fn fallback() -> Vec<CatalogModel> {
     .map(|(id, name)| CatalogModel {
         id: id.into(),
         name: name.into(),
+        description: None,
         efforts: None,
         overflow: false,
     })
@@ -392,6 +393,7 @@ fn listed_model(entry: &Value) -> Option<CatalogModel> {
     Some(CatalogModel {
         id: entry["model"].as_str()?.into(),
         name: entry["displayName"].as_str()?.into(),
+        description: description_of(&entry["description"]),
         efforts,
         // An older one names the model that took its place.
         overflow: !entry["upgrade"].is_null(),
@@ -455,4 +457,19 @@ fn printed_error(stderr: &str) -> String {
     let error = error_line(stderr).or_else(|| last().map(String::from));
     let error = error.unwrap_or_default();
     first_line(error.strip_prefix("Error: ").unwrap_or(&error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_listed_model_keeps_the_description_the_cli_gives() {
+        let mut entry =
+            json!({"model": "m", "displayName": "M", "description": "Fast", "upgrade": null});
+        let described = |entry: &Value| listed_model(entry).expect("a model").description;
+        assert_eq!(described(&entry).as_deref(), Some("Fast"));
+        entry["description"] = json!(" ");
+        assert_eq!(described(&entry), None);
+    }
 }

@@ -8,6 +8,7 @@ use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::models::{ModelInfo, Provider};
 
@@ -23,6 +24,9 @@ pub struct CatalogModel {
     /// What the CLI's `--model` takes.
     pub id: String,
     pub name: String,
+    /// The CLI's own words about it. `None` when it says nothing, and in older caches.
+    #[serde(default)]
+    pub description: Option<String>,
     /// The effort levels it takes: `None` when the CLI did not say, empty when it takes none.
     pub efforts: Option<Vec<String>>,
     /// An older model, listed apart from the current ones.
@@ -31,6 +35,12 @@ pub struct CatalogModel {
 
 pub fn is_known_effort(level: &str) -> bool {
     EFFORTS.contains(&level)
+}
+
+/// A model's description as its CLI gave it. `None` for a missing or blank one.
+pub(crate) fn description_of(value: &Value) -> Option<String> {
+    let text = value.as_str()?.trim();
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 /// Mirrors `effortFor` in `lib/models.ts`.
@@ -116,6 +126,7 @@ impl ModelCatalog {
             .map(|m| ModelInfo {
                 id: format!("{}{}", self.provider.prefix(), m.id),
                 name: m.name,
+                description: m.description,
                 provider: self.provider,
                 efforts: m.efforts,
                 overflow: m.overflow,
@@ -184,6 +195,7 @@ mod tests {
         CatalogModel {
             id: id.into(),
             name: name.into(),
+            description: None,
             efforts: efforts.map(|levels| levels.iter().map(|l| (*l).to_string()).collect()),
             overflow,
         }
@@ -252,6 +264,18 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "{not json").unwrap();
         assert_eq!(ids(&load(path.clone())), ["sonnet", "opus", "haiku"]);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_cache_without_descriptions_still_loads() {
+        let path = cache();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let old = r#"[{"id":"opus","name":"Opus","efforts":null,"overflow":false}]"#;
+        std::fs::write(&path, old).unwrap();
+        let models = load(path.clone()).list();
+        assert_eq!(models[0].id, "opus");
+        assert_eq!(models[0].description, None);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

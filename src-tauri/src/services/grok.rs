@@ -30,6 +30,7 @@ pub fn fallback() -> Vec<CatalogModel> {
     vec![CatalogModel {
         id: DEFAULT_MODEL.into(),
         name: "Grok".into(),
+        description: None,
         efforts: Some(Vec::new()),
         overflow: false,
     }]

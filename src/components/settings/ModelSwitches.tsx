@@ -58,7 +58,13 @@ function ModelList({ title, models }: { title: string; models: ModelInfo[] }) {
     <SettingsPanel title={title}>
       <SettingList>
         {models.map((m) => (
-          <SettingSwitch key={m.id} label={m.name} checked={isEnabled(m, overrides)} onChange={(on) => setEnabled(m, on)} />
+          <SettingSwitch
+            key={m.id}
+            label={m.name}
+            hint={m.description}
+            checked={isEnabled(m, overrides)}
+            onChange={(on) => setEnabled(m, on)}
+          />
         ))}
       </SettingList>
     </SettingsPanel>

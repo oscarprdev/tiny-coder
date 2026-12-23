@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use crate::services::model_catalog::{is_known_effort, CatalogModel};
+use crate::services::model_catalog::{description_of, is_known_effort, CatalogModel};
 
 /// The CLI's aliases, which it always knows.
 const FALLBACK: &[(&str, &str)] = &[("sonnet", "Sonnet"), ("opus", "Opus"), ("haiku", "Haiku")];
@@ -44,6 +44,7 @@ pub fn parse_models(line: &str) -> Option<Vec<CatalogModel>> {
             Some(CatalogModel {
                 id: id.to_string(),
                 name: entry["displayName"].as_str().unwrap_or(id).to_string(),
+                description: description_of(&entry["description"]),
                 efforts,
                 overflow: entry["overflow"] == true,
             })
@@ -59,6 +60,7 @@ pub fn fallback() -> Vec<CatalogModel> {
         .map(|(id, name)| CatalogModel {
             id: (*id).to_string(),
             name: (*name).to_string(),
+            description: None,
             efforts: None,
             overflow: false,
         })
@@ -71,7 +73,7 @@ mod tests {
 
     const RESPONSE: &str = r#"{"type":"control_response","response":{"subtype":"success","request_id":"1","response":{"models":[
         {"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default (recommended)","supportsEffort":true,"supportedEffortLevels":["low"]},
-        {"value":"opus","resolvedModel":"claude-opus-5-6","displayName":"Opus 5.6","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
+        {"value":"opus","resolvedModel":"claude-opus-5-6","displayName":"Opus 5.6","description":"For complex work","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
         {"value":"claude-opus-4-6","displayName":"Opus 4.6","overflow":true,"supportsEffort":true,"supportedEffortLevels":["low","high","turbo","max"]},
         {"value":"claude-haiku-4-5-20251001","displayName":"Haiku 4.5","overflow":true}
     ]}}}"#;
@@ -82,6 +84,8 @@ mod tests {
         let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, ["opus", "claude-opus-4-6", "claude-haiku-4-5-20251001"]);
         assert_eq!(models[0].name, "Opus 5.6");
+        assert_eq!(models[0].description.as_deref(), Some("For complex work"));
+        assert_eq!(models[1].description, None);
         assert!(!models[0].overflow);
         assert!(models[1].overflow);
     }

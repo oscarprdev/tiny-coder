@@ -5896,6 +5896,11 @@ button.stage-bubble:hover {
   color: var(--text-2);
   font-size: 12px;
 }
+/* With a second line, the switch lines up with the title: centred on a box of its height. */
+.setting-row:has(.setting-hint) > .switch {
+  align-self: flex-start;
+  margin-top: calc((1lh - 18px) / 2);
+}
 .switch {
   position: relative;
   flex: none;

@@ -947,6 +947,8 @@ pub struct FontFamily {
 pub struct ModelInfo {
     pub id: String,
     pub name: String,
+    /// What the CLI says about it, `None` when it says nothing.
+    pub description: Option<String>,
     pub provider: Provider,
     /// The effort levels it takes: `None` when unknown, empty when it takes none.
     pub efforts: Option<Vec<String>>,
