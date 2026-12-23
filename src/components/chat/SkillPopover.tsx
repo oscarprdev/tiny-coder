@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { BookOpen, BrushCleaning, ChartPie, ChevronDown, FoldVertical, Settings, type LucideIcon } from "lucide-react";
 import { PROVIDERS } from "../../lib/providers";
 import { reveal } from "../../lib/reveal";
@@ -33,6 +34,8 @@ const COMMAND_ICONS: Record<CommandId, LucideIcon> = {
 const STAGGER_MAX = 6;
 
 interface SkillPopoverProps {
+  /** The composer it floats beside; without it, it is above its parent. */
+  anchor?: RefObject<HTMLElement | null>;
   /** What opened it: `/` lists commands and skills, `@` MCP servers. */
   mark: Mark;
   /** Said when there is nothing to list. */
@@ -51,11 +54,11 @@ interface SkillPopoverProps {
   itemOff: (item: SlashItem) => string | null;
 }
 
-/** The list of commands and skills, or of MCP servers, above the composer, as wide as the composer. The composer's field keeps focus and drives it. */
-export function SkillPopover({ mark, empty, sections, rows, active, provider, onActive, onSelect, onToggle, itemOff }: SkillPopoverProps) {
+/** The list of commands and skills, or of MCP servers, by the composer, as wide as it. The composer's field keeps focus and drives it. */
+export function SkillPopover({ anchor, mark, empty, sections, rows, active, provider, onActive, onSelect, onToggle, itemOff }: SkillPopoverProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const popover = useRef<HTMLDivElement>(null);
-  useFitAbove(popover);
+  useFitAbove(popover, anchor);
   useLeave(popover);
 
   useLayoutEffect(() => {
@@ -96,9 +99,13 @@ export function SkillPopover({ mark, empty, sections, rows, active, provider, on
     );
   };
 
-  return (
+  const list = (
     // Clicks must not move focus out of the composer's field.
-    <div ref={popover} className="skill-popover chat-menu is-list" onMouseDown={(e) => e.preventDefault()}>
+    <div
+      ref={popover}
+      className={`skill-popover chat-menu is-list${anchor ? " is-floating" : ""}`}
+      onMouseDown={(e) => e.preventDefault()}
+    >
       {sections.length === 0 ? (
         <div className="skill-empty">{empty}</div>
       ) : (
@@ -166,6 +173,8 @@ export function SkillPopover({ mark, empty, sections, rows, active, provider, on
       )}
     </div>
   );
+  // On the page, so nothing that scrolls around the composer cuts it off.
+  return anchor ? createPortal(list, document.body) : list;
 }
 
 interface SkillRowProps {

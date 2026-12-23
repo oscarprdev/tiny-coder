@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { searchTemplates, templatesOf, type GalleryMarks } from "./automationGallery.ts";
 import { TEMPLATES } from "./automationTemplates.ts";
-import { coalesced, eachOf, movedBookmarks, templateInput, unregistered } from "./templateRegistration.ts";
+import { coalesced, eachOf, linkedTo, movedBookmarks, templateInput, unregistered } from "./templateRegistration.ts";
 import type { Automation } from "./types";
 
 const marks = (given: Partial<GalleryMarks> = {}): GalleryMarks => ({
@@ -102,4 +102,11 @@ test("calls made while it runs make it run once more, never at the same time", a
   assert.equal(runs, 2);
   await run();
   assert.equal(runs, 3);
+});
+
+test("an automation with a template's prompt is the one it was given to", () => {
+  const own = { id: "mine", prompt: " Do it \n", paused: false } as Automation;
+  const taken = { id: "other", prompt: "Do it", template: "standup" } as Automation;
+  assert.deepEqual(linkedTo([taken, own], "changelog", "Do it"), { ...own, template: "changelog" });
+  assert.equal(linkedTo([taken], "changelog", "Do it"), null);
 });

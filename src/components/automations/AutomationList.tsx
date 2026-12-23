@@ -17,7 +17,6 @@ import { AutomationSetup, StateMark, usePlace } from "./parts";
 import { ProjectChip, ProjectChips } from "./ProjectChip";
 import { RunProgress } from "./RunHistory";
 import { RunButton, StopButton } from "./RowActions";
-import { StatusBadge } from "./StatusBadge";
 
 const FILTERS: { id: AutomationFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -106,10 +105,10 @@ export function AutomationList() {
 
 /**
  * What it is on its line; when it runs, or what it is on, and what with on a second one, which shows only while the panel is expanded.
- * `next`: when it will run, on a line that always shows; such a row leads with its status, else with its state.
+ * `next`: when it will run, on a line that always shows; such a row starts with its name, the others with their state.
  */
 export function AutomationRow({ automation, next }: { automation: Automation; next?: string }) {
-  const { id, name, cron, paused, permission } = automation;
+  const { id, name, cron } = automation;
   const state = automationState(automation);
   const run = runningRun(automation);
   // Followed only where it shows, so a shut line doesn't render at each step of the agent.
@@ -117,17 +116,10 @@ export function AutomationRow({ automation, next }: { automation: Automation; ne
   const selected = useAutomations((s) => s.open === id);
   const openDialog = useAutomations((s) => s.openDialog);
   const menu = useAutomationMenu(automation);
-  const busy = useAutomations((s) => s.busy[id] === "status");
-  const setPaused = useAutomations((s) => s.setPaused);
   const folders = targetsOf(automation);
 
   return (
     <li className={`automation-row hover-item${selected ? " is-selected" : ""}`} onContextMenu={menu.onContextMenu}>
-      {next !== undefined && (
-        <span className="automation-status">
-          <StatusBadge paused={paused} permission={permission} busy={busy} onChange={(to) => void setPaused(id, to)} />
-        </span>
-      )}
       <button type="button" className="automation-open" aria-haspopup="dialog" onClick={() => openDialog(id)}>
         {next === undefined && (
           <span className="automation-mark">

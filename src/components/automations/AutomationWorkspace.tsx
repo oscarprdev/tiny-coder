@@ -4,6 +4,7 @@ import { templateFields, templatePermission } from "../../lib/automations";
 import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { useUi } from "../../store/ui";
 import { OverviewButtons, OverviewSlot } from "../chat/OverviewParts";
+import type { ComposerFieldHandle } from "../chat/ComposerField";
 import { useFullAccessAsk } from "../chat/PermissionPicker";
 import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
 import { FadeScroll } from "../ui/FadeScroll";
@@ -43,7 +44,7 @@ function NewAutomation() {
   const { form, update, submit, reset, problem, saving, changed, hasFolder } = useAutomationForm(null, useNewForm());
   const announce = useAnnounceCreated();
   const scroller = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<ComposerFieldHandle>(null);
   const full = useFullAccessAsk((permission) => update({ permission }));
 
   const missing = !form.prompt.trim() ? "Write a prompt" : form.projectId === null ? "Pick a project" : hasFolder ? null : "Pick another folder";
@@ -55,19 +56,14 @@ function NewAutomation() {
   };
 
   const startOver = () => {
-    field.current?.focus();
-    field.current?.select();
     // As if it was deleted by hand, so ⌘Z brings the text back.
-    document.execCommand("delete");
+    field.current?.replace("");
     reset();
   };
 
   const start = (template: AutomationTemplate) => {
-    const text = field.current;
-    text?.focus({ preventScroll: true });
-    text?.select();
     // As if it was typed, so ⌘Z brings back what was there.
-    if (!document.execCommand("insertText", false, template.prompt)) update({ prompt: template.prompt });
+    if (!field.current?.replace(template.prompt)) update({ prompt: template.prompt });
     update(templateFields(template));
     full.pick(templatePermission(template, form.model));
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

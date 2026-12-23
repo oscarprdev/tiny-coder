@@ -11,6 +11,10 @@ interface PickerProps {
   value?: string;
   /** What is chosen past `value`: how many more, which shows after it, and all of them, its tooltip. */
   more?: { count: string; all: string };
+  /** The tooltip, when it is neither of them. */
+  tip?: string;
+  /** What it picks is on its way: it can't be opened, but keeps the focus. */
+  busy?: boolean;
   /** Ends in a caret. */
   caret?: boolean;
   className: string;
@@ -32,11 +36,11 @@ function isCut(button: HTMLElement): boolean {
 }
 
 /** A button of the automation composer and its dropdown. The keyboard goes in, and arrows move among its rows. */
-export function Picker({ label, icon, value, more, caret, className, align, width, invalid, form, tallest, children }: PickerProps) {
+export function Picker({ label, icon, value, more, tip, busy, caret, className, align, width, invalid, form, tallest, children }: PickerProps) {
   const id = useId();
   const menu = useMenuAnchor();
   const button = useRef<HTMLButtonElement>(null);
-  const { handlers, tooltip } = useTooltip(more?.all ?? value ?? label);
+  const { handlers, tooltip } = useTooltip(tip ?? more?.all ?? value ?? label);
   const close = () => {
     menu.close();
     button.current?.focus();
@@ -53,10 +57,15 @@ export function Picker({ label, icon, value, more, caret, className, align, widt
         aria-labelledby={`${id} ${id}-value`}
         aria-haspopup={form ? "dialog" : "menu"}
         aria-expanded={menu.anchor !== null}
+        aria-busy={busy || undefined}
+        aria-disabled={busy || undefined}
         {...handlers}
         onPointerEnter={(e: PointerEvent<HTMLButtonElement>) => (more || isCut(e.currentTarget)) && handlers.onPointerEnter(e)}
         onFocus={(e: FocusEvent<HTMLButtonElement>) => (more || isCut(e.currentTarget)) && handlers.onFocus(e)}
-        onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
+        onClick={(e) => {
+          if (menu.anchor) menu.close();
+          else if (!busy) menu.openAt(e);
+        }}
       >
         <span id={`${id}-value`} className="picker-value">
           {icon}

@@ -19,6 +19,15 @@ export function templateInput(template: AutomationTemplate, { projectId, ...defa
 export const unregistered = (registered: string[], removed: string[]) =>
   TEMPLATES.filter((t) => !registered.includes(t.id) && !removed.includes(t.id));
 
+/**
+ * The user's automation that Rust gave a template to instead of making one, as it has its prompt.
+ * Rust answers nothing then.
+ */
+export function linkedTo(list: Automation[], template: string, prompt: string): Automation | null {
+  const same = list.find((a) => !a.template && a.prompt.trim() === prompt.trim());
+  return same ? { ...same, template } : null;
+}
+
 type Bookmarks = Pick<GalleryMarks, "bookmarkedAutomations" | "bookmarkedTemplates">;
 
 /** The bookmarks once those of registered templates are their automations'; `null` when none is to move. */

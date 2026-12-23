@@ -1,17 +1,17 @@
 import { useRef } from "react";
-import { ChevronDown, GitPullRequest, GitPullRequestDraft } from "lucide-react";
+import { ChevronDown, Clock, Pencil } from "lucide-react";
 import type { Permission } from "../../lib/types";
 import { useFullAccessGate } from "../chat/PermissionPicker";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
-import { PullRequestIcon } from "../ui/PullRequestIcon";
+import { Spinner } from "../ui/Spinner";
 import { StatusMark, type Status } from "../ui/StatusMark";
 import { useTooltip } from "../ui/Tooltip";
-import { PickerRows } from "./Picker";
+import { Picker, PickerRows } from "./Picker";
 
-const DRAFT: Status = { tone: "none", label: "Draft", icon: GitPullRequestDraft };
-const READY: Status = { tone: "good", label: "Ready", icon: GitPullRequest };
+export const DRAFT = { tone: "none", label: "Draft", icon: Pencil } satisfies Status;
+export const READY = { tone: "good", label: "Ready", icon: Clock } satisfies Status;
 
-interface StatusBadgeProps {
+interface StatusProps {
   /** A draft, as Rust calls it. */
   paused: boolean;
   /** What a run would have, which Ready asks about when it is Full access. */
@@ -20,23 +20,44 @@ interface StatusBadgeProps {
   busy?: boolean;
 }
 
+/** What the pill and the composer's button share: what shows of the status, and the menu that changes it. */
+function useStatus({ paused, permission, onChange }: StatusProps) {
+  const gate = useFullAccessGate();
+
+  const rows = (close: () => void) => {
+    const pick = (next: boolean) => () => {
+      close();
+      if (next === paused) return;
+      if (next) onChange(true);
+      else gate.ask(permission, () => onChange(false));
+    };
+    return (
+      <>
+        <MenuItem label={DRAFT.label} checked={paused} onSelect={pick(true)} />
+        <MenuItem label={READY.label} checked={!paused} onSelect={pick(false)} />
+      </>
+    );
+  };
+
+  return {
+    ...(paused ? DRAFT : READY),
+    tip: paused ? "Draft: not scheduled" : "Ready: runs on schedule",
+    rows,
+    dialog: gate.dialog,
+  };
+}
+
 /** Draft or Ready, as the pull request's state badge, which opens the other. */
-export function StatusBadge({ paused, permission, onChange, busy = false }: StatusBadgeProps) {
+export function StatusBadge(props: StatusProps) {
+  const { busy = false } = props;
+  const { tone, label, icon, tip, rows, dialog } = useStatus(props);
   const menu = useMenuAnchor();
   const button = useRef<HTMLButtonElement>(null);
-  const gate = useFullAccessGate();
-  const { tone, label, icon } = paused ? DRAFT : READY;
-  const tip = useTooltip(paused ? "Draft: not scheduled" : "Ready: runs on schedule");
+  const { handlers, tooltip } = useTooltip(tip);
 
   const close = () => {
     menu.close();
     button.current?.focus();
-  };
-  const pick = (next: boolean) => () => {
-    close();
-    if (next === paused) return;
-    if (next) onChange(true);
-    else gate.ask(permission, () => onChange(false));
   };
 
   return (
@@ -50,26 +71,44 @@ export function StatusBadge({ paused, permission, onChange, busy = false }: Stat
         aria-expanded={menu.anchor !== null}
         aria-busy={busy || undefined}
         aria-disabled={busy || undefined}
-        {...tip.handlers}
+        {...handlers}
         onClick={(e) => {
           if (menu.anchor) menu.close();
           else if (!busy) menu.openAt(e);
         }}
       >
-        <StatusMark tone={tone} icon={icon} running={busy} size={18} />
-        <span className="status-badge-label">{label}</span>
-        <ChevronDown size={13} />
+        <StatusMark tone={tone} icon={icon} running={busy} size={15} />
+        <span>{label}</span>
+        <ChevronDown size={11} />
       </button>
-      {tip.tooltip}
+      {tooltip}
       {menu.anchor && (
         <Menu anchor={menu.anchor} width={160} className="chat-menu" onClose={close}>
-          <PickerRows onClose={close}>
-            <MenuItem icon={<PullRequestIcon state="draft" />} label={DRAFT.label} checked={paused} onSelect={pick(true)} />
-            <MenuItem icon={<PullRequestIcon state="open" />} label={READY.label} checked={!paused} onSelect={pick(false)} />
-          </PickerRows>
+          <PickerRows onClose={close}>{rows(close)}</PickerRows>
         </Menu>
       )}
-      {gate.dialog}
+      {dialog}
+    </>
+  );
+}
+
+/** The same in the composer's bar, as quiet as the buttons beside it: only the status' icon. */
+export function StatusButton(props: StatusProps) {
+  const { busy = false } = props;
+  const { label, icon: Icon, tip, rows, dialog } = useStatus(props);
+  return (
+    <>
+      <Picker
+        label={`Status: ${label}`}
+        tip={tip}
+        busy={busy}
+        className="icon-btn icon-btn-md"
+        width={160}
+        icon={busy ? <Spinner size={14} /> : <Icon size={14} />}
+      >
+        {rows}
+      </Picker>
+      {dialog}
     </>
   );
 }

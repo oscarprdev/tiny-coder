@@ -4,6 +4,7 @@ import type { GalleryTab } from "../lib/automationGallery";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
+import { linkedTo } from "../lib/templateRegistration";
 import type { Automation, AutomationEvent, AutomationInput, AutomationRun } from "../lib/types";
 import { useAutomationPrefs } from "./automationPrefs";
 import { pushTurnEvent } from "./live";
@@ -202,7 +203,8 @@ export const useAutomations = create<AutomationsState>((set, get) => {
 
     registerTemplate: async (template, input) => {
       const created = await api.registerAutomationTemplate(template, input);
-      if (created && !deleted.has(created.id)) adopt(created);
+      const made = created ?? linkedTo(get().list ?? [], template, input.prompt);
+      if (made && !deleted.has(made.id)) adopt(made);
       set((s) => ({ registered: [...(s.registered ?? []), template] }));
     },
 

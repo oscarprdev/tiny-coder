@@ -4224,24 +4224,10 @@ pre code.hljs {
   width: 100%;
   margin: 0;
 }
-.composer textarea.automation-prompt {
-  width: 100%;
+.composer.automation-composer .composer-field {
   min-height: 82px;
-  max-height: 240px;
-  padding: 2px 8px 2px 0;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  outline: none;
-  color: var(--text);
-  font-size: 14px;
+  padding-block: 2px;
   line-height: 20px;
-  resize: none;
-  -webkit-user-select: text;
-  user-select: text;
-}
-.automation-prompt::placeholder {
-  color: var(--text-3);
 }
 .automation-composer > :is(.field-error, .automation-note) {
   margin: 0;
@@ -4274,18 +4260,8 @@ pre code.hljs {
   padding: 0;
   border-radius: var(--radius-sm);
 }
-/* The status folds to its mark. */
-.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks > .status-badge {
-  justify-content: center;
-  gap: 0;
-  width: 26px;
-  padding: 0;
-}
-.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks > .status-badge > svg {
-  display: none;
-}
 /* As `.sr-only`: a screen reader still says what is picked. */
-.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks :is(.picker-label, .picker-more, .status-badge-label),
+.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks :is(.picker-label, .picker-more),
 .composer-bar[data-fold="2"] .composer-model .picker-label {
   position: absolute;
   width: 1px;
@@ -4493,15 +4469,22 @@ pre code.hljs {
   line-height: 18px;
   text-align: left;
 }
+/* A bit smaller than a pull request's pill. */
+.status-chip.status-badge {
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px 0 3px;
+  font-size: 11px;
+}
 /* As tall as the status badge, which lies over it. */
 .gallery-lead {
   flex: none;
-  height: 26px;
-  margin: -3px 0 10px;
+  height: 22px;
+  margin: -2px 0 10px;
 }
 .gallery-badge {
   position: absolute;
-  top: 11px;
+  top: 12px;
   left: 14px;
   display: flex;
 }
@@ -4689,13 +4672,6 @@ pre code.hljs {
 .automation-mark {
   display: flex;
   flex: none;
-}
-/* A row's status, level with its title: a button can't hold another, so it stands beside it. */
-.automation-status {
-  display: flex;
-  flex: none;
-  align-self: flex-start;
-  margin: 5px 0 0 8px;
 }
 .automation-text {
   flex: 1;
@@ -6980,7 +6956,13 @@ button.stage-bubble:hover {
     0 2px 6px var(--shadow);
   animation: menu-in var(--t-overlay) ease-out;
 }
-/* The list gives way when there is less room above the composer than it takes (`useFitAbove`). */
+/* Beside a composer that something scrolls around: on the page, on the menus' layer, so over a dialog.
+   `useFitAbove` places it. */
+.skill-popover.is-floating {
+  position: fixed;
+  z-index: 190;
+}
+/* The list gives way when there is less room by the composer than it takes (`useFitAbove`). */
 .skill-popover.is-list {
   display: flex;
   flex-direction: column;

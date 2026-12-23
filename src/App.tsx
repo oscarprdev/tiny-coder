@@ -21,6 +21,7 @@ import type { ConnectionStatus } from "./lib/types";
 import { CONNECTIONS, useGithub, useGitlab } from "./store/connections";
 import { usePulls } from "./store/pulls";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
+import { useTemplateRegistration } from "./store/templateRegistration";
 import { type PanelTab, useUi } from "./store/ui";
 import { useWorkspace } from "./store/workspace";
 
@@ -65,6 +66,7 @@ export function App() {
       <Toasts />
       <SidebarWidth />
       <RepoWatch />
+      <TemplateRegistration />
     </div>
   );
 }
@@ -77,6 +79,12 @@ function SidebarWidth() {
     document.documentElement.style.setProperty("--sidebar-w", `${sidebarWidth}px`);
   }, [sidebarWidth]);
   useWindowMinWidth();
+  return null;
+}
+
+/** A component of its own, so another project does not render the app. */
+function TemplateRegistration() {
+  useTemplateRegistration();
   return null;
 }
 

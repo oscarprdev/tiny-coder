@@ -191,7 +191,7 @@ function Waiting() {
         <div key={width} className="gallery-card">
           <div className="gallery-open">
             <span className="gallery-lead">
-              <Skeleton width={84} height={26} round />
+              <Skeleton width={70} height={22} round />
             </span>
             <span className="gallery-title skeleton-line">
               <Skeleton width={width} />

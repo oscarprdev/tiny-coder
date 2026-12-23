@@ -36,10 +36,13 @@ function byStatus(a: Automation, b: Automation): number {
   return (a.nextRunAt ?? Number.MAX_SAFE_INTEGER) - (b.nextRunAt ?? Number.MAX_SAFE_INTEGER);
 }
 
-/** The user's own automations of a tab, which come before its templates. */
+const fromFeatured = (a: Automation) => TEMPLATES.some((t) => t.featured && t.id === a.template);
+
+/** The user's own automations of a tab, which come before its templates. One made of a featured template stays featured too. */
 export function automationsOf(tab: GalleryTab, list: Automation[], marks: Pick<GalleryMarks, "bookmarkedAutomations">) {
   if (tab === "all") return [...list].sort(byStatus);
-  return list.filter((a) => (tab === "bookmarked" ? marks.bookmarkedAutomations.includes(a.id) : a.category === tab));
+  if (tab === "bookmarked") return list.filter((a) => marks.bookmarkedAutomations.includes(a.id));
+  return list.filter((a) => a.category === tab || (tab === "featured" && fromFeatured(a)));
 }
 
 /** Those with every word of `query`, whatever their category. */

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import { CalendarClock, Folder, FolderOpen, GitBranch, SlidersHorizontal } from "lucide-react";
 import { onBranch, placesLabel, targetsOf, toggleTarget, withTargets, type AutomationForm, type Folder as Target } from "../../lib/automations";
 import { permissionNote } from "../../lib/automationTemplates";
@@ -14,9 +14,11 @@ import { useAi } from "../../store/ai";
 import { useAutomations } from "../../store/automations";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
+import { ComposerField, type ComposerFieldHandle } from "../chat/ComposerField";
 import { EffortItems, effortLevels } from "../chat/EffortPicker";
 import { ModelList } from "../chat/ModelPicker";
 import { PermissionItems, permissionFor, useFullAccessAsk } from "../chat/PermissionPicker";
+import { useComposerTokens } from "../chat/useComposerTokens";
 import { useFolderBranch } from "../sidebar/CheckoutTree";
 import { MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
 import { ProviderIcon } from "../ui/ProviderIcon";
@@ -24,7 +26,7 @@ import { CategoryPicker } from "./CategoryPicker";
 import { usePlace } from "./parts";
 import { Picker } from "./Picker";
 import { SCHEDULE_TALLEST, ScheduleFields } from "./ScheduleFields";
-import { StatusBadge } from "./StatusBadge";
+import { StatusButton } from "./StatusBadge";
 import type { FormProblem } from "./useAutomationForm";
 
 const NOTIFY: { id: AutomationNotify; label: string }[] = [
@@ -45,7 +47,7 @@ interface AutomationComposerProps extends FormProps {
   /** The one the form edits: its status is changed at once, apart from what is typed. */
   saved?: Automation;
   onSubmit: () => void;
-  field?: RefObject<HTMLTextAreaElement | null>;
+  field?: RefObject<ComposerFieldHandle | null>;
   autoFocus?: boolean;
   /** At the end of its bar. */
   children?: ReactNode;
@@ -54,28 +56,44 @@ interface AutomationComposerProps extends FormProps {
 /** An automation as a message: its prompt, and under it where, when, what for and how it runs. */
 export function AutomationComposer({ form, update, problem, isNew = false, saved, onSubmit, field, autoFocus, children }: AutomationComposerProps) {
   const box = useRef<HTMLDivElement>(null);
-  const own = useRef<HTMLTextAreaElement>(null);
+  const own = useRef<ComposerFieldHandle>(null);
   const text = field ?? own;
   const bar = useRef<HTMLDivElement>(null);
   useGemLight(box);
-  useAutoHeight(text, form.prompt);
   useFoldingBar(bar);
   const provider = providerOf(form.model);
   const provided = permissionFor(form.permission, provider);
   const note = permissionNote(form.prompt, provided, provider);
+  // The skills of the first folder, which may have been removed since it was picked.
+  const first = targetsOf(form)[0];
+  const folderId = first && (first.worktreeId ?? first.projectId);
+  const hasFolder = useWorkspace(
+    (s) => s.projects.some((p) => p.id === folderId) || s.worktrees.some((w) => w.id === folderId),
+  );
+  const tokens = useComposerTokens({
+    text: form.prompt,
+    setText: (prompt) => update({ prompt }),
+    textKey: saved?.id ?? "new",
+    rootId: hasFolder ? folderId : undefined,
+    model: form.model,
+    field: text,
+    anchor: box,
+  });
 
   return (
     <div ref={box} className="composer gem-border is-stacked automation-composer">
-      <textarea
+      {tokens.list}
+      {tokens.preview}
+      <ComposerField
+        {...tokens.field}
         ref={text}
-        className="automation-prompt"
-        aria-label="Prompt"
-        placeholder="What should run on its own?"
+        label="Prompt"
+        placeholder="What should run on its own? / skills, @ tools"
+        invalid={problem?.field === "prompt"}
         autoFocus={autoFocus}
-        value={form.prompt}
-        aria-invalid={problem?.field === "prompt" || undefined}
-        onChange={(e) => update({ prompt: e.target.value })}
+        stacked
         onKeyDown={(e) => {
+          if (tokens.onKeyDown(e)) return;
           if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
           if (isNew ? e.shiftKey : !e.metaKey) return;
           e.preventDefault();
@@ -97,7 +115,7 @@ export function AutomationComposer({ form, update, problem, isNew = false, saved
           {saved ? (
             <SavedStatus automation={saved} />
           ) : (
-            <StatusBadge paused={form.paused} permission={provided} onChange={(paused) => update({ paused })} />
+            <StatusButton paused={form.paused} permission={provided} onChange={(paused) => update({ paused })} />
           )}
         </div>
         <div className="composer-meta">
@@ -113,32 +131,7 @@ function SavedStatus({ automation }: { automation: Automation }) {
   const { id, paused, permission } = automation;
   const busy = useAutomations((s) => s.busy[id] === "status");
   const setPaused = useAutomations((s) => s.setPaused);
-  return <StatusBadge paused={paused} permission={permission} busy={busy} onChange={(next) => void setPaused(id, next)} />;
-}
-
-/** Makes a textarea as tall as its text; its CSS says from where to where. */
-function useAutoHeight(ref: RefObject<HTMLTextAreaElement | null>, value: string) {
-  const fit = () => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0";
-    el.style.height = `${el.scrollHeight}px`;
-  };
-  useLayoutEffect(fit, [ref, value]);
-  // The text wraps anew when the width changes, which its own height must not set off again.
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let width = el.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
-      width = el.clientWidth;
-      fit();
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-    // `fit` only reads the ref.
-  }, [ref]);
+  return <StatusButton paused={paused} permission={permission} busy={busy} onChange={(next) => void setPaused(id, next)} />;
 }
 
 type PickerProps = FormProps & { invalid: boolean };

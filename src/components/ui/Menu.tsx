@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Check } from "lucide-react";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
 import { useTooltip } from "./Tooltip";
@@ -93,6 +94,7 @@ interface MenuItemProps {
   label: ReactNode;
   hint?: ReactNode;
   danger?: boolean;
+  /** The current choice, which has a tick when it has no icon of its own. */
   checked?: boolean;
   disabled?: boolean;
   /** Turns the item off and says why in a tooltip. */
@@ -124,7 +126,7 @@ export function MenuItem({ icon, label, hint, danger, checked, disabled, disable
         onClick={() => !explained && onSelect()}
         {...(tipped ? tip.handlers : {})}
       >
-        <span className="menu-item-icon">{icon}</span>
+        <span className="menu-item-icon">{icon ?? (checked && <Check size={14} />)}</span>
         <span className="menu-item-label">{label}</span>
         {hint ? <span className="menu-item-hint">{hint}</span> : null}
       </button>

@@ -50,6 +50,15 @@ test("an automation is in the tab of its category, and in the bookmarks once it 
   assert.deepEqual(ids(automationsOf("bookmarked", list, bookmarked)), ["c"]);
 });
 
+test("an automation of a featured template is in Featured and in its own category", () => {
+  const list = [
+    { id: "a", category: "quality", template: "fixTests" },
+    { id: "b", category: "quality", template: "fixTypes" },
+  ] as Automation[];
+  assert.deepEqual(ids(automationsOf("featured", list, marks())), ["a"]);
+  assert.deepEqual(ids(automationsOf("quality", list, marks())), ["a", "b"]);
+});
+
 test("a template is found by its category", () => {
   assert.ok(ids(searchTemplates("quality", marks())).includes("fixTests"));
 });

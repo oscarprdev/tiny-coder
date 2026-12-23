@@ -1,12 +1,12 @@
-import { MessageSquare, Pencil, Play, Square, Trash2 } from "lucide-react";
+import { MessageSquare, Play, Square, SquarePen, Trash2 } from "lucide-react";
 import { runToOpen } from "../../lib/runThread";
 import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
 import { MenuItem, MenuSeparator } from "../ui/Menu";
 import { BookmarkItem, useMoreMenu } from "../ui/MoreMenu";
-import { PullRequestIcon } from "../ui/PullRequestIcon";
 import { useOpenThread } from "./RowActions";
+import { DRAFT, READY } from "./StatusBadge";
 import { useAutomationActions } from "./useAutomationActions";
 
 /** The menu of an automation, the same on its row and on its card. `dialog` is what some of it asks. */
@@ -16,9 +16,11 @@ export function useAutomationMenu(automation: Automation) {
   const openThread = useOpenThread();
   const run = useWorkspace((s) => runToOpen(automation.runs, (id) => s.threads.some((t) => t.id === id)));
   const threadId = run?.threadId;
+  // The status the menu would give it.
+  const OtherStatus = (actions.paused ? READY : DRAFT).icon;
   const { onContextMenu, more } = useMoreMenu((pick) => (
     <>
-      <MenuItem icon={<Pencil size={14} />} label="Edit" onSelect={pick(() => openDialog(automation.id))} />
+      <MenuItem icon={<SquarePen size={14} />} label="Edit" onSelect={pick(() => openDialog(automation.id))} />
       {threadId && (
         <MenuItem
           icon={<MessageSquare size={14} />}
@@ -33,7 +35,7 @@ export function useAutomationMenu(automation: Automation) {
         <MenuItem icon={<Play size={14} />} label="Run now" disabled={!!actions.busy} onSelect={pick(actions.runNow)} />
       )}
       <MenuItem
-        icon={<PullRequestIcon state={actions.paused ? "open" : "draft"} />}
+        icon={<OtherStatus size={14} />}
         label={actions.paused ? "Mark as ready" : "Convert to draft"}
         disabled={!!actions.busy}
         onSelect={pick(actions.toggleStatus)}

@@ -26,8 +26,9 @@ const register = coalesced(async () => {
   const defaults = { timezone: localZone(), projectId, model: modelFor(null), effort, permission };
   const removed = () => useAutomationPrefs.getState().removedTemplates;
   const failure = await eachOf(unregistered(registered, removed()), async (template) => {
-    // It may have been removed since.
-    if (!removed().includes(template.id)) await registerTemplate(template.id, templateInput(template, defaults));
+    // It may have been removed since, or a dialog opened: closing that one registers the rest.
+    if (removed().includes(template.id) || useAutomations.getState().template !== null) return;
+    await registerTemplate(template.id, templateInput(template, defaults));
   });
   const moved = movedBookmarks(useAutomationPrefs.getState(), useAutomations.getState().list ?? []);
   if (moved) useAutomationPrefs.setState(moved);
