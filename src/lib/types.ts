@@ -235,35 +235,19 @@ export interface LinkInfo {
 export interface Profile {
   name: string;
   email: string;
-  githubLogin: string | null;
-  /** Whether this build signs in to GitHub in the browser; otherwise it connects through the GitHub CLI. */
-  githubConfigured: boolean;
 }
 
-export interface DeviceFlowInfo {
-  userCode: string;
-  verificationUri: string;
-  /** Seconds until the code stops working. */
-  expiresIn: number;
-}
+// ---------- Connections ----------
 
-export type GithubStatus = "connected" | "denied" | "expired" | "cancelled";
+export type ConnectionMethod = "token" | "cli" | "browser";
 
-export interface GithubResult {
-  status: GithubStatus;
-  /** Set when `status` is `connected`. */
-  profile: Profile | null;
-}
-
-// ---------- GitLab ----------
-
-export type GitlabMethod = "glab" | "token";
-
-export interface GitlabStatus {
-  /** `expired`: the sign-in no longer works, or `glab` has none any more. */
+/** The connection to GitHub or GitLab. */
+export interface ConnectionStatus {
+  forge: Forge;
+  /** `expired`: the sign-in no longer works, or the CLI has none any more. */
   state: "connected" | "expired" | "unreachable" | "disconnected";
-  method: GitlabMethod | null;
-  /** What `glab` is missing. */
+  method: ConnectionMethod | null;
+  /** What the CLI is missing. */
   needs: "install" | "login" | null;
   /** The connected host, else the one last asked about. */
   host: string;
@@ -271,10 +255,26 @@ export interface GitlabStatus {
   name: string | null;
   /** Null when the sign-in doesn't say. */
   canWrite: boolean | null;
-  /** The day a pasted token stops working, `YYYY-MM-DD`. */
+  /** The day a token stops working, `YYYY-MM-DD`. */
   expiresAt: string | null;
   /** Why it is not connected. */
   detail: string | null;
+  /** This build has an app ID to sign in with in the browser. */
+  browser: boolean;
+}
+
+/** The code of a browser sign-in. */
+export interface DeviceFlowInfo {
+  userCode: string;
+  verificationUri: string;
+  /** Seconds until the code stops working. */
+  expiresIn: number;
+}
+
+export interface SignInResult {
+  outcome: "connected" | "denied" | "expired" | "cancelled";
+  /** Set when `outcome` is `connected`. */
+  status: ConnectionStatus | null;
 }
 
 // ---------- AI ----------

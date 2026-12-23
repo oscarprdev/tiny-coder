@@ -14,10 +14,31 @@ export interface PullActionWords {
   failed: string;
 }
 
+/** What connecting to a forge says and needs. */
+export interface ConnectionWords {
+  /** Under the page's title. */
+  lead: string;
+  /** What works without connecting. */
+  anonymous: string;
+  /** The forge's own server, the only one the browser signs in to. */
+  host: string;
+  /** It can also be on a company's server, which the page then asks for. */
+  selfManaged: boolean;
+  /** The command line tool whose sign-in can be used. */
+  cli: "gh" | "glab";
+  /** Signs the CLI in. */
+  loginCommand: (host: string) => string;
+  /** Gives the CLI's sign-in the access to change things. */
+  writeCommand: (host: string) => string;
+  /** The scope that takes. */
+  writeScope: string;
+}
+
 /** What GitHub and GitLab call the same things. Read it with `useForge`. */
 export interface ForgeWords {
   id: Forge;
   name: string;
+  connection: ConnectionWords;
   /** "pull request". */
   noun: string;
   /** "Pull request". */
@@ -48,6 +69,16 @@ export const FORGES: Record<Forge, ForgeWords> = {
   github: {
     id: "github",
     name: "GitHub",
+    connection: {
+      lead: "For pull requests and link previews.",
+      anonymous: "Without connecting, public repositories can be read, not changed.",
+      host: "github.com",
+      selfManaged: false,
+      cli: "gh",
+      loginCommand: () => "gh auth login",
+      writeCommand: () => "gh auth refresh -h github.com -s repo",
+      writeScope: "repo",
+    },
     noun: "pull request",
     title: "Pull request",
     ref: (number) => `#${number}`,
@@ -74,6 +105,16 @@ export const FORGES: Record<Forge, ForgeWords> = {
   gitlab: {
     id: "gitlab",
     name: "GitLab",
+    connection: {
+      lead: "For merge requests, on gitlab.com or your company's GitLab.",
+      anonymous: "Merge requests need a connection.",
+      host: "gitlab.com",
+      selfManaged: true,
+      cli: "glab",
+      loginCommand: (host) => `glab auth login --hostname ${host}`,
+      writeCommand: (host) => `glab auth login --hostname ${host}`,
+      writeScope: "api",
+    },
     noun: "merge request",
     title: "Merge request",
     ref: (number) => `!${number}`,

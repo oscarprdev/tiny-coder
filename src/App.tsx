@@ -11,8 +11,8 @@ import { useAi } from "./store/ai";
 import { isNotRepo, useGit } from "./store/git";
 import { useProfile } from "./store/profile";
 import { usePullDialog } from "./store/pullDialog";
-import type { GitlabStatus } from "./lib/types";
-import { useGitlab } from "./store/gitlab";
+import type { ConnectionStatus } from "./lib/types";
+import { CONNECTIONS, useGithub, useGitlab } from "./store/connections";
 import { usePulls } from "./store/pulls";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
 import { type PanelTab, useUi } from "./store/ui";
@@ -29,12 +29,13 @@ export function App() {
     void load();
     void useProfile.getState().load();
     void useAi.getState().load();
+    void useGithub.getState().load();
     void useGitlab.getState().load();
   }, [load]);
 
   useShortcuts();
   useRefreshOnFocus();
-  useReloadOnGitlab();
+  useReloadOnConnection();
 
   return (
     <div
@@ -130,12 +131,12 @@ function togglePanelTab(tab: PanelTab) {
   else ui.openPanel(tab);
 }
 
-/** Connecting or disconnecting GitLab changes what its folders are and what they show. */
-function useReloadOnGitlab() {
-  useEffect(
-    () =>
-      useGitlab.subscribe((state, before) => {
-        const key = ({ state, host, login }: GitlabStatus) => `${state}:${host}:${login}`;
+/** Connecting or disconnecting a forge changes what its folders are and what they show. */
+function useReloadOnConnection() {
+  useEffect(() => {
+    const key = ({ state, host, login, method }: ConnectionStatus) => `${state}:${host}:${login}:${method}`;
+    const stops = Object.values(CONNECTIONS).map((connection) =>
+      connection.subscribe((state, before) => {
         if (!state.status || !before.status || key(state.status) === key(before.status)) return;
         const git = useGit.getState();
         const pulls = usePulls.getState();
@@ -143,8 +144,9 @@ function useReloadOnGitlab() {
         for (const id of Object.keys(pulls.byRoot)) void pulls.reload(id);
         for (const id of Object.keys(pulls.merged)) void pulls.checkMerged(id, true);
       }),
-    [],
-  );
+    );
+    return () => stops.forEach((stop) => stop());
+  }, []);
 }
 
 /** Files change outside the app; re-read git state when the window comes back. */

@@ -1,14 +1,16 @@
 import { useCallback, useEffect } from "react";
-import { Ellipsis, ExternalLink, FileText, GitCommitHorizontal, GitMerge, MessageSquare, Workflow } from "lucide-react";
+import { Ellipsis, ExternalLink, FileText, GitCommitHorizontal, GitMerge, MessageSquare, TriangleAlert, Workflow } from "lucide-react";
 import { openLink } from "../../lib/commands";
 import type { ForgeWords } from "../../lib/forge";
 import type { PullAction, PullRequest } from "../../lib/types";
 import { useWhileChecking } from "../../lib/useWhileChecking";
+import { useGithub, useGitlab } from "../../store/connections";
 import { useForge } from "../../store/forge";
 import { useGitProject } from "../../store/git";
 import { usePullDialog, type PullTab } from "../../store/pullDialog";
 import { usePulls } from "../../store/pulls";
 import { reportError } from "../../store/toasts";
+import { useUi } from "../../store/ui";
 import { mergeBlocker, usePullActions } from "../pulls/usePullActions";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
@@ -32,6 +34,12 @@ export function PullRequests({ rootId }: { rootId: string }) {
   const branch = git.overview?.branch ?? null;
   const ahead = git.overview?.ahead ?? 0;
   const hasUpstream = git.overview?.hasUpstream ?? false;
+  // A sign-in that no longer works hides a private repository's list without a word.
+  const githubExpired = useGithub((s) => s.status?.state === "expired");
+  const gitlabExpired = useGitlab((s) => s.status?.state === "expired");
+  const known = git.overview?.forge ?? null;
+  const expired = known === "github" ? githubExpired : known === "gitlab" && gitlabExpired;
+  const openSettings = useUi((s) => s.openSettings);
 
   // A new branch, or a push (which is what usually opens one), asks the forge again.
   useEffect(() => {
@@ -53,7 +61,7 @@ export function PullRequests({ rootId }: { rootId: string }) {
     reload,
   );
 
-  if (items.length === 0) return null;
+  if (items.length === 0 && !expired) return null;
 
   return (
     <section className="overview-section" aria-label={`${forge.title}s`}>
@@ -62,6 +70,12 @@ export function PullRequests({ rootId }: { rootId: string }) {
         {items.map((pr) => (
           <PullRequestRow key={`${rootId}:${pr.number}`} forge={forge} rootId={rootId} pr={pr} reload={reload} />
         ))}
+        {expired && (
+          <button type="button" className="overview-row hover-item" onClick={() => openSettings(forge.id)}>
+            <TriangleAlert size={14} />
+            <span>Reconnect {forge.name}</span>
+          </button>
+        )}
       </HoverList>
     </section>
   );

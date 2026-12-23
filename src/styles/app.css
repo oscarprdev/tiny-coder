@@ -5907,6 +5907,21 @@ button.stage-bubble:hover {
 .connector-head > svg {
   flex: none;
 }
+/* The account's picture takes the mark's place, at its size. */
+.connector-head > .avatar {
+  width: 18px;
+  height: 18px;
+  font-size: 9px;
+}
+/* The ways to connect, one under the other. */
+.connect-methods {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.connect-method {
+  align-self: flex-start;
+}
 .connector-text {
   display: flex;
   flex: 1;

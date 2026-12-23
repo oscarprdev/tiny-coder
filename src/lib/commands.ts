@@ -7,9 +7,11 @@ import type {
   BranchChanges,
   CodeSelection,
   CommentSelection,
+  ConnectionStatus,
   Conversation,
   Definition,
   FontFamily,
+  Forge,
   Permission,
   PipelineGroup,
   PipelineRun,
@@ -24,8 +26,6 @@ import type {
   FileMatch,
   GitOverview,
   GitSnapshot,
-  GithubResult,
-  GitlabStatus,
   LinkInfo,
   LoginResult,
   MergeMethod,
@@ -43,6 +43,7 @@ import type {
   PullRequestOptions,
   PullRequestPlan,
   SendMessageResult,
+  SignInResult,
   Skill,
   TextMatch,
   ThreadSummary,
@@ -141,21 +142,21 @@ export const sendMessage = (
 export const getProfile = () => call<Profile>("get_profile");
 export const updateProfile = (name: string, email: string) => call<Profile>("update_profile", { name, email });
 
-// GitHub sign-in
-export const githubStart = () => call<DeviceFlowInfo>("github_start");
-export const githubOpenVerification = () => call<void>("github_open_verification");
-export const githubWait = () => call<GithubResult>("github_wait");
-/** Connects with the account the local GitHub CLI is signed in to. */
-export const githubConnectCli = () => call<Profile>("github_connect_cli");
-export const githubCancel = () => call<void>("github_cancel");
-export const githubDisconnect = () => call<Profile>("github_disconnect");
-
-// GitLab
-export const gitlabStatus = () => call<GitlabStatus>("gitlab_status");
-/** Without a token, connects with the sign-in `glab` has for the host. */
-export const gitlabConnect = (host: string, token?: string) => call<GitlabStatus>("gitlab_connect", { host, token });
-export const gitlabDisconnect = () => call<GitlabStatus>("gitlab_disconnect");
-export const gitlabOpenTokenPage = (host: string) => call<void>("gitlab_open_token_page", { host });
+// GitHub and GitLab
+export const connectorStatus = (forge: Forge) => call<ConnectionStatus>("connector_status", { forge });
+export const connectorConnectToken = (forge: Forge, host: string, token: string) =>
+  call<ConnectionStatus>("connector_connect_token", { forge, host, token });
+/** Connects with the sign-in the forge's CLI has for the host. */
+export const connectorConnectCli = (forge: Forge, host: string) =>
+  call<ConnectionStatus>("connector_connect_cli", { forge, host });
+export const connectorSignInStart = (forge: Forge, host: string) =>
+  call<DeviceFlowInfo>("connector_sign_in_start", { forge, host });
+export const connectorSignInWait = (forge: Forge) => call<SignInResult>("connector_sign_in_wait", { forge });
+export const connectorSignInCancel = (forge: Forge) => call<void>("connector_sign_in_cancel", { forge });
+export const connectorSignInOpen = (forge: Forge) => call<void>("connector_sign_in_open", { forge });
+export const connectorOpenTokenPage = (forge: Forge, host: string) =>
+  call<void>("connector_open_token_page", { forge, host });
+export const connectorDisconnect = (forge: Forge) => call<ConnectionStatus>("connector_disconnect", { forge });
 
 // Fonts
 /** The families installed on this machine, cached for a minute in Rust. */

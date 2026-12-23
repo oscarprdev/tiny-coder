@@ -1,12 +1,13 @@
 //! GitLab, on gitlab.com or a self-managed host: the connection and the client every call goes
 //! through. The token comes from the user's `glab`, read when needed and only kept in memory, or
-//! is one they pasted, kept in the Keychain. It only ever goes to its own host. `gitlab.json` says
-//! which host and how, never the token. Plain Rust, no Tauri types.
+//! is one they pasted or signed in for in the browser (gitlab.com), kept in the Keychain. It only
+//! ever goes to its own host. `gitlab.json` says which host and how, never the token. Plain Rust,
+//! no Tauri types.
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -15,7 +16,16 @@ use time::OffsetDateTime;
 use ureq::tls::{RootCerts, TlsConfig};
 
 use crate::error::{AppError, AppResult};
+use crate::models::Forge;
+use crate::services::connector::{
+    write_json, CliNeeds, ConnectionMethod, ConnectionState, ConnectionStatus, Connector,
+    SignInResult,
+};
+use crate::services::device_flow::{
+    self, DeviceFlow, DeviceFlowInfo, Endpoints, Grant, Outcome,
+};
 use crate::services::process::{command, locate, run_with_timeout};
+use crate::services::provider::LoginOutcome;
 use crate::services::secrets::{check_key, Secrets};
 
 const DEFAULT_HOST: &str = "gitlab.com";
@@ -46,71 +56,39 @@ const NO_API_SCOPES: &[&str] = &[
 const MAX_BODY: u64 = 50 * 1024 * 1024;
 /// Pages of 100 that `get_all` reads at most.
 const MAX_PAGES: usize = 10;
+/// A browser sign-in's token is renewed this many seconds before it stops working.
+const REFRESH_MARGIN: u64 = 60;
+static ENDPOINTS: Endpoints = Endpoints {
+    name: "GitLab",
+    device_url: "https://gitlab.com/oauth/authorize_device",
+    token_url: "https://gitlab.com/oauth/token",
+    scope: "api",
+};
 
+/// The OAuth application's ID on gitlab.com, from `TINY_CODER_GITLAB_CLIENT_ID`. Without it there
+/// is no browser sign-in.
+pub fn client_id() -> Option<String> {
+    device_flow::app_id(
+        "TINY_CODER_GITLAB_CLIENT_ID",
+        option_env!("TINY_CODER_GITLAB_CLIENT_ID"),
+    )
+}
+
+/// How a connection signs in, as `gitlab.json` says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum GitlabMethod {
+enum GitlabMethod {
     Glab,
     Token,
+    Browser,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum GitlabState {
-    Connected,
-    /// The sign-in no longer works, or `glab` has none any more.
-    Expired,
-    Unreachable,
-    Disconnected,
-}
-
-/// What `glab` is missing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum GitlabNeeds {
-    Install,
-    Login,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GitlabStatus {
-    pub state: GitlabState,
-    pub method: Option<GitlabMethod>,
-    pub needs: Option<GitlabNeeds>,
-    /// The connected host, else the one last asked about.
-    pub host: String,
-    pub login: Option<String>,
-    pub name: Option<String>,
-    /// `None` when the sign-in doesn't say.
-    pub can_write: Option<bool>,
-    /// The day a pasted token stops working, `YYYY-MM-DD`.
-    pub expires_at: Option<String>,
-    /// Why it is not connected.
-    pub detail: Option<String>,
-}
-
-impl GitlabStatus {
-    fn new(state: GitlabState, host: &str) -> Self {
-        Self {
-            state,
-            method: None,
-            needs: None,
-            host: host.to_string(),
-            login: None,
-            name: None,
-            can_write: None,
-            expires_at: None,
-            detail: None,
-        }
-    }
-
-    fn of(state: GitlabState, saved: &Saved) -> Self {
-        Self {
-            method: Some(saved.method),
-            login: Some(saved.login.clone()),
-            name: saved.name.clone(),
-            ..Self::new(state, &saved.host)
+impl From<GitlabMethod> for ConnectionMethod {
+    fn from(method: GitlabMethod) -> Self {
+        match method {
+            GitlabMethod::Glab => ConnectionMethod::Cli,
+            GitlabMethod::Token => ConnectionMethod::Token,
+            GitlabMethod::Browser => ConnectionMethod::Browser,
         }
     }
 }
@@ -138,6 +116,48 @@ struct Kept {
     until: Instant,
 }
 
+/// A browser sign-in: its access token stops working after about two hours, and each refresh
+/// replaces the refresh token too.
+#[derive(Clone)]
+struct Session {
+    access: String,
+    refresh: String,
+    /// Seconds since 1970.
+    expires_at: u64,
+}
+
+impl Session {
+    fn of(grant: Grant) -> Option<Self> {
+        Some(Self {
+            expires_at: now() + grant.expires_in?,
+            access: grant.access_token,
+            refresh: grant.refresh_token?,
+        })
+    }
+
+    /// Reads what `keep` writes.
+    fn parse(kept: &str) -> Option<Self> {
+        let mut parts = kept.split(':');
+        let session = Self {
+            access: parts.next()?.to_string(),
+            refresh: parts.next()?.to_string(),
+            expires_at: parts.next()?.parse().ok()?,
+        };
+        parts.next().is_none().then_some(session)
+    }
+
+    /// As one Keychain item, so the three are never out of step.
+    fn keep(&self) -> String {
+        format!("{}:{}:{}", self.access, self.refresh, self.expires_at)
+    }
+}
+
+/// Why a browser sign-in gave no token.
+enum NoSession {
+    Expired,
+    Unreachable(String),
+}
+
 /// Why `glab` gave no token.
 #[derive(Debug)]
 enum NoToken {
@@ -161,6 +181,9 @@ pub struct Gitlab {
     secrets: Arc<dyn Secrets>,
     /// Also the lock: two `glab` at once can spoil the refresh of a browser sign-in.
     glab: Mutex<Option<Kept>>,
+    /// The browser sign-in of a host. Also the lock: a refresh token works once.
+    oauth: Mutex<Option<(String, Session)>>,
+    flow: DeviceFlow,
     http: ureq::Agent,
 }
 
@@ -174,6 +197,8 @@ impl Gitlab {
             saved: Mutex::new(saved),
             secrets,
             glab: Mutex::new(None),
+            oauth: Mutex::new(None),
+            flow: DeviceFlow::default(),
             http: agent(),
         }
     }
@@ -192,6 +217,10 @@ impl Gitlab {
         let reconnect = || AppError::Network("Reconnect GitLab in Settings".into());
         let token = match saved.method {
             GitlabMethod::Glab => self.glab_token(&saved.host).map_err(|_| reconnect())?,
+            GitlabMethod::Browser => self.browser_token(&saved.host).map_err(|e| match e {
+                NoSession::Expired => reconnect(),
+                NoSession::Unreachable(why) => AppError::Network(why),
+            })?,
             GitlabMethod::Token => Token {
                 value: self
                     .secrets
@@ -203,128 +232,109 @@ impl Gitlab {
         Ok(self.new_client(&saved.host, token.value))
     }
 
-    /// Asks the host who the sign-in in use belongs to.
-    pub fn status(&self) -> GitlabStatus {
-        let Some(saved) = self.saved() else {
-            return GitlabStatus::new(GitlabState::Disconnected, DEFAULT_HOST);
-        };
-        let failed = |state, needs, detail: Option<String>| GitlabStatus {
-            needs,
-            detail,
-            ..GitlabStatus::of(state, &saved)
-        };
-        let token = match saved.method {
-            GitlabMethod::Glab => {
-                // Asked afresh: the user may have signed out or switched account.
-                self.forget();
-                match self.glab_token(&saved.host) {
-                    Ok(token) => token,
-                    Err(NoToken::Install) => {
-                        return failed(GitlabState::Expired, Some(GitlabNeeds::Install), None)
-                    }
-                    Err(NoToken::Login) => {
-                        return failed(GitlabState::Expired, Some(GitlabNeeds::Login), None)
-                    }
-                    Err(NoToken::Other(why)) => {
-                        return failed(GitlabState::Unreachable, None, Some(why))
-                    }
-                }
-            }
-            GitlabMethod::Token => match self.secrets.get(&account_key(&saved.host)) {
-                Ok(Some(value)) => Token {
-                    value,
-                    oauth: false,
-                },
-                Ok(None) => {
-                    let why = "The token is gone from the Keychain.".to_string();
-                    return failed(GitlabState::Expired, None, Some(why));
-                }
+    fn browser_token(&self, host: &str) -> Result<Token, NoSession> {
+        let locked = |_| NoSession::Unreachable("Something went wrong with the sign-in.".into());
+        let mut kept = self.oauth.lock().map_err(locked)?;
+        let session = match kept.as_ref().filter(|(of, _)| of == host) {
+            Some((_, session)) => session.clone(),
+            None => match self.secrets.get(&account_key(host)) {
+                Ok(value) => value
+                    .as_deref()
+                    .and_then(Session::parse)
+                    .ok_or(NoSession::Expired)?,
                 // A locked Keychain is not a lost sign-in.
-                Err(e) => return failed(GitlabState::Unreachable, None, Some(e.to_string())),
+                Err(e) => return Err(NoSession::Unreachable(e.to_string())),
             },
         };
-        let client = self.new_client(&saved.host, token.value);
-        match client.account(token.oauth) {
-            Ok(account) => {
-                let now = Saved {
-                    login: account.login.clone(),
-                    name: account.name.clone(),
-                    ..saved.clone()
-                };
-                if now != saved {
-                    self.rename(&saved, now.clone());
-                }
-                connected(&now, account)
+        let session = if now() + REFRESH_MARGIN < session.expires_at {
+            session
+        } else {
+            let session = self.refresh(&session)?;
+            // Kept in memory also when the Keychain fails: the old refresh token is spent.
+            if let Err(e) = self.secrets.set(&account_key(host), &session.keep()) {
+                log::warn!("couldn't save the GitLab sign-in: {e}");
             }
-            Err(failure) => match failure.status {
-                Some(401 | 403) => failed(GitlabState::Expired, None, None),
-                _ => failed(
-                    GitlabState::Unreachable,
-                    None,
-                    Some(failure.error.to_string()),
-                ),
-            },
+            session
+        };
+        let value = session.access.clone();
+        *kept = Some((host.to_string(), session));
+        Ok(Token { value, oauth: true })
+    }
+
+    fn refresh(&self, session: &Session) -> Result<Session, NoSession> {
+        let client_id = client_id().ok_or(NoSession::Expired)?;
+        let form = [
+            ("client_id", client_id.as_str()),
+            ("refresh_token", session.refresh.as_str()),
+            ("grant_type", "refresh_token"),
+        ];
+        let body = device_flow::post_form(&self.http, "GitLab", ENDPOINTS.token_url, &form)
+            .map_err(|e| NoSession::Unreachable(e.to_string()))?;
+        if body["error"] == "invalid_grant" {
+            return Err(NoSession::Expired);
+        }
+        Grant::parse(&body)
+            .and_then(Session::of)
+            .ok_or_else(|| NoSession::Unreachable("GitLab couldn't renew the sign-in".into()))
+    }
+
+    fn blank(&self, state: ConnectionState, host: &str) -> ConnectionStatus {
+        ConnectionStatus::new(Forge::Gitlab, state, host, client_id().is_some())
+    }
+
+    fn of(&self, state: ConnectionState, saved: &Saved) -> ConnectionStatus {
+        ConnectionStatus {
+            method: Some(saved.method.into()),
+            login: Some(saved.login.clone()),
+            name: saved.name.clone(),
+            ..self.blank(state, &saved.host)
         }
     }
 
-    /// Connects `host` with a pasted token, or else with `glab`'s sign-in there. When `glab` isn't
-    /// ready the answer says what it needs.
-    pub fn connect(&self, host: &str, token: Option<&str>) -> AppResult<GitlabStatus> {
-        let host = parse_host(host)?;
-        let needs = |needs| GitlabStatus {
-            method: Some(GitlabMethod::Glab),
-            needs: Some(needs),
-            ..GitlabStatus::new(GitlabState::Disconnected, &host)
-        };
-        let (token, method) = match token {
-            Some(pasted) => {
-                let value = pasted.trim().to_string();
-                if !check_key(&value) {
-                    return Err(AppError::InvalidInput("That isn't a GitLab token".into()));
-                }
-                (
-                    Token {
-                        value,
-                        oauth: false,
-                    },
-                    GitlabMethod::Token,
-                )
-            }
-            None => {
-                self.forget();
-                match self.glab_token(&host) {
-                    Ok(token) => (token, GitlabMethod::Glab),
-                    Err(NoToken::Install) => return Ok(needs(GitlabNeeds::Install)),
-                    Err(NoToken::Login) => return Ok(needs(GitlabNeeds::Login)),
-                    Err(NoToken::Other(why)) => return Err(AppError::Network(why)),
-                }
-            }
-        };
+    fn connected(&self, saved: &Saved, account: Account) -> ConnectionStatus {
+        ConnectionStatus {
+            can_write: account.can_write,
+            expires_at: account.expires_at,
+            ..self.of(ConnectionState::Connected, saved)
+        }
+    }
 
-        let client = self.new_client(&host, token.value.clone());
-        let account = match client.account(token.oauth) {
-            Ok(account) => account,
-            Err(failure) => {
-                return match failure.status {
-                    Some(401) if method == GitlabMethod::Glab => Ok(needs(GitlabNeeds::Login)),
-                    Some(401) => Err(AppError::InvalidInput("GitLab refused that token".into())),
-                    Some(403) => Err(needs_api_scope()),
-                    Some(404) => Err(not_gitlab(&host)),
-                    Some(300..=399) => Err(match failure.location.as_deref() {
-                        Some(to) => AppError::Network(format!("{host} sends you to {to}")),
-                        None => not_gitlab(&host),
-                    }),
-                    _ => Err(failure.error),
-                }
-            }
-        };
+    fn needs(&self, host: &str, needs: CliNeeds) -> ConnectionStatus {
+        ConnectionStatus {
+            method: Some(ConnectionMethod::Cli),
+            needs: Some(needs),
+            ..self.blank(ConnectionState::Disconnected, host)
+        }
+    }
+
+    /// Asks `host` who `token` is and whether it can use the API.
+    fn check(&self, host: &str, token: &Token) -> Result<Account, Failure> {
+        let client = self.new_client(host, token.value.clone());
+        let account = client.account(token.oauth)?;
         let scopes = &account.scopes;
         if !scopes.is_empty() && scopes.iter().all(|s| NO_API_SCOPES.contains(&s.as_str())) {
-            return Err(needs_api_scope());
+            return Err(Failure {
+                status: None,
+                error: needs_api_scope(),
+                location: None,
+            });
         }
+        Ok(account)
+    }
 
-        if method == GitlabMethod::Token {
-            self.secrets.set(&account_key(&host), &token.value)?;
+    /// Saves a checked sign-in. `secret` is what to keep of it, none for `glab`'s.
+    fn save(
+        &self,
+        current: &mut MutexGuard<'_, Option<Saved>>,
+        host: String,
+        account: Account,
+        method: GitlabMethod,
+        secret: Option<&str>,
+    ) -> AppResult<ConnectionStatus> {
+        // A refresh under way must not write over what is saved here.
+        let mut oauth = self.oauth.lock().map_err(AppError::internal)?;
+        if let Some(secret) = secret {
+            self.secrets.set(&account_key(&host), secret)?;
         }
         let saved = Saved {
             host,
@@ -332,40 +342,35 @@ impl Gitlab {
             name: account.name.clone(),
             method,
         };
-        let mut current = self.saved.lock().map_err(AppError::internal)?;
-        self.write(&saved)?;
+        write_json(&self.file, &saved)?;
+        *oauth = None;
         let before = current.replace(saved.clone());
         // The token of the connection this one replaces.
         if let Some(old) = before.filter(|old| {
-            old.method == GitlabMethod::Token
-                && (old.host != saved.host || method != GitlabMethod::Token)
+            old.method != GitlabMethod::Glab && (old.host != saved.host || secret.is_none())
         }) {
             if let Err(e) = self.secrets.delete(&account_key(&old.host)) {
                 log::warn!("couldn't delete the old GitLab token: {e}");
             }
         }
-        Ok(connected(&saved, account))
+        Ok(self.connected(&saved, account))
     }
 
-    /// Forgets the connection and a pasted token. `glab` stays signed in.
-    pub fn disconnect(&self) -> AppResult<GitlabStatus> {
-        let mut current = self.saved.lock().map_err(AppError::internal)?;
-        let host = match current.as_ref() {
-            Some(saved) => {
-                if saved.method == GitlabMethod::Token {
-                    self.secrets.delete(&account_key(&saved.host))?;
-                }
-                saved.host.clone()
-            }
-            None => DEFAULT_HOST.to_string(),
-        };
-        match fs::remove_file(&self.file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
+    fn lock(&self) -> AppResult<MutexGuard<'_, Option<Saved>>> {
+        self.saved.lock().map_err(AppError::internal)
+    }
+
+    /// What to say when a sign-in being connected didn't pass its check.
+    fn refusal_of(host: &str, failure: Failure) -> AppError {
+        match failure.status {
+            Some(403) => needs_api_scope(),
+            Some(404) => not_gitlab(host),
+            Some(300..=399) => match failure.location.as_deref() {
+                Some(to) => AppError::Network(format!("{host} sends you to {to}")),
+                None => not_gitlab(host),
+            },
+            _ => failure.error,
         }
-        *current = None;
-        self.forget();
-        Ok(GitlabStatus::new(GitlabState::Disconnected, &host))
     }
 
     fn saved(&self) -> Option<Saved> {
@@ -380,20 +385,10 @@ impl Gitlab {
         if current.as_ref() != Some(from) {
             return;
         }
-        if let Err(e) = self.write(&to) {
+        if let Err(e) = write_json(&self.file, &to) {
             log::warn!("couldn't save gitlab.json: {e}");
         }
         *current = Some(to);
-    }
-
-    fn write(&self, saved: &Saved) -> AppResult<()> {
-        if let Some(dir) = self.file.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let tmp = self.file.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(saved)?)?;
-        fs::rename(&tmp, &self.file)?;
-        Ok(())
     }
 
     fn new_client(&self, host: &str, token: String) -> Client {
@@ -444,8 +439,213 @@ impl Gitlab {
     }
 }
 
+impl Connector for Gitlab {
+    fn status(&self) -> ConnectionStatus {
+        let Some(saved) = self.saved() else {
+            return self.blank(ConnectionState::Disconnected, DEFAULT_HOST);
+        };
+        let failed = |state, needs, detail: Option<String>| ConnectionStatus {
+            needs,
+            detail,
+            ..self.of(state, &saved)
+        };
+        let token = match saved.method {
+            GitlabMethod::Glab => {
+                // Asked afresh: the user may have signed out or switched account.
+                self.forget();
+                match self.glab_token(&saved.host) {
+                    Ok(token) => token,
+                    Err(NoToken::Install) => {
+                        return failed(ConnectionState::Expired, Some(CliNeeds::Install), None)
+                    }
+                    Err(NoToken::Login) => {
+                        return failed(ConnectionState::Expired, Some(CliNeeds::Login), None)
+                    }
+                    Err(NoToken::Other(why)) => {
+                        return failed(ConnectionState::Unreachable, None, Some(why))
+                    }
+                }
+            }
+            GitlabMethod::Browser => match self.browser_token(&saved.host) {
+                Ok(token) => token,
+                Err(NoSession::Expired) => return failed(ConnectionState::Expired, None, None),
+                Err(NoSession::Unreachable(why)) => {
+                    return failed(ConnectionState::Unreachable, None, Some(why))
+                }
+            },
+            GitlabMethod::Token => match self.secrets.get(&account_key(&saved.host)) {
+                Ok(Some(value)) => Token {
+                    value,
+                    oauth: false,
+                },
+                Ok(None) => {
+                    let why = "The token is gone from the Keychain.".to_string();
+                    return failed(ConnectionState::Expired, None, Some(why));
+                }
+                // A locked Keychain is not a lost sign-in.
+                Err(e) => return failed(ConnectionState::Unreachable, None, Some(e.to_string())),
+            },
+        };
+        let client = self.new_client(&saved.host, token.value);
+        match client.account(token.oauth) {
+            Ok(account) => {
+                let now = Saved {
+                    login: account.login.clone(),
+                    name: account.name.clone(),
+                    ..saved.clone()
+                };
+                if now != saved {
+                    self.rename(&saved, now.clone());
+                }
+                self.connected(&now, account)
+            }
+            Err(failure) => match failure.status {
+                Some(401 | 403) => failed(ConnectionState::Expired, None, None),
+                _ => failed(
+                    ConnectionState::Unreachable,
+                    None,
+                    Some(failure.error.to_string()),
+                ),
+            },
+        }
+    }
+
+    fn connect_token(&self, host: &str, token: &str) -> AppResult<ConnectionStatus> {
+        let host = parse_host(host)?;
+        let value = token.trim().to_string();
+        if !check_key(&value) {
+            return Err(AppError::InvalidInput("That isn't a GitLab token".into()));
+        }
+        self.flow.cancel();
+        let token = Token {
+            value,
+            oauth: false,
+        };
+        let account = self
+            .check(&host, &token)
+            .map_err(|failure| match failure.status {
+                Some(401) => AppError::InvalidInput("GitLab refused that token".into()),
+                _ => Self::refusal_of(&host, failure),
+            })?;
+        let mut current = self.lock()?;
+        self.save(
+            &mut current,
+            host,
+            account,
+            GitlabMethod::Token,
+            Some(&token.value),
+        )
+    }
+
+    fn connect_cli(&self, host: &str) -> AppResult<ConnectionStatus> {
+        let host = parse_host(host)?;
+        self.flow.cancel();
+        self.forget();
+        let token = match self.glab_token(&host) {
+            Ok(token) => token,
+            Err(NoToken::Install) => return Ok(self.needs(&host, CliNeeds::Install)),
+            Err(NoToken::Login) => return Ok(self.needs(&host, CliNeeds::Login)),
+            Err(NoToken::Other(why)) => return Err(AppError::Network(why)),
+        };
+        let account = match self.check(&host, &token) {
+            Ok(account) => account,
+            Err(failure) if failure.status == Some(401) => {
+                return Ok(self.needs(&host, CliNeeds::Login))
+            }
+            Err(failure) => return Err(Self::refusal_of(&host, failure)),
+        };
+        let mut current = self.lock()?;
+        self.save(&mut current, host, account, GitlabMethod::Glab, None)
+    }
+
+    fn start_sign_in(&self, host: &str) -> AppResult<DeviceFlowInfo> {
+        if parse_host(host)? != DEFAULT_HOST {
+            return Err(AppError::InvalidInput(
+                "Browser sign-in is only for gitlab.com".into(),
+            ));
+        }
+        let client_id = client_id().ok_or_else(|| {
+            AppError::InvalidInput("GitLab sign-in isn't set up in this build".into())
+        })?;
+        self.flow.start(&ENDPOINTS, client_id, self.http.clone())
+    }
+
+    fn wait_sign_in(&self) -> AppResult<SignInResult> {
+        let (grant, flow) = match self.flow.wait()? {
+            Outcome::Authorized { grant, flow } => (grant, flow),
+            Outcome::Denied => return Ok(SignInResult::without_connection(LoginOutcome::Denied)),
+            Outcome::Expired => return Ok(SignInResult::without_connection(LoginOutcome::Expired)),
+            Outcome::Cancelled => {
+                return Ok(SignInResult::without_connection(LoginOutcome::Cancelled))
+            }
+        };
+        let session = Session::of(grant)
+            .filter(|session| check_key(&session.keep()))
+            .ok_or_else(|| AppError::Network("GitLab's sign-in answer isn't usable".into()))?;
+        let token = Token {
+            value: session.access.clone(),
+            oauth: true,
+        };
+        let account = self
+            .check(DEFAULT_HOST, &token)
+            .map_err(|failure| Self::refusal_of(DEFAULT_HOST, failure))?;
+        let mut current = self.lock()?;
+        // Another way of connecting cancels before it takes the lock.
+        if !self.flow.is_current(flow) {
+            return Ok(SignInResult::without_connection(LoginOutcome::Cancelled));
+        }
+        let status = self.save(
+            &mut current,
+            DEFAULT_HOST.to_string(),
+            account,
+            GitlabMethod::Browser,
+            Some(&session.keep()),
+        )?;
+        self.flow.finish(flow);
+        Ok(SignInResult {
+            outcome: LoginOutcome::Connected,
+            status: Some(status),
+        })
+    }
+
+    fn cancel_sign_in(&self) {
+        self.flow.cancel();
+    }
+
+    fn verification_uri(&self) -> AppResult<String> {
+        self.flow.verification_uri()
+    }
+
+    fn token_page(&self, host: &str) -> AppResult<String> {
+        token_page(host)
+    }
+
+    fn disconnect(&self) -> AppResult<ConnectionStatus> {
+        self.flow.cancel();
+        let mut current = self.lock()?;
+        let mut oauth = self.oauth.lock().map_err(AppError::internal)?;
+        let host = match current.as_ref() {
+            Some(saved) => {
+                if saved.method != GitlabMethod::Glab {
+                    self.secrets.delete(&account_key(&saved.host))?;
+                }
+                saved.host.clone()
+            }
+            None => DEFAULT_HOST.to_string(),
+        };
+        match fs::remove_file(&self.file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        *current = None;
+        *oauth = None;
+        self.forget();
+        Ok(self.blank(ConnectionState::Disconnected, &host))
+    }
+}
+
 /// The page where a personal access token with the `api` scope is made.
-pub fn token_page(host: &str) -> AppResult<String> {
+fn token_page(host: &str) -> AppResult<String> {
     let host = parse_host(host)?;
     Ok(format!(
         "https://{host}/-/user_settings/personal_access_tokens?name=Tiny+Coder&scopes=api"
@@ -532,12 +732,10 @@ fn parse_glab(
     Ok((token, left.map_or(GLAB_FRESH, |left| left.min(GLAB_FRESH))))
 }
 
-fn connected(saved: &Saved, account: Account) -> GitlabStatus {
-    GitlabStatus {
-        can_write: account.can_write,
-        expires_at: account.expires_at,
-        ..GitlabStatus::of(GitlabState::Connected, saved)
-    }
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 fn account_key(host: &str) -> String {

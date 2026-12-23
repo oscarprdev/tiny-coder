@@ -15,8 +15,9 @@ use services::attachments::AttachmentStore;
 use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
 use services::codex::CodexCli;
+use services::connector::Connectors;
 use services::fonts::FontCatalog;
-use services::github::GithubAuth;
+use services::github::{self, Github};
 use services::gitlab::Gitlab;
 use services::grok::GrokCli;
 use services::link_info::{GithubLinkInfo, Links};
@@ -60,21 +61,27 @@ pub fn run() {
             app.manage(WorktreesDir(worktrees.clone()));
             std::thread::spawn(move || git::sweep_removed(&worktrees));
             let profile = ProfileStore::load(data_dir.join("profile.json"))?;
-            if profile.get().github_login.is_some() {
-                // `gh` is only asked when something needs the token.
-                services::github_cli::connect(None);
-            }
+            let legacy_github = profile.get().github_login;
             app.manage(ProfileState(Mutex::new(profile)));
             app.manage(Arc::new(AttachmentStore::new(data_dir.join("attachments"))));
             app.manage(Links(Arc::new(GithubLinkInfo::default())));
             let secrets = Arc::new(Keychain::default());
+            let github = Arc::new(Github::load(
+                data_dir.join("github.json"),
+                secrets.clone(),
+                legacy_github,
+            ));
+            github::install(github.clone());
             let gitlab = Arc::new(Gitlab::load(data_dir.join("gitlab.json"), secrets));
             app.manage(gitlab.clone());
+            app.manage(Connectors {
+                github,
+                gitlab: gitlab.clone(),
+            });
             app.manage(Pulls(Arc::new(RoutedPullRequests::new(gitlab))));
             app.manage(TerminalManager::default());
             app.manage(Arc::new(FontCatalog::new(FONTS_MAX_AGE)));
             app.manage(TurnRegistry::default());
-            app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
             let openai = Arc::new(CodexCli);
             let grok = Arc::new(GrokCli);
@@ -141,16 +148,15 @@ pub fn run() {
             commands::ai::open_link,
             commands::profile::get_profile,
             commands::profile::update_profile,
-            commands::github::github_start,
-            commands::github::github_open_verification,
-            commands::github::github_wait,
-            commands::github::github_connect_cli,
-            commands::github::github_cancel,
-            commands::github::github_disconnect,
-            commands::gitlab::gitlab_status,
-            commands::gitlab::gitlab_connect,
-            commands::gitlab::gitlab_disconnect,
-            commands::gitlab::gitlab_open_token_page,
+            commands::connectors::connector_status,
+            commands::connectors::connector_connect_token,
+            commands::connectors::connector_connect_cli,
+            commands::connectors::connector_sign_in_start,
+            commands::connectors::connector_sign_in_wait,
+            commands::connectors::connector_sign_in_cancel,
+            commands::connectors::connector_sign_in_open,
+            commands::connectors::connector_open_token_page,
+            commands::connectors::connector_disconnect,
             commands::git::git_overview,
             commands::git::git_snapshot,
             commands::git::git_pull_requests,

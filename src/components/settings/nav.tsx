@@ -8,8 +8,7 @@ import { GitLabIcon } from "../ui/GitLabIcon";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { AccountSection } from "./AccountSection";
 import { AppearanceSection } from "./AppearanceSection";
-import { GithubSection } from "./GithubSection";
-import { GitlabSection } from "./GitlabSection";
+import { ForgeSection } from "./ForgeSection";
 import { ProviderSection } from "./ProviderSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { UsageSection } from "./UsageSection";
@@ -21,6 +20,9 @@ interface NavPage {
   keywords: string[];
   page: ComponentType;
 }
+
+/** What the pages of GitHub and GitLab both hold. */
+const CONNECT_KEYWORDS = ["Token", "CLI", "Browser", "Login", "Sign in", "Reconnect", "Disconnect"];
 
 /**
  * The pages of Settings. A new one is a member of `SettingsSection`, an entry here and its id in `NAV`.
@@ -62,14 +64,14 @@ export const PAGES: Record<SettingsSection, NavPage> = {
   github: {
     label: "GitHub",
     icon: <GithubIcon size={15} />,
-    keywords: ["Connector", "Pull requests", "CLI", "Login", "Sign in", "Disconnect"],
-    page: GithubSection,
+    keywords: ["Connector", "Pull requests", ...CONNECT_KEYWORDS, "gh"],
+    page: () => <ForgeSection forge="github" />,
   },
   gitlab: {
     label: "GitLab",
     icon: <GitLabIcon size={15} />,
-    keywords: ["Connector", "Merge requests", "glab", "Token", "Login", "Sign in", "Disconnect"],
-    page: GitlabSection,
+    keywords: ["Connector", "Merge requests", ...CONNECT_KEYWORDS, "glab", "Server", "Host"],
+    page: () => <ForgeSection forge="gitlab" />,
   },
 };
 

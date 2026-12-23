@@ -19,7 +19,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(8);
 /// without it, and GitHub answers 403 to valid tokens too after several bad ones.
 static REFUSED: Mutex<Option<String>> = Mutex::new(None);
 
-fn refuse(token: &str) {
+pub fn refuse(token: &str) {
     if let Ok(mut refused) = REFUSED.lock() {
         *refused = Some(token.to_string());
     }
@@ -92,7 +92,7 @@ fn now() -> u64 {
 }
 
 /// Minutes until GitHub takes requests again, when a failed answer is about its limits.
-pub fn limit_wait(headers: &HeaderMap, now: u64) -> Option<u64> {
+fn limit_wait(headers: &HeaderMap, now: u64) -> Option<u64> {
     let number = |name: &str| headers.get(name)?.to_str().ok()?.parse::<u64>().ok();
     let seconds = match number("retry-after") {
         Some(seconds) => seconds,
@@ -102,6 +102,14 @@ pub fn limit_wait(headers: &HeaderMap, now: u64) -> Option<u64> {
         None => return None,
     };
     Some(seconds.div_ceil(60).max(1))
+}
+
+/// The error of a failed answer to a signed-in request: the wait when it is about a limit.
+pub fn limit_error(headers: &HeaderMap, otherwise: &str) -> AppError {
+    limit_wait(headers, now()).map_or_else(
+        || AppError::Network(otherwise.into()),
+        |minutes| rate_limited(minutes, true),
+    )
 }
 
 fn rate_limited(minutes: u64, signed_in: bool) -> AppError {
@@ -193,7 +201,7 @@ fn parse_answer(text: &str) -> Option<Value> {
 
 /// Whether the token's scopes let it change a repository. Tokens without any listed are of the
 /// kind that doesn't have them, so nothing can be told from that.
-fn can_write(scopes: Option<&str>) -> bool {
+pub fn can_write(scopes: Option<&str>) -> bool {
     let Some(scopes) = scopes else {
         return true;
     };
