@@ -1,7 +1,7 @@
 //! Talks to the user's local Cursor CLI (`cursor-agent`): finds it, signs in through the browser,
 //! lists its models and runs one chat turn. It has no flag for what a turn may do, only permission
-//! rules in its config folder, so each level and thread folder has a config folder of the app's
-//! own. Plain Rust, no Tauri types.
+//! rules in its config folder, so each turn has a config folder of the app's own. Plain Rust, no
+//! Tauri types.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
@@ -91,9 +91,19 @@ fn model(id: &str, name: &str, overflow: bool) -> CatalogModel {
     }
 }
 
+/// The config folder of one turn, gone with it. The chats it links to stay.
+struct TurnDir(PathBuf);
+
+impl Drop for TurnDir {
+    fn drop(&mut self) {
+        // It does not follow the link.
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// The `cursor-agent` command line tool. Its other name, `agent`, may be another's.
 pub struct CursorCli {
-    /// The app's own folder for it: a config per level and thread folder, its data and its chats.
+    /// The app's own folder for it: the configs of the turns running, its data and its chats.
     home: PathBuf,
     /// The versions and configs it has been seen to take as written.
     checked: Mutex<HashSet<u64>>,
@@ -132,29 +142,21 @@ impl CursorCli {
         cwd: &Path,
         permission: Permission,
         cancel: &AtomicBool,
-    ) -> Result<PathBuf, TurnError> {
-        let level = match permission {
-            Permission::ReadOnly => "readOnly",
-            // Commands can't be told apart well enough to let some through.
-            Permission::Edit | Permission::EditShell => "edit",
-            Permission::Full => "full",
-        };
-        let mut folder = DefaultHasher::new();
-        cwd.hash(&mut folder);
-        let dir = self
-            .home
-            .join("config")
-            .join(level)
-            .join(format!("{:016x}", folder.finish()));
+    ) -> Result<TurnDir, TurnError> {
         let user = user_config_dir().map(|dir| read_json(&dir.join(CONFIG_FILE)));
         let user = user.unwrap_or_default();
-        let denied = denied(permission, &user, cwd).map_err(TurnError::Failed)?;
-        let content = format!("{:#}", config(&user, &denied));
+        let mut denied = denied(permission, &user, cwd).map_err(TurnError::Failed)?;
         let failed =
             |e: io::Error| TurnError::Failed(format!("its settings could not be written: {e}"));
-        fs::create_dir_all(&dir).map_err(failed)?;
-        link(&dir.join("chats"), &self.chats(permission)).map_err(failed)?;
-        write(&dir.join(CONFIG_FILE), &content).map_err(failed)?;
+        // A repo's allow rule must not let an Edit turn write into the config of another.
+        if matches!(permission, Permission::Edit | Permission::EditShell) {
+            let configs = self.home.join("config");
+            fs::create_dir_all(&configs).map_err(failed)?;
+            denied.extend(under(&configs).map_err(TurnError::Failed)?);
+        }
+        let content = format!("{:#}", config(&user, &denied));
+        let turn = self.turn_dir(permission, &content).map_err(failed)?;
+        let dir = &turn.0;
 
         let mut key = DefaultHasher::new();
         (version, &content).hash(&mut key);
@@ -162,11 +164,11 @@ impl CursorCli {
         // A poisoned lock still holds a whole set.
         let checked = || self.checked.lock().unwrap_or_else(|e| e.into_inner());
         if checked().contains(&key) {
-            return Ok(dir);
+            return Ok(turn);
         }
         // It replaces a config it doesn't take with its defaults, without a word: ask it to read
         // this one, then see what is left of it.
-        let mut cmd = self.in_config(bin, &dir);
+        let mut cmd = self.in_config(bin, dir);
         cmd.args(["status", "--format", "json", "--disable-project-configs"])
             .current_dir("/");
         let limit = Deadline::Total(ANSWER_TIMEOUT);
@@ -180,7 +182,23 @@ impl CursorCli {
             ));
         }
         checked().insert(key);
-        Ok(dir)
+        Ok(turn)
+    }
+
+    /// A config folder no other turn has, so none can change what this one runs with. Its chats
+    /// are a link to the shared ones, so a thread resumes from the next turn's folder.
+    fn turn_dir(&self, permission: Permission, content: &str) -> io::Result<TurnDir> {
+        let chats = self.chats(permission);
+        fs::create_dir_all(&chats)?;
+        let turn = TurnDir(
+            self.home
+                .join("config")
+                .join(uuid::Uuid::new_v4().to_string()),
+        );
+        fs::create_dir_all(&turn.0)?;
+        symlink(chats, turn.0.join("chats"))?;
+        fs::write(turn.0.join(CONFIG_FILE), content)?;
+        Ok(turn)
     }
 
     fn in_config(&self, bin: &Path, config: &Path) -> Command {
@@ -346,7 +364,7 @@ impl ProviderCli for CursorCli {
             }
         };
 
-        let mut cmd = self.in_config(&bin, &dir);
+        let mut cmd = self.in_config(&bin, &dir.0);
         cmd.current_dir(cwd).args([
             "-p",
             "--output-format",
@@ -629,32 +647,6 @@ fn kept(config: &Value, denied: &[String]) -> bool {
         && denied.iter().all(has)
 }
 
-/// Writes next to the file first. Two turns of a folder may write it at once.
-fn write(file: &Path, content: &str) -> io::Result<()> {
-    let tmp = file.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-    fs::write(&tmp, content)?;
-    fs::rename(&tmp, file)
-}
-
-/// Makes `at` a link to the folder `to`, replacing whatever else is there.
-fn link(at: &Path, to: &Path) -> io::Result<()> {
-    fs::create_dir_all(to)?;
-    if fs::read_link(at).is_ok_and(|now| now == to) {
-        return Ok(());
-    }
-    match fs::symlink_metadata(at) {
-        Ok(found) if found.is_dir() => fs::remove_dir_all(at)?,
-        Ok(_) => fs::remove_file(at)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
-    match symlink(to, at) {
-        // Another turn of the folder just made it.
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        other => other,
-    }
-}
-
 /// The folder of the conversation `id`: `<chats>/<a hash of its folder>/<id>`.
 fn chat_dir(chats: &Path, id: &str) -> Option<PathBuf> {
     // It names a folder, so nothing else goes into a path.
@@ -809,6 +801,24 @@ mod tests {
         assert!(denied(Permission::Edit, &Value::Null, &folder).is_err());
         assert!(under(Path::new("/a\nb")).is_err());
         let _ = fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn each_turn_has_its_own_config_and_the_chats_outlive_it() {
+        let home = temp();
+        let cli = CursorCli::new(home.clone());
+        let turn = || cli.turn_dir(Permission::Edit, "{}").expect("a folder");
+        let (first, second) = (turn(), turn());
+        assert_ne!(first.0, second.0);
+
+        fs::write(first.0.join("chats/kept"), "").expect("written");
+        let gone = first.0.clone();
+        drop(first);
+        assert!(!gone.exists());
+        assert!(home.join("chats/kept").is_file());
+        assert!(second.0.join("chats/kept").is_file());
+        drop(second);
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]
