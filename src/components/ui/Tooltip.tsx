@@ -55,6 +55,25 @@ export function useTooltip(label: string, shortcut?: string, { over, side, keepO
   return { handlers, tooltip, open };
 }
 
+/** Whether what `el` says is cut: itself, or the part of it that truncates. */
+function isCut(el: HTMLElement): boolean {
+  const text = el.matches(".truncate") ? el : el.querySelector(".truncate");
+  return text !== null && text.scrollWidth > text.clientWidth;
+}
+
+/** `useTooltip` for text that may be cut, shown only while it is. */
+export function useCutTooltip(label: string) {
+  const { handlers, tooltip } = useTooltip(label);
+  return {
+    handlers: {
+      ...handlers,
+      onPointerEnter: (e: PointerEvent<HTMLElement>) => isCut(e.currentTarget) && handlers.onPointerEnter(e),
+      onFocus: (e: FocusEvent<HTMLElement>) => isCut(e.currentTarget) && handlers.onFocus(e),
+    },
+    tooltip,
+  };
+}
+
 interface TooltipProps {
   anchor: DOMRect;
   label: string;

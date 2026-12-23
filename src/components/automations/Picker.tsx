@@ -1,30 +1,42 @@
-import { useCallback, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useId, useRef, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { Menu, useMenuAnchor } from "../ui/Menu";
 import { useTooltip } from "../ui/Tooltip";
 
 interface PickerProps {
   /** What it picks, read before the value. */
   label: string;
-  /** What is chosen, on the button. */
-  value: ReactNode;
+  icon?: ReactNode;
+  /** What is chosen, on the button. Its tooltip while it is cut or folded away; without one, `label` is. */
+  value?: string;
+  /** What is chosen past `value`: how many more, which shows after it, and all of them, its tooltip. */
+  more?: { count: string; all: string };
+  /** Ends in a caret. */
+  caret?: boolean;
   className: string;
-  /** Shown on hover, for a value that is an icon or may be cut. */
-  tip?: string;
   align?: "start" | "end";
   width: number;
   invalid?: boolean;
   /** It opens a form, which looks after its own keyboard, rather than rows. */
   form?: boolean;
+  /** The most the height of a form gets to, when it changes (see `Menu`). */
+  tallest?: number;
   /** `close` shuts it and gives the button the focus back. */
   children: (close: () => void) => ReactNode;
 }
 
+/** Whether the button doesn't show the whole of what is chosen. */
+function isCut(button: HTMLElement): boolean {
+  const name = button.querySelector(".picker-label");
+  return !name || name.scrollWidth > name.clientWidth;
+}
+
 /** A button of the automation composer and its dropdown. The keyboard goes in, and arrows move among its rows. */
-export function Picker({ label, value, className, tip, align, width, invalid, form, children }: PickerProps) {
+export function Picker({ label, icon, value, more, caret, className, align, width, invalid, form, tallest, children }: PickerProps) {
   const id = useId();
   const menu = useMenuAnchor();
   const button = useRef<HTMLButtonElement>(null);
-  const { handlers, tooltip } = useTooltip(tip ?? "");
+  const { handlers, tooltip } = useTooltip(more?.all ?? value ?? label);
   const close = () => {
     menu.close();
     button.current?.focus();
@@ -61,16 +73,29 @@ export function Picker({ label, value, className, tip, align, width, invalid, fo
         aria-labelledby={`${id} ${id}-value`}
         aria-haspopup={form ? "dialog" : "menu"}
         aria-expanded={menu.anchor !== null}
-        {...(tip ? handlers : {})}
+        {...handlers}
+        onPointerEnter={(e: PointerEvent<HTMLButtonElement>) => (more || isCut(e.currentTarget)) && handlers.onPointerEnter(e)}
+        onFocus={(e: FocusEvent<HTMLButtonElement>) => (more || isCut(e.currentTarget)) && handlers.onFocus(e)}
         onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
       >
         <span id={`${id}-value`} className="picker-value">
-          {value}
+          {icon}
+          {value !== undefined && <span className="picker-label truncate">{value}</span>}
+          {more && <span className="picker-more">{more.count}</span>}
+          {caret && <ChevronDown size={12} className="picker-caret text-3" />}
         </span>
       </button>
-      {tip && tooltip}
+      {tooltip}
       {menu.anchor && (
-        <Menu anchor={menu.anchor} align={align} width={width} className="chat-menu" formLabel={form ? label : undefined} onClose={close}>
+        <Menu
+          anchor={menu.anchor}
+          align={align}
+          width={width}
+          className="chat-menu"
+          formLabel={form ? label : undefined}
+          tallest={tallest}
+          onClose={close}
+        >
           {form ? (
             children(close)
           ) : (

@@ -1,16 +1,20 @@
 //! The prompts that run on a schedule and what became of their runs, saved as `automations.json`
 //! in the app data dir. Plain Rust, no Tauri types; the time is always given.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Automation, AutomationInput, AutomationRun, RunStatus, RunTrigger};
+use crate::models::{
+    Automation, AutomationBranch, AutomationInput, AutomationRun, AutomationTarget, RunStatus, RunTrigger,
+};
 use crate::services::schedule;
 use crate::services::workspace::{new_id, MAX_PROMPT_LEN};
 
 const MAX_NAME_LEN: usize = 60;
+const MAX_ICON_LEN: usize = 32;
 const MAX_RUNS: usize = 50;
 /// The most of an answer or a failure a run keeps.
 const MAX_DETAIL_LEN: usize = 280;
@@ -19,7 +23,19 @@ const LATE_LIMIT: i64 = 5 * 60 * 1000;
 
 const MISSED: &str = "Tiny Coder was closed or the Mac was asleep";
 const STILL_GOING: &str = "The last run was still going";
+pub const THREAD_BUSY: &str = "Its thread was busy";
 pub const QUIT: &str = "Tiny Coder quit while it ran";
+
+/// What removing a folder did to the automations.
+#[derive(Default)]
+pub struct Forgotten {
+    /// Left with no folder, so deleted.
+    pub removed: Vec<Automation>,
+    /// Still there, with a folder less or paused.
+    pub changed: Vec<Automation>,
+    /// The threads of the runs going in the removed folder, of those still there.
+    pub stopped: Vec<String>,
+}
 
 /// The saved automations, in the order they were created.
 pub struct AutomationStore {
@@ -83,11 +99,19 @@ impl AutomationStore {
     pub fn save(
         &self,
         id: Option<&str>,
-        input: AutomationInput,
+        mut input: AutomationInput,
         now: i64,
     ) -> AppResult<Automation> {
+        // Every new branch is a new folder, so there is no thread to go on in.
+        input.reuse_thread &= input.branch == AutomationBranch::Main;
         let name = clean_name(&input.name)?;
         let prompt = clean_prompt(&input.prompt)?;
+        check_icon(&input.icon)?;
+        let mut targets = input.targets();
+        check_targets(&targets)?;
+        if input.branch == AutomationBranch::New && targets.iter().any(|t| t.worktree_id.is_some()) {
+            return Err(invalid("A new branch needs a project, not a worktree"));
+        }
         let cron = input.cron.trim().to_string();
         schedule::validate(&cron, &input.timezone)?;
         self.change(|list| {
@@ -95,15 +119,24 @@ impl AutomationStore {
                 Some(id) => Some(list.iter().find(|a| a.id == id).ok_or_else(unknown)?),
                 None => None,
             };
-            // The first run may have made the thread while the form was open.
-            let kept = old
-                .filter(|a| a.project_id == input.project_id && a.worktree_id == input.worktree_id)
-                .and_then(|a| a.thread_id.clone());
+            let had = old.map_or_else(Vec::new, Automation::targets);
+            for target in &mut targets {
+                // The first run may have made the thread while the form was open.
+                let kept = had.iter().find(|t| same_folder(t, target));
+                let kept = kept.and_then(|t| t.thread_id.clone());
+                target.thread_id = target
+                    .thread_id
+                    .take()
+                    .or(kept)
+                    .filter(|_| input.reuse_thread);
+            }
             let paused = old.is_some_and(|a| a.paused);
-            let automation = Automation {
+            let mut automation = Automation {
                 id: old.map_or_else(new_id, |a| a.id.clone()),
                 name,
                 prompt,
+                category: input.category,
+                icon: input.icon,
                 next_run_at: match paused {
                     true => None,
                     false => schedule::next_after(&cron, &input.timezone, now),
@@ -113,7 +146,9 @@ impl AutomationStore {
                 project_id: input.project_id,
                 worktree_id: input.worktree_id,
                 reuse_thread: input.reuse_thread,
-                thread_id: input.thread_id.or(kept).filter(|_| input.reuse_thread),
+                branch: input.branch,
+                thread_id: None,
+                more_targets: Vec::new(),
                 model: input.model,
                 effort: input.effort,
                 permission: input.permission,
@@ -121,8 +156,9 @@ impl AutomationStore {
                 paused,
                 created_at: old.map_or(now, |a| a.created_at),
                 updated_at: now,
-                runs: old.map_or_else(Vec::new, |a| a.runs.clone()),
+                runs: old.map_or_else(Vec::new, stamped_runs),
             };
+            automation.set_targets(targets);
             match id {
                 Some(id) => *find(list, id)? = automation.clone(),
                 None => list.push(automation.clone()),
@@ -158,9 +194,9 @@ impl AutomationStore {
         self.lock().iter().filter_map(|a| a.next_run_at).min()
     }
 
-    /// Records what is due at `now` and moves each schedule on, in one write, so a crash can't
-    /// run it twice. However many times passed, there is one run. Returns each automation's id
-    /// with its new run: the `Running` ones are to be started.
+    /// Records what is due at `now`, a run for each folder, and moves each schedule on, in one
+    /// write, so a crash can't run it twice. However many times passed, there is one run a folder.
+    /// Returns each automation's id with its new runs: the `Running` ones are to be started.
     pub fn take_due(&self, now: i64) -> AppResult<Vec<(String, AutomationRun)>> {
         self.change(|list| {
             let mut taken = Vec::new();
@@ -168,54 +204,85 @@ impl AutomationStore {
                 let Some(due) = a.next_run_at.filter(|due| !a.paused && *due <= now) else {
                     continue;
                 };
-                let (status, detail) = if now - due > LATE_LIMIT {
-                    (RunStatus::Missed, Some(MISSED))
-                } else if is_running(a) {
-                    (RunStatus::Skipped, Some(STILL_GOING))
-                } else {
-                    (RunStatus::Running, None)
-                };
-                let run = AutomationRun {
-                    status,
-                    ended_at: (status != RunStatus::Running).then_some(now),
-                    detail: detail.map(str::to_string),
-                    ..new_run(RunTrigger::Schedule, Some(due), now)
-                };
-                push_run(a, run.clone());
+                let runs: Vec<_> = a
+                    .targets()
+                    .iter()
+                    .map(|target| {
+                        let (status, detail) = if now - due > LATE_LIMIT {
+                            (RunStatus::Missed, Some(MISSED))
+                        } else if is_running_in(a, &target.project_id) {
+                            (RunStatus::Skipped, Some(STILL_GOING))
+                        } else {
+                            (RunStatus::Running, None)
+                        };
+                        let run = new_run(RunTrigger::Schedule, Some(due), target, now);
+                        ended(run, status, detail, now)
+                    })
+                    .collect();
+                taken.extend(runs.iter().map(|run| (a.id.clone(), run.clone())));
+                push_runs(a, runs);
                 a.next_run_at = schedule::next_after(&a.cron, &a.timezone, now);
-                taken.push((a.id.clone(), run));
             }
             Ok(taken)
         })
     }
 
-    /// Starts a run the user asked for. The schedule does not move.
-    pub fn start_manual(&self, id: &str, now: i64) -> AppResult<(Automation, AutomationRun)> {
+    /// Starts the runs the user asked for, one for each folder that is free; the others are
+    /// recorded as skipped. Refused when none is. `busy` are the projects whose kept thread is
+    /// at work. The schedule does not move.
+    pub fn start_manual(
+        &self,
+        id: &str,
+        busy: &[String],
+        now: i64,
+    ) -> AppResult<(Automation, Vec<AutomationRun>)> {
         self.change(|list| {
             let a = find(list, id)?;
-            if is_running(a) {
-                return Err(invalid("It is already running"));
+            let runs: Vec<_> = a
+                .targets()
+                .iter()
+                .map(|target| {
+                    let (status, detail) = if is_running_in(a, &target.project_id) {
+                        (RunStatus::Skipped, Some(STILL_GOING))
+                    } else if busy.contains(&target.project_id) {
+                        (RunStatus::Skipped, Some(THREAD_BUSY))
+                    } else {
+                        (RunStatus::Running, None)
+                    };
+                    let run = new_run(RunTrigger::Manual, None, target, now);
+                    ended(run, status, detail, now)
+                })
+                .collect();
+            if runs.iter().all(|r| r.status != RunStatus::Running) {
+                return Err(invalid(match is_running(a) {
+                    true => "It is already running",
+                    false => "Its thread is busy",
+                }));
             }
-            let run = new_run(RunTrigger::Manual, None, now);
-            push_run(a, run.clone());
-            Ok((a.clone(), run))
+            push_runs(a, runs.clone());
+            Ok((a.clone(), runs))
         })
     }
 
-    /// Notes the thread a run goes on in, which later runs continue when it reuses one and its
-    /// folder is still `of`'s. `false` when the run is gone: its automation was deleted.
-    pub fn set_thread(&self, of: &Automation, run_id: &str, thread_id: &str) -> AppResult<bool> {
+    /// Notes the thread a run goes on in, which later runs in that folder continue when it
+    /// reuses one and still runs there. `false` when the run is gone: its automation was deleted.
+    pub fn set_thread(&self, id: &str, run_id: &str, thread_id: &str) -> AppResult<bool> {
         self.change(|list| {
-            let Some(a) = list.iter_mut().find(|a| a.id == of.id) else {
+            let Some(a) = list.iter_mut().find(|a| a.id == id) else {
                 return Ok(false);
             };
             let Some(run) = a.runs.iter_mut().find(|r| r.id == run_id) else {
                 return Ok(false);
             };
             run.thread_id = Some(thread_id.to_string());
-            let same = a.project_id == of.project_id && a.worktree_id == of.worktree_id;
-            if a.reuse_thread && same {
-                a.thread_id = Some(thread_id.to_string());
+            if a.reuse_thread {
+                let run = run.clone();
+                let folder = a.target_of(&run);
+                let mut targets = a.targets();
+                if let Some(target) = targets.iter_mut().find(|t| same_folder(t, &folder)) {
+                    target.thread_id = Some(thread_id.to_string());
+                    a.set_targets(targets);
+                }
             }
             Ok(true)
         })
@@ -244,29 +311,56 @@ impl AutomationStore {
         })
     }
 
-    /// Deletes the automations of a removed project and returns them.
-    pub fn forget_project(&self, project_id: &str) -> AppResult<Vec<Automation>> {
+    /// Takes a removed project out of the automations, deleting those that ran nowhere else.
+    pub fn forget_project(&self, project_id: &str) -> AppResult<Forgotten> {
         self.change(|list| {
-            let (gone, kept) = std::mem::take(list)
-                .into_iter()
-                .partition(|a| a.project_id == project_id);
-            *list = kept;
-            Ok(gone)
+            let mut forgotten = Forgotten::default();
+            let mut left = Vec::new();
+            for mut a in std::mem::take(list) {
+                let mut targets = a.targets();
+                let before = targets.len();
+                targets.retain(|t| t.project_id != project_id);
+                if targets.is_empty() {
+                    forgotten.removed.push(a);
+                    continue;
+                }
+                let gone = running_threads(&a, |project, _| project == project_id);
+                forgotten.stopped.extend(gone);
+                if targets.len() < before {
+                    a.runs = stamped_runs(&a);
+                    a.set_targets(targets);
+                    forgotten.changed.push(a.clone());
+                }
+                left.push(a);
+            }
+            *list = left;
+            Ok(forgotten)
         })
     }
 
-    /// Pauses the automations of a removed worktree and returns them.
-    pub fn forget_worktree(&self, worktree_id: &str) -> AppResult<Vec<Automation>> {
+    /// Takes a removed worktree out of the automations, pausing those that ran nowhere else.
+    pub fn forget_worktree(&self, worktree_id: &str) -> AppResult<Forgotten> {
         self.change(|list| {
-            let mut paused = Vec::new();
+            let mut forgotten = Forgotten::default();
             for a in list.iter_mut() {
-                if a.worktree_id.as_deref() == Some(worktree_id) {
+                let gone = running_threads(a, |_, worktree| worktree == Some(worktree_id));
+                forgotten.stopped.extend(gone);
+                let mut targets = a.targets();
+                let before = targets.len();
+                targets.retain(|t| t.worktree_id.as_deref() != Some(worktree_id));
+                if targets.len() == before {
+                    continue;
+                }
+                if targets.is_empty() {
                     a.paused = true;
                     a.next_run_at = None;
-                    paused.push(a.clone());
+                } else {
+                    a.runs = stamped_runs(a);
+                    a.set_targets(targets);
                 }
+                forgotten.changed.push(a.clone());
             }
-            Ok(paused)
+            Ok(forgotten)
         })
     }
 }
@@ -293,7 +387,55 @@ pub fn is_running(automation: &Automation) -> bool {
         .any(|r| r.status == RunStatus::Running)
 }
 
-fn new_run(trigger: RunTrigger, scheduled_at: Option<i64>, now: i64) -> AutomationRun {
+/// A project has one folder of an automation, so one run of it at a time.
+fn is_running_in(automation: &Automation, project_id: &str) -> bool {
+    automation
+        .runs
+        .iter()
+        .any(|r| r.status == RunStatus::Running && automation.folder_of(r).0 == project_id)
+}
+
+/// The threads of the runs going in the folders `inside` picks.
+fn running_threads(
+    automation: &Automation,
+    inside: impl Fn(&str, Option<&str>) -> bool,
+) -> Vec<String> {
+    let going = automation.runs.iter().filter(|r| {
+        let (project_id, worktree_id) = automation.folder_of(r);
+        r.status == RunStatus::Running && inside(project_id, worktree_id)
+    });
+    going.filter_map(|r| r.thread_id.clone()).collect()
+}
+
+/// The runs with their folder written on each, before the first folder, which the old ones
+/// go by, changes.
+fn stamped_runs(automation: &Automation) -> Vec<AutomationRun> {
+    let mut runs = automation.runs.clone();
+    for run in runs.iter_mut().filter(|r| r.project_id.is_none()) {
+        run.project_id = Some(automation.project_id.clone());
+        run.worktree_id = automation.worktree_id.clone();
+    }
+    runs
+}
+
+fn same_folder(a: &AutomationTarget, b: &AutomationTarget) -> bool {
+    a.project_id == b.project_id && a.worktree_id == b.worktree_id
+}
+
+fn check_targets(targets: &[AutomationTarget]) -> AppResult<()> {
+    let mut seen = HashSet::new();
+    match targets.iter().all(|t| seen.insert(&t.project_id)) {
+        true => Ok(()),
+        false => Err(invalid("Pick one folder per project")),
+    }
+}
+
+fn new_run(
+    trigger: RunTrigger,
+    scheduled_at: Option<i64>,
+    target: &AutomationTarget,
+    now: i64,
+) -> AutomationRun {
     AutomationRun {
         id: new_id(),
         trigger,
@@ -302,13 +444,26 @@ fn new_run(trigger: RunTrigger, scheduled_at: Option<i64>, now: i64) -> Automati
         started_at: now,
         ended_at: None,
         thread_id: None,
+        project_id: Some(target.project_id.clone()),
+        worktree_id: target.worktree_id.clone(),
         detail: None,
     }
 }
 
-/// Adds the newest run and drops the oldest ones past the limit, but never a running one.
-fn push_run(automation: &mut Automation, run: AutomationRun) {
-    automation.runs.insert(0, run);
+/// A new run that already is as it will be, unless it is one to start.
+fn ended(run: AutomationRun, status: RunStatus, detail: Option<&str>, now: i64) -> AutomationRun {
+    AutomationRun {
+        status,
+        ended_at: (status != RunStatus::Running).then_some(now),
+        detail: detail.map(str::to_string),
+        ..run
+    }
+}
+
+/// Adds the newest runs, in the order of their folders, and drops the oldest ones past the
+/// limit, but never a running one.
+fn push_runs(automation: &mut Automation, runs: Vec<AutomationRun>) {
+    automation.runs.splice(0..0, runs);
     let mut seen = 0;
     automation.runs.retain(|r| {
         seen += 1;
@@ -357,5 +512,360 @@ fn clean_prompt(prompt: &str) -> AppResult<String> {
         Err(invalid("That prompt is too long"))
     } else {
         Ok(prompt.to_string())
+    }
+}
+
+/// Which icons there are is the webview's to know: here one only has to look like an id.
+fn check_icon(icon: &str) -> AppResult<()> {
+    let is_id = !icon.is_empty()
+        && icon.len() <= MAX_ICON_LEN
+        && icon.bytes().all(|b| b.is_ascii_alphabetic());
+    match is_id {
+        true => Ok(()),
+        false => Err(invalid("Pick another icon")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::*;
+    use crate::models::AutomationCategory;
+
+    fn fields() -> Value {
+        json!({
+            "name": "Nightly",
+            "prompt": "Run the tests",
+            "cron": "0 9 * * *",
+            "timezone": "UTC",
+            "projectId": "p",
+            "worktreeId": null,
+            "reuseThread": false,
+            "threadId": null,
+            "model": "sonnet",
+            "effort": "high",
+            "permission": "edit",
+            "notify": "all",
+        })
+    }
+
+    fn with(mut base: Value, more: Value) -> Value {
+        base.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        base
+    }
+
+    fn input(more: Value) -> AutomationInput {
+        serde_json::from_value(with(fields(), more)).unwrap()
+    }
+
+    #[test]
+    fn one_saved_before_branches_runs_on_main() {
+        assert_eq!(input(json!({})).branch, AutomationBranch::Main);
+        assert_eq!(
+            input(json!({ "branch": "new" })).branch,
+            AutomationBranch::New
+        );
+    }
+
+    #[test]
+    fn a_new_branch_per_run_keeps_no_thread_and_takes_only_projects() {
+        let (dir, store) = temp();
+        let reused = input(json!({ "branch": "new", "reuseThread": true, "threadId": "t" }));
+        let saved = store.save(None, reused, 0).unwrap();
+        assert!(!saved.reuse_thread);
+        assert_eq!(saved.thread_id, None);
+
+        let in_worktree = input(json!({ "branch": "new", "worktreeId": "w" }));
+        assert!(matches!(
+            store.save(None, in_worktree, 0),
+            Err(AppError::InvalidInput(_))
+        ));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn one_saved_before_categories_and_icons_or_by_a_later_build_is_still_read() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-automations-{}", new_id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("automations.json");
+        let own = json!({
+            "id": "a", "paused": false, "createdAt": 1, "updatedAt": 1, "nextRunAt": null, "runs": [],
+        });
+        let later = json!({ "id": "b", "category": "fromALaterBuild", "icon": "later" });
+        let saved = with(fields(), own);
+        fs::write(
+            &file,
+            json!([saved.clone(), with(saved, later)]).to_string(),
+        )
+        .unwrap();
+
+        let store = AutomationStore::load(file, 2).unwrap();
+        for (id, icon) in [("a", "bolt"), ("b", "later")] {
+            let read = store.get(id).unwrap();
+            assert_eq!(read.category, AutomationCategory::Featured);
+            assert_eq!(read.icon, icon);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_category_is_the_one_last_saved() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-automations-{}", new_id()));
+        let file = dir.join("automations.json");
+        let store = AutomationStore::load(file.clone(), 1).unwrap();
+        let reports = || input(json!({ "category": "reports" }));
+        let id = store.save(None, reports(), 1).unwrap().id;
+
+        let kept = store.save(Some(&id), reports(), 2).unwrap();
+        assert_eq!(kept.category, AutomationCategory::Reports);
+        store
+            .save(Some(&id), input(json!({ "category": "security" })), 3)
+            .unwrap();
+        // Pausing leaves it alone.
+        store.set_paused(&id, true, 4).unwrap();
+
+        let read = AutomationStore::load(file, 5).unwrap().get(&id).unwrap();
+        assert_eq!(read.category, AutomationCategory::Security);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_icon_is_saved_apart_from_the_category() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-automations-{}", new_id()));
+        let store = AutomationStore::load(dir.join("automations.json"), 1).unwrap();
+        let with_icon = |icon: &str| input(json!({ "category": "security", "icon": icon }));
+        let made = store.save(None, with_icon("key"), 1).unwrap();
+        assert_eq!(made.icon, "key");
+
+        let changed = store.save(Some(&made.id), with_icon("bug"), 2).unwrap();
+        assert_eq!(changed.icon, "bug");
+        assert_eq!(changed.category, AutomationCategory::Security);
+        for bad in ["", "../bug", &"a".repeat(33)] {
+            assert!(store.save(Some(&made.id), with_icon(bad), 3).is_err());
+        }
+        assert_eq!(store.get(&made.id).unwrap().icon, "bug");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An automation of the projects "p" and "q", "q" in its worktree "w".
+    fn two() -> AutomationInput {
+        input(json!({
+            "moreTargets": [{ "projectId": "q", "worktreeId": "w", "threadId": null }],
+        }))
+    }
+
+    fn temp() -> (PathBuf, AutomationStore) {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-automations-{}", new_id()));
+        let store = AutomationStore::load(dir.join("automations.json"), 0).unwrap();
+        (dir, store)
+    }
+
+    fn projects(a: &Automation) -> Vec<String> {
+        a.targets().into_iter().map(|t| t.project_id).collect()
+    }
+
+    /// Each run's project and status, newest firing first and in the order of the folders.
+    fn runs(a: &Automation) -> Vec<(&str, RunStatus)> {
+        let of = |r: &AutomationRun| (a.folder_of(r).0 == "p", r.status);
+        a.runs
+            .iter()
+            .map(of)
+            .map(|(p, status)| (if p { "p" } else { "q" }, status))
+            .collect()
+    }
+
+    fn finish(store: &AutomationStore, id: &str, project: &str) {
+        let a = store.get(id).unwrap();
+        for run in a.runs.iter().filter(|r| a.folder_of(r).0 == project) {
+            if run.status == RunStatus::Running {
+                store
+                    .finish_run(id, &run.id, RunStatus::Completed, None, 1)
+                    .unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_with_one_folder_is_read_as_it_is_and_one_folder_is_written_that_way() {
+        let (dir, _) = temp();
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("automations.json");
+        let run = json!({
+            "id": "r", "trigger": "manual", "status": "failed", "scheduledAt": null,
+            "startedAt": 1, "endedAt": 2, "threadId": "t", "detail": null,
+        });
+        let own = json!({
+            "id": "a", "paused": false, "createdAt": 1, "updatedAt": 1, "nextRunAt": null,
+            "runs": [run],
+        });
+        fs::write(&file, json!([with(fields(), own)]).to_string()).unwrap();
+
+        let store = AutomationStore::load(file.clone(), 2).unwrap();
+        let read = store.get("a").unwrap();
+        assert_eq!(projects(&read), ["p"]);
+        assert_eq!(read.folder_of(&read.runs[0]), ("p", None));
+
+        store.set_paused("a", true, 3).unwrap();
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(raw[0].get("moreTargets").is_none());
+        assert!(raw[0]["runs"][0].get("projectId").is_none());
+
+        // Its old run stays with the folder that was the first, whatever comes after.
+        store.save(Some("a"), two(), 4).unwrap();
+        assert_eq!(
+            store.get("a").unwrap().runs[0].project_id.as_deref(),
+            Some("p")
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn several_folders_are_saved_and_read_back() {
+        let (dir, store) = temp();
+        let id = store.save(None, two(), 1).unwrap().id;
+        let file = dir.join("automations.json");
+        let read = AutomationStore::load(file.clone(), 2)
+            .unwrap()
+            .get(&id)
+            .unwrap();
+        assert_eq!(projects(&read), ["p", "q"]);
+        assert_eq!(read.targets()[1].worktree_id.as_deref(), Some("w"));
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(raw[0]["projectId"], "p");
+
+        let twice =
+            json!({ "moreTargets": [{ "projectId": "p", "worktreeId": "w", "threadId": null }] });
+        assert!(store.save(None, input(twice), 3).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn each_folder_has_its_own_run_and_a_busy_one_is_skipped() {
+        use RunStatus::{Missed, Running, Skipped};
+        let (dir, store) = temp();
+        let id = store.save(None, two(), 0).unwrap().id;
+
+        let due = store.next_due().unwrap();
+        assert_eq!(store.take_due(due).unwrap().len(), 2);
+        let a = store.get(&id).unwrap();
+        assert_eq!(runs(&a), [("p", Running), ("q", Running)]);
+
+        finish(&store, &id, "q");
+        store.take_due(store.next_due().unwrap()).unwrap();
+        let a = store.get(&id).unwrap();
+        assert_eq!(runs(&a)[..2], [("p", Skipped), ("q", Running)]);
+
+        let late = store.next_due().unwrap() + LATE_LIMIT + 1;
+        store.take_due(late).unwrap();
+        let a = store.get(&id).unwrap();
+        assert_eq!(runs(&a)[..2], [("p", Missed), ("q", Missed)]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn running_by_hand_starts_what_can_and_is_refused_when_nothing_can() {
+        use RunStatus::{Running, Skipped};
+        let (dir, store) = temp();
+        let id = store.save(None, two(), 0).unwrap().id;
+        let started = |busy: &[&str]| {
+            let busy: Vec<String> = busy.iter().map(|p| p.to_string()).collect();
+            store.start_manual(&id, &busy, 1)
+        };
+
+        assert_eq!(started(&[]).unwrap().1.len(), 2);
+        assert!(started(&[]).is_err());
+        assert_eq!(store.get(&id).unwrap().runs.len(), 2);
+
+        finish(&store, &id, "p");
+        let (a, _) = started(&[]).unwrap();
+        assert_eq!(runs(&a)[..2], [("p", Running), ("q", Skipped)]);
+
+        finish(&store, &id, "p");
+        finish(&store, &id, "q");
+        let (a, _) = started(&["p"]).unwrap();
+        assert_eq!(runs(&a)[..2], [("p", Skipped), ("q", Running)]);
+        assert_eq!(a.runs[0].detail.as_deref(), Some(THREAD_BUSY));
+
+        finish(&store, &id, "q");
+        let refused = started(&["p", "q"]).unwrap_err();
+        assert_eq!(refused.public_message(), "Its thread is busy");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn each_folder_goes_on_in_its_own_thread() {
+        let (dir, store) = temp();
+        let reuse = || AutomationInput {
+            reuse_thread: true,
+            ..two()
+        };
+        let id = store.save(None, reuse(), 0).unwrap().id;
+        let (_, started) = store.start_manual(&id, &[], 1).unwrap();
+        for (run, thread) in started.iter().zip(["tp", "tq"]) {
+            assert!(store.set_thread(&id, &run.id, thread).unwrap());
+        }
+        // A form opened before the runs has no thread to send back.
+        let a = store.save(Some(&id), reuse(), 2).unwrap();
+        let threads: Vec<_> = a
+            .targets()
+            .into_iter()
+            .filter_map(|t| t.thread_id)
+            .collect();
+        assert_eq!(threads, ["tp", "tq"]);
+        assert_eq!(a.target_of(&a.runs[1]).thread_id.as_deref(), Some("tq"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_removed_project_takes_its_folder_and_the_last_one_takes_the_automation() {
+        let (dir, store) = temp();
+        let id = store.save(None, two(), 0).unwrap().id;
+        let (_, started) = store.start_manual(&id, &[], 1).unwrap();
+        for (run, thread) in started.iter().zip(["tp", "tq"]) {
+            store.set_thread(&id, &run.id, thread).unwrap();
+        }
+
+        let first = store.forget_project("p").unwrap();
+        assert!(first.removed.is_empty());
+        assert_eq!(projects(&first.changed[0]), ["q"]);
+        assert_eq!(first.stopped, ["tp"]);
+
+        let last = store.forget_project("q").unwrap();
+        assert_eq!(last.removed.len(), 1);
+        assert!(store.list().is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_removed_worktree_takes_its_folder_and_pauses_only_the_last_one() {
+        let (dir, store) = temp();
+        let id = store.save(None, two(), 0).unwrap().id;
+        let (_, started) = store.start_manual(&id, &[], 1).unwrap();
+        for (run, thread) in started.iter().zip(["tp", "tq"]) {
+            store.set_thread(&id, &run.id, thread).unwrap();
+        }
+        let only = store
+            .save(
+                None,
+                input(json!({ "projectId": "q", "worktreeId": "w" })),
+                0,
+            )
+            .unwrap()
+            .id;
+
+        let forgotten = store.forget_worktree("w").unwrap();
+        assert!(forgotten.removed.is_empty());
+        assert_eq!(forgotten.changed.len(), 2);
+        assert_eq!(forgotten.stopped, ["tq"]);
+        let a = store.get(&id).unwrap();
+        assert_eq!(projects(&a), ["p"]);
+        assert!(!a.paused);
+        let alone = store.get(&only).unwrap();
+        assert!(alone.paused);
+        assert_eq!(alone.worktree_id.as_deref(), Some("w"));
+        fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -1,29 +1,32 @@
 import { CalendarClock } from "lucide-react";
-import { automationState, runningRun, shownAutomations, type AutomationFilter } from "../../lib/automations";
-import { describeSchedule, formatWhen, timeUntil } from "../../lib/schedule";
+import { automationState, runningRun, shownAutomations, targetsOf, type AutomationFilter } from "../../lib/automations";
+import { describeSchedule } from "../../lib/schedule";
 import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
+import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
-import { Elapsed } from "../chat/Elapsed";
 import { FadeScroll } from "../ui/FadeScroll";
 import { BookmarkMark } from "../ui/MoreMenu";
 import { ReadError } from "../ui/ReadError";
 import { SearchField } from "../ui/SearchField";
 import { Segmented } from "../ui/Segmented";
 import { Loading, Skeleton } from "../ui/Skeleton";
+import { AutomationIcon } from "./AutomationIcon";
 import { useAutomationMenu } from "./AutomationMenu";
-import { StateMark, useMinute, usePlace } from "./parts";
+import { AutomationSetup, StateMark, usePlace } from "./parts";
+import { ProjectChip } from "./ProjectChip";
+import { RunProgress } from "./RunHistory";
+import { RunButton, StopButton } from "./RowActions";
 
 const FILTERS: { id: AutomationFilter; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "active", label: "Active" },
+  { id: "running", label: "Running" },
   { id: "paused", label: "Paused" },
   { id: "failed", label: "Failed" },
 ];
 
 /** The automations, with their search and filter, and what shows while there are none. */
 export function AutomationList() {
-  const now = useMinute();
   const list = useAutomations((s) => s.list);
   const error = useAutomations((s) => s.error);
   const load = useAutomations((s) => s.load);
@@ -59,7 +62,7 @@ export function AutomationList() {
     return (
       <ul className="automation-rows list-section">
         {shown.map((automation) => (
-          <AutomationRow key={automation.id} automation={automation} place={place(automation)} now={now} />
+          <AutomationRow key={automation.id} automation={automation} />
         ))}
       </ul>
     );
@@ -86,45 +89,56 @@ export function AutomationList() {
   );
 }
 
-function AutomationRow({ automation, place, now }: { automation: Automation; place: string; now: number }) {
-  const { id, name, cron, paused, nextRunAt, timezone } = automation;
+/** What it is on its line; when it runs, or what it is on, and what with on a second one, which shows only while the panel is expanded. */
+function AutomationRow({ automation }: { automation: Automation }) {
+  const { id, name, icon, cron } = automation;
+  const state = automationState(automation);
+  const run = runningRun(automation);
+  // Followed only where it shows, so a shut line doesn't render at each step of the agent.
+  const expanded = useUi((s) => s.automationsExpanded);
   const selected = useAutomations((s) => s.open === id);
   const openDialog = useAutomations((s) => s.openDialog);
   const menu = useAutomationMenu(automation);
-  const run = runningRun(automation);
 
   return (
     <li className={`automation-row hover-item${selected ? " is-selected" : ""}`} onContextMenu={menu.onContextMenu}>
       <button type="button" className="automation-open" aria-haspopup="dialog" onClick={() => openDialog(id)}>
         <span className="automation-mark">
-          <StateMark state={automationState(automation)} />
+          {state === "scheduled" ? <AutomationIcon icon={icon} /> : <StateMark state={state} />}
         </span>
         <span className="automation-text">
           <span className="automation-title">
             <span className="automation-name truncate">{name}</span>
             {menu.bookmarked && <BookmarkMark />}
+            <ProjectChip folders={targetsOf(automation)} />
           </span>
-          <span className="automation-meta truncate">
-            {describeSchedule(cron)} · {place}
+          <span className="automation-more">
+            <span className="automation-details">
+              {run ? (
+                expanded && (
+                  <span className="automation-live">
+                    <RunProgress run={run} />
+                  </span>
+                )
+              ) : (
+                <span className="automation-meta">{describeSchedule(cron)}</span>
+              )}
+              <AutomationSetup automation={automation} />
+            </span>
           </span>
-        </span>
-        <span className="automation-next">
-          {run ? (
-            <Elapsed since={run.startedAt} />
-          ) : paused ? (
-            "Paused"
-          ) : nextRunAt !== null ? (
-            <span title={formatWhen(nextRunAt, timezone)}>{timeUntil(nextRunAt, now)}</span>
-          ) : null}
         </span>
       </button>
-      <span className="automation-slot">{menu.more}</span>
+      <div className="automation-actions">
+        <RunButton automation={automation} />
+        <StopButton automation={automation} />
+        {menu.more}
+      </div>
       {menu.dialog}
     </li>
   );
 }
 
-export function ListSkeleton() {
+function ListSkeleton() {
   return (
     <Loading label="Loading automations" className="list-section">
       {[140, 180, 120].map((width) => (
@@ -134,11 +148,9 @@ export function ListSkeleton() {
               <Skeleton width={16} height={16} round />
             </span>
             <span className="automation-text">
-              <span className="skeleton-line">
+              <span className="automation-title">
                 <Skeleton width={width} />
-              </span>
-              <span className="skeleton-line">
-                <Skeleton width={width + 60} />
+                <Skeleton width={80} height={20} round />
               </span>
             </span>
           </span>

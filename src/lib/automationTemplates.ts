@@ -1,7 +1,8 @@
 // The examples the Automations view starts from.
+import type { AutomationIconId } from "./automationIcons";
 import { isBelow, permissionName } from "./permission.ts";
 import { PROVIDERS } from "./providers.ts";
-import type { Permission, Provider } from "./types";
+import type { AutomationCategory, Permission, Provider } from "./types";
 
 export type TemplateId =
   | "reviewCommits"
@@ -19,10 +20,12 @@ export type TemplateId =
   | "findSecrets"
   | "reviewRisks";
 
-export type TemplateCategory = "quality" | "maintenance" | "reports" | "security";
+/** What it is about. The featured ones are marked apart, as each is about something too. */
+export type TemplateCategory = Exclude<AutomationCategory, "featured">;
 
 export interface AutomationTemplate {
   id: TemplateId;
+  icon: AutomationIconId;
   name: string;
   description: string;
   prompt: string;
@@ -32,7 +35,7 @@ export interface AutomationTemplate {
   cron: string;
   /** It reads the history, for which some providers need more than for reading files. */
   git?: boolean;
-  /** What a run leaves behind. */
+  /** What a run leaves behind, which says the permission it needs. */
   outcome: "Report" | "Edits files" | "Runs commands";
 }
 
@@ -41,6 +44,7 @@ const WEEKDAYS = "mon,tue,wed,thu,fri";
 export const TEMPLATES: AutomationTemplate[] = [
   {
     id: "reviewCommits",
+    icon: "commit",
     name: "Review recent commits",
     description: "Reads what was committed since the last working day and reports bugs and risks.",
     prompt:
@@ -53,6 +57,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "fixTests",
+    icon: "bug",
     name: "Fix failing tests",
     description: "Runs the test suite, fixes what fails and explains what was wrong.",
     prompt:
@@ -64,6 +69,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "fixTypes",
+    icon: "fileCheck",
     name: "Fix lint and type errors",
     description: "Runs the linter and the type checker, and clears what they report.",
     prompt:
@@ -74,6 +80,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "missingTests",
+    icon: "flask",
     name: "Find missing tests",
     description: "Looks for important code that no test covers and says what to test first.",
     prompt:
@@ -84,6 +91,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "updateDependencies",
+    icon: "package",
     name: "Update dependencies",
     description: "Takes minor and patch updates, runs the checks and fixes what breaks.",
     prompt:
@@ -95,6 +103,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "updateDocs",
+    icon: "book",
     name: "Keep the docs current",
     description: "Compares the docs with this week's changes and corrects what is out of date.",
     prompt:
@@ -107,6 +116,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "deadCode",
+    icon: "unplug",
     name: "Find dead code",
     description: "Lists files, exports and dependencies that nothing uses any more.",
     prompt:
@@ -117,6 +127,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "triageTodos",
+    icon: "todo",
     name: "Triage TODOs",
     description: "Collects the TODO and FIXME comments and sorts them by what matters.",
     prompt:
@@ -127,6 +138,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "weeklySummary",
+    icon: "calendar",
     name: "Weekly summary",
     description: "Sums up the week's commits in words anyone on the team can follow.",
     prompt:
@@ -139,6 +151,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "standup",
+    icon: "message",
     name: "Stand-up notes",
     description: "Turns yesterday's work into notes that are ready to read out.",
     prompt:
@@ -150,6 +163,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "changelog",
+    icon: "scroll",
     name: "Draft the changelog",
     description: "Adds the week's changes that users notice to the changelog.",
     prompt:
@@ -161,6 +175,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "auditDependencies",
+    icon: "shieldCheck",
     name: "Audit dependencies",
     description: "Runs the package manager's audit and says which findings affect this project.",
     prompt:
@@ -172,6 +187,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "findSecrets",
+    icon: "key",
     name: "Look for leaked secrets",
     description: "Checks the code and recent commits for keys, tokens and passwords.",
     prompt:
@@ -183,6 +199,7 @@ export const TEMPLATES: AutomationTemplate[] = [
   },
   {
     id: "reviewRisks",
+    icon: "shieldAlert",
     name: "Review risky changes",
     description: "Checks the week's changes for injection, unsafe paths and missing permission checks.",
     prompt:

@@ -112,6 +112,10 @@ function AgentWindow({ node, agents, live, onClose }: AgentWindowProps) {
   useEscape(onClose);
   const choices = agents.filter((n) => n.step.output != null || n.step.id === step.id);
   const title = step.target || "Sub-agent";
+  // The side the next thread slides in from: the right for a later sub-agent of the turn.
+  const index = agents.findIndex((n) => n.step.id === step.id);
+  const [shown, setShown] = useState<{ id: string; index: number; from?: "left" | "right" }>({ id: step.id, index });
+  if (shown.id !== step.id) setShown({ id: step.id, index, from: index > shown.index ? "right" : "left" });
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -167,7 +171,9 @@ function AgentWindow({ node, agents, live, onClose }: AgentWindowProps) {
           })}
         </Menu>
       )}
-      <AgentTranscript key={step.id} node={node} live={live} />
+      <div className="agent-window-body" data-from={shown.from}>
+        <AgentTranscript key={step.id} node={node} live={live} />
+      </div>
     </section>
   );
 }
@@ -178,6 +184,8 @@ function AgentTranscript({ node, live }: { node: StepNode; live: boolean }) {
   const { step, startedAt } = node;
   const running = live && step.output == null;
   const scroller = useRef<HTMLDivElement>(null);
+  // Stays on screen while it slides out for another sub-agent's.
+  useLeave(scroller);
   const fades = useScrollFades(scroller, WINDOW_PADDING_BOTTOM, { top: WINDOW_PADDING_TOP });
   const attach = useCallback(
     (el: HTMLDivElement) => {

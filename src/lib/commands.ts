@@ -179,14 +179,12 @@ export const listAutomations = () => call<Automation[]>("list_automations");
 export const saveAutomation = (id: string | null, input: AutomationInput) =>
   call<Automation>("save_automation", { id, input });
 /** Also stops its running turn. */
-export const deleteAutomation = (id: string) => call<void>("delete_automation", { id });
+/** Returns the ids of the threads it deleted, those the automation made. */
+export const deleteAutomation = (id: string) => call<string[]>("delete_automation", { id });
 export const setAutomationPaused = (id: string, paused: boolean) =>
   call<Automation>("set_automation_paused", { id, paused });
 /** Resolves once the run is started; `stopTurn` on its thread stops it. */
 export const runAutomation = (id: string) => call<Automation>("run_automation", { id });
-/** The next three times the schedule comes round, in ms. */
-export const previewSchedule = (cron: string, timezone: string) =>
-  call<number[]>("preview_schedule", { cron, timezone });
 /** `onEvent` hears what Rust does with automations on its own, until the next watch. */
 export const automationsWatch = (onEvent: (event: AutomationEvent) => void) => {
   const events = new Channel<AutomationEvent>();

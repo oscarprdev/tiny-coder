@@ -102,6 +102,18 @@
   --chart-glyph: #ffffff;
   --chart-track: color-mix(in srgb, var(--text) 14%, var(--bg));
 
+  /* What tells projects apart (`lib/projectColors.ts`), the same in every palette. They name, they
+     say no status. Each is read on a tint of itself, or on its `-fill` in light mode: 4.5:1 at least on
+     every palette's rows and cards. */
+  --project-1: #9ed3ff;
+  --project-2: #a1e0ad;
+  --project-3: #ffbe92;
+  --project-4: #feb4d6;
+  --project-5: #d2c2ff;
+  --project-6: #7ce1e1;
+  --project-7: #dcd086;
+  --project-8: #ffb6ae;
+
   --radius-sm: 6px;
   --radius: 8px;
   --radius-lg: 12px;
@@ -223,6 +235,24 @@
   --hl-builtin: #c18401;
 
   --provider-cursor: #262626;
+
+  /* On light rows a tint of the text's colour looks muddy, so each has a pastel of its own to lie on. */
+  --project-1: #0367ba;
+  --project-2: #027936;
+  --project-3: #a64c01;
+  --project-4: #bd187e;
+  --project-5: #7b41db;
+  --project-6: #027479;
+  --project-7: #7d6505;
+  --project-8: #c41b23;
+  --project-1-fill: #d9ebff;
+  --project-2-fill: #d4f6d9;
+  --project-3-fill: #ffe3d5;
+  --project-4-fill: #ffdeec;
+  --project-5-fill: #eae4ff;
+  --project-6-fill: #cff3f5;
+  --project-7-fill: #ffebae;
+  --project-8-fill: #ffdeda;
 
   color-scheme: light;
 }
@@ -768,13 +798,6 @@ body.is-resizing .sidebar-slot {
 .automations-row {
   position: relative;
   border-radius: var(--radius);
-}
-/* In the place of the button at its end, which takes over under the pointer. */
-.automations-row > .row-status {
-  right: 4px;
-}
-.automations-row:is(:hover, :has(.icon-btn:focus-visible)) > .row-status {
-  display: none;
 }
 
 .sidebar-empty {
@@ -2392,12 +2415,53 @@ button.status-chip:hover:not(:disabled) {
   flex: none;
   color: var(--text-3);
 }
-.agent-window-scroll {
+/* One cell, so the thread that leaves and the one that comes share it. */
+.agent-window-body {
   flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+}
+.agent-window-scroll {
+  grid-area: 1 / 1;
   min-height: 0;
   overflow-y: auto;
   padding: 16px 16px 24px;
   outline-offset: -2px;
+}
+/* Another sub-agent picked: its thread pushes the last one out, sideways. */
+.agent-window-body[data-from="right"] > .agent-window-scroll {
+  animation: thread-from-right var(--t-move) var(--ease);
+}
+.agent-window-body[data-from="left"] > .agent-window-scroll {
+  animation: thread-from-left var(--t-move) var(--ease);
+}
+.agent-window-body[data-from="right"] > .agent-window-scroll.is-leaving {
+  animation: thread-to-left var(--t-move) var(--ease) forwards;
+}
+.agent-window-body[data-from="left"] > .agent-window-scroll.is-leaving {
+  animation: thread-to-right var(--t-move) var(--ease) forwards;
+}
+@keyframes thread-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes thread-from-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes thread-to-left {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes thread-to-right {
+  to {
+    transform: translateX(100%);
+  }
 }
 
 /* A border that catches the light like a cut gem: brighter at its top right and bottom left
@@ -4077,12 +4141,23 @@ pre code.hljs {
   flex: none;
 }
 
-/* The chat's stacked composer, always stacked and with more to pick, so its bar may take two rows. */
+/* The chat's stacked composer, always stacked and with more to pick. */
 .composer.automation-composer {
   width: 100%;
   margin: 0;
 }
+/* A new one's icon leads the prompt, level with its first line and over the bar's buttons. */
+.automation-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.automation-lead > .icon-btn {
+  margin: -2px 0 0 -8px;
+}
 .composer textarea.automation-prompt {
+  flex: 1;
+  min-width: 0;
   min-height: 82px;
   max-height: 240px;
   padding: 2px 8px 2px 0;
@@ -4107,31 +4182,61 @@ pre code.hljs {
   color: var(--text-3);
   font-size: 12px;
 }
-.composer.automation-composer .composer-bar {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-.composer.automation-composer .composer-bar > .automation-when {
-  flex: 0 1 auto;
+/* One row at any width: `useFoldingBar` says in `data-fold` how much of it is only icons, 1 for where,
+   when and what, 2 for the model too. */
+.automation-composer .composer-meta {
   gap: 4px;
-  min-width: 0;
+}
+.composer.automation-composer .composer-bar > .automation-picks {
   margin-left: 0;
 }
-.automation-when > .model-trigger {
-  flex: 0 1 auto;
-  min-width: 0;
+.automation-picks > .model-trigger {
+  flex: none;
   max-width: 220px;
 }
-.automation-when > .automation-where {
+.automation-picks > .automation-where {
   max-width: 180px;
+}
+/* As the buttons that are always an icon. */
+.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks > .model-trigger,
+.composer-bar[data-fold="2"] .composer-model {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+/* As `.sr-only`: a screen reader still says what is picked. */
+.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks :is(.picker-label, .picker-more),
+.composer-bar[data-fold="2"] .composer-model .picker-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.composer-bar[data-fold="2"] .composer-model .picker-caret {
+  display: none;
+}
+/* Nothing is left to fold: with a very wide font the last names give way rather than stick out. */
+.automation-composer .composer-bar[data-fold="2"] > .composer-meta:last-child,
+.composer-bar[data-fold="2"] > .composer-meta:last-child > .composer-effort {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .automation-composer .is-invalid {
   color: var(--red-text);
+}
+/* A brand's mark keeps its colours, so an icon alone gets a ring too. */
+.composer-bar[data-fold="2"] .composer-model.is-invalid {
+  box-shadow: inset 0 0 0 1px var(--del-bar);
 }
 .automation-send {
   display: inline-flex;
 }
 .picker-value {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -4151,27 +4256,23 @@ pre code.hljs {
   display: block;
   max-width: 110px;
 }
-.menu-scroll.option-threads {
-  max-height: 170px;
-}
-.menu-note {
-  margin: 0;
-  padding: 4px 10px 6px;
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 16px;
-  text-wrap: pretty;
+/* The icons to pick from, `ICON_COLUMNS` a row. */
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 28px);
+  gap: var(--list-gap);
 }
 
-/* One height for every choice in it: its popover is placed only once. */
 .schedule-form {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  height: min(276px, 60vh);
   padding: 4px;
-  overflow-y: auto;
   outline: none;
+}
+/* `SCHEDULE_TALLEST` counts this height. */
+.schedule-form.is-zones {
+  height: min(240px, 60vh);
 }
 .schedule-form > * {
   flex: none;
@@ -4179,16 +4280,22 @@ pre code.hljs {
 .schedule-form > .scope-toggle {
   align-self: flex-start;
 }
-.schedule-form .field {
+/* The time, then the zone it is read in. */
+.schedule-form .schedule-when {
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   font-size: 13px;
 }
-.schedule-form .field input {
-  width: 150px;
+.schedule-when > input {
+  flex: none;
+  width: 108px;
 }
-.schedule-form .field input.mono {
+.schedule-when > input[type="number"] {
+  width: 64px;
+}
+.schedule-when > input.mono {
+  width: 132px;
   font-family: var(--mono);
 }
 .day-toggles {
@@ -4213,44 +4320,27 @@ pre code.hljs {
   color: var(--text);
 }
 .schedule-zone {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
-  height: 28px;
-  margin: 0 -4px;
-  padding: 0 4px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  color: var(--text-2);
+  color: var(--text);
   text-align: left;
-  transition: background-color var(--t-fast) var(--ease);
+  transition: border-color var(--t-fast) var(--ease);
 }
 .schedule-zone:hover {
-  background: var(--bg-hover);
-}
-.schedule-zone > .truncate {
-  flex: 1;
-  color: var(--text);
-  text-align: right;
+  border-color: var(--border-hover);
 }
 .schedule-zone > svg {
   flex: none;
-}
-.next-runs {
-  display: flex;
-  flex-direction: column;
-  min-height: 72px;
   color: var(--text-2);
-  font-size: 12px;
-  line-height: 18px;
-}
-.next-runs > span:first-child,
-.schedule-note {
-  color: var(--text-3);
-}
-.schedule-note {
-  margin: 0;
-  font-size: 12px;
-  line-height: 16px;
 }
 .menu-input.zone-search {
   display: flex;
@@ -4335,9 +4425,17 @@ pre code.hljs {
 .gallery-open > svg {
   flex: none;
 }
-.gallery-name {
+.gallery-title {
+  display: flex;
+  gap: 6px;
   max-width: 100%;
   margin-top: 10px;
+}
+.gallery-title > .status-mark {
+  margin-top: calc((1lh - 16px) / 2);
+}
+.gallery-name {
+  min-width: 0;
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -4359,13 +4457,39 @@ pre code.hljs {
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
+  width: 100%;
+  min-height: 20px;
   margin-top: auto;
   color: var(--text-3);
   font-size: 12px;
 }
-.gallery-foot > :is(svg, .gallery-outcome) {
+.gallery-foot > svg {
   flex: none;
+}
+/* At the card's end. A long one leaves the schedule its half. */
+.gallery-foot > :is(.project-chip, .skeleton + .skeleton) {
+  max-width: 55%;
+  margin-left: auto;
+}
+/* How many more places: never cut, the name gives way. */
+.project-more,
+.picker-more {
+  flex: none;
+}
+.project-more {
+  margin-left: 4px;
+}
+.project-chip {
+  --project: var(--text);
+  display: inline-flex;
+  min-width: 0;
+  height: 20px;
+  padding: 0 8px;
+  background: var(--project-fill, color-mix(in srgb, var(--project) 11%, transparent));
+  border-radius: 999px;
+  color: var(--project);
+  font-size: 12px;
+  line-height: 20px;
 }
 /* Level with the icon at the card's top. */
 .gallery-corner {
@@ -4404,7 +4528,7 @@ pre code.hljs {
   color: var(--text-3);
 }
 /* The 3 dots that are always there keep quiet until pointed at. */
-:is(.gallery-corner, .automation-slot) > .icon-btn:not(:hover, [aria-expanded="true"]) {
+:is(.gallery-corner, .automation-actions) > .icon-btn:not(:hover, [aria-expanded="true"]) {
   color: var(--text-3);
 }
 
@@ -4489,35 +4613,72 @@ pre code.hljs {
 }
 .automation-title {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
 }
-.automation-title > .bookmark-mark {
-  align-self: center;
-}
-/* The place gives way first. */
-.automation-title > .automation-name {
+.automation-title > .project-chip {
   flex: 0 1 auto;
+  max-width: 50%;
 }
-.automation-title > .automation-place {
-  flex: 0 1000 auto;
-  color: var(--text-3);
-  font-size: 12px;
+/* The second line of an execution's row, shut unless the panel is expanded. Hidden too, so it is not read. */
+.automation-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows var(--t-move) var(--ease), visibility var(--t-move);
+}
+.panel.is-expanded .automation-more {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+.automation-more > .automation-details {
+  min-height: 0;
+  margin-top: 0;
+  overflow: hidden;
+}
+/* One line, however much is on it. What it runs with gives way first. */
+.automation-details {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 20px;
+  margin-top: 2px;
 }
 .automation-meta,
-.automation-next {
+.automation-live {
   color: var(--text-2);
   font-size: 12.5px;
 }
-.automation-next {
+.automation-live {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.automation-live > :not(.truncate) {
   flex: none;
 }
-/* The row's one slot: its action. */
-.automation-slot {
-  display: grid;
-  place-items: center;
-  width: 22px;
+.automation-setup {
+  display: flex;
+  flex: 0 1000 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.automation-setup > svg {
   flex: none;
+}
+.automation-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+/* A spinner is not dimmed as what can't be pressed is. */
+.automation-actions > .icon-btn[aria-busy="true"] {
+  opacity: 1;
 }
 
 /* One automation's dialog: a `Sheet` on its own. */
@@ -4526,7 +4687,7 @@ pre code.hljs {
   flex: none;
   align-items: center;
   gap: 6px;
-  padding: 0 14px 0 20px;
+  padding: 0 14px;
 }
 .automation-dialog-head > :not(input) {
   flex: none;
@@ -4573,10 +4734,13 @@ pre code.hljs {
   gap: 8px;
   margin-top: 10px;
 }
-.automation-edit-actions > .text-3 {
-  margin-right: auto;
+.automation-edit-actions > :not(.automation-state) {
+  flex: none;
 }
+/* It takes the room the buttons leave. */
 .automation-state {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -4607,6 +4771,10 @@ pre code.hljs {
 }
 .history-status {
   font-weight: 500;
+}
+.history-head > .project-chip {
+  flex: 0 1 auto;
+  max-width: 40%;
 }
 .history-when {
   flex: 1;
@@ -8183,6 +8351,7 @@ button.stage-bubble:hover {
   .agent-stack-item,
   .agent-stack-content,
   .composer,
+  .automation-more,
   .tree-collapse,
   .tree-collapse > .tree-collapse-inner > .tree > .tree-item {
     transition: none !important;

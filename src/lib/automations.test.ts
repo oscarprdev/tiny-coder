@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { errorField, nameFrom, newForm, withPrompt } from "./automations.ts";
+import { automationState, deleteNotice, errorField, formOf, hasIdleTarget, inputOf, keepThreads, lastOutcome, nameFrom, newForm, placesLabel, runFolder, runTitle, shownAutomations, targetsOf, toggleTarget, withPrompt, withTargets, onBranch, tellsFolders, withRunFolders } from "./automations.ts";
 import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
 import { fromCron, toCron } from "./schedule.ts";
+import type { Automation } from "./types";
 
 const length = (text: string) => [...text].length;
 
@@ -29,6 +30,26 @@ test("a template's name stays while the prompt still starts as it did", () => {
   assert.equal(withPrompt(form, "Run the tests.\nFix them all.").name, "Fix failing tests");
   assert.equal(withPrompt(form, "Write the docs").name, "");
   assert.equal(withPrompt(form, "").name, "");
+});
+
+test("a new automation is featured with the default icon, and a saved one keeps its own", () => {
+  const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
+  assert.equal(form.category, "featured");
+  assert.equal(form.icon, "bolt");
+  const saved = { ...inputOf({ ...form, projectId: "p", category: "reports", icon: "key" }), id: "a", paused: false } as Automation;
+  assert.equal(formOf(saved).category, "reports");
+  assert.equal(formOf(saved).icon, "key");
+});
+
+test("a state is what goes on now, else a pause, else how the last run ended", () => {
+  const state = (paused: boolean, ...statuses: string[]) =>
+    automationState({ paused, runs: statuses.map((status) => ({ status })) } as Automation);
+  assert.equal(state(false), "scheduled");
+  assert.equal(state(false, "completed", "stopped"), "scheduled");
+  assert.equal(state(false, "running", "failed"), "running");
+  assert.equal(state(true, "stopped"), "paused");
+  assert.equal(state(false, "skipped", "stopped"), "stopped");
+  assert.equal(state(false, "failed"), "failed");
 });
 
 test("every template can be saved as it is", () => {
@@ -74,4 +95,130 @@ test("a refusal of Rust's is told by what it is about", () => {
   assert.equal(errorField("That prompt is too long"), "prompt");
   assert.equal(errorField("That thread is in another folder"), "thread");
   assert.equal(errorField("Something else"), null);
+});
+
+test("the running filter shows those with a run going, paused or not", () => {
+  const list = [
+    { id: "going", paused: true, runs: [{ status: "running" }] },
+    { id: "idle", paused: false, runs: [{ status: "completed" }] },
+  ].map((a) => ({ name: a.id, prompt: "", category: "featured", ...a }) as unknown as Automation);
+  assert.deepEqual(shownAutomations(list, "running", "", () => "").map((a) => a.id), ["going"]);
+});
+
+test("deleting says what goes with the automation", () => {
+  assert.equal(deleteNotice(true, 3), "It stops, and its 3 threads are deleted.");
+  assert.equal(deleteNotice(true, 1), "It stops, and its thread is deleted.");
+  assert.equal(deleteNotice(false, 3), "Its 3 threads are deleted.");
+  assert.equal(deleteNotice(false, 1), "Its thread is deleted.");
+  assert.equal(deleteNotice(true, 0), "It stops.");
+  assert.equal(deleteNotice(false, 0), "It won't run again.");
+});
+
+const at = (projectId: string, worktreeId: string | null = null, threadId: string | null = null) => ({ projectId, worktreeId, threadId });
+/** An automation of the projects p and q, with its runs, newest first: "q failed". */
+const twoFolders = (...runs: string[]) =>
+  ({
+    name: "Nightly",
+    prompt: "",
+    category: "featured",
+    paused: false,
+    ...at("p"),
+    moreTargets: [at("q")],
+    runs: runs.map((run, i) => {
+      const [projectId, status] = run.split(" ");
+      return { id: String(i), projectId, status };
+    }),
+  }) as unknown as Automation;
+
+test("the folders are the first one and then the others, and a form may have none", () => {
+  assert.deepEqual(targetsOf(twoFolders()), [at("p"), at("q")]);
+  assert.deepEqual(targetsOf({ projectId: null, worktreeId: null, threadId: null }), []);
+  assert.deepEqual(withTargets([at("p", "w", "t"), at("q")]), { projectId: "p", worktreeId: "w", threadId: "t", moreTargets: [at("q")] });
+  assert.deepEqual(withTargets([]), { projectId: null, worktreeId: null, threadId: null, moreTargets: [] });
+});
+
+test("picking a folder adds or takes it, one a project, and the last one stays", () => {
+  const both = [at("p", null, "t"), at("q")];
+  assert.deepEqual(toggleTarget([], at("p")), [at("p")]);
+  assert.deepEqual(toggleTarget([at("p")], at("p")), [at("p")]);
+  assert.deepEqual(toggleTarget([at("p")], at("q")), [at("p"), at("q")]);
+  assert.deepEqual(toggleTarget(both, at("p")), [at("q")]);
+  assert.deepEqual(toggleTarget(both, at("p", "w")), [at("p", "w"), at("q")]);
+});
+
+test("a folder that is as saved again keeps the thread made there", () => {
+  const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
+  const base = { ...form, reuseThread: true, ...withTargets([at("p", null, "tp"), at("q", null, "tq")]) };
+  const now = { ...base, ...withTargets([at("q"), at("p", "w")]) };
+  assert.deepEqual(targetsOf(keepThreads(now, base)), [at("q", null, "tq"), at("p", "w")]);
+  assert.deepEqual(targetsOf(keepThreads({ ...now, reuseThread: false }, base)), [at("q"), at("p", "w")]);
+});
+
+test("one folder's success doesn't hide another's failure", () => {
+  assert.equal(lastOutcome(twoFolders("p completed", "q failed")), "failed");
+  assert.equal(automationState(twoFolders("p completed", "q failed")), "failed");
+  assert.equal(lastOutcome(twoFolders("p completed", "q stopped")), "stopped");
+  assert.equal(lastOutcome(twoFolders("p stopped", "q failed")), "failed");
+  assert.equal(lastOutcome(twoFolders("p completed", "q skipped", "q completed", "q failed")), "completed");
+  assert.equal(lastOutcome(twoFolders("gone failed", "p completed")), "completed");
+  assert.equal(automationState(twoFolders("p completed", "q running")), "running");
+  const found = shownAutomations([twoFolders("p completed", "q failed")], "failed", "", () => "");
+  assert.equal(found.length, 1);
+});
+
+test("a run saved without a folder was in the first one", () => {
+  const run = { id: "r", status: "failed" } as Automation["runs"][number];
+  assert.deepEqual(runFolder(twoFolders(), run), { projectId: "p", worktreeId: null });
+  assert.deepEqual(runFolder(twoFolders(), { ...run, projectId: "q", worktreeId: "w" }), { projectId: "q", worktreeId: "w" });
+});
+
+test("it can be run while a folder of it is free", () => {
+  assert.equal(hasIdleTarget(twoFolders("p running")), true);
+  assert.equal(hasIdleTarget(twoFolders("p running", "q running")), false);
+});
+
+test("several places are the first and how many more", () => {
+  assert.deepEqual(placesLabel(["tiny"]), { name: "tiny", more: "", all: "tiny" });
+  assert.deepEqual(placesLabel(["tiny", "docs", "api / fix"]), { name: "tiny", more: "+2", all: "tiny, docs, api / fix" });
+});
+
+test("a run of an automation with several folders is told under its project too", () => {
+  const several = twoFolders("q completed");
+  const name = (id: string) => ({ p: "tiny", q: "docs" })[id];
+  assert.equal(runTitle(several, several.runs[0], name), "Nightly · docs");
+  assert.equal(runTitle({ ...several, moreTargets: [] }, several.runs[0], name), "Nightly");
+});
+
+test("a search finds any of its places", () => {
+  const found = (query: string) => shownAutomations([twoFolders()], "all", query, (folder) => (folder.projectId === "p" ? "tiny" : "docs")).length;
+  assert.equal(found("docs"), 1);
+  assert.equal(found("nightly tiny"), 1);
+  assert.equal(found("other"), 0);
+});
+
+test("a new branch takes projects, with no thread kept", () => {
+  const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: "w", model: "sonnet", effort: "high", permission: "edit" });
+  assert.equal(form.branch, "main");
+  const several = { ...form, reuseThread: true, ...withTargets([at("p", "w", "tp"), at("q", null, "tq")]) };
+  const changed = { ...several, ...onBranch(several, "new") };
+  assert.equal(changed.branch, "new");
+  assert.equal(changed.reuseThread, false);
+  assert.deepEqual(targetsOf(changed), [at("p"), at("q")]);
+  assert.equal({ ...changed, ...onBranch(changed, "main") }.branch, "main");
+});
+
+test("a run saved without a folder takes the one Rust stamped on it, and keeps its state", () => {
+  const known = [{ id: "a", status: "completed" }, { id: "b", status: "running" }] as Automation["runs"];
+  const returned = [{ id: "a", status: "running", projectId: "p" }] as Automation["runs"];
+  assert.deepEqual(withRunFolders(known, returned), [
+    { id: "a", status: "completed", projectId: "p" },
+    { id: "b", status: "running" },
+  ]);
+});
+
+test("runs are told where they were once any of them was somewhere else", () => {
+  assert.equal(tellsFolders(twoFolders()), true);
+  const one = { projectId: "p", worktreeId: null, threadId: null, runs: [{ id: "a", projectId: "p" }, { id: "b" }] } as unknown as Automation;
+  assert.equal(tellsFolders(one), false);
+  assert.equal(tellsFolders({ ...one, projectId: "q" }), true);
 });

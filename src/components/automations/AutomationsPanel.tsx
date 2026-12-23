@@ -4,16 +4,14 @@ import { SHOW_PANEL_ID } from "../chat/OverviewParts";
 import { PanelButtons, PanelResize } from "../panel/PanelParts";
 import { AutomationList } from "./AutomationList";
 import { AutomationTabs } from "./AutomationTabs";
-import { RunningList } from "./RunningList";
 
 const HIDE_PANEL_ID = "hide-automations-panel";
 
-/** The Automations view's side panel: all of them, and those at work. It slides, expands and is as wide as the thread's. */
+/** The Automations view's side panel. It slides, expands and is as wide as the thread's. */
 export function AutomationsPanel() {
   const open = useUi((s) => s.automationsPanelOpen && s.mainView === "automations");
   const expanded = useUi((s) => s.automationsExpanded);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
-  const tab = useUi((s) => s.automationsTab);
   const width = useUi((s) => s.panelWidth);
   const panel = useRef<HTMLElement>(null);
   useFocusAcross(panel, open);
@@ -39,7 +37,11 @@ export function AutomationsPanel() {
           <PanelButtons expanded={expanded} hideId={HIDE_PANEL_ID} />
         </header>
         <div className="panel-body">
-          {seen && <div className="panel-view automations-card">{tab === "mine" ? <AutomationList /> : <RunningList />}</div>}
+          {seen && (
+            <div className="panel-view automations-card">
+              <AutomationList />
+            </div>
+          )}
         </div>
       </div>
     </section>

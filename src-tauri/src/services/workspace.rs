@@ -193,6 +193,29 @@ impl WorkspaceStore {
         project_id: &str,
         worktree_id: Option<&str>,
     ) -> AppResult<ThreadSummary> {
+        self.push_thread(project_id, worktree_id, DEFAULT_THREAD_TITLE.to_string(), None)
+    }
+
+    /// The thread an automation makes for its runs.
+    pub fn create_automation_thread(
+        &mut self,
+        project_id: &str,
+        worktree_id: Option<&str>,
+        automation_id: &str,
+        title: &str,
+    ) -> AppResult<ThreadSummary> {
+        let title = clean_title(title)?;
+        let automation_id = Some(automation_id.to_string());
+        self.push_thread(project_id, worktree_id, title, automation_id)
+    }
+
+    fn push_thread(
+        &mut self,
+        project_id: &str,
+        worktree_id: Option<&str>,
+        title: String,
+        automation_id: Option<String>,
+    ) -> AppResult<ThreadSummary> {
         self.project(project_id)?;
         if let Some(id) = worktree_id {
             if self.worktree(id)?.project_id != project_id {
@@ -205,10 +228,11 @@ impl WorkspaceStore {
         let thread = Thread {
             id: new_id(),
             project_id: project_id.to_string(),
-            title: DEFAULT_THREAD_TITLE.to_string(),
+            title,
             created_at: now,
             updated_at: now,
             worktree_id: worktree_id.map(str::to_string),
+            automation_id,
             messages: Vec::new(),
             model: None,
             effort: None,
@@ -263,6 +287,18 @@ impl WorkspaceStore {
         self.thread(thread_id)?;
         self.data.threads.retain(|t| t.id != thread_id);
         self.save()
+    }
+
+    /// Deletes the threads an automation made, in one write, and returns their ids.
+    pub fn delete_automation_threads(&mut self, automation_id: &str) -> AppResult<Vec<String>> {
+        let made = |t: &Thread| t.automation_id.as_deref() == Some(automation_id);
+        let threads = self.data.threads.iter().filter(|t| made(t));
+        let gone: Vec<String> = threads.map(|t| t.id.clone()).collect();
+        if !gone.is_empty() {
+            self.data.threads.retain(|t| !made(t));
+            self.save()?;
+        }
+        Ok(gone)
     }
 
     pub fn set_thread_model(&mut self, thread_id: &str, model: &str) -> AppResult<ThreadSummary> {
@@ -481,6 +517,33 @@ mod tests {
 
     fn session(id: &str) -> Session {
         id.to_string().into()
+    }
+
+    #[test]
+    fn deleting_an_automations_threads_leaves_the_others() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("workspace.json");
+        let mut store = WorkspaceStore::load(file.clone()).expect("store");
+        let project = store.add_project(&dir).expect("project");
+        let own = store.create_thread(&project.id, None).expect("thread").id;
+        let mut made = |automation: &str| {
+            let thread = store.create_automation_thread(&project.id, None, automation, "Run");
+            thread.expect("thread")
+        };
+        let first = made("a");
+        let second = made("a");
+        let other = made("b").id;
+        assert_eq!(first.automation_id.as_deref(), Some("a"));
+
+        let gone = store.delete_automation_threads("a").expect("delete");
+        assert_eq!(gone, [first.id, second.id]);
+        // As saved, not only as held.
+        let store = WorkspaceStore::load(file).expect("store");
+        let left: Vec<_> = store.snapshot().threads.into_iter().map(|t| t.id).collect();
+        assert_eq!(left, [own, other]);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

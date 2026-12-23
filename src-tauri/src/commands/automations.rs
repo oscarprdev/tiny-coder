@@ -6,13 +6,14 @@ use tauri::{AppHandle, Manager, State};
 use super::blocking;
 use super::workspace::check_effort;
 use crate::error::{AppError, AppResult};
-use crate::models::{Automation, AutomationEvent, AutomationInput, RunStatus};
+use crate::models::{
+    Automation, AutomationBranch, AutomationEvent, AutomationInput, AutomationTarget, RunStatus,
+};
 use crate::scheduler::{self, Scheduler};
-use crate::services::automations::{is_running, AutomationStore};
+use crate::services::automations::{is_running, AutomationStore, Forgotten};
 use crate::services::provider::Providers;
-use crate::services::schedule;
 use crate::services::turns::TurnRegistry;
-use crate::services::workspace::now_millis;
+use crate::services::workspace::{now_millis, WorkspaceStore};
 use crate::state::WorkspaceState;
 
 #[tauri::command]
@@ -39,22 +40,29 @@ pub async fn save_automation(
     check_effort(&input.effort)?;
     {
         let workspace = workspace.lock()?;
-        let worktree_id = input.worktree_id.as_deref();
-        scheduler::check_folder(&workspace, &input.project_id, worktree_id)?;
-        if let Some(thread_id) = input.thread_id.as_deref() {
-            let here =
-                scheduler::in_folder(&workspace, thread_id, &input.project_id, worktree_id);
-            if !here {
-                // The one it had is left behind by a new folder, or was deleted.
-                let had = old.and_then(|a| a.thread_id);
-                if had.as_deref() != Some(thread_id) && workspace.thread(thread_id).is_ok() {
-                    return Err(AppError::InvalidInput(
-                        "That thread is in another folder".into(),
-                    ));
-                }
-                input.thread_id = None;
+        let had = old.map_or_else(Vec::new, |a| a.targets());
+        let mut targets = input.targets();
+        for target in &mut targets {
+            let worktree_id = target.worktree_id.as_deref();
+            scheduler::check_folder(&workspace, &target.project_id, worktree_id)?;
+            let Some(thread_id) = target.thread_id.as_deref() else {
+                continue;
+            };
+            if scheduler::in_folder(&workspace, thread_id, &target.project_id, worktree_id) {
+                continue;
             }
+            // The one it had is left behind by a new folder, or was deleted.
+            let was_its = had
+                .iter()
+                .any(|t| t.thread_id.as_deref() == Some(thread_id));
+            if !was_its && workspace.thread(thread_id).is_ok() {
+                return Err(AppError::InvalidInput(
+                    "That thread is in another folder".into(),
+                ));
+            }
+            target.thread_id = None;
         }
+        input.set_targets(targets);
     }
     let store = store.inner().clone();
     let automation = blocking(move || store.save(id.as_deref(), input, now_millis())).await?;
@@ -62,20 +70,34 @@ pub async fn save_automation(
     Ok(automation)
 }
 
-/// Also stops its running turn.
+/// Also stops its running turn and deletes the threads it made, whose ids it returns. A thread
+/// of the user's that it ran in stays.
 #[tauri::command]
 pub async fn delete_automation(
     id: String,
     store: State<'_, Arc<AutomationStore>>,
+    workspace: State<'_, WorkspaceState>,
     turns: State<'_, TurnRegistry>,
     scheduler: State<'_, Scheduler>,
-) -> AppResult<()> {
+) -> AppResult<Vec<String>> {
     let store = store.inner().clone();
     // Deleted first: a run that has no turn yet sees it is gone and doesn't start one.
     let gone = blocking(move || store.delete(&id)).await?;
-    stop_runs(&turns, &[gone]);
+    stop_runs(&turns, std::slice::from_ref(&gone));
+    // The automation is gone, so a failure from here on is only logged.
+    let threads = workspace.lock().and_then(|mut workspace| {
+        // Stopped under the lock, so none of them saves in between.
+        let threads = workspace.delete_automation_threads(&gone.id)?;
+        for id in &threads {
+            turns.stop_thread(id);
+        }
+        Ok(threads)
+    });
     scheduler.wake();
-    Ok(())
+    Ok(threads.unwrap_or_else(|e| {
+        log::error!("could not delete the threads of a deleted automation: {e}");
+        Vec::new()
+    }))
 }
 
 #[tauri::command]
@@ -87,12 +109,7 @@ pub async fn set_automation_paused(
     scheduler: State<'_, Scheduler>,
 ) -> AppResult<Automation> {
     if !paused {
-        let automation = store.get(&id)?;
-        scheduler::check_folder(
-            &*workspace.lock()?,
-            &automation.project_id,
-            automation.worktree_id.as_deref(),
-        )?;
+        check_any_folder(&*workspace.lock()?, &store.get(&id)?.targets())?;
     }
     let store = store.inner().clone();
     let automation = blocking(move || store.set_paused(&id, paused, now_millis())).await?;
@@ -100,7 +117,8 @@ pub async fn set_automation_paused(
     Ok(automation)
 }
 
-/// Runs it now, paused or not, and leaves its schedule alone. Returns once the run is started.
+/// Runs it now in every folder that is free, paused or not, and leaves its schedule alone.
+/// Returns once the runs are started.
 #[tauri::command]
 pub async fn run_automation(
     id: String,
@@ -115,26 +133,65 @@ pub async fn run_automation(
     let model = automation.model.as_str();
     providers.check_model(model, &[Some(model)])?;
     check_effort(&automation.effort)?;
-    scheduler::check_folder(
-        &*workspace.lock()?,
-        &automation.project_id,
-        automation.worktree_id.as_deref(),
-    )?;
-    let thread_id = automation.thread_id.as_deref();
-    if thread_id.is_some_and(|thread| automation.reuse_thread && turns.is_running(thread)) {
-        return Err(AppError::InvalidInput("Its thread is busy".into()));
-    }
+    let targets = automation.targets();
+    check_any_folder(&*workspace.lock()?, &targets)?;
+    check_any_on_main(&workspace, automation.branch, &targets).await?;
+    let busy: Vec<String> = targets
+        .into_iter()
+        .filter(|t| {
+            let thread_id = t.thread_id.as_deref().filter(|_| automation.reuse_thread);
+            thread_id.is_some_and(|id| turns.is_running(id))
+        })
+        .map(|t| t.project_id)
+        .collect();
     let store = store.inner().clone();
-    let (started, run) = blocking(move || store.start_manual(&id, now_millis())).await?;
+    let (started, runs) = blocking(move || store.start_manual(&id, &busy, now_millis())).await?;
     scheduler.send_changed(&app.state::<Arc<AutomationStore>>(), &started.id);
-    scheduler::launch(&app, started.clone(), run);
+    for run in runs {
+        if run.status == RunStatus::Running {
+            scheduler::launch(&app, started.clone(), run);
+        }
+    }
     Ok(started)
 }
 
-/// The next three times a schedule comes round.
-#[tauri::command]
-pub async fn preview_schedule(cron: String, timezone: String) -> AppResult<Vec<i64>> {
-    schedule::upcoming(cron.trim(), &timezone, now_millis(), 3)
+/// With none of its folders there, there is nothing to run. Else a missing one fails alone.
+fn check_any_folder(workspace: &WorkspaceStore, targets: &[AutomationTarget]) -> AppResult<()> {
+    let mut checks = targets
+        .iter()
+        .map(|t| scheduler::check_folder(workspace, &t.project_id, t.worktree_id.as_deref()));
+    if let Some(Err(why)) = checks.next() {
+        if checks.all(|check| check.is_err()) {
+            return Err(why);
+        }
+    }
+    Ok(())
+}
+
+/// Says why at once when a run by hand would be skipped in every folder.
+async fn check_any_on_main(
+    workspace: &WorkspaceState,
+    branch: AutomationBranch,
+    targets: &[AutomationTarget],
+) -> AppResult<()> {
+    let folders: Vec<_> = targets
+        .iter()
+        .filter_map(|t| {
+            let root = workspace.project_root(&t.project_id).ok()?;
+            Some((t.worktree_id.clone(), root))
+        })
+        .collect();
+    blocking(move || {
+        let mut why = None;
+        for (worktree_id, root) in folders {
+            match scheduler::off_main(branch, worktree_id.as_deref(), &root)? {
+                Some(reason) => why = Some(reason),
+                None => return Ok(()),
+            }
+        }
+        why.map_or(Ok(()), |why| Err(AppError::InvalidInput(why)))
+    })
+    .await
 }
 
 /// Says on `on_event` what Rust does with automations from now on, until the next watch.
@@ -147,33 +204,44 @@ pub async fn automations_watch(
     Ok(())
 }
 
-/// Deletes the automations of a project that was removed. The removal is done, so a failure
-/// here is only logged.
+/// Takes a removed project out of the automations. The removal is done, so a failure here is
+/// only logged.
 pub(crate) fn forget_project(app: &AppHandle, project_id: &str) {
-    match app.state::<Arc<AutomationStore>>().forget_project(project_id) {
-        Ok(gone) if !gone.is_empty() => {
-            stop_runs(&app.state::<TurnRegistry>(), &gone);
-            let ids = gone.into_iter().map(|a| a.id).collect();
-            app.state::<Scheduler>()
-                .send(AutomationEvent::Removed { ids });
-        }
-        Ok(_) => {}
-        Err(e) => log::error!("could not delete the automations of a removed project: {e}"),
+    match app
+        .state::<Arc<AutomationStore>>()
+        .forget_project(project_id)
+    {
+        Ok(forgotten) => tell_forgotten(app, forgotten),
+        Err(e) => log::error!("could not take a removed project out of the automations: {e}"),
     }
 }
 
-/// The same for a removed worktree, whose automations are paused.
+/// The same for a removed worktree.
 pub(crate) fn forget_worktree(app: &AppHandle, worktree_id: &str) {
+    match app
+        .state::<Arc<AutomationStore>>()
+        .forget_worktree(worktree_id)
+    {
+        Ok(forgotten) => tell_forgotten(app, forgotten),
+        Err(e) => log::error!("could not take a removed worktree out of the automations: {e}"),
+    }
+}
+
+/// Stops the runs that were in the removed folder and tells the webview what is left.
+fn tell_forgotten(app: &AppHandle, forgotten: Forgotten) {
+    let turns = app.state::<TurnRegistry>();
+    stop_runs(&turns, &forgotten.removed);
+    for thread_id in &forgotten.stopped {
+        turns.stop(thread_id);
+    }
+    let scheduler = app.state::<Scheduler>();
+    if !forgotten.removed.is_empty() {
+        let ids = forgotten.removed.into_iter().map(|a| a.id).collect();
+        scheduler.send(AutomationEvent::Removed { ids });
+    }
     let store = app.state::<Arc<AutomationStore>>();
-    match store.forget_worktree(worktree_id) {
-        Ok(paused) => {
-            stop_runs(&app.state::<TurnRegistry>(), &paused);
-            for automation in paused {
-                app.state::<Scheduler>()
-                    .send_changed(&store, &automation.id);
-            }
-        }
-        Err(e) => log::error!("could not pause the automations of a removed worktree: {e}"),
+    for automation in forgotten.changed {
+        scheduler.send_changed(&store, &automation.id);
     }
 }
 

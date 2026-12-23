@@ -14,34 +14,46 @@ interface MenuProps {
   className?: string;
   /** Names it when it holds a form instead of rows. */
   formLabel?: string;
+  /**
+   * The most its height gets to, when what it holds changes: it opens on the side where that fits,
+   * stays there and keeps to its anchor. Without it a menu is placed once.
+   */
+  tallest?: number;
   onClose: () => void;
   children: ReactNode;
 }
 
 /** A floating menu in a portal, so scroll containers never clip it. */
-export function Menu({ anchor, align = "start", width = 220, className, formLabel, onClose, children }: MenuProps) {
+export function Menu({ anchor, align = "start", width = 220, className, formLabel, tallest, onClose, children }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: -9999, left: -9999 });
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const h = el.offsetHeight;
-    let top: number;
-    let left: number;
-    if ("x" in anchor && !("width" in anchor)) {
-      top = anchor.y;
-      left = anchor.x;
-    } else {
-      const r = anchor as DOMRect;
-      top = r.bottom + 4;
-      left = align === "end" ? r.right - width : r.left;
-      if (top + h > window.innerHeight - 8) top = r.top - h - 4;
-    }
-    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
-    top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
-    setPos({ top, left });
-  }, [anchor, align, width]);
+    const place = () => {
+      const h = el.offsetHeight;
+      let top: number;
+      let left: number;
+      if ("x" in anchor && !("width" in anchor)) {
+        top = anchor.y;
+        left = anchor.x;
+      } else {
+        const r = anchor as DOMRect;
+        top = r.bottom + 4;
+        left = align === "end" ? r.right - width : r.left;
+        if (top + Math.max(h, tallest ?? 0) > window.innerHeight - 8) top = r.top - h - 4;
+      }
+      left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+      top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
+      setPos((was) => (was.top === top && was.left === left ? was : { top, left }));
+    };
+    place();
+    if (tallest === undefined) return;
+    const resized = new ResizeObserver(place);
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, [anchor, align, width, tallest]);
 
   useLeave(ref);
   useEscape(onClose);

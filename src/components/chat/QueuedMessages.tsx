@@ -36,15 +36,15 @@ function QueuedItem({ threadId, message, running, sending, settling }: QueuedIte
   const sendNow = useWorkspace((s) => s.sendNow);
   const runInParallel = useWorkspace((s) => s.runInParallel);
   const removeQueued = useWorkspace((s) => s.removeQueued);
-  // A held one never goes by itself, whatever runs.
-  const state = message.sending ? "Sending" : message.held ? "Not sent" : "Pending";
+  // Waiting needs no word: the dashed bubble says it. A held one never goes by itself, whatever runs.
+  const state = message.sending ? "Sending" : message.held ? "Not sent" : null;
   const shown = useMemo(() => shownMessage(message), [message]);
   return (
     <UserMessage
       message={shown}
       pending={
         <div className="queued-actions" role="group" aria-label="Pending message">
-          <span className="queued-state">{state}</span>
+          {state && <span className="queued-state">{state}</span>}
           {running && (
             <Button
               className="chip-btn"

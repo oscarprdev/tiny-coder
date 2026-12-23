@@ -1,6 +1,7 @@
 //! Starts automations when they are due, while the app is open, and tells the webview what they
 //! do. Each run is a turn like one the user sends.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -12,25 +13,26 @@ use tauri_plugin_notification::NotificationExt;
 use crate::commands::workspace::{check_effort, start_turn, SendRequest};
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Automation, AutomationEvent, AutomationNotify, AutomationRun, Message, MessageRole, RunStatus,
+    Automation, AutomationBranch, AutomationEvent, AutomationNotify, AutomationRun,
+    AutomationTarget, Message, MessageRole, RunStatus, Worktree,
 };
 use crate::services::agent::Agent;
 use crate::services::attachments::AttachmentStore;
-use crate::services::automations::{AutomationStore, QUIT};
+use crate::services::automations::{AutomationStore, QUIT, THREAD_BUSY};
 use crate::services::builtin_skills::BuiltinSkills;
+use crate::services::git;
 use crate::services::mcp::Mcp;
 use crate::services::provider::Providers;
 use crate::services::schedule;
 use crate::services::turns::TurnRegistry;
 use crate::services::workspace::{now_millis, WorkspaceStore};
-use crate::state::WorkspaceState;
+use crate::state::{WorkspaceState, WorktreesDir};
 
 /// The longest the scheduler sleeps: a sleeping Mac stops monotonic timers, so the wall clock
 /// has to be looked at again.
 const MAX_WAIT: Duration = Duration::from_secs(30);
 /// The shortest, so a run that can't be recorded is not tried without pause.
 const MIN_WAIT: Duration = Duration::from_secs(1);
-const THREAD_BUSY: &str = "Its thread was busy";
 
 #[derive(Default)]
 pub struct Scheduler {
@@ -118,7 +120,7 @@ fn tick(app: &AppHandle) {
     for (id, run) in due {
         app.state::<Scheduler>().send_changed(&store, &id);
         if run.status != RunStatus::Running {
-            notify(app, &id, run.status, run.detail.as_deref());
+            notify(app, &id, &run.id, run.status, run.detail.as_deref());
             continue;
         }
         match store.get(&id) {
@@ -154,12 +156,12 @@ fn end(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Optio
         log::error!("could not save the end of an automation run: {e}");
     }
     app.state::<Scheduler>().send_changed(&store, id);
-    notify(app, id, status, detail);
+    notify(app, id, run_id, status, detail);
 }
 
 /// Tells the user how a run ended, if they asked to know and are not looking at the app, which
 /// shows it itself.
-fn notify(app: &AppHandle, id: &str, status: RunStatus, detail: Option<&str>) {
+fn notify(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Option<&str>) {
     let Ok(automation) = app.state::<Arc<AutomationStore>>().get(id) else {
         return;
     };
@@ -177,13 +179,29 @@ fn notify(app: &AppHandle, id: &str, status: RunStatus, detail: Option<&str>) {
         Some(line) => format!("{headline}: {line}"),
         None => headline.to_string(),
     };
+    let title = match project_of(app, &automation, run_id) {
+        Some(project) => format!("{} · {project}", automation.name),
+        None => automation.name,
+    };
     let notification = app.notification().builder();
-    if let Err(e) = notification.title(automation.name).body(body).show() {
+    if let Err(e) = notification.title(title).body(body).show() {
         log::warn!("could not show a notification: {e}");
     }
 }
 
-/// The folder an automation runs in, if its project or worktree is still there.
+/// The name of a run's project, to tell it from the others of an automation that has several.
+fn project_of(app: &AppHandle, automation: &Automation, run_id: &str) -> Option<String> {
+    if automation.more_targets.is_empty() {
+        return None;
+    }
+    let run = automation.runs.iter().find(|r| r.id == run_id)?;
+    let workspace = app.state::<WorkspaceState>();
+    let store = workspace.lock().ok()?;
+    let project = store.project(automation.folder_of(run).0).ok()?;
+    Some(project.name.clone())
+}
+
+/// Whether a folder of an automation is there: its project, or its worktree.
 pub fn check_folder(
     workspace: &WorkspaceStore,
     project_id: &str,
@@ -213,20 +231,79 @@ pub fn in_folder(
     })
 }
 
-/// The thread a run goes on in, and whether it was made for it.
+/// Why a run that works on main can't run in this folder now. A worktree that was picked runs
+/// on its own branch.
+pub fn off_main(
+    branch: AutomationBranch,
+    worktree_id: Option<&str>,
+    root: &Path,
+) -> AppResult<Option<String>> {
+    if branch != AutomationBranch::Main || worktree_id.is_some() {
+        return Ok(None);
+    }
+    let default = git::off_default_branch(root)?;
+    Ok(default.map(|name| format!("Its folder is not on {name}")))
+}
+
+/// What was made for one run, to take back if it doesn't start.
+struct Made {
+    thread_id: String,
+    /// Its repository and the worktree, for a run on a new branch.
+    worktree: Option<(PathBuf, Worktree)>,
+}
+
+/// A worktree on a new branch for a run in this project.
+fn run_worktree(
+    app: &AppHandle,
+    workspace: &WorkspaceState,
+    project_id: &str,
+) -> AppResult<(PathBuf, Worktree)> {
+    let root = workspace.project_root(project_id)?;
+    let dir = app.state::<WorktreesDir>().0.join(project_id);
+    let (branch, path) = git::add_run_worktree(&root, &dir)?;
+    let added = workspace.lock()?.add_worktree(project_id, &branch, &path);
+    match added {
+        Ok(worktree) => Ok((root, worktree)),
+        Err(e) => {
+            remove_run_branch(&root, &path, &branch);
+            Err(e)
+        }
+    }
+}
+
+/// Removes a run's worktree and branch, which nothing ran on. A failure is only logged.
+fn remove_run_branch(root: &Path, path: &Path, branch: &str) {
+    let removed = git::remove_worktree(root, path, false)
+        .and_then(|()| git::delete_branch(root, branch, false));
+    if let Err(e) = removed {
+        log::warn!("could not remove the worktree of a run that did not start: {e}");
+    }
+}
+
+/// The thread a run goes on in, and what was made for it.
 fn thread_of(
+    app: &AppHandle,
     workspace: &WorkspaceState,
     automation: &Automation,
+    target: &AutomationTarget,
     run: &AutomationRun,
-) -> AppResult<(String, bool)> {
-    let project_id = automation.project_id.as_str();
-    let worktree_id = automation.worktree_id.as_deref();
+) -> AppResult<(String, Option<Made>)> {
+    let project_id = target.project_id.as_str();
+    // Made before the store is locked: it fetches.
+    let new = match automation.branch {
+        AutomationBranch::New => Some(run_worktree(app, workspace, project_id)?),
+        AutomationBranch::Main => None,
+    };
+    let worktree_id = new
+        .as_ref()
+        .map(|(_, worktree)| worktree.id.as_str())
+        .or(target.worktree_id.as_deref());
     let mut store = workspace.lock()?;
-    let saved = automation.thread_id.as_deref().filter(|id| {
+    let saved = target.thread_id.as_deref().filter(|id| {
         automation.reuse_thread && in_folder(&store, id, project_id, worktree_id)
     });
     if let Some(id) = saved {
-        return Ok((id.to_string(), false));
+        return Ok((id.to_string(), None));
     }
     let title = match schedule::stamp(
         &automation.timezone,
@@ -235,9 +312,47 @@ fn thread_of(
         Some(stamp) if !automation.reuse_thread => format!("{} · {stamp}", automation.name),
         _ => automation.name.clone(),
     };
-    let thread = store.create_thread(project_id, worktree_id)?;
-    store.rename_thread(&thread.id, &title)?;
-    Ok((thread.id, true))
+    let thread = store.create_automation_thread(project_id, worktree_id, &automation.id, &title);
+    drop(store);
+    match thread {
+        Ok(thread) => {
+            let made = Made {
+                thread_id: thread.id.clone(),
+                worktree: new,
+            };
+            Ok((thread.id, Some(made)))
+        }
+        Err(e) => {
+            if let Some((root, worktree)) = new {
+                discard_worktree(workspace, &root, &worktree);
+            }
+            Err(e)
+        }
+    }
+}
+
+fn discard_worktree(workspace: &WorkspaceState, root: &Path, worktree: &Worktree) {
+    remove_run_branch(root, Path::new(&worktree.path), &worktree.name);
+    let forgotten = workspace
+        .lock()
+        .and_then(|mut workspace| workspace.forget_worktree(&worktree.id));
+    if let Err(e) = forgotten {
+        log::warn!("could not forget the worktree of a run that did not start: {e}");
+    }
+}
+
+/// Takes back what was made for a run that did not start.
+fn discard(workspace: &WorkspaceState, made: Option<Made>) -> AppResult<()> {
+    let Some(made) = made else { return Ok(()) };
+    match workspace.lock()?.delete_thread(&made.thread_id) {
+        // Deleting the automation got to it first.
+        Ok(()) | Err(AppError::NotFound(_)) => {}
+        Err(e) => return Err(e),
+    }
+    if let Some((root, worktree)) = made.worktree {
+        discard_worktree(workspace, &root, &worktree);
+    }
+    Ok(())
 }
 
 /// One run, from its checks to its end. An `Err` is a run that could not happen.
@@ -252,17 +367,24 @@ fn perform(app: &AppHandle, automation: &Automation, run: &AutomationRun) -> App
     // Checked before a thread is made, so a failure leaves no empty one behind.
     providers.check_model(model, &[Some(model)])?;
     check_effort(&automation.effort)?;
-    check_folder(
-        &*workspace.lock()?,
-        &automation.project_id,
-        automation.worktree_id.as_deref(),
-    )?;
-
-    let (thread_id, created) = thread_of(&workspace, automation, run)?;
-    if !store.set_thread(automation, &run.id, &thread_id)? {
+    let target = automation.target_of(run);
+    let worktree_id = target.worktree_id.as_deref();
+    check_folder(&*workspace.lock()?, &target.project_id, worktree_id)?;
+    let root = workspace.project_root(&target.project_id)?;
+    if let Some(why) = off_main(automation.branch, worktree_id, &root)? {
+        end(app, &automation.id, &run.id, RunStatus::Skipped, Some(&why));
         return Ok(());
     }
-    let Some(turn) = turns.try_begin(&thread_id) else {
+
+    let (thread_id, made) = thread_of(app, &workspace, automation, &target, run)?;
+    // Taken before the run has its thread: another run of the automation can tell the webview
+    // of it from then on, and its Stop needs a turn to set.
+    let turn = turns.try_begin(&thread_id);
+    if !store.set_thread(&automation.id, &run.id, &thread_id)? {
+        discard(&workspace, made)?;
+        return Ok(());
+    }
+    let Some(turn) = turn else {
         // Quitting: the run is left as it is, and the next launch says it was cut.
         if !turns.is_closing() {
             end(app, &automation.id, &run.id, RunStatus::Skipped, Some(THREAD_BUSY));
@@ -271,8 +393,10 @@ fn perform(app: &AppHandle, automation: &Automation, run: &AutomationRun) -> App
     };
     // Deleted before there was a turn to stop.
     if store.get(&automation.id).is_err() {
+        discard(&workspace, made)?;
         return Ok(());
     }
+    scheduler.send_changed(&store, &automation.id);
     // The automation's model was accepted when it was saved, and stays usable for it if it
     // leaves the list: a thread keeps the model it has.
     workspace.lock()?.set_thread_model(&thread_id, model)?;
@@ -299,16 +423,15 @@ fn perform(app: &AppHandle, automation: &Automation, run: &AutomationRun) -> App
     let (turn, started) = match started {
         Ok(started) => started,
         Err(e) => {
-            if created {
-                if let Err(e) = workspace.lock()?.delete_thread(&thread_id) {
-                    log::warn!("could not delete the thread of a run that did not start: {e}");
-                }
+            if let Err(e) = discard(&workspace, made) {
+                log::warn!("could not take back a run that did not start: {e}");
             }
             return Err(e);
         }
     };
     scheduler.send(AutomationEvent::TurnStarted {
         automation_id: automation.id.clone(),
+        worktree: made.and_then(|made| made.worktree).map(|(_, worktree)| worktree),
         thread: started.thread.clone(),
         messages: started.saved.clone(),
     });

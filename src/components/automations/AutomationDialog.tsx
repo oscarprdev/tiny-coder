@@ -1,5 +1,5 @@
 import { CalendarClock, Pause, Play, Square, Trash2, X } from "lucide-react";
-import { automationState, formOf } from "../../lib/automations";
+import { formOf } from "../../lib/automations";
 import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
 import { useUi } from "../../store/ui";
@@ -11,7 +11,8 @@ import { MenuItem, MenuSeparator } from "../ui/Menu";
 import { BookmarkItem, BookmarkMark, useMoreMenu } from "../ui/MoreMenu";
 import { Sheet } from "../ui/Sheet";
 import { AutomationComposer } from "./AutomationComposer";
-import { StateMark, useMinute } from "./parts";
+import { IconPicker } from "./AutomationIcon";
+import { useMinute } from "./parts";
 import { RunHistory, StateNow } from "./RunHistory";
 import { useAutomationActions } from "./useAutomationActions";
 import { useAutomationForm } from "./useAutomationForm";
@@ -56,7 +57,8 @@ function Content({ automation, close }: { automation: Automation; close: () => v
   return (
     <>
       <header className="automation-dialog-head">
-        <StateMark state={automationState(automation)} />
+        {/* Its state is told in words under the form. */}
+        <IconPicker icon={form.icon} onPick={(icon) => update({ icon })} />
         <input
           className="automation-name-field"
           aria-label="Name"
@@ -73,11 +75,18 @@ function Content({ automation, close }: { automation: Automation; close: () => v
             void save();
           }}
         />
-        {actions.running ? (
-          <Button className="btn btn-sm" icon={<Square size={13} />} disabled={!actions.canStop} onClick={actions.stop}>
+        {actions.running && (
+          <Button
+            className="btn btn-sm"
+            icon={<Square size={13} />}
+            busy={actions.stopping}
+            disabled={!actions.canStop}
+            onClick={actions.stop}
+          >
             Stop
           </Button>
-        ) : (
+        )}
+        {actions.canRun && (
           <Button
             className="btn btn-sm"
             icon={<Play size={13} />}
@@ -106,8 +115,9 @@ function Content({ automation, close }: { automation: Automation; close: () => v
       </header>
       <FadeScroll className="automation-dialog-body" padding={20} top={0}>
         <div className="automation-edit">
-          <AutomationComposer form={form} update={update} problem={problem} submitOn="metaEnter" onSubmit={() => void save()} />
+          <AutomationComposer form={form} update={update} problem={problem} onSubmit={() => void save()} />
           <footer className="automation-edit-actions">
+            <StateNow automation={automation} now={now} />
             {changed && <span className="text-3">Unsaved changes</span>}
             <button
               type="button"
@@ -124,7 +134,6 @@ function Content({ automation, close }: { automation: Automation; close: () => v
             </Button>
           </footer>
         </div>
-        <StateNow automation={automation} now={now} />
         <RunHistory
           automation={automation}
           onOpenThread={(threadId) => {

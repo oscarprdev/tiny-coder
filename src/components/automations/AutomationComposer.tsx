@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
-import { CalendarClock, ChevronDown, Folder, FolderOpen, GitBranch, SlidersHorizontal } from "lucide-react";
-import type { AutomationForm } from "../../lib/automations";
+import { CalendarClock, Folder, FolderOpen, GitBranch, SlidersHorizontal } from "lucide-react";
+import { onBranch, placesLabel, targetsOf, toggleTarget, withTargets, type AutomationForm, type Folder as Target } from "../../lib/automations";
 import { permissionNote } from "../../lib/automationTemplates";
 import { effortName } from "../../lib/effort";
 import { effortFor } from "../../lib/models";
@@ -8,6 +8,7 @@ import { permissionName } from "../../lib/permission";
 import { providerOf, PROVIDERS } from "../../lib/providers";
 import { describeSchedule, toCron } from "../../lib/schedule";
 import type { AutomationNotify } from "../../lib/types";
+import { useFoldingBar } from "../../lib/useFoldingBar";
 import { useGemLight } from "../../lib/useGemLight";
 import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
@@ -18,9 +19,11 @@ import { PermissionItems, permissionFor, useFullAccessAsk } from "../chat/Permis
 import { useFolderBranch } from "../sidebar/CheckoutTree";
 import { MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
 import { ProviderIcon } from "../ui/ProviderIcon";
+import { IconPicker } from "./AutomationIcon";
+import { CategoryPicker } from "./CategoryPicker";
 import { usePlace } from "./parts";
 import { Picker } from "./Picker";
-import { ScheduleFields } from "./ScheduleFields";
+import { SCHEDULE_TALLEST, ScheduleFields } from "./ScheduleFields";
 import type { FormProblem } from "./useAutomationForm";
 
 const NOTIFY: { id: AutomationNotify; label: string }[] = [
@@ -36,8 +39,8 @@ interface FormProps {
 
 interface AutomationComposerProps extends FormProps {
   problem: FormProblem | null;
-  /** Enter sends a new one, as in the chat; one being edited is saved with ⌘Enter. */
-  submitOn: "enter" | "metaEnter";
+  /** Enter creates a new one, as in the chat, and its icon is picked here. A saved one takes ⌘Enter. */
+  isNew?: boolean;
   onSubmit: () => void;
   field?: RefObject<HTMLTextAreaElement | null>;
   autoFocus?: boolean;
@@ -45,44 +48,50 @@ interface AutomationComposerProps extends FormProps {
   children?: ReactNode;
 }
 
-/** An automation as a message: its prompt, and under it when, where and how it runs. */
-export function AutomationComposer({ form, update, problem, submitOn, onSubmit, field, autoFocus, children }: AutomationComposerProps) {
+/** An automation as a message: its prompt, and under it where, when, what for and how it runs. */
+export function AutomationComposer({ form, update, problem, isNew = false, onSubmit, field, autoFocus, children }: AutomationComposerProps) {
   const box = useRef<HTMLDivElement>(null);
   const own = useRef<HTMLTextAreaElement>(null);
   const text = field ?? own;
+  const bar = useRef<HTMLDivElement>(null);
   useGemLight(box);
   useAutoHeight(text, form.prompt);
+  useFoldingBar(bar);
   const provider = providerOf(form.model);
   const note = permissionNote(form.prompt, permissionFor(form.permission, provider), provider);
 
   return (
     <div ref={box} className="composer gem-border is-stacked automation-composer">
-      <textarea
-        ref={text}
-        className="automation-prompt"
-        aria-label="Prompt"
-        placeholder="What should run on its own?"
-        autoFocus={autoFocus}
-        value={form.prompt}
-        aria-invalid={problem?.field === "prompt" || undefined}
-        onChange={(e) => update({ prompt: e.target.value })}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-          if (submitOn === "enter" ? e.shiftKey : !e.metaKey) return;
-          e.preventDefault();
-          onSubmit();
-        }}
-      />
+      <div className="automation-lead">
+        {isNew && <IconPicker icon={form.icon} onPick={(icon) => update({ icon })} />}
+        <textarea
+          ref={text}
+          className="automation-prompt"
+          aria-label="Prompt"
+          placeholder="What should run on its own?"
+          autoFocus={autoFocus}
+          value={form.prompt}
+          aria-invalid={problem?.field === "prompt" || undefined}
+          onChange={(e) => update({ prompt: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            if (isNew ? e.shiftKey : !e.metaKey) return;
+            e.preventDefault();
+            onSubmit();
+          }}
+        />
+      </div>
       {problem && (
         <p className="field-error" role="alert">
           {problem.message}
         </p>
       )}
       {note && <p className="automation-note">{note}</p>}
-      <div className="composer-bar">
-        <div className="composer-meta automation-when">
-          <SchedulePicker form={form} update={update} invalid={problem?.field === "schedule"} />
+      <div ref={bar} className="composer-bar">
+        <div className="composer-meta automation-picks">
           <WherePicker form={form} update={update} invalid={problem?.field === "folder"} />
+          <SchedulePicker form={form} update={update} invalid={problem?.field === "schedule"} />
+          <CategoryPicker category={form.category} onPick={(category) => update({ category })} />
           <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} />
         </div>
         <div className="composer-meta">
@@ -129,12 +138,9 @@ function SchedulePicker({ form, update, invalid }: PickerProps) {
       width={320}
       invalid={invalid}
       form
-      value={
-        <>
-          <CalendarClock size={14} />
-          <span className="truncate">{describeSchedule(toCron(form.schedule)) || "No schedule"}</span>
-        </>
-      }
+      tallest={SCHEDULE_TALLEST}
+      icon={<CalendarClock size={14} />}
+      value={describeSchedule(toCron(form.schedule)) || "No schedule"}
     >
       {() => (
         <ScheduleFields
@@ -148,24 +154,23 @@ function SchedulePicker({ form, update, invalid }: PickerProps) {
   );
 }
 
-/** The folder it runs in: a project's own, or one of its worktrees. */
+/** The folders it runs in, one a project: a project's own, or, on main, one of its worktrees. */
 function WherePicker({ form, update, invalid }: PickerProps) {
-  const { projectId, worktreeId } = form;
+  const targets = targetsOf(form);
   const projects = useWorkspace((s) => s.projects);
   const worktrees = useWorkspace((s) => s.worktrees);
   const openProject = useWorkspace((s) => s.openProject);
   const place = usePlace();
-  const where = projectId === null ? "No project" : place({ projectId, worktreeId });
-
-  const pick = (project: string, worktree: string | null) => {
-    // Another folder has other threads.
-    if (project !== projectId || worktree !== worktreeId) update({ projectId: project, worktreeId: worktree, threadId: null });
-  };
+  const { name, more, all } = placesLabel(targets.map(place));
+  const has = ({ projectId, worktreeId }: Target) => targets.some((t) => t.projectId === projectId && t.worktreeId === worktreeId);
+  const toggle = (folder: Target) => update(withTargets(toggleTarget(targets, folder)));
 
   const open = async () => {
     // Not to its threads: this one is for the automation.
     const project = await openProject({ show: false });
-    if (project) pick(project.id, null);
+    if (!project) return;
+    const folder = { projectId: project.id, worktreeId: null };
+    if (!has(folder)) toggle(folder);
   };
 
   return (
@@ -173,30 +178,24 @@ function WherePicker({ form, update, invalid }: PickerProps) {
       label="Folder"
       className="composer-effort model-trigger automation-where"
       width={260}
-      tip={where}
       invalid={invalid}
-      value={
-        <>
-          <Folder size={14} />
-          <span className="truncate">{where}</span>
-        </>
-      }
+      icon={<Folder size={14} />}
+      value={targets.length === 0 ? "No project" : name}
+      more={more ? { count: more, all } : undefined}
     >
       {(close) => (
         <>
           <div className="menu-scroll">
             {projects.flatMap((project) =>
-              [null, ...worktrees.filter((w) => w.projectId === project.id)].map((worktree) => (
+              [null, ...(form.branch === "new" ? [] : worktrees.filter((w) => w.projectId === project.id))].map((worktree) => (
                 <FolderItem
                   key={worktree?.id ?? project.id}
                   rootId={worktree?.id ?? project.id}
                   name={worktree?.name ?? project.name}
                   isWorktree={worktree !== null}
-                  checked={project.id === projectId && (worktree?.id ?? null) === worktreeId}
-                  onSelect={() => {
-                    close();
-                    pick(project.id, worktree?.id ?? null);
-                  }}
+                  checked={has({ projectId: project.id, worktreeId: worktree?.id ?? null })}
+                  // It stays open: several can be picked.
+                  onSelect={() => toggle({ projectId: project.id, worktreeId: worktree?.id ?? null })}
                 />
               )),
             )}
@@ -239,17 +238,14 @@ function FolderItem({ rootId, name, isWorktree, checked, onSelect }: FolderItemP
   return isWorktree ? <div className="menu-nested">{item}</div> : item;
 }
 
-/** What is right for most and not worth a button each: the thread its runs go to, and what is told of them. */
+/** What is right for most and not worth a button each: the branch and thread its runs use, and what is told of them. */
 function OptionsPicker({ form, update, invalid }: PickerProps) {
-  const { projectId, worktreeId, reuseThread, threadId, notify } = form;
-  const threads = useWorkspace((s) => s.threads);
-  const here = threads
-    .filter((t) => t.projectId === projectId && t.worktreeId === worktreeId)
-    .sort((a, b) => b.updatedAt - a.updatedAt);
-  const thread = reuseThread ? here.find((t) => t.id === threadId) : undefined;
+  const { branch, reuseThread, notify } = form;
+  // What was kept for one way of using threads is not for the other.
+  const noThreads = () => withTargets(targetsOf(form).map((t) => ({ ...t, threadId: null })));
 
   return (
-    <Picker label="Options" tip="Options" className="icon-btn icon-btn-md" width={260} invalid={invalid} value={<SlidersHorizontal size={15} />}>
+    <Picker label="Options" className="icon-btn icon-btn-md" width={260} invalid={invalid} icon={<SlidersHorizontal size={14} />}>
       {(close) => {
         const pick = (change: Partial<AutomationForm>) => () => {
           close();
@@ -257,16 +253,18 @@ function OptionsPicker({ form, update, invalid }: PickerProps) {
         };
         return (
           <>
+            <MenuLabel>Branch</MenuLabel>
+            <MenuItem label="Main" checked={branch === "main"} onSelect={pick(onBranch(form, "main"))} />
+            <MenuItem label="New branch each run" checked={branch === "new"} onSelect={pick(onBranch(form, "new"))} />
+            <MenuSeparator />
             <MenuLabel>Thread</MenuLabel>
-            <MenuItem label="New thread each run" checked={!reuseThread} onSelect={pick({ reuseThread: false, threadId: null })} />
-            <MenuItem label="One thread for all runs" checked={reuseThread && !thread} onSelect={pick({ reuseThread: true, threadId: null })} />
-            {here.length > 0 && (
-              <div className="menu-scroll option-threads">
-                {here.map((t) => (
-                  <MenuItem key={t.id} label={t.title} checked={thread?.id === t.id} onSelect={pick({ reuseThread: true, threadId: t.id })} />
-                ))}
-              </div>
-            )}
+            <MenuItem label="New thread each run" checked={!reuseThread} onSelect={pick({ reuseThread: false, ...noThreads() })} />
+            <MenuItem
+              label="One thread for all runs"
+              checked={reuseThread}
+              disabledReason={branch === "new" ? "Each new branch has its own thread" : undefined}
+              onSelect={pick({ reuseThread: true, ...noThreads() })}
+            />
             <MenuSeparator />
             <MenuLabel>Notify</MenuLabel>
             {NOTIFY.map((n) => (
@@ -297,13 +295,9 @@ function AgentPickers({ form, update, invalid }: PickerProps) {
         align="end"
         width={268}
         invalid={invalid}
-        value={
-          <>
-            <ProviderIcon provider={provider} size={13} />
-            {info?.name ?? form.model}
-            <ChevronDown size={12} className="text-3" />
-          </>
-        }
+        icon={<ProviderIcon provider={provider} size={13} />}
+        value={info?.name ?? form.model}
+        caret
       >
         {(close) => (
           <ModelList
@@ -340,17 +334,14 @@ function AgentPickers({ form, update, invalid }: PickerProps) {
       {PROVIDERS[provider].permissions.length > 0 && (
         <Picker label="Permission" className="composer-effort model-trigger" align="end" width={208} value={permissionName(permission)}>
           {(close) => (
-            <>
-              <PermissionItems
-                provider={provider}
-                current={permission}
-                onPick={(picked) => {
-                  close();
-                  full.pick(picked);
-                }}
-              />
-              <p className="menu-note">Nobody is there to answer, so what the level denies fails.</p>
-            </>
+            <PermissionItems
+              provider={provider}
+              current={permission}
+              onPick={(picked) => {
+                close();
+                full.pick(picked);
+              }}
+            />
           )}
         </Picker>
       )}

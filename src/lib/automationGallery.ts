@@ -1,8 +1,9 @@
 // What the gallery of the Automations view shows. Pure, so it can be tested with `node --test`.
 import { hasWords } from "./automations.ts";
-import { TEMPLATES, type AutomationTemplate, type TemplateCategory } from "./automationTemplates.ts";
+import { TEMPLATES, type AutomationTemplate } from "./automationTemplates.ts";
+import type { Automation, AutomationCategory } from "./types";
 
-export type GalleryTab = "bookmarked" | "featured" | TemplateCategory;
+export type GalleryTab = "bookmarked" | AutomationCategory;
 
 /** What the user marked. Ids of what is gone may be among them, and are passed over. */
 export interface GalleryMarks {
@@ -24,9 +25,13 @@ export function templatesOf(tab: GalleryTab, marks: GalleryMarks): AutomationTem
   return kept(marks).filter((t) => (tab === "featured" ? t.featured : t.category === tab));
 }
 
+/** The user's own automations of a tab, which come before its templates. */
+export const automationsOf = (tab: GalleryTab, list: Automation[], marks: Pick<GalleryMarks, "bookmarkedAutomations">) =>
+  list.filter((a) => (tab === "bookmarked" ? marks.bookmarkedAutomations.includes(a.id) : a.category === tab));
+
 /** Those with every word of `query`, whatever their category. */
 export const searchTemplates = (query: string, marks: GalleryMarks) =>
-  kept(marks).filter((t) => hasWords(`${t.name}\n${t.description}\n${t.prompt}`, query));
+  kept(marks).filter((t) => hasWords(`${t.name}\n${t.description}\n${t.prompt}\n${t.category}`, query));
 
 /** The tab the app starts on: the bookmarks once there is one. The automations are not read yet by then. */
 export const startTab = (marks: GalleryMarks): GalleryTab =>

@@ -90,7 +90,7 @@ function NewAutomation() {
     text?.select();
     // As if it was typed, so ⌘Z brings back what was there.
     if (!document.execCommand("insertText", false, template.prompt)) update({ prompt: template.prompt });
-    update({ name: template.name, schedule: fromCron(template.cron) });
+    update({ name: template.name, icon: template.icon, schedule: fromCron(template.cron), category: template.category });
     const needed = neededPermission(template, providerOf(form.model));
     // Not Read only: that is Claude's plan mode, which is for plans rather than reports.
     full.pick(isBelow(needed, "edit") ? "edit" : needed);
@@ -116,7 +116,7 @@ function NewAutomation() {
           form={form}
           update={update}
           problem={problem}
-          submitOn="enter"
+          isNew
           onSubmit={() => void create()}
           field={field}
           autoFocus

@@ -35,32 +35,23 @@ fn at(ms: i64, zone: TimeZone) -> Option<ZonedDateTime> {
 
 /// Refuses what is not a schedule that can happen.
 pub fn validate(cron: &str, timezone: &str) -> AppResult<()> {
-    upcoming(cron, timezone, Timestamp::now().as_millisecond(), 1).map(|_| ())
+    first_after(cron, timezone, Timestamp::now().as_millisecond()).map(|_| ())
 }
 
 /// The first time the schedule comes round after `after` (ms); `None` when it never does or
 /// can't be read.
 pub fn next_after(cron: &str, timezone: &str, after: i64) -> Option<i64> {
-    let times = upcoming(cron, timezone, after, 1).ok()?;
-    times.first().copied()
+    first_after(cron, timezone, after).ok()
 }
 
-/// The next `count` times after `after` (ms), at least one.
-pub fn upcoming(cron: &str, timezone: &str, after: i64, count: usize) -> AppResult<Vec<i64>> {
+fn first_after(cron: &str, timezone: &str, after: i64) -> AppResult<i64> {
     let (cron, zone) = (parse(cron)?, zone(timezone)?);
     let start = at(after, zone)
         .ok_or_else(|| AppError::InvalidInput("That time is out of range".into()))?;
-    let times: Vec<i64> = cron
-        .iter_after(start)
-        .take(count)
+    let first = cron.iter_after(start).next();
+    first
         .map(|time| time.timestamp().as_millisecond())
-        .collect();
-    if times.is_empty() {
-        return Err(AppError::InvalidInput(
-            "That day never comes. Pick another date".into(),
-        ));
-    }
-    Ok(times)
+        .ok_or_else(|| AppError::InvalidInput("That day never comes. Pick another date".into()))
 }
 
 /// The day and time of `at_ms` in the zone, such as "Dec 23, 09:00"; `None` when it can't be told.
@@ -108,20 +99,20 @@ mod tests {
     #[test]
     fn an_hour_the_clocks_skip_runs_right_after() {
         // Madrid goes from 02:00 to 03:00 on the 29th of March 2026, at 01:00 UTC.
-        let times = upcoming("30 2 * * *", MADRID, ms("2026-03-28T12:00:00Z"), 2).unwrap();
-        assert_eq!(times[1], ms("2026-03-30T00:30:00Z"));
-        let skipped = times[0];
+        let skipped = next_after("30 2 * * *", MADRID, ms("2026-03-28T12:00:00Z")).unwrap();
+        assert_eq!(
+            next_after("30 2 * * *", MADRID, skipped),
+            Some(ms("2026-03-30T00:30:00Z"))
+        );
         assert!((ms("2026-03-29T01:00:00Z")..=ms("2026-03-29T01:30:00Z")).contains(&skipped));
     }
 
     #[test]
     fn an_hour_the_clocks_repeat_runs_once() {
         // 02:30 comes twice on the 25th of October 2026: at 00:30 and at 01:30 UTC.
-        let times = upcoming("30 2 * * *", MADRID, ms("2026-10-24T12:00:00Z"), 2).unwrap();
-        assert_eq!(
-            times,
-            [ms("2026-10-25T00:30:00Z"), ms("2026-10-26T01:30:00Z")]
-        );
+        let once = next("30 2 * * *", MADRID, "2026-10-24T12:00:00Z");
+        assert_eq!(once, "2026-10-25T00:30:00Z");
+        assert_eq!(next("30 2 * * *", MADRID, &once), "2026-10-26T01:30:00Z");
     }
 
     #[test]

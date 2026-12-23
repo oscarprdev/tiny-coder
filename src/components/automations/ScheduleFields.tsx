@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
-import { previewSchedule } from "../../lib/commands";
-import { toAppError } from "../../lib/ipc";
-import { clockOf, DAY_NAMES, formatWhen, localZone, toCron, WEEK, type Frequency, type Schedule } from "../../lib/schedule";
+import { clockOf, DAY_NAMES, localZone, toCron, WEEK, type Frequency, type Schedule } from "../../lib/schedule";
 import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
 import { IconButton } from "../ui/IconButton";
 import { Segmented } from "../ui/Segmented";
+import { useCutTooltip } from "../ui/Tooltip";
 
 const FREQUENCIES: { id: Frequency; label: string }[] = [
   { id: "hourly", label: "Hourly" },
@@ -14,8 +13,9 @@ const FREQUENCIES: { id: Frequency; label: string }[] = [
   { id: "weekly", label: "Weekly" },
   { id: "custom", label: "Custom" },
 ];
-/** Typing waits this long before the next runs are asked for. */
-const PREVIEW_MS = 300;
+
+/** The height of its popover with the zones open, the most it takes: `.schedule-form.is-zones` and the menu around it. */
+export const SCHEDULE_TALLEST = 254;
 
 interface ScheduleFieldsProps {
   schedule: Schedule;
@@ -25,14 +25,15 @@ interface ScheduleFieldsProps {
 }
 
 /**
- * When it runs: how often, the zone it is read in and the next times that gives. It fills a popover
- * of a fixed height, as that is placed once, and the zones take its place rather than open over it.
+ * When it runs: how often, and the time and the zone in one row. Its popover is as tall as what shows,
+ * and the zones take the form's place rather than open over it.
  */
 export function ScheduleFields({ schedule, timezone, onSchedule, onTimezone }: ScheduleFieldsProps) {
   const box = useRef<HTMLDivElement>(null);
   /** Null until the zones have been open, then whether they are. */
   const [zones, setZones] = useState<boolean | null>(null);
   useDialogFocus(box, '[type="radio"]:checked');
+  const zoneTip = useCutTooltip(timezone);
   const { frequency, minute, hour, days, cron } = schedule;
   const patch = (change: Partial<Schedule>) => onSchedule({ ...schedule, ...change });
 
@@ -49,7 +50,7 @@ export function ScheduleFields({ schedule, timezone, onSchedule, onTimezone }: S
 
   if (zones) {
     return (
-      <div ref={box} className="schedule-form" tabIndex={-1}>
+      <div ref={box} className="schedule-form is-zones" tabIndex={-1}>
         <ZoneList
           current={timezone}
           onBack={() => setZones(false)}
@@ -76,53 +77,56 @@ export function ScheduleFields({ schedule, timezone, onSchedule, onTimezone }: S
         </div>
       )}
 
-      {frequency === "hourly" && (
-        <label className="field">
-          Minute
-          <input
-            type="number"
-            min={0}
-            max={59}
-            value={minute}
-            onChange={(e) => patch({ minute: Math.min(59, Math.max(0, Math.floor(Number(e.target.value)) || 0)) })}
-          />
-        </label>
-      )}
-      {(frequency === "daily" || frequency === "weekly") && (
-        <label className="field">
-          Time
+      <div className="field schedule-when">
+        {frequency === "hourly" && (
+          <>
+            <span aria-hidden>:</span>
+            <input
+              type="number"
+              aria-label="Minute"
+              min={0}
+              max={59}
+              value={minute}
+              onChange={(e) => patch({ minute: Math.min(59, Math.max(0, Math.floor(Number(e.target.value)) || 0)) })}
+            />
+          </>
+        )}
+        {(frequency === "daily" || frequency === "weekly") && (
           <input
             type="time"
+            aria-label="Time"
             value={clockOf(hour, minute)}
             onChange={(e) => {
               const [h, m] = e.target.value.split(":").map(Number);
               if (h !== undefined && m !== undefined && e.target.value) patch({ hour: h, minute: m });
             }}
           />
-        </label>
-      )}
-      {frequency === "custom" && (
-        <label className="field">
-          Cron
+        )}
+        {frequency === "custom" && (
           <input
             className="mono"
+            aria-label="Cron"
             value={cron}
             placeholder="0 9 * * 1-5"
             spellCheck={false}
             autoComplete="off"
             onChange={(e) => patch({ cron: e.target.value })}
           />
-        </label>
-      )}
-
-      {/* Coming back from the zones, the focus is on it again. */}
-      <button type="button" className="schedule-zone" autoFocus={zones === false} onClick={() => setZones(true)}>
-        Time zone
-        <span className="truncate">{timezone}</span>
-        <ChevronRight size={13} />
-      </button>
-      <NextRuns cron={toCron(schedule)} timezone={timezone} />
-      <p className="schedule-note">Runs while Tiny Coder is open.</p>
+        )}
+        {/* Coming back from the zones, the focus is on it again. */}
+        <button
+          type="button"
+          className="schedule-zone"
+          aria-label={`Time zone: ${timezone}`}
+          autoFocus={zones === false}
+          onClick={() => setZones(true)}
+          {...zoneTip.handlers}
+        >
+          <span className="truncate">{timezone}</span>
+          <ChevronRight size={13} />
+        </button>
+        {zoneTip.tooltip}
+      </div>
     </div>
   );
 }
@@ -183,38 +187,5 @@ function ZoneList({ current, onPick, onBack }: { current: string; onPick: (zone:
         {shown.length === 0 && <div className="menu-empty">No time zones</div>}
       </div>
     </>
-  );
-}
-
-/** The next three times the schedule comes round, as Rust reads it, or why it can't. */
-function NextRuns({ cron, timezone }: { cron: string; timezone: string }) {
-  const [result, setResult] = useState<{ times: number[] } | { error: string } | null>(null);
-
-  useEffect(() => {
-    // The latest answer wins.
-    let current = true;
-    const timer = window.setTimeout(() => {
-      previewSchedule(cron, timezone).then(
-        (times) => current && setResult({ times }),
-        (e) => current && setResult({ error: toAppError(e).message }),
-      );
-    }, PREVIEW_MS);
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [cron, timezone]);
-
-  return (
-    // Always as tall as three times, so nothing below moves.
-    <div className="next-runs" aria-live="polite">
-      <span>Next runs</span>
-      {result &&
-        ("error" in result ? (
-          <span>{result.error}</span>
-        ) : (
-          result.times.map((time) => <span key={time}>{formatWhen(time, timezone)}</span>)
-        ))}
-    </div>
   );
 }

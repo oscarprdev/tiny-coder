@@ -1,5 +1,16 @@
 import { useState } from "react";
-import { errorField, inputOf, nameFrom, withPrompt, type AutomationForm, type FormField } from "../../lib/automations";
+import {
+  errorField,
+  inputOf,
+  keepThreads,
+  nameFrom,
+  targetsOf,
+  withPrompt,
+  withTargets,
+  type AutomationForm,
+  type Folder,
+  type FormField,
+} from "../../lib/automations";
 import { sameJson } from "../../lib/equal";
 import { toAppError } from "../../lib/ipc";
 import type { Automation } from "../../lib/types";
@@ -26,15 +37,23 @@ export function useAutomationForm(id: string | null, base: AutomationForm) {
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
 
-  const form = draft ?? base;
-  const { projectId, worktreeId } = form;
-  const hasProject = projects.some((p) => p.id === projectId);
-  const hasFolder = hasProject && (worktreeId === null || worktrees.some((w) => w.id === worktreeId && w.projectId === projectId));
+  const hasProject = (id: string) => projects.some((p) => p.id === id);
+  const isThere = ({ projectId, worktreeId }: Folder) =>
+    hasProject(projectId) && (worktreeId === null || worktrees.some((w) => w.id === worktreeId && w.projectId === projectId));
+
+  const typed = draft ?? base;
+  const picked = targetsOf(typed);
+  const there = picked.filter(isThere);
+  // A folder removed since it was picked is left out while another stays, as Rust does with the saved ones.
+  const form = there.length > 0 && there.length < picked.length ? { ...typed, ...withTargets(there) } : typed;
+  const { projectId } = form;
+  const gone = targetsOf(form).find((t) => !isThere(t));
+  const hasFolder = projectId !== null && !gone;
 
   const problem = ((): FormProblem | null => {
     if (refusal !== null) return { field: errorField(refusal), message: refusal };
-    if (projectId === null || hasFolder) return null;
-    return { field: "folder", message: `That ${hasProject ? "worktree" : "project"} was removed. Pick another folder.` };
+    if (!gone) return null;
+    return { field: "folder", message: `That ${hasProject(gone.projectId) ? "worktree" : "project"} was removed. Pick another folder.` };
   })();
 
   /** Onto what the form says by now, not when it was drawn: a template changes it twice in a row. */
@@ -45,10 +64,9 @@ export function useAutomationForm(id: string | null, base: AutomationForm) {
     const prompt = change.prompt !== undefined && id === null ? withPrompt(now, change.prompt) : null;
     const next = { ...now, ...change, ...prompt };
     if (id === null) return setDraft(key, next);
-    // Its first run may have made the thread since; Rust keeps that one too.
-    const sameFolder = next.projectId === base.projectId && next.worktreeId === base.worktreeId;
-    if (next.reuseThread && sameFolder) next.threadId ??= base.threadId;
-    setDraft(key, sameJson(next, base) ? null : next);
+    // Its first run may have made a thread since; Rust keeps that one too.
+    const kept = keepThreads(next, base);
+    setDraft(key, sameJson(kept, base) ? null : kept);
   };
 
   /** Null when it was not saved, which `problem` then explains. */

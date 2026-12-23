@@ -1,4 +1,4 @@
-import { CalendarClock, CirclePlay, type LucideIcon } from "lucide-react";
+import { CalendarClock, type LucideIcon } from "lucide-react";
 import { runningRun } from "../../lib/automations";
 import { useAutomations } from "../../store/automations";
 import { useUi, type AutomationsTab } from "../../store/ui";
@@ -7,17 +7,13 @@ import { PanelTabButton } from "../panel/PanelParts";
 import { HoverList } from "../ui/HoverList";
 
 const TABS: { id: AutomationsTab; label: string; Icon: LucideIcon }[] = [
-  { id: "mine", label: "My automations", Icon: CalendarClock },
-  { id: "running", label: "Running", Icon: CirclePlay },
+  { id: "mine", label: "Executions", Icon: CalendarClock },
 ];
-
-const useRunningCount = () => useAutomations((s) => s.list?.filter((a) => runningRun(a) !== null).length ?? 0);
 
 /** The panel's tabs. */
 export function AutomationTabs() {
   const tab = useUi((s) => s.automationsTab);
   const openPanel = useUi((s) => s.openAutomationsPanel);
-  const running = useRunningCount();
 
   return (
     <div className="pill-group panel-tabs">
@@ -27,7 +23,6 @@ export function AutomationTabs() {
             key={id}
             label={label}
             icon={<Icon size={15} />}
-            count={id === "running" ? running : 0}
             active={tab === id}
             onClick={() => openPanel(id)}
           />
@@ -43,9 +38,11 @@ export function AutomationsOverview() {
   const panelOpen = useUi((s) => s.automationsPanelOpen);
   const tab = useUi((s) => s.automationsTab);
   const openPanel = useUi((s) => s.openAutomationsPanel);
-  const counts: Record<AutomationsTab, number> = {
-    mine: useAutomations((s) => s.list?.length ?? 0),
-    running: useRunningCount(),
+  const total = useAutomations((s) => s.list?.length ?? 0);
+  const running = useAutomations((s) => s.list?.filter((a) => runningRun(a) !== null).length ?? 0);
+  /** What each row says of its tab: what runs, else how many there are. */
+  const stats: Record<AutomationsTab, string | number> = {
+    mine: running > 0 ? `${running} running` : total,
   };
 
   return (
@@ -54,7 +51,7 @@ export function AutomationsOverview() {
       <HoverList className="overview-list">
         {TABS.map(({ id, label, Icon }) => (
           <OverviewRow key={id} Icon={Icon} label={label} on={panelOpen && tab === id} onClick={() => openPanel(id)}>
-            {counts[id] > 0 && <span className="overview-stat text-3">{counts[id]}</span>}
+            {stats[id] !== 0 && <span className="overview-stat text-3">{stats[id]}</span>}
           </OverviewRow>
         ))}
       </HoverList>

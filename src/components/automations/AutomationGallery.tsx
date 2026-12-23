@@ -1,28 +1,8 @@
 import { useMemo, type ReactNode } from "react";
-import {
-  ArrowRight,
-  BookOpen,
-  Bug,
-  CalendarClock,
-  CalendarDays,
-  FileCheck,
-  FlaskConical,
-  GitCommitHorizontal,
-  KeyRound,
-  ListTodo,
-  type LucideIcon,
-  MessageSquareText,
-  PackageCheck,
-  ScrollText,
-  ShieldAlert,
-  ShieldCheck,
-  SquarePen,
-  Unplug,
-  X,
-} from "lucide-react";
-import { removedCount, searchTemplates, templatesOf, type GalleryTab } from "../../lib/automationGallery";
-import { automationState, shownAutomations } from "../../lib/automations";
-import type { AutomationTemplate, TemplateId } from "../../lib/automationTemplates";
+import { CalendarClock, SquarePen, X } from "lucide-react";
+import { automationsOf, removedCount, searchTemplates, templatesOf, type GalleryTab } from "../../lib/automationGallery";
+import { automationState, shownAutomations, targetsOf } from "../../lib/automations";
+import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { focusBeside } from "../../lib/focusBeside";
 import { describeSchedule } from "../../lib/schedule";
 import type { Automation } from "../../lib/types";
@@ -35,33 +15,15 @@ import { ReadError } from "../ui/ReadError";
 import { SearchField } from "../ui/SearchField";
 import { Segmented } from "../ui/Segmented";
 import { Loading, Skeleton } from "../ui/Skeleton";
+import { AutomationIcon } from "./AutomationIcon";
 import { useAutomationMenu } from "./AutomationMenu";
+import { CATEGORIES, CATEGORY_IDS } from "./CategoryPicker";
 import { StateMark, usePlace } from "./parts";
-
-const ICONS: Record<TemplateId, LucideIcon> = {
-  reviewCommits: GitCommitHorizontal,
-  fixTests: Bug,
-  fixTypes: FileCheck,
-  missingTests: FlaskConical,
-  updateDependencies: PackageCheck,
-  updateDocs: BookOpen,
-  deadCode: Unplug,
-  triageTodos: ListTodo,
-  weeklySummary: CalendarDays,
-  standup: MessageSquareText,
-  changelog: ScrollText,
-  auditDependencies: ShieldCheck,
-  findSecrets: KeyRound,
-  reviewRisks: ShieldAlert,
-};
+import { ProjectChip } from "./ProjectChip";
 
 const TABS: { id: GalleryTab; label: string }[] = [
   { id: "bookmarked", label: "Bookmarked" },
-  { id: "featured", label: "Featured" },
-  { id: "quality", label: "Quality" },
-  { id: "maintenance", label: "Maintenance" },
-  { id: "reports", label: "Reports" },
-  { id: "security", label: "Security" },
+  ...CATEGORY_IDS.map((id) => ({ id, label: CATEGORIES[id] })),
 ];
 
 interface GalleryProps {
@@ -69,8 +31,8 @@ interface GalleryProps {
 }
 
 /**
- * Under the composer: the templates by category, what the user bookmarked, and a search over all the
- * templates and all of the user's automations.
+ * Under the composer: the user's automations and the templates by category, those bookmarked, and a
+ * search over all of them.
  */
 export function AutomationGallery({ onPick }: GalleryProps) {
   const tab = useAutomations((s) => s.gallery);
@@ -94,48 +56,30 @@ export function AutomationGallery({ onPick }: GalleryProps) {
       </div>
       {searching ? (
         <Results query={query} onPick={onPick} onClear={() => setQuery("")} />
-      ) : tab === "bookmarked" ? (
-        <Bookmarks onPick={onPick} />
       ) : (
-        <Templates key={tab} tab={tab} onPick={onPick} />
+        <Shelf key={tab} tab={tab} onPick={onPick} />
       )}
       <Removed />
     </section>
   );
 }
 
-function Templates({ tab, onPick }: GalleryProps & { tab: GalleryTab }) {
-  const marks = useAutomationPrefs();
-  const templates = templatesOf(tab, marks);
-  if (templates.length === 0) return <p className="gallery-empty text-2">No templates left here</p>;
-  return (
-    <Grid>
-      {templates.map((template) => (
-        <TemplateCard key={template.id} template={template} onPick={onPick} />
-      ))}
-    </Grid>
-  );
-}
-
-function Bookmarks({ onPick }: GalleryProps) {
+/** What a tab has: the user's automations, then the templates. */
+function Shelf({ tab, onPick }: GalleryProps & { tab: GalleryTab }) {
   const marks = useAutomationPrefs();
   const list = useAutomationsRead();
-  const automations = list?.filter((a) => marks.bookmarkedAutomations.includes(a.id)) ?? [];
-  const templates = templatesOf("bookmarked", marks);
-  const waiting = list === null && marks.bookmarkedAutomations.length > 0;
+  const error = useAutomations((s) => s.error);
+  const automations = automationsOf(tab, list ?? [], marks);
+  const templates = templatesOf(tab, marks);
+  const isEmpty = automations.length + templates.length === 0;
+  // The templates don't wait for them, only what is known to have some or can't be read.
+  const waiting = list === null && (tab === "bookmarked" ? marks.bookmarkedAutomations.length > 0 : error !== null || isEmpty);
 
-  if (!waiting && automations.length + templates.length === 0) {
-    return (
-      <div className="gallery-empty">
-        <p className="text-2">No bookmarks yet</p>
-        <p className="text-3">Add one from the 3 dots of an automation or a template.</p>
-      </div>
-    );
-  }
+  if (!waiting && isEmpty) return <Empty tab={tab} />;
   return (
     <>
       {waiting && <Waiting />}
-      {automations.length + templates.length > 0 && (
+      {!isEmpty && (
         <Grid>
           {automations.map((automation) => (
             <AutomationCard key={automation.id} automation={automation} />
@@ -146,6 +90,16 @@ function Bookmarks({ onPick }: GalleryProps) {
         </Grid>
       )}
     </>
+  );
+}
+
+function Empty({ tab }: { tab: GalleryTab }) {
+  if (tab !== "bookmarked") return <p className="gallery-empty text-2">Nothing in {CATEGORIES[tab]}</p>;
+  return (
+    <div className="gallery-empty">
+      <p className="text-2">No bookmarks yet</p>
+      <p className="text-3">Add one from the 3 dots of an automation or a template.</p>
+    </div>
   );
 }
 
@@ -223,14 +177,15 @@ function Waiting() {
         <div key={width} className="gallery-card">
           <div className="gallery-open">
             <Skeleton width={16} height={16} round />
-            <span className="gallery-name skeleton-line">
+            <span className="gallery-title skeleton-line">
               <Skeleton width={width} />
             </span>
             <span className="gallery-about skeleton-line">
               <Skeleton width={width + 60} />
             </span>
             <span className="gallery-foot skeleton-line">
-              <Skeleton width={width} />
+              <Skeleton width={110} />
+              <Skeleton width={70} height={20} round />
             </span>
           </div>
         </div>
@@ -241,22 +196,23 @@ function Waiting() {
 
 function AutomationCard({ automation }: { automation: Automation }) {
   const openDialog = useAutomations((s) => s.openDialog);
-  const place = usePlace();
   const { bookmarked, onContextMenu, more, dialog } = useAutomationMenu(automation);
 
   return (
     <li className="gallery-card" onContextMenu={onContextMenu}>
       <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={() => openDialog(automation.id)}>
-        <StateMark state={automationState(automation)} />
-        <span className="gallery-name">{automation.name}</span>
+        <AutomationIcon icon={automation.icon} />
+        <span className="gallery-title">
+          <span className="gallery-name">{automation.name}</span>
+          <StateMark state={automationState(automation)} />
+        </span>
         <span className="gallery-about">
           <span className="gallery-prompt">{automation.prompt}</span>
         </span>
         <span className="gallery-foot">
           <CalendarClock size={13} />
-          <span className="truncate">
-            {describeSchedule(automation.cron)} · {place(automation)}
-          </span>
+          <span className="truncate">{describeSchedule(automation.cron)}</span>
+          <ProjectChip folders={targetsOf(automation)} />
         </span>
       </button>
       <span className="gallery-corner">
@@ -269,7 +225,7 @@ function AutomationCard({ automation }: { automation: Automation }) {
 }
 
 function TemplateCard({ template, onPick }: GalleryProps & { template: AutomationTemplate }) {
-  const { id, name, description, cron, outcome } = template;
+  const { id, icon, name, description, cron } = template;
   const bookmarked = useAutomationPrefs((s) => s.bookmarkedTemplates.includes(id));
   const toggleBookmark = useAutomationPrefs((s) => s.toggleTemplate);
   const remove = useAutomationPrefs((s) => s.removeTemplate);
@@ -281,19 +237,18 @@ function TemplateCard({ template, onPick }: GalleryProps & { template: Automatio
       <MenuItem icon={<X size={14} />} label="Remove" onSelect={pick(() => remove(id))} />
     </>
   ));
-  const Icon = ICONS[id];
 
   return (
     <li className="gallery-card" onContextMenu={onContextMenu}>
       <button type="button" className="gallery-open" onClick={() => onPick(template)}>
-        <Icon size={16} className="text-2" />
-        <span className="gallery-name">{name}</span>
+        <AutomationIcon icon={icon} />
+        <span className="gallery-title">
+          <span className="gallery-name">{name}</span>
+        </span>
         <span className="gallery-about">{description}</span>
         <span className="gallery-foot">
           <CalendarClock size={13} />
           <span className="truncate">{describeSchedule(cron)}</span>
-          <ArrowRight size={12} />
-          <span className="gallery-outcome">{outcome}</span>
         </span>
       </button>
       <span className="gallery-corner">

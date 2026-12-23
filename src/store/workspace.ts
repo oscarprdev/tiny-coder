@@ -73,6 +73,8 @@ interface WorkspaceState {
   selectThread: (threadId: string) => Promise<void>;
   renameThread: (threadId: string, title: string) => Promise<void>;
   deleteThread: (threadId: string) => Promise<void>;
+  /** Deletes an automation and the threads it made. Throws, for its store to report. */
+  deleteAutomation: (automationId: string) => Promise<void>;
   setThreadModel: (threadId: string, model: string) => Promise<void>;
   setThreadEffort: (threadId: string, effort: string) => Promise<void>;
   setThreadPermission: (threadId: string, permission: Permission) => Promise<void>;
@@ -406,9 +408,17 @@ async function readFollowed(threadId: string) {
   } while (followed.get(threadId) !== turn);
 }
 
+/** Adds those Rust made on its own, which the list doesn't have. */
+function addWorktrees(made: Worktree[]) {
+  useWorkspace.setState((s) => ({
+    worktrees: [...s.worktrees, ...made.filter((w) => !s.worktrees.some((known) => known.id === w.id))],
+  }));
+}
+
 /** A turn began: `saved` is what it put in the thread. A message sent meanwhile queues, as beside any turn. */
-export function followTurn(thread: ThreadSummary, saved: Message[]) {
+export function followTurn(thread: ThreadSummary, saved: Message[], worktree: Worktree | null = null) {
   const id = thread.id;
+  if (worktree) addWorktrees([worktree]);
   if (!followed.has(id)) follow(thread);
   const shown = useWorkspace.getState().messages[id];
   if (!shown) return void readFollowed(id);
@@ -435,6 +445,7 @@ export async function followRunning(threadId: string, startedAt: number) {
     // Made by the run: added without touching the selection.
     const workspace = await api.getWorkspace().catch(() => null);
     if (!workspace) return;
+    addWorktrees(workspace.worktrees);
     useWorkspace.setState((s) => ({
       threads: [...s.threads, ...workspace.threads.filter((t) => !s.threads.some((known) => known.id === t.id))],
     }));
@@ -863,6 +874,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     } catch (e) {
       reportError(e);
     }
+  },
+
+  deleteAutomation: async (automationId) => {
+    const made = (s: WorkspaceState) => s.threads.filter((t) => t.automationId === automationId).map((t) => t.id);
+    await settled(made(get()), async () => {
+      const gone = await api.deleteAutomation(automationId);
+      // Also one a run added while the others were stopping.
+      set((s) => withoutThreads(s, new Set([...made(s), ...gone])));
+    });
   },
 
   setThreadModel: async (threadId, model) => {

@@ -1,20 +1,48 @@
 // What the views of an automation share.
 import { useCallback, useEffect, useState } from "react";
-import { Clock, Pause } from "lucide-react";
+import { Pause, Square } from "lucide-react";
 import type { AutomationState } from "../../lib/automations";
+import { effortName } from "../../lib/effort";
+import { effortFor } from "../../lib/models";
+import { permissionName } from "../../lib/permission";
+import { markOf, providerOf } from "../../lib/providers";
 import type { Automation } from "../../lib/types";
+import { useAi } from "../../store/ai";
 import { useWorkspace } from "../../store/workspace";
+import { effortLevels } from "../chat/EffortPicker";
+import { permissionFor } from "../chat/PermissionPicker";
+import { ProviderIcon } from "../ui/ProviderIcon";
 import { StatusMark, type Status } from "../ui/StatusMark";
 
-const STATES: Record<AutomationState, Status> = {
+const STATES: Record<Exclude<AutomationState, "scheduled">, Status> = {
   running: { tone: "none", label: "Running", running: true },
   paused: { tone: "none", label: "Paused", icon: Pause },
   failed: { tone: "bad", label: "Last run failed" },
-  scheduled: { tone: "none", label: "Scheduled", icon: Clock },
+  stopped: { tone: "none", label: "Last run stopped", icon: Square },
 };
 
+/** What is out of the ordinary. One that only waits for its time has no mark. */
 export function StateMark({ state }: { state: AutomationState }) {
+  if (state === "scheduled") return null;
   return <StatusMark {...STATES[state]} />;
+}
+
+/** What an automation runs with: its model, effort and permission. */
+export function AutomationSetup({ automation }: { automation: Automation }) {
+  const model = useAi((s) => s.models.find((m) => m.id === automation.model));
+  const mark = markOf(automation.model);
+  const text = [
+    // A model that is no longer listed goes by its id.
+    model?.name ?? automation.model.replace(/^[a-z]*:/, ""),
+    effortLevels(model).length > 0 && effortName(effortFor(automation.effort, model)),
+    permissionName(permissionFor(automation.permission, providerOf(automation.model))),
+  ];
+  return (
+    <span className="automation-setup">
+      {mark && <ProviderIcon provider={mark} size={12} />}
+      <span className="truncate">{text.filter(Boolean).join(" · ")}</span>
+    </span>
+  );
 }
 
 /** Where an automation runs: "project", or "project / worktree". */

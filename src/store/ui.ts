@@ -22,7 +22,7 @@ export type SettingsSection =
 export type MainView = "thread" | "automations";
 
 /** The side panel of the Automations view: all of them, or those at work. */
-export type AutomationsTab = "mine" | "running";
+export type AutomationsTab = "mine";
 
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";

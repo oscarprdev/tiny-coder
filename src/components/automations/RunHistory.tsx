@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { Square } from "lucide-react";
-import { lastFinished, runningRun } from "../../lib/automations";
+import { lastOutcome, runFolder, runningRuns, tellsFolders, type Folder } from "../../lib/automations";
 import { formatWhen, timeUntil } from "../../lib/schedule";
 import { buildWork, formatDuration, workStatus } from "../../lib/turns";
 import type { Automation, AutomationRun, RunStatus } from "../../lib/types";
@@ -9,6 +9,7 @@ import { useWorkspace } from "../../store/workspace";
 import { Elapsed } from "../chat/Elapsed";
 import { HoverList } from "../ui/HoverList";
 import { StatusMark, type Status } from "../ui/StatusMark";
+import { ProjectChip } from "./ProjectChip";
 
 const RUNS: Record<RunStatus, Status & { label: string }> = {
   running: { tone: "none", label: "Running", running: true },
@@ -22,30 +23,42 @@ const RUNS: Record<RunStatus, Status & { label: string }> = {
 /** What an automation is doing, or when it will next, in a line. */
 export function StateNow({ automation, now }: { automation: Automation; now: number }) {
   const { paused, nextRunAt, timezone } = automation;
-  const run = runningRun(automation);
+  const running = runningRuns(automation);
+  if (running.length > 1) return <p className="automation-state">{running.length} running</p>;
+  const [run] = running;
   if (run) return <RunningNow run={run} />;
   if (paused) return <p className="automation-state">Paused. It won't run until resumed.</p>;
   return (
     <p className="automation-state">
       {nextRunAt === null ? "No next run" : `Next run ${formatWhen(nextRunAt, timezone)}, ${timeUntil(nextRunAt, now)}`}
-      {lastFinished(automation)?.status === "failed" && ". The last one failed."}
+      {lastOutcome(automation) === "failed" && (automation.moreTargets?.length ? ". A project's last run failed." : ". The last one failed.")}
     </p>
   );
 }
 
 function RunningNow({ run }: { run: AutomationRun }) {
-  const turn = useLive((s) => (run.threadId ? s.turns[run.threadId] : undefined));
   return (
     <p className="automation-state">
+      <RunProgress run={run} />
+    </p>
+  );
+}
+
+/** What a run is on, and for how long. It renders at each step of the agent. */
+export function RunProgress({ run }: { run: AutomationRun }) {
+  const turn = useLive((s) => (run.threadId ? s.turns[run.threadId] : undefined));
+  return (
+    <>
       <span className="truncate">{turn ? (turn.notice ?? workStatus(buildWork(turn.messages))) : "Running"}</span>
       <Elapsed since={run.startedAt} />
-    </p>
+    </>
   );
 }
 
 /** Its runs, newest first. One opens its thread while that exists. */
 export function RunHistory({ automation, onOpenThread }: { automation: Automation; onOpenThread: (threadId: string) => void }) {
   const { runs, timezone } = automation;
+  const several = tellsFolders(automation);
   return (
     <section className="run-history">
       <h3>Runs</h3>
@@ -54,7 +67,13 @@ export function RunHistory({ automation, onOpenThread }: { automation: Automatio
       ) : (
         <HoverList className="history-list list-section">
           {runs.map((run) => (
-            <Run key={run.id} run={run} timezone={timezone} onOpenThread={onOpenThread} />
+            <Run
+              key={run.id}
+              run={run}
+              folder={several ? runFolder(automation, run) : null}
+              timezone={timezone}
+              onOpenThread={onOpenThread}
+            />
           ))}
         </HoverList>
       )}
@@ -62,7 +81,15 @@ export function RunHistory({ automation, onOpenThread }: { automation: Automatio
   );
 }
 
-function Run({ run, timezone, onOpenThread }: { run: AutomationRun; timezone: string; onOpenThread: (threadId: string) => void }) {
+interface RunProps {
+  run: AutomationRun;
+  /** Where it was, told when the automation runs in several places. */
+  folder: Folder | null;
+  timezone: string;
+  onOpenThread: (threadId: string) => void;
+}
+
+function Run({ run, folder, timezone, onOpenThread }: RunProps) {
   const { status, trigger, startedAt, endedAt, threadId, detail } = run;
   const exists = useWorkspace((s) => s.threads.some((t) => t.id === threadId));
   const took = endedAt !== null && (status === "completed" || status === "failed" || status === "stopped");
@@ -71,6 +98,7 @@ function Run({ run, timezone, onOpenThread }: { run: AutomationRun; timezone: st
     <>
       <StatusMark {...RUNS[status]} label={undefined} />
       <span className="history-status">{RUNS[status].label}</span>
+      {folder && <ProjectChip folders={[folder]} />}
       <span className="history-when truncate">{formatWhen(startedAt, timezone)}</span>
       <span className="history-meta">
         {trigger === "manual" && <span>Manual</span>}

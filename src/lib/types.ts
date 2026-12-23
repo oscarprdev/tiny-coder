@@ -40,6 +40,8 @@ export interface ThreadSummary {
   updatedAt: number;
   /** Null when the thread lives in the project folder itself. */
   worktreeId: string | null;
+  /** The automation that made it, null for the user's own. */
+  automationId: string | null;
   messageCount: number;
   /** Model alias chosen for this thread, if any. */
   model: string | null;
@@ -240,24 +242,48 @@ export interface AutomationRun {
   startedAt: number;
   endedAt: number | null;
   threadId: string | null;
+  /** The folder it is in. Absent in runs saved before there were several: read it with `runFolder`. */
+  projectId?: string;
+  worktreeId?: string;
   /** What the agent answered (clipped), or why it failed or did not run. */
   detail: string | null;
 }
 
+/** Where the gallery shows an automation. */
+export type AutomationCategory = "featured" | "quality" | "maintenance" | "reports" | "security";
+
+/** A folder an automation runs in: a project's own, or one of its worktrees. */
+export interface AutomationTarget {
+  projectId: string;
+  worktreeId: string | null;
+  /** The thread the runs go on in there. */
+  threadId: string | null;
+}
+
 /** What the user sets of an automation. */
+export type AutomationBranch = "main" | "new";
+
 export interface AutomationInput {
   name: string;
   prompt: string;
+  category: AutomationCategory;
+  /** An id of `lib/automationIcons.ts`, or one only another build has: read it with `iconOf`. */
+  icon: string;
   /** Five fields: minute, hour, day of month, month, day of week. */
   cron: string;
   /** The IANA name of the zone the schedule is read in. */
   timezone: string;
+  /** The first folder it runs in; `targetsOf` has them all. */
   projectId: string;
   worktreeId: string | null;
   /** Every run goes on in the same thread instead of starting one. */
   reuseThread: boolean;
-  /** The thread the runs go on in; null until the first run makes it. */
+  /** `main`: the project's folder while it is on its default branch. `new`: a worktree per run. */
+  branch: AutomationBranch;
+  /** The thread the runs go on in there; null until the first run makes it. */
   threadId: string | null;
+  /** The folders after the first, one per project. Rust leaves it out when there are none. */
+  moreTargets?: AutomationTarget[];
   model: string;
   effort: string;
   permission: Permission;
@@ -277,13 +303,14 @@ export interface Automation extends AutomationInput {
 }
 
 /**
- * What Rust does with automations on its own. A run sends `changed`, `turnStarted`, its `turn`s,
- * `turnEnded` and `changed` again; `turnEnded` has no `thread` when the turn could not be saved.
+ * What Rust does with automations on its own. A run sends `changed`, again once its thread has a
+ * turn, `turnStarted`, its `turn`s, `turnEnded` and `changed`; `turnEnded` has no `thread` when the
+ * turn could not be saved.
  */
 export type AutomationEvent =
   | { kind: "changed"; automation: Automation }
   | { kind: "removed"; ids: string[] }
-  | { kind: "turnStarted"; automationId: string; thread: ThreadSummary; messages: Message[] }
+  | { kind: "turnStarted"; automationId: string; worktree: Worktree | null; thread: ThreadSummary; messages: Message[] }
   | { kind: "turn"; threadId: string; event: TurnEvent }
   | {
       kind: "turnEnded";

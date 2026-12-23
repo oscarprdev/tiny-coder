@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { removedCount, searchTemplates, startTab, templatesOf, toggled, type GalleryMarks } from "./automationGallery.ts";
+import { automationsOf, removedCount, searchTemplates, startTab, templatesOf, toggled, type GalleryMarks } from "./automationGallery.ts";
 import { shownAutomations } from "./automations.ts";
 import { TEMPLATES } from "./automationTemplates.ts";
 import type { Automation } from "./types";
@@ -32,6 +32,23 @@ test("every template is in the tab of its category", () => {
   assert.ok(templatesOf("featured", marks()).every((t) => t.featured));
 });
 
+test("an automation is in the tab of its category, and in the bookmarks once it is one", () => {
+  const list = [
+    { id: "a", category: "featured" },
+    { id: "b", category: "security" },
+    { id: "c", category: "security" },
+  ] as Automation[];
+  const bookmarked = marks({ bookmarkedAutomations: ["c", "gone"] });
+  assert.deepEqual(ids(automationsOf("featured", list, bookmarked)), ["a"]);
+  assert.deepEqual(ids(automationsOf("security", list, bookmarked)), ["b", "c"]);
+  assert.deepEqual(ids(automationsOf("reports", list, bookmarked)), []);
+  assert.deepEqual(ids(automationsOf("bookmarked", list, bookmarked)), ["c"]);
+});
+
+test("a template is found by its category", () => {
+  assert.ok(ids(searchTemplates("quality", marks())).includes("fixTests"));
+});
+
 test("a removed template leaves its category, the bookmarks and the search until it is restored", () => {
   const all = marks({ bookmarkedTemplates: ["fixTests"] });
   const without = { ...all, removedTemplates: ["fixTests", "goneInThisVersion"] };
@@ -49,9 +66,13 @@ test("a search has to match every word, in any order and case", () => {
 });
 
 test("an automation is found by its name, its prompt or its place", () => {
-  const automation = { id: "a", name: "Nightly", prompt: "Run the audit", paused: false, runs: [] as Automation["runs"] } as Automation;
+  const automation = { id: "a", name: "Nightly", prompt: "Run the audit", category: "reports", paused: false, runs: [] as Automation["runs"] } as Automation;
   const found = (query: string) => shownAutomations([automation], "all", query, () => "tiny / docs").length === 1;
   assert.ok(found("nightly docs AUDIT"));
+  assert.ok(found("reports"));
   assert.ok(found("  "));
   assert.ok(!found("nightly weekly"));
+  // The category all start with is no word to find one by.
+  automation.category = "featured";
+  assert.ok(!found("feature"));
 });

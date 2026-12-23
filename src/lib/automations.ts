@@ -1,20 +1,116 @@
 // What the Automations view reads off an automation. Pure, so it can be tested with `node --test`.
+import { DEFAULT_ICON } from "./automationIcons.ts";
 import { DEFAULT_SCHEDULE, fromCron, toCron, type Schedule } from "./schedule.ts";
-import type { Automation, AutomationEvent, AutomationInput, AutomationRun } from "./types";
+import type { Automation, AutomationBranch, AutomationCategory, AutomationEvent, AutomationInput, AutomationRun, AutomationTarget } from "./types";
 
-export type AutomationState = "running" | "paused" | "failed" | "scheduled";
-export type AutomationFilter = "all" | "active" | "paused" | "failed";
+export type AutomationState = "running" | "paused" | "failed" | "stopped" | "scheduled";
+export type AutomationFilter = "all" | "running" | "paused" | "failed";
+
+/** A folder, whatever thread is kept there. */
+export type Folder = Pick<AutomationTarget, "projectId" | "worktreeId">;
+
+/** How the folders are saved, and typed in a form, which may have no project yet. */
+interface Targets {
+  projectId: string | null;
+  worktreeId: string | null;
+  threadId: string | null;
+  moreTargets?: AutomationTarget[];
+}
+
+/** Every folder it runs in, the first one first. */
+export function targetsOf({ projectId, worktreeId, threadId, moreTargets = [] }: Targets): AutomationTarget[] {
+  return projectId === null ? [] : [{ projectId, worktreeId, threadId }, ...moreTargets];
+}
+
+/** `targets` as they are saved: the first one apart. */
+export function withTargets([first, ...moreTargets]: AutomationTarget[]): Required<Targets> {
+  const { projectId = null, worktreeId = null, threadId = null } = first ?? {};
+  return { projectId, worktreeId, threadId, moreTargets };
+}
+
+const sameFolder = (a: Folder, b: Folder) => a.projectId === b.projectId && a.worktreeId === b.worktreeId;
+
+/**
+ * The folders once `folder` is picked: without it when it was one of several, else with it, in the
+ * place of its project's other folder or last.
+ */
+export function toggleTarget(targets: AutomationTarget[], { projectId, worktreeId }: Folder): AutomationTarget[] {
+  const folder = { projectId, worktreeId, threadId: null };
+  if (targets.some((t) => sameFolder(t, folder))) {
+    return targets.length > 1 ? targets.filter((t) => !sameFolder(t, folder)) : targets;
+  }
+  const known = targets.some((t) => t.projectId === projectId);
+  return known ? targets.map((t) => (t.projectId === projectId ? folder : t)) : [...targets, folder];
+}
+
+/**
+ * What picking a branch changes. A new one is cut from main in a folder of its own, so it takes
+ * projects rather than their worktrees, and has no thread to go on in.
+ */
+export function onBranch(form: Targets, branch: AutomationBranch) {
+  if (branch === "main") return { branch };
+  const projects = targetsOf(form).map(({ projectId }) => ({ projectId, worktreeId: null, threadId: null }));
+  return { branch, reuseThread: false, ...withTargets(projects) };
+}
+
+/** The folder a run is in. */
+export const runFolder = (a: Folder, run: AutomationRun): Folder =>
+  run.projectId === undefined
+    ? { projectId: a.projectId, worktreeId: a.worktreeId }
+    : { projectId: run.projectId, worktreeId: run.worktreeId ?? null };
+
+/** Whether its runs have to say where they were: it runs in several places, or one ran elsewhere. */
+export const tellsFolders = (a: Automation) =>
+  targetsOf(a).length > 1 || a.runs.some((run) => runFolder(a, run).projectId !== a.projectId);
+
+/** `runs`, each with the folder that `saved` has for it and it doesn't say yet. */
+export function withRunFolders(runs: AutomationRun[], saved: AutomationRun[]): AutomationRun[] {
+  return runs.map((run) => {
+    const { projectId, worktreeId } = saved.find((s) => s.id === run.id) ?? {};
+    if (run.projectId !== undefined || projectId === undefined) return run;
+    return { ...run, projectId, ...(worktreeId && { worktreeId }) };
+  });
+}
+
+export const runningRuns = (a: Automation) => a.runs.filter((r) => r.status === "running");
 
 export const runningRun = (a: Automation) => a.runs.find((r) => r.status === "running") ?? null;
 
-/** The newest run that went to an end: not one that is going, nor one that never happened. */
-export const lastFinished = (a: Automation) =>
-  a.runs.find((r) => r.status === "completed" || r.status === "failed" || r.status === "stopped") ?? null;
+/** Whether a folder of it has no run going, so there is something to start. */
+export const hasIdleTarget = (a: Automation) => {
+  const busy = runningRuns(a).map((run) => runFolder(a, run).projectId);
+  return targetsOf(a).some((t) => !busy.includes(t.projectId));
+};
+
+const FINISHED = ["completed", "failed", "stopped"];
+
+/**
+ * How it last ended, over the newest run of each of its folders that went to an end: a failure in
+ * one is not hidden by another's success, nor is a stop.
+ */
+export function lastOutcome(a: Automation): "completed" | "failed" | "stopped" | null {
+  const ends = targetsOf(a).map(
+    ({ projectId }) => a.runs.find((r) => FINISHED.includes(r.status) && runFolder(a, r).projectId === projectId)?.status,
+  );
+  return (["failed", "stopped", "completed"] as const).find((status) => ends.includes(status)) ?? null;
+}
 
 export function automationState(a: Automation): AutomationState {
   if (runningRun(a)) return "running";
   if (a.paused) return "paused";
-  return lastFinished(a)?.status === "failed" ? "failed" : "scheduled";
+  const last = lastOutcome(a);
+  return last === "failed" || last === "stopped" ? last : "scheduled";
+}
+
+/** What stands for the places of an automation: the first, how many more, and all of them. */
+export function placesLabel([name = "", ...rest]: string[]) {
+  return { name, more: rest.length > 0 ? `+${rest.length}` : "", all: [name, ...rest].join(", ") };
+}
+
+/** What a run is told under: its automation, and its project when that runs in several. */
+export function runTitle(a: Automation, run: AutomationRun, projectName: (id: string) => string | undefined): string {
+  const project = a.moreTargets?.length ? projectName(runFolder(a, run).projectId) : undefined;
+  return project ? `${a.name} · ${project}` : a.name;
 }
 
 /** Whether `text` has every word of `query`, in any order. */
@@ -23,18 +119,22 @@ export function hasWords(text: string, query: string): boolean {
   return query.toLowerCase().split(/\s+/).every((word) => within.includes(word));
 }
 
-/** Those of a filter that have every word of `query` in their name, prompt or `place`. */
+/** A category as a search finds it: all are featured until they are moved, so that one says nothing. */
+export const categoryWords = (category: AutomationCategory) => (category === "featured" ? "" : category);
+
+/** Those of a filter that have every word of `query` in their name, prompt, category or a `place`. */
 export function shownAutomations(
   list: Automation[],
   filter: AutomationFilter,
   query: string,
-  place: (a: Automation) => string,
+  place: (folder: Folder) => string,
 ): Automation[] {
   return list.filter((a) => {
-    if (filter === "active" && a.paused) return false;
+    if (filter === "running" && !runningRun(a)) return false;
     if (filter === "paused" && !a.paused) return false;
-    if (filter === "failed" && lastFinished(a)?.status !== "failed") return false;
-    return hasWords(`${a.name}\n${a.prompt}\n${place(a)}`, query);
+    if (filter === "failed" && lastOutcome(a) !== "failed") return false;
+    const places = targetsOf(a).map(place).join("\n");
+    return hasWords(`${a.name}\n${a.prompt}\n${categoryWords(a.category)}\n${places}`, query);
   });
 }
 
@@ -64,23 +164,52 @@ export function runNotice(run: AutomationRun, notify: Automation["notify"]): str
   return word && (run.detail ? `${word}: ${run.detail}` : word);
 }
 
+/** What deleting an automation takes with it: its running turn and the `threads` it made. */
+export function deleteNotice(running: boolean, threads: number): string {
+  if (threads === 0) return running ? "It stops." : "It won't run again.";
+  const gone = threads === 1 ? "thread is deleted" : `${threads} threads are deleted`;
+  return running ? `It stops, and its ${gone}.` : `Its ${gone}.`;
+}
+
 /** What the form edits. */
-export interface AutomationForm extends Omit<AutomationInput, "cron" | "projectId"> {
+export interface AutomationForm extends Omit<AutomationInput, "cron" | "projectId" | "moreTargets"> {
   schedule: Schedule;
   /** Null until there is a project to pick. */
   projectId: string | null;
+  moreTargets: AutomationTarget[];
 }
 
 type FormDefaults = Pick<AutomationForm, "timezone" | "projectId" | "worktreeId" | "model" | "effort" | "permission">;
 
 export function newForm(defaults: FormDefaults): AutomationForm {
-  return { name: "", prompt: "", schedule: DEFAULT_SCHEDULE, reuseThread: false, threadId: null, notify: "all", ...defaults };
+  return {
+    name: "",
+    prompt: "",
+    category: "featured",
+    icon: DEFAULT_ICON,
+    schedule: DEFAULT_SCHEDULE,
+    reuseThread: false,
+    branch: "main",
+    threadId: null,
+    moreTargets: [],
+    notify: "all",
+    ...defaults,
+  };
 }
 
 export function formOf(a: Automation): AutomationForm {
-  const { name, prompt, timezone, projectId, worktreeId, reuseThread, threadId, model, effort, permission, notify } = a;
+  const { name, prompt, category, icon, timezone, projectId, worktreeId, reuseThread, branch, threadId, model, effort, permission, notify } = a;
   const schedule = fromCron(a.cron);
-  return { name, prompt, schedule, timezone, projectId, worktreeId, reuseThread, threadId, model, effort, permission, notify };
+  const moreTargets = a.moreTargets ?? [];
+  return { name, prompt, category, icon, schedule, timezone, projectId, worktreeId, reuseThread, branch, threadId, moreTargets, model, effort, permission, notify };
+}
+
+/** The form of a saved one, where a folder that is as saved has its thread: a run may have made it since. */
+export function keepThreads(form: AutomationForm, base: AutomationForm): AutomationForm {
+  if (!form.reuseThread) return form;
+  const saved = targetsOf(base);
+  const targets = targetsOf(form).map((t) => ({ ...t, threadId: t.threadId ?? saved.find((s) => sameFolder(s, t))?.threadId ?? null }));
+  return { ...form, ...withTargets(targets) };
 }
 
 export function inputOf({ schedule, projectId, ...form }: AutomationForm & { projectId: string }): AutomationInput {

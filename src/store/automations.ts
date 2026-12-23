@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { applyEvent, endedRuns, runningRun, runNotice, type AutomationFilter, type AutomationForm } from "../lib/automations";
+import { applyEvent, endedRuns, runningRuns, runNotice, runTitle, withRunFolders, type AutomationFilter, type AutomationForm } from "../lib/automations";
 import { startTab, type GalleryTab } from "../lib/automationGallery";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
@@ -30,6 +30,8 @@ interface AutomationsState {
   galleryQuery: string;
   /** What each is waiting on. */
   busy: Record<string, "run" | "pause" | "delete">;
+  /** The runs each was last told to stop. It is stopping while one of those still runs. */
+  stopping: Record<string, string[]>;
 
   /** Listens to what Rust does, then reads the list, so nothing falls between. */
   load: () => Promise<void>;
@@ -44,6 +46,8 @@ interface AutomationsState {
   /** Throws what Rust refuses, for the form to show. */
   save: (id: string | null, input: AutomationInput) => Promise<Automation>;
   runNow: (id: string) => Promise<void>;
+  /** Not `busy`: a stop takes a while, and Delete works meanwhile. */
+  stop: (id: string) => void;
   setPaused: (id: string, paused: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
@@ -59,7 +63,8 @@ export const useAutomations = create<AutomationsState>((set, get) => {
   const adopt = (automation: Automation) => {
     set((s) => {
       const known = s.list?.find((a) => a.id === automation.id);
-      const next = { ...automation, runs: known?.runs ?? automation.runs };
+      // Saving stamps the folder on runs that didn't say it.
+      const next = { ...automation, runs: known ? withRunFolders(known.runs, automation.runs) : automation.runs };
       return { list: s.list && applyEvent(s.list, { kind: "changed", automation: next }) };
     });
   };
@@ -84,14 +89,18 @@ export const useAutomations = create<AutomationsState>((set, get) => {
         useUi.getState().mainView === "automations"
           ? get().open === after.id
           : run.threadId !== null && useWorkspace.getState().activeThreadId === run.threadId;
-      if (!onScreen) useToasts.getState().show(after.name, notice);
+      if (onScreen) continue;
+      const title = runTitle(after, run, (id) => useWorkspace.getState().projects.find((p) => p.id === id)?.name);
+      useToasts.getState().show(title, notice);
     }
   };
 
   const onEvent = (event: AutomationEvent) => {
     switch (event.kind) {
       case "turnStarted":
-        return followTurn(event.thread, event.messages);
+        // It would bring back a thread that went with its automation.
+        if (deleted.has(event.automationId) && event.thread.automationId === event.automationId) return;
+        return followTurn(event.thread, event.messages, event.worktree);
       case "turn":
         return pushTurnEvent(event.threadId, event.event);
       case "turnEnded":
@@ -134,6 +143,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     gallery: startTab(useAutomationPrefs.getState()),
     galleryQuery: "",
     busy: {},
+    stopping: {},
 
     load: () =>
       (loading ??= (async () => {
@@ -143,9 +153,8 @@ export const useAutomations = create<AutomationsState>((set, get) => {
           const read = await api.listAutomations();
           const list = early.splice(0).reduce(applyEvent, read);
           set({ list });
-          for (const automation of list) {
-            const run = runningRun(automation);
-            if (run?.threadId) void followRunning(run.threadId, run.startedAt);
+          for (const run of list.flatMap(runningRuns)) {
+            if (run.threadId) void followRunning(run.threadId, run.startedAt);
           }
         } catch (e) {
           set({ error: toAppError(e).message });
@@ -171,10 +180,18 @@ export const useAutomations = create<AutomationsState>((set, get) => {
 
     // Its events tell what it does.
     runNow: (id) => act(id, "run", async () => void (await api.runAutomation(id))),
+    stop: (id) => {
+      const automation = get().list?.find((a) => a.id === id);
+      const runs = automation ? runningRuns(automation) : [];
+      const threads = runs.flatMap((run) => run.threadId ?? []);
+      if (threads.length === 0) return;
+      set((s) => ({ stopping: { ...s.stopping, [id]: runs.map((run) => run.id) } }));
+      for (const thread of threads) void useWorkspace.getState().stopTurn(thread);
+    },
     setPaused: (id, paused) => act(id, "pause", async () => adopt(await api.setAutomationPaused(id, paused))),
     remove: (id) =>
       act(id, "delete", async () => {
-        await api.deleteAutomation(id);
+        await useWorkspace.getState().deleteAutomation(id);
         deleted.add(id);
         forget([id]);
       }),
