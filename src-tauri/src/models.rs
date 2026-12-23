@@ -389,6 +389,9 @@ pub struct Automation {
     pub next_run_at: Option<i64>,
     /// Newest first.
     pub runs: Vec<AutomationRun>,
+    /// The built-in template it was registered from; absent in the user's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 /// Which branch a run works on.

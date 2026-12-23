@@ -140,7 +140,7 @@
   --sidebar-inset: 6px;
   --overview-w: 230px;
   /* The side panel is never narrower; `PANEL_MIN` in lib/layoutWidth.ts. */
-  --panel-min-w: 430px;
+  --panel-min-w: 450px;
   /* The side panel: below its tabs on every tab, and around the file tree's card. */
   --panel-gap: 10px;
 
@@ -1324,19 +1324,6 @@ button.status-chip:hover:not(:disabled) {
   color: var(--text-3);
   font-size: 13px;
 }
-/* What a message running in parallel is on, and its Stop. */
-.live-run {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.live-run > .message {
-  min-width: 0;
-}
-.live-run > .chip-btn {
-  flex: none;
-}
 .bubble-refs {
   display: flex;
   flex-wrap: wrap;
@@ -1403,6 +1390,27 @@ button.status-chip:hover:not(:disabled) {
 }
 .expandable-toggle:hover {
   color: var(--text);
+}
+/* In a bubble and in the changes card the whole row is the button. */
+.message-user .expandable-toggle,
+.changes-card .expandable-toggle {
+  height: 30px;
+  text-align: center;
+  border-radius: var(--radius-sm);
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.message-user .expandable-toggle:hover,
+.changes-card .expandable-toggle:hover {
+  background: var(--bg-hover);
+}
+.changes-card .expandable-toggle {
+  width: 100%;
+  margin-top: var(--list-gap);
+}
+/* Out into the bubble's padding, up to near its edges. */
+.message-user .expandable-toggle {
+  width: calc(100% + 16px);
+  margin: 4px -8px -4px;
 }
 .message-activity {
   color: var(--text-3);

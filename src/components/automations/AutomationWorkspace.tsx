@@ -1,14 +1,8 @@
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import { ArrowUp } from "lucide-react";
-import { newForm } from "../../lib/automations";
-import { neededPermission, type AutomationTemplate } from "../../lib/automationTemplates";
-import { isBelow } from "../../lib/permission";
-import { providerOf } from "../../lib/providers";
-import { formatWhen, fromCron, localZone } from "../../lib/schedule";
-import { useModelFor } from "../../store/models";
-import { useToasts } from "../../store/toasts";
+import { templateFields, templatePermission } from "../../lib/automations";
+import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { useUi } from "../../store/ui";
-import { useWorkspace } from "../../store/workspace";
 import { OverviewButtons, OverviewSlot } from "../chat/OverviewParts";
 import { useFullAccessAsk } from "../chat/PermissionPicker";
 import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
@@ -18,7 +12,8 @@ import { useTooltip } from "../ui/Tooltip";
 import { AutomationComposer } from "./AutomationComposer";
 import { AutomationGallery } from "./AutomationGallery";
 import { AutomationsOverview } from "./AutomationTabs";
-import { useAutomationForm } from "./useAutomationForm";
+import { useAnnounceCreated } from "./useAnnounceCreated";
+import { useAutomationForm, useNewForm } from "./useAutomationForm";
 
 /** The main view of the automations, a peer of the chat: write one, or start from a template. */
 export function AutomationWorkspace() {
@@ -44,23 +39,9 @@ export function AutomationWorkspace() {
   );
 }
 
-/** A new automation's form: the folder on screen, and what a new thread would run with. */
-function useNewForm() {
-  const projectId = useWorkspace((s) => s.activeProjectId);
-  const worktreeId = useWorkspace((s) => s.activeWorktreeId);
-  const model = useModelFor(null);
-  const effort = useUi((s) => s.lastEffort);
-  const permission = useUi((s) => s.lastPermission);
-  return useMemo(
-    () => newForm({ timezone: localZone(), projectId, worktreeId, model, effort, permission }),
-    [projectId, worktreeId, model, effort, permission],
-  );
-}
-
 function NewAutomation() {
   const { form, update, submit, reset, problem, saving, changed, hasFolder } = useAutomationForm(null, useNewForm());
-  const openPanel = useUi((s) => s.openAutomationsPanel);
-  const showToast = useToasts((s) => s.show);
+  const announce = useAnnounceCreated();
   const scroller = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const full = useFullAccessAsk((permission) => update({ permission }));
@@ -70,10 +51,7 @@ function NewAutomation() {
 
   const create = async () => {
     const created = await submit();
-    if (!created) return;
-    openPanel("upcoming");
-    const next = created.nextRunAt;
-    showToast("Automation created", next === null ? undefined : `Next run ${formatWhen(next, created.timezone)}`);
+    if (created) announce(created);
   };
 
   const startOver = () => {
@@ -90,10 +68,8 @@ function NewAutomation() {
     text?.select();
     // As if it was typed, so ⌘Z brings back what was there.
     if (!document.execCommand("insertText", false, template.prompt)) update({ prompt: template.prompt });
-    update({ name: template.name, icon: template.icon, schedule: fromCron(template.cron), category: template.category });
-    const needed = neededPermission(template, providerOf(form.model));
-    // Not Read only: that is Claude's plan mode, which is for plans rather than reports.
-    full.pick(isBelow(needed, "edit") ? "edit" : needed);
+    update(templateFields(template));
+    full.pick(templatePermission(template, form.model));
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     scroller.current?.scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
   };

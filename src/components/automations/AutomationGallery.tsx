@@ -19,7 +19,8 @@ import { AutomationIcon } from "./AutomationIcon";
 import { useAutomationMenu } from "./AutomationMenu";
 import { CATEGORIES, CATEGORY_IDS } from "./CategoryPicker";
 import { StateMark, usePlace } from "./parts";
-import { ProjectChips } from "./ProjectChip";
+import { ProjectChip } from "./ProjectChip";
+import { TemplateDialog } from "./TemplateDialog";
 
 const TABS: { id: GalleryTab; label: string }[] = [
   { id: "bookmarked", label: "Bookmarked" },
@@ -69,11 +70,14 @@ function Shelf({ tab, onPick }: GalleryProps & { tab: GalleryTab }) {
   const marks = useAutomationPrefs();
   const list = useAutomationsRead();
   const error = useAutomations((s) => s.error);
+  const registered = useAutomations((s) => s.registered);
   const automations = automationsOf(tab, list ?? [], marks);
-  const templates = templatesOf(tab, marks);
+  // Until it is read which have an automation, none shows rather than one that has.
+  const templates = registered ? templatesOf(tab, marks, registered) : [];
   const isEmpty = automations.length + templates.length === 0;
   // The templates don't wait for them, only what is known to have some or can't be read.
-  const waiting = list === null && (tab === "bookmarked" ? marks.bookmarkedAutomations.length > 0 : error !== null || isEmpty);
+  const waiting =
+    list === null && (registered === null || (tab === "bookmarked" ? marks.bookmarkedAutomations.length > 0 : error !== null || isEmpty));
 
   if (!waiting && isEmpty) return <Empty tab={tab} />;
   return (
@@ -108,7 +112,8 @@ function Results({ query, onPick, onClear }: GalleryProps & { query: string; onC
   const list = useAutomationsRead();
   const place = usePlace();
   const automations = useMemo(() => shownAutomations(list ?? [], "all", query, place), [list, query, place]);
-  const templates = searchTemplates(query, marks);
+  const registered = useAutomations((s) => s.registered);
+  const templates = registered ? searchTemplates(query, marks, registered) : [];
 
   if (list !== null && automations.length + templates.length === 0) {
     return (
@@ -220,7 +225,7 @@ function AutomationCard({ automation }: { automation: Automation }) {
         <span className="gallery-foot">
           <When cron={automation.cron} />
           <span className="gallery-places">
-            <ProjectChips folders={targetsOf(automation)} />
+            <ProjectChip folders={targetsOf(automation)} />
           </span>
         </span>
       </button>
@@ -238,6 +243,9 @@ function TemplateCard({ template, onPick }: GalleryProps & { template: Automatio
   const bookmarked = useAutomationPrefs((s) => s.bookmarkedTemplates.includes(id));
   const toggleBookmark = useAutomationPrefs((s) => s.toggleTemplate);
   const remove = useAutomationPrefs((s) => s.removeTemplate);
+  const editing = useAutomations((s) => s.template === id);
+  const openTemplate = useAutomations((s) => s.openTemplate);
+  const close = useAutomations((s) => s.close);
   const { onContextMenu, more } = useMoreMenu((pick) => (
     <>
       <MenuItem icon={<SquarePen size={14} />} label="Use template" onSelect={pick(() => onPick(template))} />
@@ -249,7 +257,7 @@ function TemplateCard({ template, onPick }: GalleryProps & { template: Automatio
 
   return (
     <li className="gallery-card" onContextMenu={onContextMenu}>
-      <button type="button" className="gallery-open" onClick={() => onPick(template)}>
+      <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={() => openTemplate(id)}>
         <AutomationIcon icon={icon} />
         <span className="gallery-title">
           <span className="gallery-name">{name}</span>
@@ -263,6 +271,7 @@ function TemplateCard({ template, onPick }: GalleryProps & { template: Automatio
         {bookmarked && <BookmarkMark />}
         {more}
       </span>
+      {editing && <TemplateDialog template={template} onClose={close} />}
     </li>
   );
 }

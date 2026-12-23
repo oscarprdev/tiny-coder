@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { automationState, deleteNotice, errorField, formOf, hasIdleTarget, inputOf, keepThreads, lastOutcome, nameFrom, newForm, placesLabel, runFolder, runTitle, shownAutomations, targetsOf, toggleTarget, withPrompt, withTargets, onBranch, tellsFolders, withRunFolders, pastRuns, upcomingAutomations, executionsOf } from "./automations.ts";
+import { automationState, deleteNotice, errorField, formOf, hasIdleTarget, inputOf, keepThreads, lastOutcome, nameFrom, newForm, placesLabel, runFolder, runTitle, shownAutomations, targetsOf, toggleTarget, withPrompt, withTargets, onBranch, tellsFolders, withRunFolders, pastRuns, upcomingAutomations, executionsOf, templateForm } from "./automations.ts";
 import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
 import { fromCron, toCron } from "./schedule.ts";
 import type { Automation } from "./types";
@@ -268,4 +268,26 @@ test("executions are those running, paused or failed", () => {
     { id: "new", runs: [] },
   ].map((a) => ({ paused: false, projectId: "p", worktreeId: null, threadId: null, ...a }) as unknown as Automation);
   assert.deepEqual(executionsOf(list).map((a) => a.id), ["going", "paused", "failed"]);
+});
+
+const blank = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
+const template = (id: string) => TEMPLATES.find((t) => t.id === id)!;
+
+test("a template's form has what the template says, where and with what a new one would run", () => {
+  const picked = template("fixTests");
+  const form = templateForm(blank, picked, true);
+  assert.equal(form.name, picked.name);
+  assert.equal(form.prompt, picked.prompt);
+  assert.equal(form.icon, picked.icon);
+  assert.equal(form.category, picked.category);
+  assert.equal(toCron(form.schedule), picked.cron);
+  assert.equal(form.projectId, "p");
+  assert.equal(form.model, "sonnet");
+});
+
+test("a template's form has the permission it needs, Full access only once allowed", () => {
+  assert.equal(templateForm(blank, template("fixTests"), true).permission, "full");
+  assert.equal(templateForm(blank, template("fixTests"), false).permission, "edit");
+  // What reads git's history needs more than Edit with Claude, and nothing gets more than it needs.
+  assert.equal(templateForm({ ...blank, permission: "full" }, template("reviewCommits"), true).permission, "editShell");
 });

@@ -1,20 +1,26 @@
 //! The prompts that run on a schedule and what became of their runs, saved as `automations.json`
 //! in the app data dir. Plain Rust, no Tauri types; the time is always given.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+
+use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
     Automation, AutomationBranch, AutomationInput, AutomationRun, AutomationTarget, RunStatus, RunTrigger,
 };
+use crate::services::provider::Permission;
 use crate::services::schedule;
 use crate::services::workspace::{new_id, MAX_PROMPT_LEN};
 
 const MAX_NAME_LEN: usize = 60;
 const MAX_ICON_LEN: usize = 32;
+const MAX_TEMPLATE_LEN: usize = 32;
+/// Beside the automations, in a file of its own so builds from before it still read theirs.
+const REGISTERED_FILE: &str = "automation-templates.json";
 const MAX_RUNS: usize = 50;
 /// The most of an answer or a failure a run keeps.
 const MAX_DETAIL_LEN: usize = 280;
@@ -41,6 +47,9 @@ pub struct Forgotten {
 pub struct AutomationStore {
     file: PathBuf,
     automations: Mutex<Vec<Automation>>,
+    /// The templates ever registered, those of deleted automations too. `None` when the file
+    /// can't be read: then none is registered. Only locked while `automations` is.
+    registered: Mutex<Option<BTreeSet<String>>>,
 }
 
 impl AutomationStore {
@@ -62,9 +71,11 @@ impl AutomationStore {
                 run.detail = Some(QUIT.into());
             }
         }
+        let registered = read_registered(&file.with_file_name(REGISTERED_FILE))?;
         Ok(Self {
             file,
             automations: Mutex::new(automations),
+            registered: Mutex::new(registered),
         })
     }
 
@@ -79,10 +90,43 @@ impl AutomationStore {
         let mut next = automations.clone();
         let out = edit(&mut next)?;
         if next != *automations {
+            // Before one can be taken out, so its template is not forgotten with it.
+            self.remember(&automations)?;
             write(&self.file, &next)?;
             *automations = next;
+            // A new one says its template itself until this is written.
+            if let Err(e) = self.remember(&automations) {
+                log::error!("could not write the registered templates: {e}");
+            }
         }
         Ok(out)
+    }
+
+    fn registered(&self) -> MutexGuard<'_, Option<BTreeSet<String>>> {
+        self.registered.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Writes down the templates of `automations` that are not yet.
+    fn remember(&self, automations: &[Automation]) -> AppResult<()> {
+        let mut registered = self.registered();
+        let Some(known) = registered.as_ref() else {
+            return Ok(());
+        };
+        let mut next = known.clone();
+        next.extend(automations.iter().filter_map(|a| a.template.clone()));
+        if next != *known {
+            write(&self.file.with_file_name(REGISTERED_FILE), &next)?;
+            *registered = Some(next);
+        }
+        Ok(())
+    }
+
+    /// Every template that was ever registered, in order.
+    pub fn registered_templates(&self) -> Vec<String> {
+        let automations = self.lock();
+        let mut all = self.registered().clone().unwrap_or_default();
+        all.extend(automations.iter().filter_map(|a| a.template.clone()));
+        all.into_iter().collect()
     }
 
     pub fn list(&self) -> Vec<Automation> {
@@ -99,9 +143,32 @@ impl AutomationStore {
     pub fn save(
         &self,
         id: Option<&str>,
-        mut input: AutomationInput,
+        input: AutomationInput,
         now: i64,
     ) -> AppResult<Automation> {
+        let saved = self.write_one(id, input, None, now)?;
+        saved.ok_or_else(unknown)
+    }
+
+    /// Makes a built-in template an automation, once ever: `None` when it was before, whatever
+    /// became of that one. With Full access it starts paused, for the user to resume.
+    pub fn register_template(
+        &self,
+        template: &str,
+        input: AutomationInput,
+        now: i64,
+    ) -> AppResult<Option<Automation>> {
+        check_template(template)?;
+        self.write_one(None, input, Some(template), now)
+    }
+
+    fn write_one(
+        &self,
+        id: Option<&str>,
+        mut input: AutomationInput,
+        template: Option<&str>,
+        now: i64,
+    ) -> AppResult<Option<Automation>> {
         // Every new branch is a new folder, so there is no thread to go on in.
         input.reuse_thread &= input.branch == AutomationBranch::Current;
         let name = clean_name(&input.name)?;
@@ -115,6 +182,18 @@ impl AutomationStore {
         let cron = input.cron.trim().to_string();
         schedule::validate(&cron, &input.timezone)?;
         self.change(|list| {
+            if let Some(template) = template {
+                let registered = self.registered();
+                let Some(known) = registered.as_ref() else {
+                    return Err(AppError::Internal(
+                        "The registered templates can't be read".into(),
+                    ));
+                };
+                let held = list.iter().any(|a| a.template.as_deref() == Some(template));
+                if held || known.contains(template) {
+                    return Ok(None);
+                }
+            }
             let old = match id {
                 Some(id) => Some(list.iter().find(|a| a.id == id).ok_or_else(unknown)?),
                 None => None,
@@ -130,7 +209,10 @@ impl AutomationStore {
                     .or(kept)
                     .filter(|_| input.reuse_thread);
             }
-            let paused = old.is_some_and(|a| a.paused);
+            let paused = match old {
+                Some(a) => a.paused,
+                None => template.is_some() && input.permission == Permission::Full,
+            };
             let mut automation = Automation {
                 id: old.map_or_else(new_id, |a| a.id.clone()),
                 name,
@@ -157,13 +239,17 @@ impl AutomationStore {
                 created_at: old.map_or(now, |a| a.created_at),
                 updated_at: now,
                 runs: old.map_or_else(Vec::new, stamped_runs),
+                template: match old {
+                    Some(a) => a.template.clone(),
+                    None => template.map(str::to_string),
+                },
             };
             automation.set_targets(targets);
             match id {
                 Some(id) => *find(list, id)? = automation.clone(),
                 None => list.push(automation.clone()),
             }
-            Ok(automation)
+            Ok(Some(automation))
         })
     }
 
@@ -365,13 +451,24 @@ impl AutomationStore {
     }
 }
 
+/// `None` when there is a file that can't be read as the list of templates.
+fn read_registered(file: &Path) -> AppResult<Option<BTreeSet<String>>> {
+    match fs::read_to_string(file) {
+        Ok(raw) => Ok(serde_json::from_str(&raw)
+            .inspect_err(|e| log::error!("registered templates file is corrupt: {e}"))
+            .ok()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Some(BTreeSet::new())),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Writes next to the file first, so a quit halfway never leaves half of it.
-fn write(file: &Path, automations: &[Automation]) -> AppResult<()> {
+fn write<T: Serialize + ?Sized>(file: &Path, value: &T) -> AppResult<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
     let tmp = file.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec(automations)?)?;
+    fs::write(&tmp, serde_json::to_vec(value)?)?;
     fs::rename(&tmp, file)?;
     Ok(())
 }
@@ -517,13 +614,22 @@ fn clean_prompt(prompt: &str) -> AppResult<String> {
 
 /// Which icons there are is the webview's to know: here one only has to look like an id.
 fn check_icon(icon: &str) -> AppResult<()> {
-    let is_id = !icon.is_empty()
-        && icon.len() <= MAX_ICON_LEN
-        && icon.bytes().all(|b| b.is_ascii_alphabetic());
-    match is_id {
+    match is_id(icon, MAX_ICON_LEN) {
         true => Ok(()),
         false => Err(invalid("Pick another icon")),
     }
+}
+
+/// The same for the templates.
+fn check_template(template: &str) -> AppResult<()> {
+    match is_id(template, MAX_TEMPLATE_LEN) {
+        true => Ok(()),
+        false => Err(invalid("Unknown template")),
+    }
+}
+
+fn is_id(id: &str, max: usize) -> bool {
+    !id.is_empty() && id.len() <= max && id.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
 #[cfg(test)]
@@ -572,6 +678,114 @@ mod tests {
             input(json!({ "branch": "new" })).branch,
             AutomationBranch::New
         );
+    }
+
+    fn register(store: &AutomationStore, template: &str, more: Value) -> Option<Automation> {
+        store.register_template(template, input(more), 0).unwrap()
+    }
+
+    #[test]
+    fn a_template_is_registered_once_and_paused_only_with_full_access() {
+        let (dir, store) = temp();
+        let report = register(&store, "standup", json!({})).unwrap();
+        assert_eq!(report.template.as_deref(), Some("standup"));
+        assert!(!report.paused);
+        assert!(report.next_run_at.is_some());
+
+        let full = register(&store, "fixTests", json!({ "permission": "full" })).unwrap();
+        assert!(full.paused);
+        assert_eq!(full.next_run_at, None);
+
+        assert_eq!(register(&store, "standup", json!({})), None);
+        assert_eq!(register(&store, "fixTests", json!({})), None);
+        assert!(store.get(&full.id).unwrap().paused);
+        assert_eq!(store.list().len(), 2);
+        assert_eq!(store.registered_templates(), ["fixTests", "standup"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_template_stays_registered_after_its_automation_is_deleted_and_a_restart() {
+        let (dir, store) = temp();
+        let file = dir.join("automations.json");
+        let deleted = register(&store, "standup", json!({})).unwrap();
+        store.delete(&deleted.id).unwrap();
+        register(&store, "changelog", json!({})).unwrap();
+        store.forget_project("p").unwrap();
+
+        let store = AutomationStore::load(file, 1).unwrap();
+        assert!(store.list().is_empty());
+        assert_eq!(store.registered_templates(), ["changelog", "standup"]);
+        assert_eq!(register(&store, "standup", json!({})), None);
+        assert_eq!(register(&store, "changelog", json!({})), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_quit_before_the_templates_were_written_is_made_up_by_the_automation() {
+        let (dir, store) = temp();
+        let file = dir.join("automations.json");
+        let saved = register(&store, "standup", json!({})).unwrap();
+        fs::remove_file(dir.join("automation-templates.json")).unwrap();
+
+        let store = AutomationStore::load(file.clone(), 1).unwrap();
+        assert_eq!(register(&store, "standup", json!({})), None);
+        store.delete(&saved.id).unwrap();
+
+        let store = AutomationStore::load(file, 2).unwrap();
+        assert_eq!(register(&store, "standup", json!({})), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_registration_can_be_tried_again() {
+        let (dir, store) = temp();
+        let refused = input(json!({ "prompt": " " }));
+        assert!(store.register_template("standup", refused, 0).is_err());
+        assert!(store.registered_templates().is_empty());
+        assert!(register(&store, "standup", json!({})).is_some());
+        let odd = input(json!({}));
+        assert!(store.register_template("not an id", odd, 0).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn editing_a_registered_one_keeps_its_template() {
+        let (dir, store) = temp();
+        let saved = register(&store, "standup", json!({})).unwrap();
+        let edited = store
+            .save(Some(&saved.id), input(json!({ "name": "Mine" })), 1)
+            .unwrap();
+        assert_eq!(edited.template.as_deref(), Some("standup"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn calls_at_the_same_time_register_it_once() {
+        let (dir, store) = temp();
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| register(&store, "standup", json!({})));
+            }
+        });
+        assert_eq!(store.list().len(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_registered_while_the_list_of_templates_cannot_be_read() {
+        let (dir, _) = temp();
+        fs::create_dir_all(&dir).unwrap();
+        let kept = dir.join("automation-templates.json");
+        fs::write(&kept, "not json").unwrap();
+
+        let store = AutomationStore::load(dir.join("automations.json"), 0).unwrap();
+        assert!(store
+            .register_template("standup", input(json!({})), 0)
+            .is_err());
+        store.save(None, input(json!({})), 0).unwrap();
+        assert_eq!(fs::read_to_string(&kept).unwrap(), "not json");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

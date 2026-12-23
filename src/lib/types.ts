@@ -300,6 +300,8 @@ export interface Automation extends AutomationInput {
   nextRunAt: number | null;
   /** Newest first. */
   runs: AutomationRun[];
+  /** The built-in template it was registered from; absent in the user's own. */
+  template?: string;
 }
 
 /**

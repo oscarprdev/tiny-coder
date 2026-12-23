@@ -1,10 +1,7 @@
 import { useMemo } from "react";
-import { Square } from "lucide-react";
 import { buildWork, skillsUsed, subAgents } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useLive } from "../../store/live";
-import { useWorkspace } from "../../store/workspace";
-import { Button } from "../ui/Button";
 import { RunPaused } from "./runPaused";
 import { SkillCards } from "./SkillCards";
 import { agentNow } from "./Steps";
@@ -14,12 +11,11 @@ import { Thinking } from "./Thinking";
 const EMPTY: Message[] = [];
 
 /**
- * Under a message running in parallel: what its agent is on, and Stop. All it does is in its
- * sub-agent card and window (`AgentDock`), and its answer comes here once it is over.
+ * Under a message running in parallel: what its agent is on. All it does is in its sub-agent card
+ * and window (`AgentDock`), which also stop it, and its answer comes here once it is over.
  */
-export function LiveRun({ threadId, run }: { threadId: string; run: string }) {
+export function LiveRun({ run }: { run: string }) {
   const turn = useLive((s) => s.turns[run]);
-  const stopRun = useWorkspace((s) => s.stopRun);
   const messages = turn?.messages ?? EMPTY;
   const work = useMemo(() => buildWork(messages), [messages]);
   const skills = useMemo(() => skillsUsed(work), [work]);
@@ -31,18 +27,8 @@ export function LiveRun({ threadId, run }: { threadId: string; run: string }) {
     <div className="turn">
       <RunPaused value={turn.paused}>{skills.length > 0 && <SkillCards skills={skills} live />}</RunPaused>
       {work.tasks.length > 0 && <TaskList tasks={work.tasks} live={!turn.paused} />}
-      <div className="live-run">
-        <div className="message message-activity" role="status">
-          {turn.paused ? "Paused" : <Thinking text={status} since={turn.startedAt} />}
-        </div>
-        <Button
-          className="chip-btn"
-          icon={<Square size={10} fill="currentColor" strokeWidth={0} />}
-          busy={turn.stopping}
-          onClick={() => void stopRun(threadId, run)}
-        >
-          Stop
-        </Button>
+      <div className="message message-activity" role="status">
+        {turn.paused ? "Paused" : <Thinking text={status} since={turn.startedAt} />}
       </div>
     </div>
   );

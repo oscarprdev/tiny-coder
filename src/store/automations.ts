@@ -8,6 +8,7 @@ import type { Automation, AutomationEvent, AutomationInput, AutomationRun } from
 import { useAutomationPrefs } from "./automationPrefs";
 import { pushTurnEvent } from "./live";
 import { reportError, useToasts } from "./toasts";
+import type { TemplateId } from "../lib/automationTemplates";
 import { useUi } from "./ui";
 import { endFollowedTurn, followRunning, followTurn, releaseFollowed, useWorkspace } from "./workspace";
 
@@ -18,8 +19,12 @@ interface AutomationsState {
   /** Null until read. */
   list: Automation[] | null;
   error: string | null;
+  /** The templates that are, or were, an automation; null until read. */
+  registered: string[] | null;
   /** The one whose dialog is open. */
   open: string | null;
+  /** The template whose dialog is open. */
+  template: TemplateId | null;
   /** The finished run whose report is open: as it was then, which it no longer changes. */
   report: { automationId: string; run: AutomationRun } | null;
   /** Forms typed in and not saved, kept in memory so closing one loses nothing. */
@@ -39,6 +44,7 @@ interface AutomationsState {
   load: () => Promise<void>;
   openDialog: (id: string) => void;
   openReport: (automationId: string, run: AutomationRun) => void;
+  openTemplate: (id: TemplateId) => void;
   /** The dialog or the report, whichever is open. */
   close: () => void;
   setQuery: (query: string) => void;
@@ -48,7 +54,9 @@ interface AutomationsState {
   setGalleryQuery: (query: string) => void;
   setDraft: (key: string, form: AutomationForm | null) => void;
   /** Throws what Rust refuses, for the form to show. */
-  save: (id: string | null, input: AutomationInput) => Promise<Automation>;
+  save: (id: string | null, input: AutomationInput, draft?: string) => Promise<Automation>;
+  /** Makes a template an automation unless it was one before. Throws what Rust refuses. */
+  registerTemplate: (template: string, input: AutomationInput) => Promise<void>;
   runNow: (id: string) => Promise<void>;
   /** Not `busy`: a stop takes a while, and Delete works meanwhile. */
   stop: (id: string) => void;
@@ -141,8 +149,10 @@ export const useAutomations = create<AutomationsState>((set, get) => {
   return {
     list: null,
     error: null,
+    registered: null,
     open: null,
     report: null,
+    template: null,
     drafts: {},
     query: "",
     filter: "all",
@@ -156,6 +166,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
         set({ error: null });
         try {
           await api.automationsWatch(onEvent);
+          set({ registered: await api.listRegisteredTemplates() });
           const read = await api.listAutomations();
           const list = early.splice(0).reduce(applyEvent, read);
           set({ list });
@@ -171,18 +182,25 @@ export const useAutomations = create<AutomationsState>((set, get) => {
 
     openDialog: (id) => set({ open: id }),
     openReport: (automationId, run) => set({ report: { automationId, run } }),
-    close: () => set({ open: null, report: null }),
+    openTemplate: (template) => set({ template }),
+    close: () => set({ open: null, report: null, template: null }),
     setQuery: (query) => set({ query }),
     setFilter: (filter) => set({ filter }),
     setGallery: (gallery) => set({ gallery, galleryQuery: "" }),
     setGalleryQuery: (galleryQuery) => set({ galleryQuery }),
     setDraft: (key, form) => set((s) => ({ drafts: form ? { ...s.drafts, [key]: form } : omit(s.drafts, [key]) })),
 
-    save: async (id, input) => {
+    save: async (id, input, draft = draftKey(id)) => {
       const saved = await api.saveAutomation(id, input);
       adopt(saved);
-      set((s) => ({ drafts: omit(s.drafts, [draftKey(id)]) }));
+      set((s) => ({ drafts: omit(s.drafts, [draft]) }));
       return saved;
+    },
+
+    registerTemplate: async (template, input) => {
+      const created = await api.registerAutomationTemplate(template, input);
+      if (created && !deleted.has(created.id)) adopt(created);
+      set((s) => ({ registered: [...(s.registered ?? []), template] }));
     },
 
     // Its events tell what it does.

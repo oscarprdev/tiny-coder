@@ -68,6 +68,40 @@ pub async fn save_automation(
     Ok(automation)
 }
 
+/// The built-in templates that are, or were, an automation.
+#[tauri::command]
+pub async fn list_registered_templates(
+    store: State<'_, Arc<AutomationStore>>,
+) -> AppResult<Vec<String>> {
+    Ok(store.registered_templates())
+}
+
+/// Makes a built-in template an automation unless it was one before, which answers `None`.
+#[tauri::command]
+pub async fn register_automation_template(
+    template: String,
+    input: AutomationInput,
+    store: State<'_, Arc<AutomationStore>>,
+    workspace: State<'_, WorkspaceState>,
+    providers: State<'_, Arc<Providers>>,
+    scheduler: State<'_, Scheduler>,
+) -> AppResult<Option<Automation>> {
+    providers.check_model(&input.model, &[])?;
+    check_effort(&input.effort)?;
+    {
+        let workspace = workspace.lock()?;
+        for target in input.targets() {
+            let worktree_id = target.worktree_id.as_deref();
+            scheduler::check_folder(&workspace, &target.project_id, worktree_id)?;
+        }
+    }
+    let store = store.inner().clone();
+    let now = now_millis();
+    let automation = blocking(move || store.register_template(&template, input, now)).await?;
+    scheduler.wake();
+    Ok(automation)
+}
+
 /// Also stops its running turn and deletes the threads it made, whose ids it returns. A thread
 /// of the user's that it ran in stays.
 #[tauri::command]

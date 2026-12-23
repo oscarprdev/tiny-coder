@@ -1,7 +1,10 @@
 // What the Automations view reads off an automation. Pure, so it can be tested with `node --test`.
 import { DEFAULT_ICON } from "./automationIcons.ts";
+import { neededPermission, type AutomationTemplate } from "./automationTemplates.ts";
+import { isBelow } from "./permission.ts";
+import { providerOf } from "./providers.ts";
 import { DEFAULT_SCHEDULE, fromCron, toCron, type Schedule } from "./schedule.ts";
-import type { Automation, AutomationBranch, AutomationCategory, AutomationEvent, AutomationInput, AutomationRun, AutomationTarget } from "./types";
+import type { Automation, AutomationBranch, AutomationCategory, AutomationEvent, AutomationInput, AutomationRun, AutomationTarget, Permission } from "./types";
 
 export type AutomationState = "running" | "paused" | "failed" | "stopped" | "scheduled";
 export type AutomationFilter = "all" | "running" | "paused" | "failed";
@@ -224,6 +227,24 @@ export function newForm(defaults: FormDefaults): AutomationForm {
     notify: "all",
     ...defaults,
   };
+}
+
+/** What a template says of a form. */
+export function templateFields({ name, icon, cron, category }: AutomationTemplate) {
+  return { name, icon, category, schedule: fromCron(cron) };
+}
+
+/** Never Read only: that is Claude's plan mode, which is for plans rather than reports. */
+export function templatePermission(template: AutomationTemplate, model: string): Permission {
+  const needed = neededPermission(template, providerOf(model));
+  return isBelow(needed, "edit") ? "edit" : needed;
+}
+
+/** A new automation's form filled with a template. Full access is left to the picker until it was allowed. */
+export function templateForm(blank: AutomationForm, template: AutomationTemplate, fullAllowed: boolean): AutomationForm {
+  const needed = templatePermission(template, blank.model);
+  const permission = needed === "full" && !fullAllowed ? blank.permission : needed;
+  return { ...blank, ...templateFields(template), prompt: template.prompt, permission };
 }
 
 export function formOf(a: Automation): AutomationForm {

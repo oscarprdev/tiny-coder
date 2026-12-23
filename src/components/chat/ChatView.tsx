@@ -161,7 +161,7 @@ export function ChatView() {
                       <Fragment key={id}>
                         <MessageItem message={item.message} />
                         {i === asked && <LiveTurn threadId={thread.id} />}
-                        {run && runs.includes(run) && <LiveRun threadId={thread.id} run={run} />}
+                        {run && runs.includes(run) && <LiveRun run={run} />}
                       </Fragment>
                     );
                   })}

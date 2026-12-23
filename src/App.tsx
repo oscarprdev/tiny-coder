@@ -132,8 +132,8 @@ function useShortcuts() {
       const { settings, quickSheet, mainView } = useUi.getState();
       // The rest would act on what is out of sight.
       if (mainView === "automations" && !ANYWHERE.includes(id)) return;
-      const { open, report } = useAutomations.getState();
-      if ((quickSheet || open || report) && id !== "settings") return;
+      const { open, report, template } = useAutomations.getState();
+      if ((quickSheet || open || report || template) && id !== "settings") return;
       if (settings && id !== "settings" && id !== "search") return;
       ACTIONS[id]();
     };

@@ -189,6 +189,11 @@ export const listAutomations = () => call<Automation[]>("list_automations");
 export const saveAutomation = (id: string | null, input: AutomationInput) =>
   call<Automation>("save_automation", { id, input });
 /** Also stops its running turn. */
+/** The built-in templates that are, or were, an automation. */
+export const listRegisteredTemplates = () => call<string[]>("list_registered_templates");
+/** Null when the template was registered before, whatever became of its automation. */
+export const registerAutomationTemplate = (template: string, input: AutomationInput) =>
+  call<Automation | null>("register_automation_template", { template, input });
 /** Returns the ids of the threads it deleted, those the automation made. */
 export const deleteAutomation = (id: string) => call<string[]>("delete_automation", { id });
 export const setAutomationPaused = (id: string, paused: boolean) =>

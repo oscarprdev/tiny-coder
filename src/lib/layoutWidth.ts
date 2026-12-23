@@ -1,5 +1,5 @@
 /** The side panel is never narrower, on any tab. app.css has it as `--panel-min-w`. */
-export const PANEL_MIN = 430;
+export const PANEL_MIN = 450;
 export const PANEL_MAX = 1100;
 export const PANEL_DEFAULT = 560;
 

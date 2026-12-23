@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   errorField,
   inputOf,
   keepThreads,
   nameFrom,
+  newForm,
   targetsOf,
   withPrompt,
   withTargets,
@@ -13,8 +14,11 @@ import {
 } from "../../lib/automations";
 import { sameJson } from "../../lib/equal";
 import { toAppError } from "../../lib/ipc";
+import { localZone } from "../../lib/schedule";
 import type { Automation } from "../../lib/types";
 import { draftKey, useAutomations } from "../../store/automations";
+import { useModelFor } from "../../store/models";
+import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 
 /** What keeps a form from being saved, and the part it is about when that can be told. */
@@ -23,12 +27,25 @@ export interface FormProblem {
   message: string;
 }
 
+/** A new automation's form: the folder on screen, and what a new thread would run with. */
+export function useNewForm(): AutomationForm {
+  const projectId = useWorkspace((s) => s.activeProjectId);
+  const worktreeId = useWorkspace((s) => s.activeWorktreeId);
+  const model = useModelFor(null);
+  const effort = useUi((s) => s.lastEffort);
+  const permission = useUi((s) => s.lastPermission);
+  return useMemo(
+    () => newForm({ timezone: localZone(), projectId, worktreeId, model, effort, permission }),
+    [projectId, worktreeId, model, effort, permission],
+  );
+}
+
 /**
  * The form of a new automation (`id` null) or of a saved one. `base` is what it says until something
- * is changed; from then on it is a draft, kept until it is saved or dropped.
+ * is changed; from then on it is a draft, kept until it is saved or dropped. A new one's draft is under
+ * `key`, so a template's dialog leaves the composer's alone.
  */
-export function useAutomationForm(id: string | null, base: AutomationForm) {
-  const key = draftKey(id);
+export function useAutomationForm(id: string | null, base: AutomationForm, key = draftKey(id)) {
   const draft = useAutomations((s) => s.drafts[key]);
   const setDraft = useAutomations((s) => s.setDraft);
   const save = useAutomations((s) => s.save);
@@ -75,7 +92,7 @@ export function useAutomationForm(id: string | null, base: AutomationForm) {
     setSaving(true);
     setRefusal(null);
     try {
-      return await save(id, inputOf({ ...form, projectId, name: form.name.trim() || nameFrom(form.prompt) }));
+      return await save(id, inputOf({ ...form, projectId, name: form.name.trim() || nameFrom(form.prompt) }), key);
     } catch (e) {
       setRefusal(toAppError(e).message);
       return null;

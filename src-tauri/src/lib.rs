@@ -161,6 +161,8 @@ pub fn run() {
             commands::workspace::run_parallel,
             commands::automations::list_automations,
             commands::automations::save_automation,
+            commands::automations::list_registered_templates,
+            commands::automations::register_automation_template,
             commands::automations::delete_automation,
             commands::automations::set_automation_paused,
             commands::automations::run_automation,
