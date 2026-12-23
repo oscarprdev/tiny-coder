@@ -75,6 +75,17 @@ impl From<String> for Session {
     }
 }
 
+/// An MCP server as a CLI is given it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpTarget {
+    /// Letters, digits and `_`: the CLIs put it in the names of its tools.
+    pub name: String,
+    pub url: String,
+    /// The shell command that prints the headers with its key, for a server that has one. The CLI
+    /// runs it, so the key is in no argument, file or environment that the agent could read.
+    pub headers: Option<String>,
+}
+
 /// How one turn runs, besides the prompt.
 #[derive(Debug, Clone, Copy)]
 pub struct TurnConfig<'a> {
@@ -85,6 +96,8 @@ pub struct TurnConfig<'a> {
     pub permission: Permission,
     /// Folders outside the working one the agent may read.
     pub extra_dirs: &'a [PathBuf],
+    /// The MCP servers the agent may use, besides those of the user's own config.
+    pub mcp: &'a [McpTarget],
     /// The conversation to resume.
     pub session: Option<&'a Session>,
     /// Set by the user to stop the turn: the process is killed.

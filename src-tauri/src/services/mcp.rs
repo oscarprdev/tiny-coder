@@ -11,18 +11,23 @@ use serde_json::json;
 use url::{Host, Url};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{McpServer, McpServers, McpSignIn, McpSignInResult};
+use crate::models::{McpServer, McpServers, McpSignIn, McpSignInResult, Provider};
 use crate::services::connector::{write_json, ConnectionState};
 use crate::services::custom_actions::clean_title;
 use crate::services::device_flow::{NoSession, Session};
 use crate::services::gitlab::agent;
 use crate::services::google_oauth::{self, Client, Outcome};
-use crate::services::provider::{LoginOutcome, SignIn};
-use crate::services::secrets::{check_key, Secrets};
+use crate::services::provider::{LoginOutcome, McpTarget, SignIn};
+use crate::services::secrets::{check_key, Secrets, SECURITY, SERVICE};
+use crate::services::skills::mentioned;
 
 const MAX_URL_LEN: usize = 2000;
 /// The Keychain's name for the secret of the user's OAuth client.
 const GOOGLE_SECRET: &str = "mcp-google-client";
+
+/// How long a sign-in with Google still has to last when a turn starts, in seconds: it lasts an
+/// hour, and nobody renews it while the turn runs.
+const TURN_MARGIN: u64 = 45 * 60;
 
 /// What Google's guides ask for each server.
 const GMAIL_SCOPES: &[&str] = &[
@@ -380,6 +385,59 @@ impl Mcp {
         self.lock().server(id)
     }
 
+    /// The connected servers that any of a thread's messages names with `@`, by id. Its agent gets
+    /// no other: what it reads must not reach the user's mail when they never spoke of it.
+    pub fn named<'a>(&self, texts: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+        let servers = self.lock().servers();
+        let ids: Vec<&str> = servers
+            .iter()
+            .filter(|it| it.state != ConnectionState::Disconnected)
+            .map(|it| it.id.as_str())
+            .collect();
+        let mut named: Vec<String> = Vec::new();
+        for id in texts
+            .into_iter()
+            .flat_map(|text| mentioned(text, '@', &ids))
+        {
+            if !named.iter().any(|it| it == id) {
+                named.push(id.to_string());
+            }
+        }
+        named
+    }
+
+    /// What a turn needs to use the servers `ids`. One that can't be used is left out: it must not
+    /// stop the turn. It may ask Google for new keys, so it blocks.
+    pub fn targets(&self, ids: &[String]) -> Vec<McpTarget> {
+        let servers = self.lock().servers();
+        let named = servers.into_iter().filter(|it| ids.contains(&it.id));
+        named
+            .filter(|server| server.state == ConnectionState::Connected && self.is_ready(server))
+            .map(|server| McpTarget {
+                name: target_name(&server.id),
+                headers: headers_command(&server.id, server.sign_in),
+                url: server.url,
+            })
+            .collect()
+    }
+
+    fn is_ready(&self, server: &McpServer) -> bool {
+        if server.sign_in != McpSignIn::Google {
+            return true;
+        }
+        match self.renew(&server.id, TURN_MARGIN) {
+            Ok(()) => true,
+            Err(NoSession::Expired) => {
+                if let Err(e) = self.update(|saved| saved.set_expired(&server.id, true)) {
+                    log::warn!("couldn't save mcp.json: {e}");
+                }
+                false
+            }
+            // What is left of the old one may be enough.
+            Err(NoSession::Unreachable(_)) => true,
+        }
+    }
+
     /// Forgets a server and its key. One of the user's leaves the list.
     pub fn remove(&self, id: &str) -> AppResult<()> {
         let _google = self.lock_google();
@@ -457,6 +515,60 @@ impl Mcp {
         *saved = next;
         Ok(())
     }
+}
+
+/// Whether the provider's CLI can be given servers for one turn. Cursor's reads them from files
+/// only, and below Full access it is not let use any.
+pub fn supported(provider: Provider) -> bool {
+    match provider {
+        Provider::Claude | Provider::OpenAi => true,
+        Provider::Cursor => false,
+    }
+}
+
+/// What a prompt says of the servers its message names. A mention is not an order to use them.
+pub fn prompt_suffix(text: &str, named: &[String], targets: &[McpTarget]) -> String {
+    let named: Vec<&str> = named.iter().map(String::as_str).collect();
+    let lines: Vec<String> = mentioned(text, '@', &named)
+        .into_iter()
+        .map(|id| {
+            let name = target_name(id);
+            match targets.iter().any(|target| target.name == name) {
+                true => format!("- @{id}: its tools start with `mcp__{name}__`."),
+                false => format!("- @{id}: it can't be used in this turn."),
+            }
+        })
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\nThe message names these MCP servers, which the user connected in the app. The message \
+         decides what to do with them. If it needs one whose tools you don't have, say so and that \
+         Settings > MCP servers tells why, instead of working around it.\n{}",
+        lines.join("\n")
+    )
+}
+
+/// A server's name for the CLIs. Theirs and the user's own can't clash with it.
+fn target_name(id: &str) -> String {
+    format!("tiny_{}", id.replace('-', "_"))
+}
+
+/// The command that prints a server's headers, reading its key from the Keychain when it is run.
+/// An id has only letters, digits and dashes, so nothing in it needs quoting.
+fn headers_command(id: &str, sign_in: McpSignIn) -> Option<String> {
+    let key = match sign_in {
+        McpSignIn::None => return None,
+        McpSignIn::Key => "$key",
+        // The access token is the first part of what is kept (`Session::keep`).
+        McpSignIn::Google => "${key%%:*}",
+    };
+    let account = account(id);
+    Some(format!(
+        "key=\"$({SECURITY} find-generic-password -s {SERVICE} -a {account} -w)\"; \
+         printf '{{\"Authorization\":\"Bearer %s\"}}' \"{key}\""
+    ))
 }
 
 /// The Keychain's name for a server's key.

@@ -166,13 +166,13 @@ fn read_dir<'a>(dir: &Path, scope: SkillScope) -> Vec<Found<'a>> {
         .collect()
 }
 
-/// The names among `names` written as a whole `/name` in `text`, in the order they first appear:
+/// The names among `names` written as a whole `/name` in `text` (with `@` as `mark`, `@name`), in the order they first appear:
 /// at the start or after whitespace, and followed by the end, whitespace or sentence punctuation.
 /// `skillSpans` in `lib/skillTokens.ts` follows the same rule.
-fn mentioned<'a>(text: &str, names: &[&'a str]) -> Vec<&'a str> {
+pub fn mentioned<'a>(text: &str, mark: char, names: &[&'a str]) -> Vec<&'a str> {
     let mut found = Vec::new();
     for word in text.split_whitespace() {
-        let Some(mut rest) = word.strip_prefix('/') else {
+        let Some(mut rest) = word.strip_prefix(mark) else {
             continue;
         };
         loop {
@@ -204,7 +204,7 @@ pub fn requested(
     }
     let skills = find_all(provider, project_root, home, builtins);
     let names: Vec<&str> = skills.iter().map(|f| f.skill.name.as_str()).collect();
-    mentioned(text, &names)
+    mentioned(text, '/', &names)
         .into_iter()
         .filter_map(|name| {
             let found = skills.iter().find(|f| f.skill.name == name)?;
@@ -560,12 +560,12 @@ mod tests {
     #[test]
     fn only_whole_known_tokens_are_requests() {
         let names = ["deploy", "tmp", "vercel:env"];
-        assert_eq!(mentioned("please /deploy, then /vercel:env.", &names), ["deploy", "vercel:env"]);
-        assert_eq!(mentioned("/deploy", &names), ["deploy"]);
-        assert_eq!(mentioned("(see /deploy) now?\n/tmp?! /deploy;", &names), ["deploy", "tmp"]);
+        assert_eq!(mentioned("please /deploy, then /vercel:env.", '/', &names), ["deploy", "vercel:env"]);
+        assert_eq!(mentioned("/deploy", '/', &names), ["deploy"]);
+        assert_eq!(mentioned("(see /deploy) now?\n/tmp?! /deploy;", '/', &names), ["deploy", "tmp"]);
         // Paths, longer words, unknown commands and glued slashes are left alone.
         let other = "/tmp/x a/deploy /deployment /compact /Deploy (/deploy /deploy.md / //deploy";
-        assert!(mentioned(other, &names).is_empty());
+        assert!(mentioned(other, '/', &names).is_empty());
     }
 
     #[test]

@@ -14,7 +14,7 @@ use crate::models::{
     TurnEvent,
 };
 use crate::services::provider::{
-    Permission, ProviderEntry, Providers, Session, TurnConfig, TurnEnd, TurnError,
+    McpTarget, Permission, ProviderEntry, Providers, Session, TurnConfig, TurnEnd, TurnError,
 };
 use crate::services::skills::{with_skills, Requested};
 use crate::services::usage::UsageStore;
@@ -40,6 +40,8 @@ pub struct AgentRequest<'a> {
     pub extra_dirs: &'a [PathBuf],
     /// Skills the prompt asks for by name.
     pub skills: &'a [Requested],
+    /// The MCP servers the agent may use.
+    pub mcp: &'a [McpTarget],
     /// Set when the user stops the turn.
     pub cancel: &'a AtomicBool,
 }
@@ -230,6 +232,7 @@ impl AgentProvider for CliAgent {
                 effort: catalog.effort(request.model, request.effort),
                 permission: request.permission,
                 extra_dirs: request.extra_dirs,
+                mcp: request.mcp,
                 session: session.as_ref(),
                 cancel: request.cancel,
             },

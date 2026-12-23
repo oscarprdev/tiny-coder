@@ -6,6 +6,8 @@ use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use serde_json::{json, Value};
+
 use crate::error::{AppError, AppResult};
 use crate::models::{PlanUsage, ProviderState, ProviderStatus, TurnEvent};
 use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkillSource};
@@ -18,7 +20,7 @@ use crate::services::process::{
     ask, command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError, TERMINATE,
 };
 use crate::services::provider::{
-    LoginOutcome, Permission, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
+    LoginOutcome, McpTarget, Permission, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
 };
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
@@ -82,15 +84,41 @@ impl Permission {
         }
     }
 
-    /// The `claude` arguments for this level.
-    fn args(self) -> Vec<&'static str> {
-        let mut args = vec!["--permission-mode", self.mode()];
+    /// The `claude` arguments for this level. No level but Full uses an MCP server without a rule
+    /// that names it; with one, `plan` still refuses the tools not marked as read-only.
+    fn args(self, mcp: &[McpTarget]) -> Vec<String> {
+        let mut args = vec!["--permission-mode".to_string(), self.mode().into()];
+        let mut allowed: Vec<String> = Vec::new();
         if self == Permission::EditShell {
-            args.push("--allowedTools");
-            args.extend(SAFE_SHELL);
+            allowed.extend(SAFE_SHELL.iter().map(|rule| rule.to_string()));
+        }
+        if self != Permission::Full {
+            allowed.extend(mcp.iter().map(|server| format!("mcp__{}", server.name)));
+        }
+        if !allowed.is_empty() {
+            args.push("--allowedTools".into());
+            args.extend(allowed);
         }
         args
     }
+}
+
+/// The servers of a turn, next to those of the user's own config.
+fn mcp_args(mcp: &[McpTarget]) -> Vec<String> {
+    if mcp.is_empty() {
+        return Vec::new();
+    }
+    let servers: serde_json::Map<String, Value> = mcp
+        .iter()
+        .map(|server| {
+            let mut entry = json!({"type": "http", "url": server.url});
+            if let Some(headers) = &server.headers {
+                entry["headersHelper"] = json!(headers);
+            }
+            (server.name.clone(), entry)
+        })
+        .collect();
+    vec!["--mcp-config".into(), json!({ "mcpServers": servers }).to_string()]
 }
 
 /// The `claude` command line tool.
@@ -143,7 +171,8 @@ impl ClaudeCli {
         if let Some(effort) = config.effort {
             cmd.args(["--effort", effort]);
         }
-        cmd.args(config.permission.args());
+        cmd.args(config.permission.args(config.mcp))
+            .args(mcp_args(config.mcp));
         if let Some(session) = config.session {
             cmd.args(["--resume", &session.id]);
         }
@@ -238,7 +267,7 @@ impl ProviderCli for ClaudeCli {
 
 /// Reads the JSON `claude auth status` prints. Unknown fields are ignored.
 fn parse_status(stdout: &str) -> ProviderStatus {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(stdout.trim()) else {
+    let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) else {
         return ProviderState::LoggedOut.into();
     };
     if v["loggedIn"].as_bool() != Some(true) {
@@ -260,10 +289,10 @@ mod tests {
     #[test]
     fn permission_args_per_level() {
         assert_eq!(Permission::default(), Permission::Edit);
-        assert_eq!(Permission::ReadOnly.args(), ["--permission-mode", "plan"]);
-        assert_eq!(Permission::Edit.args(), ["--permission-mode", "acceptEdits"]);
+        assert_eq!(Permission::ReadOnly.args(&[]), ["--permission-mode", "plan"]);
+        assert_eq!(Permission::Edit.args(&[]), ["--permission-mode", "acceptEdits"]);
         assert_eq!(
-            Permission::EditShell.args(),
+            Permission::EditShell.args(&[]),
             [
                 "--permission-mode",
                 "acceptEdits",
@@ -277,7 +306,7 @@ mod tests {
                 "Bash(git log:*)",
             ]
         );
-        assert_eq!(Permission::Full.args(), ["--permission-mode", "bypassPermissions"]);
+        assert_eq!(Permission::Full.args(&[]), ["--permission-mode", "bypassPermissions"]);
     }
 
     #[test]
