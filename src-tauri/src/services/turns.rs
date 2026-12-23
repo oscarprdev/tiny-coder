@@ -16,6 +16,8 @@ pub fn run_key(thread_id: &str, run_id: &str) -> String {
 pub struct TurnRegistry {
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
     ended: Condvar,
+    /// The app is quitting: nothing that runs by itself may start.
+    closing: AtomicBool,
 }
 
 /// A registered turn. It is over when this is dropped, so keep it until its messages are saved.
@@ -59,6 +61,26 @@ impl TurnRegistry {
         }
     }
 
+    /// Registers a turn only when the thread has none, and not while quitting: a turn nobody
+    /// asked for right now never stops one of the user's. Parallel runs don't count.
+    pub fn try_begin(&self, thread_id: &str) -> Option<Turn<'_>> {
+        let mut running = self.lock();
+        if self.is_closing() || running.contains_key(thread_id) {
+            return None;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        running.insert(thread_id.to_string(), cancel.clone());
+        Some(Turn {
+            registry: self,
+            thread_id: thread_id.to_string(),
+            cancel,
+        })
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::SeqCst)
+    }
+
     /// Tells the thread's running turn to stop. Nothing happens when none is running.
     pub fn stop(&self, thread_id: &str) {
         if let Some(flag) = self.lock().get(thread_id) {
@@ -84,6 +106,8 @@ impl TurnRegistry {
     /// quits, so no agent works on alone and what it did so far is saved.
     pub fn stop_all(&self, limit: Duration) {
         let running = self.lock();
+        // Set under the lock, so `try_begin` either is stopped here or sees it.
+        self.closing.store(true, Ordering::SeqCst);
         for flag in running.values() {
             flag.store(true, Ordering::SeqCst);
         }
