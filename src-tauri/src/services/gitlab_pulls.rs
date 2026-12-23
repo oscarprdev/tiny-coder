@@ -3,7 +3,7 @@
 //! leniently: a field that is missing or unknown never fails a read. Plain Rust, no Tauri types.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use serde_json::{json, Value};
@@ -124,11 +124,16 @@ impl Project {
 /// Merge requests of the connected GitLab.
 pub struct GitlabPullRequests {
     gitlab: Arc<Gitlab>,
+    /// Reviewers and assignees are written as a whole list: two picks must not read the same one.
+    people: Mutex<()>,
 }
 
 impl GitlabPullRequests {
     pub fn new(gitlab: Arc<Gitlab>) -> Self {
-        Self { gitlab }
+        Self {
+            gitlab,
+            people: Mutex::new(()),
+        }
     }
 
     /// The host and project path of the folder, when its GitLab is the connected one.
@@ -357,6 +362,8 @@ impl PullRequestProvider for GitlabPullRequests {
             }
         };
         let project = self.project(root)?;
+        // A poisoned lock guards nothing that could be half written.
+        let _turn = self.people.lock().unwrap_or_else(PoisonError::into_inner);
         let request = project.request(number)?;
         let current = request[key]
             .as_array()
@@ -452,7 +459,8 @@ impl PullRequestProvider for GitlabPullRequests {
         }
         let squash = method == MergeMethod::Squash;
         // The merge call can turn squashing on, not off.
-        if !squash && request["squash"].as_bool() == Some(true) {
+        let unsquashed = !squash && request["squash"].as_bool() == Some(true);
+        if unsquashed {
             project.update(number, &json!({ "squash": false }))?;
         }
         let body = json!({ "sha": sha, "squash": squash });
@@ -466,6 +474,10 @@ impl PullRequestProvider for GitlabPullRequests {
             )
             .map(|_| ())
             .map_err(|failure| {
+                // Nothing was merged: leave the merge request as it was.
+                if unsquashed {
+                    let _ = project.update(number, &json!({ "squash": true }));
+                }
                 let said = |message: &str| AppError::Network(message.to_string());
                 match failure.status {
                     // Not a dead sign-in: this account may not merge.
