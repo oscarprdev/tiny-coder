@@ -1,12 +1,14 @@
 import type { CodeSelection, CommentSelection, ConversationItem, DiffLineKind, Forge } from "./types";
 import { useReferences } from "../store/references";
+import { useUi } from "../store/ui";
 import { useWorkspace } from "../store/workspace";
 
 export type ReferenceTarget = "current" | "new";
 
 /**
  * Puts selected code in a thread's composer: the active thread, or a new one in the
- * active folder. A new thread is also used when none is open. Nothing is sent.
+ * active folder. A new thread is also used when none is open. Nothing is sent. An expanded panel
+ * shrinks, as it hides the chat.
  */
 export async function addReference(selection: Omit<CodeSelection, "id">, target: ReferenceTarget) {
   const workspace = useWorkspace.getState();
@@ -17,11 +19,12 @@ export async function addReference(selection: Omit<CodeSelection, "id">, target:
     threadId = created.id;
   }
   useReferences.getState().add(threadId, selection);
+  useUi.getState().shrinkPanel();
 }
 
 /**
  * Puts a pull request comment in a thread's composer: the active thread, or a new one in the
- * pull request's folder. Nothing is sent. False when the thread couldn't be created.
+ * pull request's folder. Nothing is sent, and an expanded panel shrinks. False when the thread couldn't be created.
  */
 export async function addComment(rootId: string, comment: CommentSelection, target: ReferenceTarget): Promise<boolean> {
   const workspace = useWorkspace.getState();
@@ -35,6 +38,7 @@ export async function addComment(rootId: string, comment: CommentSelection, targ
     threadId = created.id;
   }
   useReferences.getState().addComment(threadId, comment);
+  useUi.getState().shrinkPanel();
   return true;
 }
 

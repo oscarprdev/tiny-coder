@@ -37,7 +37,6 @@
   --ov-4: color-mix(in srgb, var(--text) 12%, transparent);
   --ov-5: color-mix(in srgb, var(--text) 20%, transparent);
   --focus-ring: color-mix(in srgb, var(--text) 38%, transparent);
-  --chart-other: var(--text-3);
 }
 /* On a light background the same mix looks washed out.
    `:where` keeps it as weak as the palettes below, so one can give its own. */

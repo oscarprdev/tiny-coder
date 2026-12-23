@@ -91,13 +91,16 @@
   --hl-title: #61afef;
   --hl-builtin: #e6c07b;
 
-  /* The usage chart: each model is a shade of its provider's colour, the same in every theme.
-     Then the rest and the icons. */
+  /* The usage chart: each model is a shade of its provider's colour, the same in every palette.
+     Cursor's black would vanish on a dark background, so it is a grey there. Then the other
+     models, the icons and what a bar has not filled: the greys are mixes, to stay apart from
+     Cursor's. */
   --provider-claude: #d97757;
-  --provider-openai: #34a4fa;
-  --provider-cursor: #d9609f;
-  --chart-other: #6e6e6e;
+  --provider-openai: #00608e;
+  --provider-cursor: #707070;
+  --chart-other: color-mix(in srgb, var(--text) 22%, var(--bg));
   --chart-glyph: #ffffff;
+  --chart-track: color-mix(in srgb, var(--text) 14%, var(--bg));
 
   --radius-sm: 6px;
   --radius: 8px;
@@ -217,7 +220,7 @@
   --hl-title: #4078f2;
   --hl-builtin: #c18401;
 
-  --chart-other: #b4b4b4;
+  --provider-cursor: #262626;
 
   color-scheme: light;
 }
@@ -6941,6 +6944,10 @@ button.stage-bubble:hover {
   height: 20px;
   border-radius: 5px;
 }
+/* "Other models": its grey is too light for a white icon in light mode. */
+.usage-tip:not([data-provider]) > .usage-icon {
+  color: var(--text);
+}
 .usage-tip > strong {
   color: var(--text);
   font-weight: 500;
@@ -6956,7 +6963,7 @@ button.stage-bubble:hover {
 .usage-bar > i {
   min-width: 4px;
   border-radius: 2px;
-  background: var(--border-hover);
+  background: var(--chart-track);
 }
 .usage-bar > i:last-child {
   background: var(--part);
@@ -7048,7 +7055,7 @@ button.stage-bubble:hover {
   height: 4px;
   margin: 8px 0 0;
   border-radius: 2px;
-  background: var(--border-hover);
+  background: var(--chart-track);
 }
 .limit-bar[data-level="near"] {
   --part: var(--amber);
