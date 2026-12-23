@@ -16,16 +16,45 @@ export interface Target {
 
 const WORD = /[\p{L}\p{N}_$]/u;
 
-/** Words that are never a name. Contextual ones (`type`, `from`) are left to the highlighter. */
-const KEYWORDS = new Set(
-  (
-    "if else for while do switch case break continue return function const let var class interface enum import export " +
+const words = (list: string) => new Set(list.split(" "));
+
+const SCRIPT_KEYWORDS = words(
+  "if else for while do switch case break continue return function const let var class interface enum import export " +
     "new this super extends implements typeof instanceof in delete throw try catch finally await async yield static " +
-    "public private protected readonly true false null undefined void fn struct trait impl mod use pub crate self Self " +
-    "mut ref match loop move where dyn unsafe def lambda pass raise with not and or is None True False elif except " +
-    "func package go chan defer select nil end then fi"
-  ).split(" "),
+    "public private protected readonly true false null undefined void with",
 );
+const RUST_KEYWORDS = words(
+  "if else for while break continue return const let enum super in await async static true false fn struct trait impl " +
+    "mod use pub crate self Self mut ref match loop move where dyn unsafe",
+);
+const PYTHON_KEYWORDS = words(
+  "if else for while break continue return class import in try finally await async yield def lambda pass raise with " +
+    "not and or is None True False elif except self",
+);
+const GO_KEYWORDS = words(
+  "if else for switch case break continue return const var interface import true false struct func package go chan " +
+    "defer select nil",
+);
+/** For a language without a list of its own: the words of them all, and a few more. */
+const ANY_KEYWORDS = new Set([
+  ...SCRIPT_KEYWORDS,
+  ...RUST_KEYWORDS,
+  ...PYTHON_KEYWORDS,
+  ...GO_KEYWORDS,
+  ...words("end then fi"),
+]);
+
+/**
+ * Words that are never a name in the file's language: what is a keyword in one is a plain name in
+ * another (`match`, `def`). Contextual ones (`type`, `from`) are left to the highlighter.
+ */
+function keywordsOf(path: string): Set<string> {
+  if (/\.([cm]?[jt]s|[jt]sx|vue|svelte)$/i.test(path)) return SCRIPT_KEYWORDS;
+  if (/\.rs$/i.test(path)) return RUST_KEYWORDS;
+  if (/\.pyi?$/i.test(path)) return PYTHON_KEYWORDS;
+  if (/\.go$/i.test(path)) return GO_KEYWORDS;
+  return ANY_KEYWORDS;
+}
 
 const SCRIPT_ENDINGS = [".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
 const INDEX_ENDINGS = ["index.ts", "index.tsx", "index.js", "index.jsx"];
@@ -225,7 +254,7 @@ export function targetAt(value: string, offset: number, path: string): Target | 
   const word = value.slice(start, end);
   // `...rest` is not a member of anything.
   const member = value[start - 1] === "." && value[start - 2] !== ".";
-  if (/^\p{N}/u.test(word) || (!member && KEYWORDS.has(word))) return null;
+  if (/^\p{N}/u.test(word) || (!member && keywordsOf(path).has(word))) return null;
 
   const target = { start, end, specifier: false };
   if (path.endsWith(".rs") && /^\s*(pub(\([^)]*\))?\s+)?mod\s+\w+\s*;/.test(line) && line.includes(`mod ${word}`)) {

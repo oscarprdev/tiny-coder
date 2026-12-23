@@ -41,6 +41,14 @@ test("nothing to follow", () => {
   assert.equal(at("log(`x ${foo}`);", "foo")?.name, "foo");
 });
 
+test("keywords are those of the file's language", () => {
+  assert.equal(at("match(a);", "match")?.name, "match");
+  assert.equal(at("match a {}", "match", "src/a.rs"), null);
+  assert.equal(at("def(a)", "def", "a.py"), null);
+  assert.equal(at("select {}", "select", "a.go"), null);
+  assert.equal(at("def a", "def", "a.rb"), null);
+});
+
 test("rust modules", () => {
   assert.deepEqual(at("pub mod git;", "git", "src/services/mod.rs")?.candidates, ["src/services/git.rs", "src/services/git/mod.rs"]);
 });

@@ -760,7 +760,9 @@ mod tests {
         let repo = Repo::new();
         let main = repo.root();
         let other = main.with_file_name("other (1)");
-        repo.git(&["worktree", "add", "-q", &other.to_string_lossy()]);
+        let path = other.to_string_lossy();
+        // Named here: git would take the folder's name, which no branch can have.
+        repo.git(&["worktree", "add", "-q", "-b", "other", &path]);
         fs::create_dir_all(main.join("app")).expect("subfolder");
         let denies = |level, cwd: &Path, folder: &Path| {
             let rule = format!("Write({}/**)", folder.display());
