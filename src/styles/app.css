@@ -5907,12 +5907,6 @@ button.stage-bubble:hover {
 .connector-head > svg {
   flex: none;
 }
-/* The account's picture takes the mark's place, at its size. */
-.connector-head > .avatar {
-  width: 18px;
-  height: 18px;
-  font-size: 9px;
-}
 /* The ways to connect, one under the other. */
 .connect-methods {
   display: flex;
@@ -5922,6 +5916,37 @@ button.stage-bubble:hover {
 .connect-method {
   align-self: flex-start;
 }
+.field-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.field-head .text-btn:disabled {
+  opacity: 0.5;
+}
+.field-row {
+  display: flex;
+  gap: 8px;
+}
+.field-row > input {
+  flex: 1;
+  min-width: 0;
+}
+/* As tall as its field. */
+.field-row > .btn {
+  height: 32px;
+}
+/* The CLI's sign-in is another way, set apart from the form. */
+.connect-cli {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12px;
+}
 .connector-text {
   display: flex;
   flex: 1;
@@ -5930,7 +5955,19 @@ button.stage-bubble:hover {
   min-width: 0;
 }
 .connector-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 500;
+}
+.connector-tag {
+  padding: 0 7px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
 }
 /* A long account wraps, and the mark stays on its first line. */
 .connector-part {

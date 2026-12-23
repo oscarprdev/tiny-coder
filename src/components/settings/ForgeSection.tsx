@@ -1,4 +1,4 @@
-import { type ComponentType, useEffect, useState } from "react";
+import { type ComponentType, useEffect, useId, useState } from "react";
 import { Copy, ExternalLink, TriangleAlert } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
 import * as api from "../../lib/commands";
@@ -6,7 +6,6 @@ import { FORGES } from "../../lib/forge";
 import type { ConnectionMethod, ConnectionStatus, Forge } from "../../lib/types";
 import { CONNECTIONS } from "../../store/connections";
 import { reportError, useToasts } from "../../store/toasts";
-import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { GithubIcon } from "../ui/GithubIcon";
 import { GitLabIcon } from "../ui/GitLabIcon";
@@ -19,10 +18,11 @@ const EXPIRY_NOTICE_DAYS = 14;
 
 const ICONS: Record<Forge, ComponentType<{ size?: number }>> = { github: GithubIcon, gitlab: GitLabIcon };
 
+/** The tag that says how a connection was made. */
 const HOW: Record<ConnectionMethod, (cli: string) => string> = {
-  token: () => "with a token",
-  cli: (cli) => `through ${cli}`,
-  browser: () => "in your browser",
+  token: () => "token",
+  cli: (cli) => cli,
+  browser: () => "browser",
 };
 
 /** The page of a forge's connection, the same for GitHub and GitLab. */
@@ -58,26 +58,12 @@ export function ForgeSection({ forge }: { forge: Forge }) {
   return (
     <SettingsPage title={words.name} lead={connection.lead}>
       <ConnectorCard
-        icon={
-          connected && status.login ? (
-            <Avatar name={status.name ?? status.login} url={words.avatar(status.login)} />
-          ) : (
-            <Icon size={18} />
-          )
-        }
+        icon={<Icon size={18} />}
         name={words.name}
+        tag={saved && status.method ? HOW[status.method](connection.cli) : undefined}
         state={code ? "waiting" : status && stateOf(status)}
         checking={checking}
-        detail={
-          saved
-            ? [
-                status.name,
-                status.login && `@${status.login}`,
-                connection.selfManaged ? status.host : null,
-                status.method && HOW[status.method](connection.cli),
-              ]
-            : []
-        }
+        detail={saved ? [status.name, status.login && `@${status.login}`, status.host] : []}
         error={code ? null : (error ?? status?.detail)}
         // Without a connection there is nothing to check.
         onRefresh={!status || connected ? () => void load() : undefined}
@@ -172,6 +158,7 @@ function Methods({ forge, initialHost, browser }: MethodsProps) {
   const { connecting, disconnecting, signIn, connectToken, connectCli } = CONNECTIONS[forge]();
   const [host, setHost] = useState(initialHost);
   const [token, setToken] = useState("");
+  const tokenId = useId();
   const server = host.trim();
   const signsInHere = browser && bareHost(server) === connection.host;
 
@@ -210,37 +197,48 @@ function Methods({ forge, initialHost, browser }: MethodsProps) {
           void connectToken(server, token.trim());
         }}
       >
-        <label className="field">
-          <span>Access token</span>
-          <input type="password" value={token} autoComplete="off" onChange={(e) => setToken(e.target.value)} />
-        </label>
-        <div className="settings-actions">
-          <Button
-            className="btn btn-sm"
-            icon={<ExternalLink size={13} />}
-            disabled={!server}
-            onClick={() => api.connectorOpenTokenPage(forge, server).catch(reportError)}
-          >
-            Get a token
-          </Button>
-          <Button
-            type="submit"
-            className={`btn btn-sm${signsInHere ? "" : " btn-primary"}`}
-            busy={connecting === "token"}
-            disabled={!server || !token.trim() || disconnecting}
-          >
-            Connect
-          </Button>
+        <div className="field">
+          <div className="field-head">
+            <label htmlFor={tokenId}>Access token</label>
+            <button
+              type="button"
+              className="text-btn"
+              disabled={!server}
+              onClick={() => api.connectorOpenTokenPage(forge, server).catch(reportError)}
+            >
+              Get a token
+            </button>
+          </div>
+          <div className="field-row">
+            <input
+              id={tokenId}
+              type="password"
+              value={token}
+              autoComplete="off"
+              onChange={(e) => setToken(e.target.value)}
+            />
+            <Button
+              type="submit"
+              className={`btn btn-sm${signsInHere ? "" : " btn-primary"}`}
+              busy={connecting === "token"}
+              disabled={!server || !token.trim() || disconnecting}
+            >
+              Connect
+            </Button>
+          </div>
         </div>
       </form>
-      <Button
-        className="btn btn-sm connect-method"
-        busy={connecting === "cli"}
-        disabled={!server || disconnecting}
-        onClick={() => void connectCli(server)}
-      >
-        Use {connection.cli}
-      </Button>
+      <div className="connect-cli">
+        <span>Already signed in with the {connection.cli} CLI?</span>
+        <Button
+          className="btn btn-sm"
+          busy={connecting === "cli"}
+          disabled={!server || disconnecting}
+          onClick={() => void connectCli(server)}
+        >
+          Use {connection.cli}
+        </Button>
+      </div>
     </div>
   );
 }

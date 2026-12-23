@@ -159,6 +159,8 @@ const CHECK_FAILED: CardStatus = { tone: "bad", label: "Couldn't check", again: 
 interface ConnectorCardProps {
   icon: ReactNode;
   name: string;
+  /** A short word beside the name, such as how it was connected. */
+  tag?: string;
   /** Null before the first check ends, and after it failed. */
   state: ConnectorState | null;
   /** A check is running. What the last one said stays meanwhile. */
@@ -179,6 +181,7 @@ interface ConnectorCardProps {
 export function ConnectorCard({
   icon,
   name,
+  tag,
   state,
   checking = false,
   detail = [],
@@ -198,7 +201,10 @@ export function ConnectorCard({
       <div className="connector-head">
         {icon}
         <div className="connector-text">
-          <span className="connector-name">{name}</span>
+          <span className="connector-name">
+            {name}
+            {tag && <span className="connector-tag">{tag}</span>}
+          </span>
           <span className="connector-status" role="status">
             <StatusMark size={14} {...mark} />
             <span>
