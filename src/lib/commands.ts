@@ -216,14 +216,14 @@ export const gitEditPullRequest = (projectId: string, number: number, edit: Pull
 /** Adds a reviewer, an assignee or a label, or takes it off. */
 export const gitSetPullRequestField = (projectId: string, number: number, field: PullField, name: string, on: boolean) =>
   call<void>("git_set_pull_request_field", { projectId, number, field, name, on });
-/** Everything written on a pull request. Needs GitHub connected. */
+/** Everything written on a pull request. Needs its forge connected. */
 export const gitConversation = (projectId: string, number: number) =>
   call<Conversation>("git_conversation", { projectId, number });
 /** Writes on a pull request: a reply in `thread`, else a comment of its own. Resolves to what to tell the user when nobody else can read it yet. */
 export const gitComment = (projectId: string, number: number, body: string, thread: string | null) =>
   call<string | null>("git_comment", { projectId, number, body, thread });
-export const gitResolveThread = (thread: string, resolved: boolean) =>
-  call<void>("git_resolve_thread", { thread, resolved });
+export const gitResolveThread = (projectId: string, number: number, thread: string, resolved: boolean) =>
+  call<void>("git_resolve_thread", { projectId, number, thread, resolved });
 export const gitPullRequestAction = (projectId: string, number: number, action: PullAction) =>
   call<void>("git_pull_request_action", { projectId, number, action });
 /** Merges a pull request, unless its last commit is no longer `sha`. */
@@ -234,7 +234,8 @@ export const gitMergePullRequest = (projectId: string, number: number, method: M
 export const gitPipelines = (projectId: string, number: number) => call<PipelineRun[]>("git_pipelines", { projectId, number });
 
 /** The checks of one commit, with the steps of their jobs. */
-export const gitPipeline = (projectId: string, sha: string) => call<PipelineGroup[]>("git_pipeline", { projectId, sha });
+export const gitPipeline = (projectId: string, number: number, sha: string) =>
+  call<PipelineGroup[]>("git_pipeline", { projectId, number, sha });
 export const gitRunAction = (projectId: string, action: RunAction) => call<void>("git_run_action", { projectId, action });
 export const gitSwitchBranch = (projectId: string, branch: string) =>
   call<void>("git_switch_branch", { projectId, branch });

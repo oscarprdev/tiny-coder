@@ -14,6 +14,7 @@ import { buildTree, treeRows } from "../../lib/fileTree";
 import { toAppError } from "../../lib/ipc";
 import { timeAgo } from "../../lib/links";
 import type { FileDiff, PullCommit } from "../../lib/types";
+import { useForge } from "../../store/forge";
 import { reportError } from "../../store/toasts";
 import { CopyButton } from "../chat/CopyButton";
 import { plural } from "../git/GitActionDialog";
@@ -71,6 +72,7 @@ interface CommitDialogProps {
 export function CommitDialog({ rootId, number, commits, commit, onPick, onClose }: CommitDialogProps) {
   const { sha, title, author, avatar, committedAt, url } = commit;
   const { files, error, retry } = useCommitDiff(rootId, number, sha);
+  const forge = useForge(rootId);
   const [treeOpen, setTreeOpen] = useState(true);
   const menu = useMenuAnchor();
 
@@ -86,7 +88,7 @@ export function CommitDialog({ rootId, number, commits, commit, onPick, onClose 
                 {title}
               </h3>
               <div className="flex-1" />
-              <IconButton label="Open on GitHub" onClick={() => void openLink(url).catch(reportError)}>
+              <IconButton label={forge.openLabel} onClick={() => void openLink(url).catch(reportError)}>
                 <ExternalLink size={14} />
               </IconButton>
               <IconButton label="Close" shortcut="Esc" onClick={close}>

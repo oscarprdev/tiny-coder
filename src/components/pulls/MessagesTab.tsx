@@ -6,6 +6,7 @@ import { timeAgo } from "../../lib/links";
 import { addComment, commentSelection, type ReferenceTarget } from "../../lib/references";
 import type { CommentedCode, Conversation, ConversationItem, PullMessage, ReviewState } from "../../lib/types";
 import type { Remote } from "../../lib/useRemote";
+import { useForge } from "../../store/forge";
 import { usePullDialog } from "../../store/pullDialog";
 import { hasDraft, useDraft } from "../../store/pullDrafts";
 import { reportError, useToasts } from "../../store/toasts";
@@ -44,11 +45,11 @@ const open = (url: string) => void openLink(url).catch(reportError);
 interface MessagesTabProps {
   rootId: string;
   number: number;
-  /** The pull request on GitHub, once known. */
+  /** The pull request on the web, once known. */
   url?: string;
   /** Its branch, once known: the agent is told which one the comment is about. */
   branch?: string;
-  /** False when GitHub is not connected: only signed in can the messages be read. */
+  /** False when the forge is not connected: only signed in can the messages be read. */
   connected: boolean;
   conversation: Remote<Conversation>;
   /** The message to bring into view. */
@@ -61,18 +62,19 @@ interface MessagesTabProps {
 export function MessagesTab({ rootId, number, url, branch, connected, conversation, focus, reload }: MessagesTabProps) {
   const closeDialog = usePullDialog((s) => s.close);
   const openSettings = useUi((s) => s.openSettings);
+  const forge = useForge(rootId);
   const { data, error, loading } = conversation;
 
   if (!connected) {
     return (
       <div className="pull-note">
-        <span className="text-2">Connect GitHub to read and write messages</span>
+        <span className="text-2">Connect {forge.name} to read and write messages</span>
         <button
           type="button"
           className="btn btn-sm"
           onClick={() => {
             closeDialog();
-            openSettings("github");
+            openSettings(forge.id);
           }}
         >
           Open Settings
@@ -97,7 +99,7 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
 
   /** Writes on the pull request; true once it is there. */
   const send = async (body: string, thread: string | null) => {
-    const where = placeLabel(rootId, `#${number}`);
+    const where = placeLabel(rootId, forge.ref(number));
     let note: string | null;
     try {
       note = await gitComment(rootId, number, body, thread);
@@ -127,7 +129,7 @@ export function MessagesTab({ rootId, number, url, branch, connected, conversati
           Some messages aren't shown
           {url && (
             <button type="button" className="md-link out-link" onClick={() => open(url)}>
-              Open on GitHub
+              {forge.openLabel}
               <ExternalLink size={12} />
             </button>
           )}
@@ -190,9 +192,14 @@ interface ItemCardProps {
   reload: () => Promise<void>;
 }
 
-/** A comment, a review's summary, or a thread on some code with its replies. */
+/** A comment, a review's summary, or a thread with its replies. */
 function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemCardProps) {
   const { code, resolved } = item;
+  const forge = useForge(rootId);
+  /** It has a foot to reply in, rather than a button on its only message. */
+  const isThread = item.replies && (code !== null || item.canResolve || item.messages.length > 1);
+  /** An approval says nothing, so there is nothing to answer or hand over. */
+  const isBare = item.messages[0]?.body === "";
   const draftKey = `reply:${item.id}`;
   const [replying, setReplying] = useState(() => hasDraft(draftKey));
   /** Reply was clicked. A form that comes back with its draft must not pull the view to it. */
@@ -207,7 +214,7 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
     return thread !== undefined && (thread.worktreeId ?? thread.projectId) === rootId;
   });
   const card = useRef<HTMLElement>(null);
-  const isOpen = unfolded ?? (!resolved || focused);
+  const isOpen = !code || (unfolded ?? (!resolved || focused));
   const last = item.messages[item.messages.length - 1];
 
   useEffect(() => {
@@ -219,10 +226,10 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
     setReplying(true);
   };
 
-  /** Only threads take replies. Anything else is answered by a comment that quotes it. */
+  /** What takes no replies is answered by a comment that quotes it. */
   const sendReply = async (body: string) => {
     const first = item.messages[0];
-    const sent = await send(code || !first ? body : quote(first.body) + body, code ? item.id : null);
+    const sent = await send(item.replies || !first ? body : quote(first.body) + body, item.replies ? item.id : null);
     if (sent) setReplying(false);
     return sent;
   };
@@ -233,7 +240,7 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
   };
 
   const link = async (target: ReferenceTarget) => {
-    const comment = branch && commentSelection(number, branch, item);
+    const comment = branch && commentSelection(forge.id, number, branch, item);
     if (!comment) return;
     setBusy("link");
     const added = await addComment(rootId, comment, target);
@@ -244,11 +251,11 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
   const resolve = async () => {
     setBusy("resolve");
     try {
-      await gitResolveThread(item.id, !resolved);
+      await gitResolveThread(rootId, number, item.id, !resolved);
       // Back to what its new state shows.
       setUnfolded(null);
     } catch (e) {
-      reportError(e, `${resolved ? "Unresolve" : "Resolve"} failed · ${placeLabel(rootId, `#${number}`)}`);
+      reportError(e, `${resolved ? "Unresolve" : "Resolve"} failed · ${placeLabel(rootId, forge.ref(number))}`);
     }
     await reload();
     setBusy(null);
@@ -256,6 +263,7 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
 
   const more = (
     <MoreMenu
+      openLabel={forge.openLabel}
       url={item.messages[0]?.url}
       disabled={busy !== null || !branch}
       onNewThread={() => void link("new")}
@@ -272,12 +280,21 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
     <>
       {code && code.lines.length > 0 && <CodeLines code={code} />}
       {item.messages.map((message, i) => (
-        <MessageView key={message.id} message={message} verdict={i === 0 ? item.verdict : null} isReply={i > 0} inThread={code !== null}>
-          {!code && (
+        <MessageView
+          key={message.id}
+          message={message}
+          verdict={i === 0 ? item.verdict : null}
+          isReply={i > 0}
+          inThread={code !== null || i > 0}
+          openLabel={forge.openLabel}
+        >
+          {!code && !isBare && i === 0 && (
             <>
-              <IconButton label="Reply" size="sm" disabled={replying} onClick={reply}>
-                <Reply size={14} />
-              </IconButton>
+              {!isThread && (
+                <IconButton label="Reply" size="sm" disabled={replying} onClick={reply}>
+                  <Reply size={14} />
+                </IconButton>
+              )}
               {more}
             </>
           )}
@@ -291,7 +308,7 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
             placeholder="Write a reply"
             submitLabel="Reply"
             autoFocus={asked}
-            note={code ? undefined : `GitHub will show ${last?.author}'s message quoted above it`}
+            note={item.replies ? undefined : `${forge.name} will show ${last?.author}'s message quoted above it`}
             onSubmit={sendReply}
             onCancel={stopReplying}
           >
@@ -299,7 +316,7 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
           </CommentForm>
         </div>
       ) : (
-        code && (
+        isThread && (
           <div className="pull-item-foot is-closed">
             <button type="button" className="pull-reply" onClick={reply}>
               Write a reply
@@ -339,7 +356,8 @@ function ItemCard({ rootId, number, branch, item, focused, send, reload }: ItemC
 }
 
 interface MoreMenuProps {
-  /** Where it is on GitHub. */
+  openLabel: string;
+  /** Where it is on the web. */
   url?: string;
   /** Turns the agent's items off. */
   disabled: boolean;
@@ -348,8 +366,8 @@ interface MoreMenuProps {
   onAddToThread?: () => void;
 }
 
-/** What else can be done with a message: hand it to the agent, or see it on GitHub. */
-function MoreMenu({ url, disabled, onNewThread, onAddToThread }: MoreMenuProps) {
+/** What else can be done with a message: hand it to the agent, or see it on the web. */
+function MoreMenu({ openLabel, url, disabled, onNewThread, onAddToThread }: MoreMenuProps) {
   const menu = useMenuAnchor();
   const pick = (action: () => void) => () => {
     menu.close();
@@ -369,7 +387,7 @@ function MoreMenu({ url, disabled, onNewThread, onAddToThread }: MoreMenuProps) 
           {url && (
             <>
               <MenuSeparator />
-              <MenuItem icon={<ExternalLink size={14} />} label="Open on GitHub" onSelect={pick(() => open(url))} />
+              <MenuItem icon={<ExternalLink size={14} />} label={openLabel} onSelect={pick(() => open(url))} />
             </>
           )}
         </Menu>
@@ -478,11 +496,12 @@ interface MessageViewProps {
   isReply: boolean;
   /** One of a thread, whose head has the buttons for all of it. */
   inThread: boolean;
+  openLabel: string;
   /** Buttons at the end of its head. */
   children?: ReactNode;
 }
 
-function MessageView({ message, verdict, isReply, inThread, children }: MessageViewProps) {
+function MessageView({ message, verdict, isReply, inThread, openLabel, children }: MessageViewProps) {
   const { author, avatar, role, bot, byAuthor, createdAt, edited, body, url } = message;
   const tone = verdict && VERDICT_TONE[verdict];
   const about = [edited && "Edited", role && ROLE[role], byAuthor && "Author"].filter(Boolean).join(" · ");
@@ -502,15 +521,17 @@ function MessageView({ message, verdict, isReply, inThread, children }: MessageV
         <div className="flex-1" />
         {about && <span className="text-3">{about}</span>}
         {inThread && url && (
-          <IconButton label="Open on GitHub" size="sm" onClick={() => open(url)}>
+          <IconButton label={openLabel} size="sm" onClick={() => open(url)}>
             <ExternalLink size={13} />
           </IconButton>
         )}
         {children}
       </header>
-      <div className="pull-card-body pull-text">
-        <Markdown text={plainMarkdown(body)} />
-      </div>
+      {body && (
+        <div className="pull-card-body pull-text">
+          <Markdown text={plainMarkdown(body)} />
+        </div>
+      )}
     </div>
   );
 }

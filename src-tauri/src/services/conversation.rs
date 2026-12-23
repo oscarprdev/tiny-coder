@@ -136,7 +136,7 @@ pub fn check_id(id: &str) -> AppResult<&str> {
     Ok(id)
 }
 
-fn check_body(body: &str) -> AppResult<&str> {
+pub fn check_body(body: &str) -> AppResult<&str> {
     let body = body.trim();
     if body.is_empty() {
         Err(AppError::InvalidInput("Write a comment first".into()))
@@ -204,6 +204,8 @@ fn parse(pull: &Value, prefix: &str) -> Conversation {
             code: None,
             resolved: false,
             can_resolve: false,
+            replies: false,
+            resolvable: false,
             messages: vec![message],
         })
     };
@@ -236,6 +238,8 @@ fn parse(pull: &Value, prefix: &str) -> Conversation {
             code: Some(code(t, prefix)),
             resolved,
             can_resolve: may.as_bool() == Some(true),
+            replies: true,
+            resolvable: true,
             messages,
         })
     });

@@ -63,16 +63,16 @@ pub trait PullRequestProvider: Send + Sync {
         body: &str,
         thread: Option<&str>,
     ) -> AppResult<Option<String>>;
-    /// Marks a thread as resolved, or as open again.
-    fn resolve(&self, thread: &str, resolved: bool) -> AppResult<()>;
+    /// Marks a thread of pull request `number` as resolved, or as open again.
+    fn resolve(&self, root: &Path, number: u64, thread: &str, resolved: bool) -> AppResult<()>;
     /// Changes the state of pull request `number`.
     fn act(&self, root: &Path, number: u64, action: PullAction) -> AppResult<()>;
     /// Merges pull request `number`, unless its last commit is no longer `sha`.
     fn merge(&self, root: &Path, number: u64, method: MergeMethod, sha: &str) -> AppResult<()>;
     /// What ran for each commit of pull request `number`, newest first.
     fn pipelines(&self, root: &Path, number: u64) -> AppResult<Vec<PipelineRun>>;
-    /// The checks of commit `sha`, with the steps of their jobs.
-    fn pipeline(&self, root: &Path, sha: &str) -> AppResult<Vec<PipelineGroup>>;
+    /// The checks of commit `sha` of pull request `number`, with the steps of their jobs.
+    fn pipeline(&self, root: &Path, number: u64, sha: &str) -> AppResult<Vec<PipelineGroup>>;
     /// Runs a workflow run or its jobs again, or stops it.
     fn act_on_run(&self, root: &Path, action: RunAction) -> AppResult<()>;
     /// What a pull request from the checked-out `branch` would start from, or why there can't
@@ -161,7 +161,7 @@ fn lists(pull: &NewPullRequest) -> [(PullField, &[String]); 3] {
 }
 
 /// A username, or a label's name, which can be about anything.
-fn check_name(field: PullField, name: &str) -> AppResult<()> {
+pub(crate) fn check_name(field: PullField, name: &str) -> AppResult<()> {
     let user = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '[' | ']');
     let fits = !name.is_empty()
         && name.chars().count() <= MAX_NAME
@@ -232,7 +232,7 @@ fn assigned(issue: &Value, names: &[String]) -> bool {
         .all(|name| known.iter().any(|k| k.eq_ignore_ascii_case(name)))
 }
 
-fn edit_payload(edit: &PullEdit) -> AppResult<Value> {
+pub(crate) fn edit_payload(edit: &PullEdit) -> AppResult<Value> {
     let mut payload = serde_json::Map::new();
     if let Some(title) = &edit.title {
         payload.insert("title".into(), json!(check_title(title)?));
@@ -432,7 +432,7 @@ impl PullRequestProvider for GithubPullRequests {
         conversation::comment(&owner, &repo, number, body, thread)
     }
 
-    fn resolve(&self, thread: &str, resolved: bool) -> AppResult<()> {
+    fn resolve(&self, _: &Path, _: u64, thread: &str, resolved: bool) -> AppResult<()> {
         conversation::resolve(thread, resolved)
     }
 
@@ -470,7 +470,7 @@ impl PullRequestProvider for GithubPullRequests {
         pipeline::runs(root, &owner, &repo, number)
     }
 
-    fn pipeline(&self, root: &Path, sha: &str) -> AppResult<Vec<PipelineGroup>> {
+    fn pipeline(&self, root: &Path, _: u64, sha: &str) -> AppResult<Vec<PipelineGroup>> {
         let (owner, repo) = require_repo(root)?;
         pipeline::fetch(root, &owner, &repo, sha)
     }
@@ -883,7 +883,7 @@ mod tests {
         ) -> AppResult<Option<String>> {
             unimplemented!()
         }
-        fn resolve(&self, _: &str, _: bool) -> AppResult<()> {
+        fn resolve(&self, _: &Path, _: u64, _: &str, _: bool) -> AppResult<()> {
             unimplemented!()
         }
         fn act(&self, _: &Path, _: u64, _: PullAction) -> AppResult<()> {
@@ -895,7 +895,7 @@ mod tests {
         fn pipelines(&self, _: &Path, _: u64) -> AppResult<Vec<PipelineRun>> {
             unimplemented!()
         }
-        fn pipeline(&self, _: &Path, _: &str) -> AppResult<Vec<PipelineGroup>> {
+        fn pipeline(&self, _: &Path, _: u64, _: &str) -> AppResult<Vec<PipelineGroup>> {
             unimplemented!()
         }
         fn act_on_run(&self, _: &Path, _: RunAction) -> AppResult<()> {

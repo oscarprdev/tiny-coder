@@ -20,6 +20,8 @@ pub mod github;
 pub mod github_api;
 pub mod github_cli;
 pub mod gitlab;
+pub mod gitlab_conversation;
+pub mod gitlab_pipelines;
 pub mod gitlab_pulls;
 pub mod grok;
 pub mod link_info;

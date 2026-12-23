@@ -12,14 +12,19 @@ use crate::error::{AppError, AppResult};
 use crate::models::{
     ChecksState, Conversation, Label, MergeMethod, MergeState, Mergeability, NewPullRequest,
     PipelineGroup, PipelineRun, PullAction, PullCommit, PullEdit, PullField, PullRequest,
-    PullRequestDetails, PullRequestOptions, PullRequestPlan, RunAction,
+    PullRequestDetails, PullRequestOptions, PullRequestPlan, ReviewState, Reviewer, RunAction,
 };
 use crate::services::gitlab::{encode, Client, Gitlab, Method};
-use crate::services::pulls::PullRequestProvider;
-use crate::services::{git, remote};
+use crate::services::pulls::{check_name, edit_payload, PullRequestProvider};
+use crate::services::{git, gitlab_conversation, gitlab_pipelines, remote};
 
 /// Most merge requests the overview lists for one branch.
 const MAX_LISTED: usize = 5;
+/// Asks someone who reviewed already to look again.
+const REREVIEW: &str = "
+mutation($path: ID!, $iid: String!, $user: UserID!) {
+  mergeRequestReviewerRereview(input: { projectPath: $path, iid: $iid, userId: $user }) { errors }
+}";
 /// The ways GitLab writes that a title is a draft's.
 const DRAFT_PREFIXES: &[&str] = &["draft:", "[draft]", "(draft)"];
 
@@ -86,6 +91,19 @@ impl Project {
                 .is_ok_and(|list| list.iter().any(|item| item[key].as_str() == Some(head)))
         };
         has("/commits", "id") || has("/versions", "head_commit_sha")
+    }
+
+    fn rereview(&self, number: u64, user: u64) -> AppResult<()> {
+        let variables = json!({
+            "path": self.path,
+            "iid": number.to_string(),
+            "user": format!("gid://gitlab/User/{user}"),
+        });
+        let data = self.client.graphql(REREVIEW, variables)?;
+        match data["mergeRequestReviewerRereview"]["errors"][0].as_str() {
+            Some(error) => Err(AppError::Network(format!("GitLab: {error}"))),
+            None => Ok(()),
+        }
     }
 
     /// The id of each of `names`, and those nobody has.
@@ -170,12 +188,103 @@ impl PullRequestProvider for GitlabPullRequests {
         }))
     }
 
-    fn details(&self, _root: &Path, _number: u64) -> AppResult<PullRequestDetails> {
-        Err(not_yet())
+    fn details(&self, root: &Path, number: u64) -> AppResult<PullRequestDetails> {
+        let project = &self.project(root)?;
+        let request = &project.request(number)?;
+        let unreadable = || AppError::Network("Can't read that merge request".into());
+        let read = pull_request(project, request).ok_or_else(unreadable)?;
+        let list = |tail: &'static str| {
+            project
+                .client
+                .get_all(&project.mr_api(number, tail), &[])
+                .unwrap_or_default()
+        };
+        let has_labels = request["labels"].as_array().is_some_and(|l| !l.is_empty());
+        let (settings, commits, size, reviews, approvals, labels) = thread::scope(|scope| {
+            let settings = scope.spawn(|| project.client.get(&project.api(""), &[]));
+            let commits = scope.spawn(|| list("/commits").len());
+            let size = scope.spawn(|| size(project, number));
+            let reviews = scope.spawn(|| list("/reviewers"));
+            let approvals = scope.spawn(|| {
+                project
+                    .client
+                    .get(&project.mr_api(number, "/approvals"), &[])
+            });
+            let labels = has_labels.then(|| project.client.get_all(&project.api("/labels"), &[]));
+            (
+                settings.join(),
+                commits.join(),
+                size.join(),
+                reviews.join(),
+                approvals.join(),
+                labels,
+            )
+        });
+        let settings = settings.ok().and_then(Result::ok).unwrap_or_default();
+        let approvals = approvals.ok().and_then(Result::ok).unwrap_or_default();
+        let known: Vec<Label> = labels
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(label)
+            .collect();
+        let (files, additions, deletions) = size.unwrap_or_default();
+        let text = |key: &str| request[key].as_str().unwrap_or_default().to_string();
+        let labels = request["labels"].as_array().into_iter().flatten();
+        Ok(PullRequestDetails {
+            pull: PullRequest {
+                checks: checks(request),
+                merge: mergeability(request, &settings),
+                ..read
+            },
+            body: text("description").replace("\r\n", "\n"),
+            author: request["author"]["username"]
+                .as_str()
+                .unwrap_or("ghost")
+                .to_string(),
+            author_avatar: None,
+            author_role: None,
+            created_at: text("created_at"),
+            head: text("source_branch"),
+            base: text("target_branch"),
+            commits: u32::try_from(commits.unwrap_or_default()).unwrap_or(u32::MAX),
+            files,
+            additions,
+            deletions,
+            reviewers: reviewers(request, &reviews.unwrap_or_default(), &approvals),
+            assignees: usernames(&request["assignees"]),
+            // Names, or whole labels.
+            labels: labels
+                .filter_map(|value| match value.as_str() {
+                    Some(name) => Some(
+                        known
+                            .iter()
+                            .find(|l| l.name == name)
+                            .cloned()
+                            .unwrap_or_else(|| Label {
+                                name: name.to_string(),
+                                color: "888888".into(),
+                            }),
+                    ),
+                    None => label(value),
+                })
+                .collect(),
+            // Signed in, or nothing could be read. GitLab still decides.
+            can_edit: true,
+        })
     }
 
-    fn commits(&self, _root: &Path, _number: u64) -> AppResult<Vec<PullCommit>> {
-        Err(not_yet())
+    fn commits(&self, root: &Path, number: u64) -> AppResult<Vec<PullCommit>> {
+        let project = self.project(root)?;
+        let list = project
+            .client
+            .get_all(&project.mr_api(number, "/commits"), &[])?;
+        // GitLab lists the newest first.
+        Ok(list
+            .iter()
+            .rev()
+            .filter_map(|c| commit(&project, c))
+            .collect())
     }
 
     fn options(&self, root: &Path) -> AppResult<PullRequestOptions> {
@@ -200,37 +309,114 @@ impl PullRequestProvider for GitlabPullRequests {
         })
     }
 
-    fn edit(&self, _root: &Path, _number: u64, _edit: PullEdit) -> AppResult<()> {
-        Err(not_yet())
+    fn edit(&self, root: &Path, number: u64, edit: PullEdit) -> AppResult<()> {
+        let payload = edit_payload(&edit)?;
+        if let Some(base) = payload["base"].as_str() {
+            git::validate_branch_name(root, base)?;
+        }
+        let project = self.project(root)?;
+        let mut body = serde_json::Map::new();
+        if let Some(title) = payload["title"].as_str() {
+            // The draft mark is part of the title, which the app shows without it.
+            let title = if is_draft(&project.request(number)?) {
+                drafted(title)
+            } else {
+                title.to_string()
+            };
+            body.insert("title".into(), json!(title));
+        }
+        if let Some(text) = payload["body"].as_str() {
+            body.insert("description".into(), json!(text));
+        }
+        if let Some(base) = payload["base"].as_str() {
+            body.insert("target_branch".into(), json!(base));
+        }
+        project.update(number, &Value::Object(body)).map(|_| ())
     }
 
     fn set_field(
         &self,
-        _root: &Path,
-        _number: u64,
-        _field: PullField,
-        _name: &str,
-        _on: bool,
+        root: &Path,
+        number: u64,
+        field: PullField,
+        name: &str,
+        on: bool,
     ) -> AppResult<()> {
-        Err(not_yet())
+        check_name(field, name)?;
+        let (key, ids_key) = match field {
+            PullField::Reviewer => ("reviewers", "reviewer_ids"),
+            PullField::Assignee => ("assignees", "assignee_ids"),
+            PullField::Label => {
+                // A comma would make it two labels.
+                if name.contains(',') {
+                    return Err(AppError::InvalidInput("Invalid name".into()));
+                }
+                let change = if on { "add_labels" } else { "remove_labels" };
+                let project = self.project(root)?;
+                return project.update(number, &json!({ change: name })).map(|_| ());
+            }
+        };
+        let project = self.project(root)?;
+        let request = project.request(number)?;
+        let current = request[key]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let mut ids: Vec<u64> = current.iter().filter_map(|u| u["id"].as_u64()).collect();
+        let listed = current.iter().find(|user| is_user(user, name));
+        let id = match listed.and_then(|user| user["id"].as_u64()) {
+            Some(id) => id,
+            None => *project
+                .user_ids(&[name.to_string()])?
+                .0
+                .first()
+                .ok_or_else(|| AppError::NotFound(format!("GitLab doesn't know {name}")))?,
+        };
+        if on {
+            if ids.contains(&id) {
+                return match field {
+                    PullField::Reviewer => project.rereview(number, id),
+                    _ => Ok(()),
+                };
+            }
+            ids.push(id);
+        } else {
+            ids.retain(|known| *known != id);
+        }
+        // An empty list is left alone; this is how GitLab is told there is nobody.
+        if ids.is_empty() {
+            ids.push(0);
+        }
+        let answer = project.update(number, &json!({ ids_key: ids }))?;
+        // A plan may keep only one, without a word.
+        let kept = answer[key].as_array();
+        if on && kept.is_some_and(|kept| !kept.iter().any(|user| is_user(user, name))) {
+            return Err(AppError::Network(format!(
+                "GitLab didn't add {name}. Your plan may allow only one, or they lack access"
+            )));
+        }
+        Ok(())
     }
 
-    fn conversation(&self, _root: &Path, _number: u64) -> AppResult<Conversation> {
-        Err(not_yet())
+    fn conversation(&self, root: &Path, number: u64) -> AppResult<Conversation> {
+        let project = self.project(root)?;
+        gitlab_conversation::fetch(&project, number, &git::prefix(root))
     }
 
     fn comment(
         &self,
-        _root: &Path,
-        _number: u64,
-        _body: &str,
-        _thread: Option<&str>,
+        root: &Path,
+        number: u64,
+        body: &str,
+        thread: Option<&str>,
     ) -> AppResult<Option<String>> {
-        Err(not_yet())
+        let project = self.project(root)?;
+        gitlab_conversation::comment(&project, number, body, thread).map(|_| None)
     }
 
-    fn resolve(&self, _thread: &str, _resolved: bool) -> AppResult<()> {
-        Err(not_yet())
+    fn resolve(&self, root: &Path, number: u64, thread: &str, resolved: bool) -> AppResult<()> {
+        let project = self.project(root)?;
+        gitlab_conversation::resolve(&project, number, thread, resolved)
     }
 
     fn act(&self, root: &Path, number: u64, action: PullAction) -> AppResult<()> {
@@ -295,16 +481,19 @@ impl PullRequestProvider for GitlabPullRequests {
             })
     }
 
-    fn pipelines(&self, _root: &Path, _number: u64) -> AppResult<Vec<PipelineRun>> {
-        Err(not_yet())
+    fn pipelines(&self, root: &Path, number: u64) -> AppResult<Vec<PipelineRun>> {
+        gitlab_pipelines::runs(&self.project(root)?, number)
     }
 
-    fn pipeline(&self, _root: &Path, _sha: &str) -> AppResult<Vec<PipelineGroup>> {
-        Err(not_yet())
+    fn pipeline(&self, root: &Path, number: u64, sha: &str) -> AppResult<Vec<PipelineGroup>> {
+        if !git::is_sha(sha) {
+            return Err(AppError::InvalidInput("Invalid commit".into()));
+        }
+        gitlab_pipelines::of_commit(&self.project(root)?, number, sha)
     }
 
-    fn act_on_run(&self, _root: &Path, _action: RunAction) -> AppResult<()> {
-        Err(not_yet())
+    fn act_on_run(&self, root: &Path, action: RunAction) -> AppResult<()> {
+        gitlab_pipelines::act(&self.project(root)?, action)
     }
 
     fn plan(&self, root: &Path, branch: &str) -> AppResult<PullRequestPlan> {
@@ -382,11 +571,6 @@ impl PullRequestProvider for GitlabPullRequests {
         left.dedup();
         Ok((!left.is_empty()).then(|| format!("Couldn't add {}", left.join(", "))))
     }
-}
-
-/// Until the dialog reads GitLab.
-fn not_yet() -> AppError {
-    AppError::InvalidInput("Open it on GitLab".into())
 }
 
 fn is_user(user: &Value, name: &str) -> bool {
@@ -470,9 +654,111 @@ fn read_listed(project: &Project, item: &Value, settings: &Value) -> Option<Pull
         return Some(listed);
     };
     Some(PullRequest {
+        messages: gitlab_conversation::count(project, listed.number).ok(),
         checks: checks(&request),
         merge: mergeability(&request, settings),
         ..listed
+    })
+}
+
+const DIFF_STATS: &str = "
+query($path: ID!, $iid: String!) {
+  project(fullPath: $path) {
+    mergeRequest(iid: $iid) { diffStatsSummary { additions deletions fileCount } }
+  }
+}";
+
+/// Files, added and removed lines. The API only says them through GraphQL; else its diffs are
+/// counted.
+fn size(project: &Project, number: u64) -> (u32, u32, u32) {
+    let count = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+    let variables = json!({ "path": project.path, "iid": number.to_string() });
+    let data = project.client.graphql(DIFF_STATS, variables);
+    if let Ok(data) = data {
+        let stats = &data["project"]["mergeRequest"]["diffStatsSummary"];
+        if let (Some(files), Some(added), Some(removed)) = (
+            stats["fileCount"].as_u64(),
+            stats["additions"].as_u64(),
+            stats["deletions"].as_u64(),
+        ) {
+            return (count(files), count(added), count(removed));
+        }
+    }
+    let diffs = project
+        .client
+        .get_all(&project.mr_api(number, "/diffs"), &[])
+        .unwrap_or_default();
+    let lines = |mark: char| {
+        diffs
+            .iter()
+            .filter_map(|file| file["diff"].as_str())
+            .flat_map(str::lines)
+            .filter(|line| line.starts_with(mark))
+            .count() as u64
+    };
+    (
+        count(diffs.len() as u64),
+        count(lines('+')),
+        count(lines('-')),
+    )
+}
+
+fn usernames(users: &Value) -> Vec<String> {
+    users
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|user| user["username"].as_str().map(String::from))
+        .collect()
+}
+
+/// Who is asked to review and what each said last, plus who approved without being asked.
+fn reviewers(request: &Value, reviews: &[Value], approvals: &Value) -> Vec<Reviewer> {
+    let mut shown: Vec<Reviewer> = Vec::new();
+    let mut say = |name: &str, state: ReviewState| match shown.iter_mut().find(|r| r.name == name) {
+        Some(known) => known.state = state,
+        None => shown.push(Reviewer {
+            name: name.to_string(),
+            team: false,
+            state,
+        }),
+    };
+    for name in usernames(&request["reviewers"]) {
+        say(&name, ReviewState::Requested);
+    }
+    for review in reviews {
+        let state = match review["state"].as_str() {
+            Some("approved") => ReviewState::Approved,
+            Some("requested_changes") => ReviewState::ChangesRequested,
+            Some("reviewed" | "unapproved") => ReviewState::Commented,
+            _ => ReviewState::Requested,
+        };
+        if let Some(name) = review["user"]["username"].as_str() {
+            say(name, state);
+        }
+    }
+    for approval in approvals["approved_by"].as_array().into_iter().flatten() {
+        if let Some(name) = approval["user"]["username"].as_str() {
+            say(name, ReviewState::Approved);
+        }
+    }
+    shown
+}
+
+pub(crate) fn commit(project: &Project, value: &Value) -> Option<PullCommit> {
+    let sha = value["id"].as_str()?.to_string();
+    let text = |key: &str| value[key].as_str().map(String::from);
+    Some(PullCommit {
+        title: text("title").unwrap_or_default(),
+        author: text("author_name").unwrap_or_else(|| "ghost".into()),
+        avatar: None,
+        committed_at: text("committed_date")
+            .or_else(|| text("created_at"))
+            .unwrap_or_default(),
+        url: project
+            .own_url(&value["web_url"])
+            .unwrap_or_else(|| project.web(&format!("/-/commit/{sha}"))),
+        sha,
     })
 }
 

@@ -824,13 +824,24 @@ fn diff(root: &Path, args: &[&str]) -> AppResult<Vec<FileDiff>> {
 /// commit, as GitHub shows it, also when the project is a folder of the repository. One that
 /// isn't here, such as someone else's, is fetched first.
 pub fn pull_commit_diff(root: &Path, number: u64, sha: &str) -> AppResult<Vec<FileDiff>> {
+    commit_diff(root, sha, &format!("refs/pull/{number}/head"), "GitHub")
+}
+
+/// The same for a commit of GitLab's merge request `number`.
+pub fn merge_request_commit_diff(root: &Path, number: u64, sha: &str) -> AppResult<Vec<FileDiff>> {
+    let head = format!("refs/merge-requests/{number}/head");
+    commit_diff(root, sha, &head, "GitLab")
+}
+
+/// `head` is the ref `origin` keeps the pull request under.
+fn commit_diff(root: &Path, sha: &str, head: &str, forge: &str) -> AppResult<Vec<FileDiff>> {
     if !is_sha(sha) {
         return Err(AppError::InvalidInput("Invalid commit".into()));
     }
     if !has_commit(root, sha) {
-        fetch_branch(root, &format!("refs/pull/{number}/head"));
+        fetch_branch(root, head);
         if !has_commit(root, sha) {
-            return Err(AppError::Git("Can't get that commit from GitHub".into()));
+            return Err(AppError::Git(format!("Can't get that commit from {forge}")));
         }
     }
     let parent = format!("{sha}^");
@@ -999,6 +1010,24 @@ pub fn hunk_lines(raw: &str) -> Vec<DiffLine> {
         .map(|line| open.read(line))
         .collect();
     lines.split_off(lines.len().saturating_sub(MAX_HUNK_LINES))
+}
+
+/// The lines of one file's hunks, as GitLab gives them without the file's header, down to line
+/// `line`, of the old file when `removed`. Empty when the hunks don't have it.
+pub fn lines_up_to(hunks: &str, line: u32, removed: bool) -> Vec<DiffLine> {
+    let raw = format!("diff --git a/f b/f\n--- a/f\n+++ b/f\n{hunks}");
+    for hunk in parse_unified_diff(&raw).into_iter().flat_map(|f| f.hunks) {
+        let at = hunk.lines.iter().position(|l| match removed {
+            true => l.kind == DiffLineKind::Remove && l.old_line == Some(line),
+            false => l.new_line == Some(line),
+        });
+        if let Some(at) = at {
+            let mut lines = hunk.lines;
+            lines.truncate(at + 1);
+            return lines.split_off(lines.len().saturating_sub(MAX_HUNK_LINES));
+        }
+    }
+    Vec::new()
 }
 
 fn new_file_diff(path: String) -> FileDiff {

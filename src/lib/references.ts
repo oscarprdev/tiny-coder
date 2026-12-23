@@ -1,4 +1,4 @@
-import type { CodeSelection, CommentSelection, ConversationItem, DiffLineKind } from "./types";
+import type { CodeSelection, CommentSelection, ConversationItem, DiffLineKind, Forge } from "./types";
 import { useReferences } from "../store/references";
 import { useWorkspace } from "../store/workspace";
 
@@ -41,7 +41,7 @@ export async function addComment(rootId: string, comment: CommentSelection, targ
 const DIFF_MARK: Record<DiffLineKind, string> = { add: "+", remove: "-", context: " " };
 
 /** A pull request's conversation as the agent gets it. `branch` is the pull request's. */
-export function commentSelection(number: number, branch: string, item: ConversationItem): CommentSelection | null {
+export function commentSelection(forge: Forge, number: number, branch: string, item: ConversationItem): CommentSelection | null {
   const [first] = item.messages;
   if (!first) return null;
   const { code } = item;
@@ -49,6 +49,7 @@ export function commentSelection(number: number, branch: string, item: Conversat
     number,
     commentId: first.id,
     author: first.author,
+    forge: forge === "github" ? undefined : forge,
     path: code ? (code.localPath ?? code.path) : null,
     line: code?.endLine ?? null,
     branch,

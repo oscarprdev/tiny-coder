@@ -1,18 +1,21 @@
 import { useState } from "react";
 import { gitRunAction } from "../../lib/commands";
 import type { PipelineGroup, PipelineJob, RunAction } from "../../lib/types";
+import { useForge } from "../../store/forge";
 import { reportError, useToasts } from "../../store/toasts";
 import { placeLabel } from "../../store/workspace";
 
-/** GitHub takes a moment to show a rerun, and a run some more to stop. */
+/** The forge takes a moment to show a rerun, and a run some more to stop. */
 const RELOAD_AFTER_MS = { rerun: [3000], stop: [3000, 5000] };
 
 export interface RunActions {
-  /** The group as it is after what was asked for, until GitHub says so itself. */
+  /** The group as it is after what was asked for, until the forge says so itself. */
   shown: (group: PipelineGroup) => PipelineGroup;
   /** What was asked of a group and isn't settled yet. Nothing else can be meanwhile. */
   asked: (group: PipelineGroup) => RunAction | null;
   act: (group: PipelineGroup, action: RunAction) => Promise<void>;
+  /** Jobs that passed can be run again with the rest, not only one by one. */
+  rerunsAll: boolean;
 }
 
 function runsAgain(job: PipelineJob, action: RunAction): boolean {
@@ -23,6 +26,7 @@ function runsAgain(job: PipelineJob, action: RunAction): boolean {
 /** Runs workflows and their jobs again, or stops them, then reads them with `reload`. */
 export function useRunActions(rootId: string, number: number, reload: () => Promise<void>): RunActions {
   const [pending, setPending] = useState<{ group: string; action: RunAction }[]>([]);
+  const forge = useForge(rootId);
   const asked = (group: PipelineGroup) => pending.find((p) => p.group === group.id)?.action ?? null;
 
   const shown = (group: PipelineGroup): PipelineGroup => {
@@ -36,7 +40,7 @@ export function useRunActions(rootId: string, number: number, reload: () => Prom
 
   const act = async (group: PipelineGroup, action: RunAction) => {
     const stop = action.kind === "stop";
-    const where = placeLabel(rootId, `#${number}`);
+    const where = placeLabel(rootId, forge.ref(number));
     setPending((all) => [...all, { group: group.id, action }]);
     try {
       await gitRunAction(rootId, action);
@@ -53,5 +57,5 @@ export function useRunActions(rootId: string, number: number, reload: () => Prom
     }
   };
 
-  return { shown, asked, act };
+  return { shown, asked, act, rerunsAll: forge.rerunsAll };
 }

@@ -94,8 +94,8 @@ impl PullRequestProvider for RoutedPullRequests {
         self.of(root).comment(root, number, body, thread)
     }
 
-    fn resolve(&self, thread: &str, resolved: bool) -> AppResult<()> {
-        self.github.resolve(thread, resolved)
+    fn resolve(&self, root: &Path, number: u64, thread: &str, resolved: bool) -> AppResult<()> {
+        self.of(root).resolve(root, number, thread, resolved)
     }
 
     fn act(&self, root: &Path, number: u64, action: PullAction) -> AppResult<()> {
@@ -110,8 +110,8 @@ impl PullRequestProvider for RoutedPullRequests {
         self.of(root).pipelines(root, number)
     }
 
-    fn pipeline(&self, root: &Path, sha: &str) -> AppResult<Vec<PipelineGroup>> {
-        self.of(root).pipeline(root, sha)
+    fn pipeline(&self, root: &Path, number: u64, sha: &str) -> AppResult<Vec<PipelineGroup>> {
+        self.of(root).pipeline(root, number, sha)
     }
 
     fn act_on_run(&self, root: &Path, action: RunAction) -> AppResult<()> {

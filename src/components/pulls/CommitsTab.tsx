@@ -4,6 +4,7 @@ import { timeAgo } from "../../lib/links";
 import type { PullCommit } from "../../lib/types";
 import { useRemote } from "../../lib/useRemote";
 import { CopyButton } from "../chat/CopyButton";
+import { useForge } from "../../store/forge";
 import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { HoverList } from "../ui/HoverList";
@@ -33,6 +34,7 @@ interface CommitsTabProps {
 
 /** The commits of a pull request, oldest first. One opens what it changed in a dialog above this one. */
 export function CommitsTab({ rootId, number, total, refreshSeq }: CommitsTabProps) {
+  const forge = useForge(rootId);
   const read = useCallback(() => gitPullRequestCommits(rootId, number), [rootId, number, refreshSeq]);
   const { data, error, loading, reload } = useRemote(read);
   const [openSha, setOpenSha] = useState<string | null>(null);
@@ -80,7 +82,7 @@ export function CommitsTab({ rootId, number, total, refreshSeq }: CommitsTabProp
         ))}
       {data && total !== null && data.length >= 250 && total > data.length && (
         <div className="pull-notice">
-          GitHub lists the first {data.length} of its {total} commits
+          {forge.name} lists the first {data.length} of its {total} commits
         </div>
       )}
       {data && opened && (

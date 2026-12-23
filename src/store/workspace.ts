@@ -539,7 +539,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       text: text.trim(),
       createdAt: Date.now(),
       references: references.map(({ path, startLine, endLine, removed }) => ({ path, startLine, endLine, removed })),
-      comments: comments.map(({ number, commentId, author, path, line }) => ({ number, commentId, author, path, line })),
+      comments: comments.map(({ number, commentId, author, forge, path, line }) => ({ number, commentId, author, forge, path, line })),
       attachments,
     };
     // A thread whose last turn ran with another model shows the divider at once, as Rust will save it.

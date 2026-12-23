@@ -118,6 +118,7 @@ function JobAction({ group, job, actions }: { group: PipelineGroup; job: Pipelin
   }
   if (!isActive(group)) {
     const { rerunId } = job;
+    if (rerunId === null && !actions.rerunsAll) return null;
     return (
       <IconButton
         label={rerunId === null ? "Rerun all" : "Rerun job"}

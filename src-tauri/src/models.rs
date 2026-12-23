@@ -185,6 +185,9 @@ pub struct CommentRef {
     /// GitHub's id of the comment.
     pub comment_id: String,
     pub author: String,
+    /// Where it was written; unset for GitHub, also in what older builds saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forge: Option<Forge>,
     /// The file it was written on, unset for one about the whole pull request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -580,14 +583,18 @@ pub struct Conversation {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationItem {
-    /// GitHub's id: the thread's, else the comment's.
+    /// The forge's id: the thread's, else the comment's.
     pub id: String,
     /// What a review's summary came with.
     pub verdict: Option<ReviewState>,
-    /// Set for a thread, the only kind that takes replies and can be resolved.
+    /// Set for a thread on some code.
     pub code: Option<CommentedCode>,
     pub resolved: bool,
     pub can_resolve: bool,
+    /// A reply can be written under it.
+    pub replies: bool,
+    /// Counts as unresolved until it is resolved.
+    pub resolvable: bool,
     /// Never empty.
     pub messages: Vec<PullMessage>,
 }

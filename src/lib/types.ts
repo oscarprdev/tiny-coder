@@ -128,9 +128,11 @@ export interface CodeSelection extends CodeRef {
 export interface CommentRef {
   /** The pull request's number. */
   number: number;
-  /** GitHub's id of the comment. */
+  /** The forge's id of the comment. */
   commentId: string;
   author: string;
+  /** Where it was written; unset for GitHub. */
+  forge?: Forge;
   /** The file it was written on, unset for one about the whole pull request. */
   path?: string | null;
   line?: number | null;
@@ -527,14 +529,18 @@ export interface Conversation {
 
 /** A comment, a review's summary, or a thread on a piece of code with its replies. */
 export interface ConversationItem {
-  /** GitHub's id: the thread's, else the comment's. */
+  /** The forge's id: the thread's, else the comment's. */
   id: string;
   /** What a review's summary came with. */
   verdict: ReviewState | null;
-  /** Set for a thread, the only kind that takes replies and can be resolved. */
+  /** Set for a thread on some code. */
   code: CommentedCode | null;
   resolved: boolean;
   canResolve: boolean;
+  /** A reply can be written under it. */
+  replies: boolean;
+  /** Counts as unresolved until it is resolved. */
+  resolvable: boolean;
   /** Never empty. */
   messages: PullMessage[];
 }

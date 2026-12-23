@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Ellipsis, ExternalLink, Play, RefreshCw, RotateCw, Timer, X } from "lucide-react";
 import { gitPipeline, openLink } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
+import { FORGES } from "../../lib/forge";
 import { plainMarkdown } from "../../lib/githubMarkdown";
 import { timeAgo } from "../../lib/links";
 import { groupLabel, isActive, jobsOf, overall, workTime } from "../../lib/pipeline";
 import { formatDuration } from "../../lib/turns";
 import type { JobStatus, PipelineGroup, PipelineJob, PipelineRun, RunAction } from "../../lib/types";
+import { useForge } from "../../store/forge";
 import { reportError } from "../../store/toasts";
 import { Markdown } from "../chat/Markdown";
 import { Avatar } from "../ui/Avatar";
@@ -33,7 +35,8 @@ export const JOB_STATUS: Record<JobStatus, Status> = {
 export function openLabel(url: string): string {
   try {
     const host = new URL(url).hostname.replace(/^www\./, "");
-    return host === "github.com" ? "Open on GitHub" : `Open on ${host}`;
+    const known = Object.values(FORGES).find((forge) => host === `${forge.id}.com`);
+    return known?.openLabel ?? `Open on ${host}`;
   } catch {
     return "Open link";
   }
@@ -80,7 +83,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
     const mine = ++latest.current;
     setLoading(true);
     try {
-      const next = await gitPipeline(rootId, sha);
+      const next = await gitPipeline(rootId, number, sha);
       if (latest.current !== mine) return;
       setKnown(next);
       setRead(true);
@@ -91,7 +94,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
       setError(toAppError(e).message);
     }
     setLoading(false);
-  }, [rootId, sha, onChanged]);
+  }, [rootId, number, sha, onChanged]);
 
   useEffect(() => {
     void load();
@@ -109,6 +112,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
     await onChanged();
   };
   const actions = useRunActions(rootId, number, reload);
+  const forge = useForge(rootId);
   const groups = known.map(actions.shown);
 
   const jobs = jobsOf(groups);
@@ -140,14 +144,17 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
               </Button>
             ) : (
               <>
-                {(asked?.kind === "rerunFailed" || jobs.some((j) => j.status === "failed")) && (
+                {(asked?.kind === "rerunFailed" ||
+                  jobs.some((j) => j.status === "failed" || (!forge.rerunsAll && j.status === "cancelled"))) && (
                   <Button className="btn btn-sm" busy={asked?.kind === "rerunFailed"} disabled={waiting} onClick={() => act("rerunFailed", runId)}>
                     Rerun failed
                   </Button>
                 )}
-                <Button className="btn btn-sm" busy={asked?.kind === "rerun"} disabled={waiting} onClick={() => act("rerun", runId)}>
-                  Rerun all
-                </Button>
+                {forge.rerunsAll && (
+                  <Button className="btn btn-sm" busy={asked?.kind === "rerun"} disabled={waiting} onClick={() => act("rerun", runId)}>
+                    Rerun all
+                  </Button>
+                )}
               </>
             ))}
         </header>
@@ -203,7 +210,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
                 {title}
               </h3>
               <div className="flex-1" />
-              <IconButton label="Open on GitHub" onClick={() => openUrl(`${url}/checks`)}>
+              <IconButton label={forge.openLabel} onClick={() => openUrl(forge.checksUrl(url))}>
                 <ExternalLink size={14} />
               </IconButton>
               <IconButton label="Refresh" disabled={loading} onClick={() => void load()}>
