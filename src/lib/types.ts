@@ -282,6 +282,33 @@ export interface ConnectionStatus {
   browser: boolean;
 }
 
+/** An MCP server the agents can use, or one the app knows and is not connected. */
+export interface McpServer {
+  /** What a message names it by, after `@`. */
+  id: string;
+  name: string;
+  url: string;
+  /** How it knows the user: a pasted key, Google's sign-in, or not at all. */
+  signIn: "key" | "google" | "none";
+  /** The user added it. */
+  custom: boolean;
+  state: ConnectionStatus["state"];
+  /** Why it can't be reached. */
+  detail: string | null;
+}
+
+export interface McpServers {
+  servers: McpServer[];
+  /** The user already gave the OAuth client that Google's sign-in needs. */
+  googleClient: boolean;
+}
+
+/** How a sign-in with Google ended. */
+export interface McpSignInResult {
+  outcome: SignInResult["outcome"];
+  server: McpServer;
+}
+
 /** The code of a browser sign-in. */
 export interface DeviceFlowInfo {
   userCode: string;

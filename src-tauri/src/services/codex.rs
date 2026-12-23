@@ -25,7 +25,7 @@ use crate::services::process::{
     INTERRUPT, TERMINATE,
 };
 use crate::services::provider::{
-    LoginOutcome, Permission, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
+    LoginOutcome, McpTarget, Permission, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
 };
 
 /// How long a turn may stay silent: nothing is written while a command runs or it thinks.
@@ -207,7 +207,7 @@ impl ProviderCli for CodexCli {
         let Some(bin) = self.locate() else {
             return TurnEnd::failed(TurnError::NotInstalled);
         };
-        let mut extras = &EXTRAS[..];
+        let mut extras = true;
         loop {
             let end = run_once(&bin, cwd, config, extras, prompt, on_event);
             // One that got to open its conversation may have done some work already.
@@ -216,8 +216,8 @@ impl ProviderCli for CodexCli {
             };
             if config.session.is_some() && why.contains(SESSION_GONE) {
                 config.session = None;
-            } else if !extras.is_empty() && UNKNOWN_EXTRA.iter().any(|it| why.contains(it)) {
-                extras = &[];
+            } else if extras && UNKNOWN_EXTRA.iter().any(|it| why.contains(it)) {
+                extras = false;
             } else if why.contains(UNKNOWN_FLAG) {
                 // Never without it: the agent could do more than the thread allows.
                 let why = "this version is too old. Update it, then try again.";
@@ -229,11 +229,40 @@ impl ProviderCli for CodexCli {
     }
 }
 
+/// The servers of a turn, next to those of the user's own config. They are extras too: an older
+/// version doesn't know every key.
+fn mcp_args(mcp: &[McpTarget], permission: Permission) -> Vec<String> {
+    if mcp.is_empty() {
+        return Vec::new();
+    }
+    // `approve` would run any tool, in a read-only sandbox too. With `writes` it asks for those not
+    // marked as read-only, which nobody can answer, so they are refused.
+    let approval = match permission {
+        Permission::ReadOnly => "writes",
+        Permission::Edit | Permission::EditShell | Permission::Full => "approve",
+    };
+    // A server that takes over a second to start is left out otherwise.
+    let mut args = vec!["-c".into(), "mcp_optional_startup_grace_ms=5000".into()];
+    let mut set = |server: &McpTarget, key: &str, value: &str| {
+        // A JSON string is a TOML one too.
+        let value = Value::from(value);
+        args.extend(["-c".into(), format!("mcp_servers.{}.{key}={value}", server.name)]);
+    };
+    for server in mcp {
+        set(server, "url", &server.url);
+        set(server, "default_tools_approval_mode", approval);
+        if let Some(headers) = &server.headers {
+            set(server, "http_headers_helper", headers);
+        }
+    }
+    args
+}
+
 fn run_once(
     bin: &Path,
     cwd: &Path,
     config: TurnConfig<'_>,
-    extras: &[&str],
+    extras: bool,
     prompt: &str,
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> TurnEnd {
@@ -250,7 +279,11 @@ fn run_once(
         Some(mode) => cmd.args(["--sandbox", mode]).args(SEALED),
         None => cmd.arg("--dangerously-bypass-approvals-and-sandbox"),
     };
-    cmd.args(extras).args(["-m", config.model]);
+    if extras {
+        cmd.args(EXTRAS)
+            .args(mcp_args(config.mcp, config.permission));
+    }
+    cmd.args(["-m", config.model]);
     if let Some(effort) = config.effort {
         cmd.arg("-c")
             .arg(format!("model_reasoning_effort=\"{effort}\""));

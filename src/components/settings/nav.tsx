@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
-import { Bot, ChartPie, Flag, GitBranch, Keyboard, Palette, SquareTerminal, UserRound } from "lucide-react";
+import { Bot, ChartPie, Flag, GitBranch, Keyboard, Palette, Plug, SquareTerminal, UserRound } from "lucide-react";
 import { FEATURES } from "../../lib/features";
+import { KNOWN_SERVERS } from "../../lib/mcp";
 import { PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
 import { COMMANDS } from "../../lib/shortcuts";
 import type { SettingsSection } from "../../store/ui";
@@ -9,6 +10,7 @@ import { AppearanceSection } from "./AppearanceSection";
 import { CustomActionsSection } from "./CustomActionsSection";
 import { FeatureFlagsSection } from "./FeatureFlagsSection";
 import { GitSection } from "./GitSection";
+import { McpSection } from "./McpSection";
 import { ProvidersSection } from "./ProvidersSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { UsageSection } from "./UsageSection";
@@ -100,6 +102,22 @@ export const PAGES: Record<SettingsSection, NavPage> = {
     ],
     page: GitSection,
   },
+  mcp: {
+    label: "MCP servers",
+    icon: <Plug size={15} />,
+    keywords: [
+      "Connector",
+      "Tools",
+      ...Object.values(KNOWN_SERVERS).map((server) => server.name),
+      "Mail",
+      "Custom server",
+      "API key",
+      "URL",
+      "Reconnect",
+      "Disconnect",
+    ],
+    page: McpSection,
+  },
 };
 
 interface NavGroup {
@@ -112,7 +130,7 @@ interface NavGroup {
 export const NAV: NavGroup[] = [
   { label: "Preferences", untitled: true, pages: ["account", "appearance", "shortcuts", "customActions", "features"] },
   { label: "AI providers", pages: ["usage", "providers"] },
-  { label: "Connectors", pages: ["git"] },
+  { label: "Connectors", pages: ["git", "mcp"] },
 ];
 
 /** What the search goes through, in the order of the nav. */

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
-import { BookOpen, BrushCleaning, ChartPie, ChevronDown, FoldVertical, type LucideIcon } from "lucide-react";
+import { BookOpen, BrushCleaning, ChartPie, ChevronDown, FoldVertical, Settings, type LucideIcon } from "lucide-react";
 import { PROVIDERS } from "../../lib/providers";
 import { reveal } from "../../lib/reveal";
 import {
@@ -7,16 +7,19 @@ import {
   isFoldable,
   itemKey,
   nextReveal,
+  SETTINGS_ROW,
   type CommandId,
   type FoldableSection,
   type SlashItem,
   type SlashRow,
   type SlashSection,
 } from "../../lib/slash";
+import type { Mark } from "../../lib/skillTokens";
 import type { Provider } from "../../lib/types";
 import { useFitAbove } from "../../lib/useFitAbove";
 import { useLeave } from "../../lib/useLeave";
 import { HoverList } from "../ui/HoverList";
+import { McpIcon } from "../ui/McpIcon";
 import { useTooltip } from "../ui/Tooltip";
 
 /** `summarize` folds the thread up; `clean` wipes it. */
@@ -30,6 +33,10 @@ const COMMAND_ICONS: Record<CommandId, LucideIcon> = {
 const STAGGER_MAX = 6;
 
 interface SkillPopoverProps {
+  /** What opened it: `/` lists commands and skills, `@` MCP servers. */
+  mark: Mark;
+  /** Said when there is nothing to list. */
+  empty: string;
   sections: SlashSection[];
   /** The sections' rows the arrow keys walk. */
   rows: SlashRow[];
@@ -40,12 +47,12 @@ interface SkillPopoverProps {
   onActive: (index: number) => void;
   onSelect: (item: SlashItem) => void;
   onToggle: (section: FoldableSection) => void;
-  /** Why a command cannot run, when it cannot (shown as its tooltip). */
-  commandOff: (id: CommandId) => string | null;
+  /** Why a row cannot be picked, when it cannot (shown as its tooltip). */
+  itemOff: (item: SlashItem) => string | null;
 }
 
-/** The commands and skills list above the composer, as wide as the composer. The composer's field keeps focus and drives it. */
-export function SkillPopover({ sections, rows, active, provider, onActive, onSelect, onToggle, commandOff }: SkillPopoverProps) {
+/** The list of commands and skills, or of MCP servers, above the composer, as wide as the composer. The composer's field keeps focus and drives it. */
+export function SkillPopover({ mark, empty, sections, rows, active, provider, onActive, onSelect, onToggle, itemOff }: SkillPopoverProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   useFitAbove(popover);
@@ -75,7 +82,7 @@ export function SkillPopover({ sections, rows, active, provider, onActive, onSel
         item={item}
         index={index}
         active={index === active}
-        disabledReason={item.kind === "command" ? commandOff(item.id) : null}
+        disabledReason={itemOff(item)}
         // `--i` staggers the rows on the way in, `--r` in reverse on the way out.
         style={
           {
@@ -93,9 +100,9 @@ export function SkillPopover({ sections, rows, active, provider, onActive, onSel
     // Clicks must not move focus out of the composer's field.
     <div ref={popover} className="skill-popover chat-menu is-list" onMouseDown={(e) => e.preventDefault()}>
       {sections.length === 0 ? (
-        <div className="skill-empty">No commands or skills found</div>
+        <div className="skill-empty">{empty}</div>
       ) : (
-        <HoverList ref={listRef} className="skill-list" role="listbox" aria-label="Commands and skills">
+        <HoverList ref={listRef} className="skill-list" role="listbox" aria-label={mark === "@" ? "MCP servers" : "Commands and skills"}>
           {sections.map((section) => {
             const { id, title, open, toggles } = section;
             const items = section.items.map((item, i) => row(section, item, i));
@@ -145,6 +152,18 @@ export function SkillPopover({ sections, rows, active, provider, onActive, onSel
           })}
         </HoverList>
       )}
+      {mark === "@" && (
+        <div className="skill-footer">
+          <SkillRow
+            item={SETTINGS_ROW.item}
+            index={indexes.get(SETTINGS_ROW.key)}
+            active={rows[active]?.key === SETTINGS_ROW.key}
+            disabledReason={null}
+            onActive={onActive}
+            onSelect={onSelect}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -155,14 +174,19 @@ interface SkillRowProps {
   index: number | undefined;
   active: boolean;
   disabledReason: string | null;
-  style: CSSProperties;
+  style?: CSSProperties;
   onActive: (index: number) => void;
   onSelect: (item: SlashItem) => void;
 }
 
+function RowIcon({ item }: { item: SlashItem }) {
+  if (item.kind === "server") return <McpIcon id={item.name} />;
+  const Icon = item.kind === "command" ? COMMAND_ICONS[item.id] : item.kind === "settings" ? Settings : BookOpen;
+  return <Icon size={14} />;
+}
+
 function SkillRow({ item, index, active, disabledReason, style, onActive, onSelect }: SkillRowProps) {
   const tip = useTooltip(disabledReason ?? "");
-  const Icon = item.kind === "command" ? COMMAND_ICONS[item.id] : BookOpen;
   return (
     <>
       <button
@@ -178,9 +202,9 @@ function SkillRow({ item, index, active, disabledReason, style, onActive, onSele
         {...(disabledReason ? tip.handlers : {})}
       >
         <span className="skill-icon">
-          <Icon size={14} />
+          <RowIcon item={item} />
         </span>
-        <span className="skill-name">/{item.name}</span>
+        <span className="skill-name">{item.kind === "settings" ? item.name : `${item.kind === "server" ? "@" : "/"}${item.name}`}</span>
         {item.description && <span className="skill-desc">{item.description}</span>}
       </button>
       {disabledReason && tip.tooltip}

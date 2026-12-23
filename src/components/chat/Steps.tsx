@@ -12,6 +12,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { serverToolTitle } from "../../lib/mcp";
 import { relativePath, splitPath } from "../../lib/path";
 import { blinkBlock } from "../../lib/selectionPainter";
 import {
@@ -95,8 +96,10 @@ const ICONS: Record<StepKind, typeof FileText> = {
   other: Wrench,
 };
 
-/** "mcp__github__create_issue" as "Create issue". */
+/** "mcp__github__create_issue" as "Create issue"; a server of the app's goes by its name too. */
 function toolTitle(name: string): string {
+  const ofServer = serverToolTitle(name);
+  if (ofServer) return ofServer;
   const base = name.split("__").pop() ?? name;
   const words = base.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
   return words ? words[0]!.toUpperCase() + words.slice(1) : "Tool";

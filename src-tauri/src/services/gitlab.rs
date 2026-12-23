@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,7 +22,7 @@ use crate::services::connector::{
     SignInResult,
 };
 use crate::services::device_flow::{
-    self, DeviceFlow, DeviceFlowInfo, Endpoints, Grant, Outcome,
+    self, DeviceFlow, DeviceFlowInfo, Endpoints, Grant, NoSession, Outcome, Session,
 };
 use crate::services::process::{command, locate, run_with_timeout};
 use crate::services::provider::LoginOutcome;
@@ -116,48 +116,6 @@ struct Kept {
     until: Instant,
 }
 
-/// A browser sign-in: its access token stops working after about two hours, and each refresh
-/// replaces the refresh token too.
-#[derive(Clone)]
-struct Session {
-    access: String,
-    refresh: String,
-    /// Seconds since 1970.
-    expires_at: u64,
-}
-
-impl Session {
-    fn of(grant: Grant) -> Option<Self> {
-        Some(Self {
-            expires_at: now() + grant.expires_in?,
-            access: grant.access_token,
-            refresh: grant.refresh_token?,
-        })
-    }
-
-    /// Reads what `keep` writes.
-    fn parse(kept: &str) -> Option<Self> {
-        let mut parts = kept.split(':');
-        let session = Self {
-            access: parts.next()?.to_string(),
-            refresh: parts.next()?.to_string(),
-            expires_at: parts.next()?.parse().ok()?,
-        };
-        parts.next().is_none().then_some(session)
-    }
-
-    /// As one Keychain item, so the three are never out of step.
-    fn keep(&self) -> String {
-        format!("{}:{}:{}", self.access, self.refresh, self.expires_at)
-    }
-}
-
-/// Why a browser sign-in gave no token.
-enum NoSession {
-    Expired,
-    Unreachable(String),
-}
-
 /// Why `glab` gave no token.
 #[derive(Debug)]
 enum NoToken {
@@ -246,7 +204,7 @@ impl Gitlab {
                 Err(e) => return Err(NoSession::Unreachable(e.to_string())),
             },
         };
-        let session = if now() + REFRESH_MARGIN < session.expires_at {
+        let session = if session.lasts(REFRESH_MARGIN) {
             session
         } else {
             let session = self.refresh(&session)?;
@@ -732,12 +690,6 @@ fn parse_glab(
     Ok((token, left.map_or(GLAB_FRESH, |left| left.min(GLAB_FRESH))))
 }
 
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
-
 fn account_key(host: &str) -> String {
     format!("gitlab:{host}")
 }
@@ -750,7 +702,8 @@ fn not_gitlab(host: &str) -> AppError {
     AppError::Network(format!("{host} isn't a GitLab server"))
 }
 
-fn agent() -> ureq::Agent {
+/// For requests that carry a key of the user's: also those of the MCP servers.
+pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
         // The token goes to its own host only: a redirect is answered, not followed.

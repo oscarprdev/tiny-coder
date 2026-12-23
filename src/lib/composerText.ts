@@ -1,14 +1,12 @@
 /**
- * The composer's draft as what its field shows: text, and a chip per finished skill token.
+ * The composer's draft as what its field shows: text, and a chip per finished token.
  * The draft itself stays a plain string, and every offset here is an offset in it.
  */
-import { skillSpans } from "./skillTokens.ts";
+import { tokenSpans, type Known, type TokenSpan } from "./skillTokens.ts";
 
-export interface Chip {
+/** A skill, or an MCP server. */
+export interface Chip extends TokenSpan {
   kind: "chip";
-  name: string;
-  start: number;
-  end: number;
 }
 
 export type Segment = { kind: "text"; text: string } | Chip;
@@ -17,18 +15,18 @@ export type Segment = { kind: "text"; text: string } | Chip;
  * Whether the token is still being typed: the caret was left in it by typing, or right after
  * punctuation a longer name may go on with (`/vercel:` for `vercel:deploy`).
  */
-function isOpen(text: string, span: { start: number; end: number }, typingAt: number | null, known: Set<string>) {
+function isOpen(text: string, span: TokenSpan, typingAt: number | null, known: Known) {
   if (typingAt === null || typingAt <= span.start) return false;
   if (typingAt <= span.end) return true;
   const typed = text.slice(span.start + 1, typingAt);
-  return !/\s/.test(typed) && [...known].some((name) => name.startsWith(typed));
+  return !/\s/.test(typed) && [...known[span.mark]].some((name) => name.startsWith(typed));
 }
 
 /** `typingAt` is where typing left the caret, or null when nothing is being typed. */
-export function segmentText(text: string, known: Set<string>, typingAt: number | null): Segment[] {
+export function segmentText(text: string, known: Known, typingAt: number | null): Segment[] {
   const segments: Segment[] = [];
   let from = 0;
-  for (const span of skillSpans(text, known)) {
+  for (const span of tokenSpans(text, known)) {
     if (isOpen(text, span, typingAt, known)) continue;
     if (span.start > from) segments.push({ kind: "text", text: text.slice(from, span.start) });
     segments.push({ kind: "chip", ...span });
@@ -39,14 +37,14 @@ export function segmentText(text: string, known: Set<string>, typingAt: number |
 }
 
 export const segmentsText = (segments: Segment[]) =>
-  segments.map((s) => (s.kind === "chip" ? `/${s.name}` : s.text)).join("");
+  segments.map((s) => (s.kind === "chip" ? `${s.mark}${s.name}` : s.text)).join("");
 
 export function sameSegments(a: Segment[], b: Segment[]): boolean {
   return (
     a.length === b.length &&
     a.every((segment, i) => {
       const other = b[i]!;
-      if (segment.kind === "chip") return other.kind === "chip" && other.name === segment.name;
+      if (segment.kind === "chip") return other.kind === "chip" && other.mark === segment.mark && other.name === segment.name;
       return other.kind === "text" && other.text === segment.text;
     })
   );

@@ -17,6 +17,8 @@ interface ProviderInfo {
   permissions: readonly Permission[];
   /** It takes the composer's commands that run in the thread, such as `/summarize`. */
   commands: boolean;
+  /** Its CLI can use the MCP servers connected in Settings. Mirrors `supported` in `services/mcp.rs`. */
+  mcp: boolean;
   /** Its CLI tells how much of the plan's limits is used. */
   planLimits: boolean;
   /** And how this week's use splits by model. */
@@ -34,6 +36,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     signInCommand: "claude auth login",
     permissions: ["readOnly", "edit", "editShell", "full"],
     commands: true,
+    mcp: true,
     planLimits: true,
     planSplit: true,
   },
@@ -47,6 +50,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     // It has no list of safe commands: with "Edit + safe shell" it would do the same as with "Edit".
     permissions: ["readOnly", "edit", "full"],
     commands: false,
+    mcp: true,
     planLimits: true,
     planSplit: false,
   },
@@ -60,6 +64,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     // Below Full access it runs no command.
     permissions: ["readOnly", "edit", "full"],
     commands: false,
+    mcp: false,
     planLimits: false,
     planSplit: false,
   },

@@ -6051,6 +6051,17 @@ button.stage-bubble:hover {
   color: var(--text-3);
   font-size: 12px;
 }
+/* The way to Settings, under the servers: it stays while they scroll. No pill reaches it. */
+.skill-footer {
+  flex: none;
+  margin-top: var(--list-gap);
+  padding-top: var(--list-gap);
+  border-top: 1px solid var(--border);
+}
+.skill-popover .skill-footer .skill-item.is-active {
+  anchor-name: none;
+  background: var(--bg-active);
+}
 .skill-empty {
   padding: 8px 10px;
   color: var(--text-3);
@@ -6779,6 +6790,16 @@ button.stage-bubble:hover {
 }
 .field input:read-only {
   color: var(--text-2);
+}
+/* What to do to connect a server, before its form. */
+.connect-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  text-wrap: pretty;
 }
 /* The CLI's sign-in is another way, set apart from the form. */
 .connect-cli {

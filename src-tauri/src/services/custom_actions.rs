@@ -120,7 +120,7 @@ fn unknown() -> AppError {
     AppError::NotFound("That action no longer exists".into())
 }
 
-fn clean_title(title: &str) -> AppResult<String> {
+pub fn clean_title(title: &str) -> AppResult<String> {
     let title = title.trim();
     if title.is_empty() {
         Err(invalid("Enter a title"))

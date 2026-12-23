@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Plus, Square, Upload, X } from "lucide-react";
+import { ArrowUp, Plug, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
 import { providerOf, PROVIDERS } from "../../lib/providers";
 import type { AttachmentInfo } from "../../lib/types";
 import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
+import { useMcp } from "../../store/mcp";
 import { reportError } from "../../store/toasts";
 import { useModelFor } from "../../store/models";
 import { useReferences, useThreadComments, useThreadReferences } from "../../store/references";
 import { useSkillPreview } from "../../store/skillPreview";
-import { slashToken, useRootSkills, useSkills } from "../../store/skills";
+import { useRootSkills, useSkills } from "../../store/skills";
 import {
   holdHighlight,
   recordSkills,
   sentSkills,
+  serverRows,
+  serverSections,
   slashSections,
   visibleRows,
   type CommandId,
@@ -21,6 +24,7 @@ import {
   type SlashRow,
 } from "../../lib/slash";
 import { removeChip, segmentText, typingAfterEdit, type Chip } from "../../lib/composerText";
+import { tokenAt, type Known } from "../../lib/skillTokens";
 import { useGemLight } from "../../lib/useGemLight";
 import { useUi } from "../../store/ui";
 import { useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
@@ -88,6 +92,7 @@ export function Composer() {
   const removeComment = useReferences((s) => s.removeComment);
   const focusSeq = useReferences((s) => s.focusSeq);
   const setComposerMinWidth = useUi((s) => s.setComposerMinWidth);
+  const openSettings = useUi((s) => s.openSettings);
   /** The text outgrew one line: stays set until the composer is empty, so the layout does not flip while typing. */
   const [textStacked, setTextStacked] = useState(false);
   /** Too narrow to leave the text as much room as the controls row takes. */
@@ -103,11 +108,13 @@ export function Composer() {
   const showStop = sending && !canSend;
   const sendTip = useTooltip(showStop ? "Stop" : "Send", showStop ? undefined : "↩");
 
-  // Skills: a `/` token at the caret opens the list above the composer.
+  // A `/` (skills) or `@` (MCP servers) token at the caret opens its list above the composer.
   const root = useActiveRoot();
   const model = useModelFor(thread);
   const loadSkills = useSkills((s) => s.load);
   const skills = useRootSkills(root?.id, model);
+  const loadServers = useMcp((s) => s.load);
+  const servers = useMcp((s) => s.servers);
   /** The caret in the text; null (the end) until the field reports it. */
   const [caret, setCaret] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
@@ -121,35 +128,55 @@ export function Composer() {
   /** Where typing left the caret; it only counts while the draft is still the text typed. */
   const [typing, setTyping] = useState<{ key: string; text: string; at: number } | null>(null);
   const typingAt = typing && typing.key === draftKey && typing.text === text ? typing.at : null;
-  // A chip per finished skill token in the text, and the skill content that is open: a chip's or a card's.
+  // A chip per finished token in the text, and the skill content that is open: a chip's or a card's.
   const hasSlash = text.includes("/");
-  const known = useMemo(() => new Set((skills ?? []).map((s) => s.name)), [skills]);
+  const hasAt = text.includes("@");
+  const known = useMemo<Known>(
+    () => ({
+      "/": new Set((skills ?? []).map((s) => s.name)),
+      "@": new Set((servers ?? []).filter((s) => s.state !== "disconnected").map((s) => s.id)),
+    }),
+    [skills, servers],
+  );
   const segments = useMemo(() => segmentText(text, known, typingAt), [text, known, typingAt]);
   const preview = useSkillPreview((s) => s.open);
   const togglePreview = useSkillPreview((s) => s.toggle);
   const closePreview = useSkillPreview((s) => s.close);
   // A chip's content goes with its chip; a card's needs none.
   const previewShown =
-    preview && (preview.from === "card" || segments.some((s) => s.kind === "chip" && s.name === preview.name))
+    preview && (preview.from === "card" || segments.some((s) => s.kind === "chip" && s.mark === "/" && s.name === preview.name))
       ? preview
       : null;
-  const atCaret = focused ? slashToken(text, Math.min(caret ?? text.length, text.length)) : null;
+  const atCaret = focused ? tokenAt(text, Math.min(caret ?? text.length, text.length)) : null;
   // A chip is finished: the caret right after it opens no list.
   const token = segments.some((s) => s.kind === "chip" && s.start === atCaret?.start) ? null : atCaret;
   const wantsList = token !== null && token.start !== dismissed;
-  const listOpen = wantsList && skills !== undefined;
+  const wantsServers = wantsList && token.mark === "@";
+  const wantsSkills = wantsList && !wantsServers;
+  const listOpen = wantsServers ? servers !== null : wantsSkills && skills !== undefined;
   // All but `usage` run on a thread with Claude Code; the list says why when they cannot.
   const commandOff = (id: CommandId) => {
     if (id === "usage") return null;
     if (!thread) return "Open a thread first";
     return PROVIDERS[providerOf(model)].commands ? null : "Commands need Claude Code";
   };
+  const itemOff = (item: SlashItem) => {
+    if (item.kind === "command") return commandOff(item.id);
+    if (item.kind !== "server") return null;
+    const { name, mcp } = PROVIDERS[providerOf(model)];
+    if (!mcp) return `${name} can't use MCP servers`;
+    return item.server.state === "expired" ? "Reconnect it in MCP settings" : null;
+  };
   const recent = useUi((s) => s.recentSkills);
   const folded = useUi((s) => s.foldedSkills);
   const toggleSection = useUi((s) => s.toggleSkillSection);
-  const sections = listOpen && token ? slashSections(skills ?? [], token.query, { commands: true, recent, folded }) : [];
-  const rows = visibleRows(sections);
   const query = token?.query ?? "";
+  const sections = !listOpen
+    ? []
+    : wantsServers
+      ? serverSections(servers ?? [], query)
+      : slashSections(skills ?? [], query, { commands: true, recent, folded });
+  const rows = listOpen && wantsServers ? serverRows(sections, query) : visibleRows(sections);
   const highlight = holdHighlight(rows, query, held);
   // Kept while rendering, so rows that arrive late can't move the highlight to another skill.
   if (highlight.held !== held) setHeld(highlight.held);
@@ -163,13 +190,18 @@ export function Composer() {
 
   // Read the folder when the list opens (the cached one shows meanwhile) and when the folder or provider changes.
   useEffect(() => {
-    if (wantsList && root) void loadSkills(root.id, model);
-  }, [wantsList, root?.id, model, loadSkills]);
+    if (wantsSkills && root) void loadSkills(root.id, model);
+  }, [wantsSkills, root?.id, model, loadSkills]);
 
   // A draft may already hold a skill (another thread's, or pasted), which needs the list too.
   useEffect(() => {
     if (hasSlash && root) void loadSkills(root.id, model);
   }, [hasSlash, root?.id, model, loadSkills]);
+
+  // The same for the servers.
+  useEffect(() => {
+    if (wantsServers || hasAt) void loadServers();
+  }, [wantsServers, hasAt, loadServers]);
 
   // Esc only closes the token it was pressed in.
   useEffect(() => {
@@ -208,10 +240,10 @@ export function Composer() {
     closePreview();
   };
 
-  const dropSkill = (chip: Chip) => {
+  const dropChip = (chip: Chip) => {
     const next = removeChip(text, chip);
     // The caret may end up right after another token: that must not open its list.
-    setDismissed(slashToken(next.text, next.caret)?.start ?? null);
+    setDismissed(tokenAt(next.text, next.caret)?.start ?? null);
     ref.current?.focus();
     ref.current?.placeCaret(next.caret);
     setText(next.text);
@@ -219,8 +251,8 @@ export function Composer() {
     closePreview();
   };
 
-  /** A command runs at once and leaves no text behind: only its `/token` is removed. */
-  const runCommand = (id: CommandId) => {
+  /** What acts at once leaves no text behind: only its token is removed. */
+  const dropToken = () => {
     if (!token) return;
     const pos = Math.min(caret ?? text.length, text.length);
     ref.current?.focus();
@@ -228,16 +260,21 @@ export function Composer() {
     setText(text.slice(0, token.start) + text.slice(pos));
     setCaret(token.start);
     setHeld(null);
+  };
+
+  const runCommand = (id: CommandId) => {
+    dropToken();
     if (id === "usage") setUsageOpen(true);
     else if (thread) void (id === "clean" ? cleanThread(thread.id) : summarizeThread(thread.id));
   };
 
   const selectItem = (item: SlashItem) => {
-    if (item.kind === "command") {
-      if (!commandOff(item.id)) runCommand(item.id);
-    } else {
-      insertSkill(item.name);
-    }
+    if (itemOff(item)) return;
+    if (item.kind === "command") runCommand(item.id);
+    else if (item.kind === "settings") {
+      dropToken();
+      openSettings("mcp");
+    } else insertName(item.name);
   };
 
   /** Enter or Tab on a row of the list: a title row folds, the others are picked. */
@@ -246,12 +283,12 @@ export function Composer() {
     else selectItem(row.item);
   };
 
-  const insertSkill = (name: string) => {
+  const insertName = (name: string) => {
     if (!token) return;
     const pos = Math.min(caret ?? text.length, text.length);
     const after = text.slice(pos);
     const gap = /^\s/.test(after) ? "" : " ";
-    const inserted = `/${name}${gap}`;
+    const inserted = `${token.mark}${name}${gap}`;
     const next = text.slice(0, token.start) + inserted + after;
     // Past the space that was already there, when there was one.
     const at = token.start + inserted.length + (gap ? 0 : 1);
@@ -261,6 +298,22 @@ export function Composer() {
     setText(next);
     setCaret(at);
     setHeld(null);
+  };
+
+  /** Opens the servers' list by typing its `@` at the caret, after a space where it needs one. */
+  const mentionServer = () => {
+    menu.close();
+    const pos = Math.min(caret ?? text.length, text.length);
+    const typed = tokenAt(text, pos)?.mark === "@" ? "" : /\S$/.test(text.slice(0, pos)) ? " @" : "@";
+    const next = text.slice(0, pos) + typed + text.slice(pos);
+    const at = pos + typed.length;
+    ref.current?.focus();
+    ref.current?.placeCaret(at);
+    setTyping({ key: draftKey, text: next, at });
+    setText(next);
+    setCaret(at);
+    setHeld(null);
+    setDismissed(null);
   };
 
   // The field grows by itself; an empty one goes back to one row.
@@ -349,6 +402,10 @@ export function Composer() {
       >
         {listOpen && (
           <SkillPopover
+            // The two lists are different ones: none scrolls or unfolds from where the other was.
+            key={token?.mark}
+            mark={wantsServers ? "@" : "/"}
+            empty={!wantsServers ? "No commands or skills found" : query ? "No servers found" : "No servers connected"}
             sections={sections}
             rows={rows}
             active={activeIndex}
@@ -356,7 +413,7 @@ export function Composer() {
             onActive={highlightRow}
             onSelect={selectItem}
             onToggle={toggleSection}
-            commandOff={commandOff}
+            itemOff={itemOff}
           />
         )}
         {usageOpen && <UsagePopover onClose={closeUsage} />}
@@ -405,7 +462,7 @@ export function Composer() {
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onToggleSkill={(name) => togglePreview(name, model, "chip")}
-          onRemoveSkill={dropSkill}
+          onRemoveChip={dropChip}
           onOutgrow={() => setTextStacked(true)}
           onKeyDown={(e) => {
             if (listOpen && token && !e.nativeEvent.isComposing) {
@@ -451,6 +508,7 @@ export function Composer() {
                 disabled={attachments.length >= MAX_ATTACHMENTS}
                 onSelect={() => void upload()}
               />
+              <MenuItem icon={<Plug size={14} />} label="Use MCP" onSelect={mentionServer} />
             </Menu>
           )}
           <div className="composer-meta">

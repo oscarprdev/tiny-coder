@@ -19,6 +19,7 @@ use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkills};
 use crate::services::comments::{self, CommentInput};
 use crate::services::custom_actions::{RunningActions, STOP_LIMIT};
 use crate::services::git;
+use crate::services::mcp::{self, Mcp};
 use crate::services::model_catalog::is_known_effort;
 use crate::services::parallel::{self, RunLog};
 use crate::services::provider::{Permission, Providers};
@@ -341,6 +342,9 @@ struct Work {
     permission: Permission,
     extra_dirs: Vec<PathBuf>,
     builtins: Vec<BuiltinSkill>,
+    mcp: Arc<Mcp>,
+    /// The MCP servers the thread's messages name, this one or those before.
+    servers: Vec<String>,
 }
 
 impl Work {
@@ -358,18 +362,25 @@ impl Work {
             home.as_deref(),
             &self.builtins,
         );
+        let targets = match mcp::supported(self.provider) {
+            true => self.mcp.targets(&self.servers),
+            false => Vec::new(),
+        };
+        let suffix = mcp::prompt_suffix(&self.text, &self.servers, &targets);
+        let prompt = format!("{}{suffix}", self.prompt);
         self.agent.respond(
             AgentRequest {
                 project: &self.project,
                 cwd: &self.cwd,
                 thread: &self.thread,
-                prompt: &self.prompt,
+                prompt: &prompt,
                 provider: self.provider,
                 model: &self.model,
                 effort: &self.effort,
                 permission: self.permission,
                 extra_dirs: &self.extra_dirs,
                 skills: &requested,
+                mcp: &targets,
                 cancel,
             },
             on_event,
@@ -385,6 +396,7 @@ fn prepare(
     attachments: &AttachmentStore,
     providers: &Providers,
     builtins: &BuiltinSkills,
+    mcp: &Arc<Mcp>,
 ) -> AppResult<(Message, Work)> {
     let SendRequest {
         thread_id,
@@ -416,16 +428,19 @@ fn prepare(
     };
 
     // A thread in a worktree runs there, not in the project folder.
-    let (thread, project, cwd) = {
+    let (thread, servers, project, cwd) = {
         let store = workspace.lock()?;
-        let mut thread = store.thread(&thread_id)?.without_messages();
+        let thread = store.thread(&thread_id)?;
+        let asked = thread.messages.iter().filter(|m| m.role == MessageRole::User);
+        let servers = mcp.named(asked.map(|m| m.text.as_str()).chain([text.as_str()]));
+        let mut thread = thread.without_messages();
         if ran_elsewhere(&thread, provider) {
             thread.set_session(None);
         }
         let project = store.project(&thread.project_id)?.clone();
         let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
         let cwd = store.project_root(folder_id)?;
-        (thread, project, cwd)
+        (thread, servers, project, cwd)
     };
 
     let prompt = format!(
@@ -453,6 +468,8 @@ fn prepare(
         permission,
         extra_dirs,
         builtins: builtins.of(provider).list(),
+        mcp: mcp.clone(),
+        servers,
     };
     Ok((message, work))
 }
@@ -472,6 +489,7 @@ pub async fn send_message(
     turns: State<'_, TurnRegistry>,
     providers: State<'_, Arc<Providers>>,
     builtins: State<'_, Arc<BuiltinSkills>>,
+    mcp: State<'_, Arc<Mcp>>,
 ) -> AppResult<SendMessageResult> {
     let thread_id = request.thread_id.clone();
     let (user_message, mut work) = prepare(
@@ -481,6 +499,7 @@ pub async fn send_message(
         &attachments,
         &providers,
         &builtins,
+        &mcp,
     )?;
     let (model, effort, permission) = (work.model.clone(), work.effort.clone(), work.permission);
     let anchor = user_message.id.clone();
@@ -554,6 +573,7 @@ pub async fn run_parallel(
     turns: State<'_, TurnRegistry>,
     providers: State<'_, Arc<Providers>>,
     builtins: State<'_, Arc<BuiltinSkills>>,
+    mcp: State<'_, Arc<Mcp>>,
 ) -> AppResult<SendMessageResult> {
     parallel::check_run_id(&run_id)?;
     let thread_id = request.thread_id.clone();
@@ -564,6 +584,7 @@ pub async fn run_parallel(
         &attachments,
         &providers,
         &builtins,
+        &mcp,
     )?;
     user_message.run = Some(run_id.clone());
     // The conversation is the main agent's, which may be writing in it right now.
@@ -704,6 +725,7 @@ pub async fn summarize_thread(
                 permission,
                 extra_dirs: &[],
                 skills: &[],
+                mcp: &[],
                 cancel: &turn_cancel,
             },
             &mut |event| {

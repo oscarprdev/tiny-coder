@@ -13,13 +13,13 @@ const element = (nodeName: string, childNodes: FieldNode[], attributes: Record<s
 });
 const br = () => element("BR", []);
 /** A chip's host: what is drawn inside must not count. */
-const chip = (name: string, content = text(`/${name}`)) => element("SPAN", [content], { "data-skill": name });
+const chip = (name: string, content = text(`/${name}`)) => element("SPAN", [content], { "data-token": `/${name}` });
 const field = (...childNodes: FieldNode[]) => element("DIV", childNodes);
 
 test("reads text and chips, with their offsets", () => {
   assert.deepEqual(readField(field(text("use "), chip("tauri"), text(" now"))), [
     { kind: "text", text: "use " },
-    { kind: "chip", name: "tauri", start: 4, end: 10 },
+    { kind: "chip", mark: "/", name: "tauri", start: 4, end: 10 },
     { kind: "text", text: " now" },
   ]);
 });
@@ -33,7 +33,7 @@ test("the last line break only holds the caret", () => {
   assert.deepEqual(readField(field(text("a"), br())), [{ kind: "text", text: "a" }]);
   assert.deepEqual(readField(field(text("a\n"), br())), [{ kind: "text", text: "a\n" }]);
   assert.deepEqual(readField(field(text("a\n\n"))), [{ kind: "text", text: "a\n" }]);
-  assert.deepEqual(readField(field(chip("tauri"), br())), [{ kind: "chip", name: "tauri", start: 0, end: 6 }]);
+  assert.deepEqual(readField(field(chip("tauri"), br())), [{ kind: "chip", mark: "/", name: "tauri", start: 0, end: 6 }]);
 });
 
 test("a boundary in a text node is its offset in the string", () => {

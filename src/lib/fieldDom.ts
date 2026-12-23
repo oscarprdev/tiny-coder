@@ -1,9 +1,10 @@
 /**
- * The composer's editable DOM read as the draft string. A chip's host (`data-skill`) counts as
- * its `/name`, whatever is drawn inside, and a line break at the very end only holds the caret
+ * The composer's editable DOM read as the draft string. A chip's host (`data-token`) counts as
+ * its token, `/name` or `@name`, whatever is drawn inside, and a line break at the very end only holds the caret
  * (the browser adds one there, and it draws no line).
  */
 import type { Segment } from "./composerText.ts";
+import type { Mark } from "./skillTokens.ts";
 
 /** The part of a DOM `Node` read here. */
 export interface FieldNode {
@@ -14,25 +15,25 @@ export interface FieldNode {
   getAttribute?(name: string): string | null;
 }
 
-/** The attribute that marks a chip's host, with the skill's name. */
-export const CHIP_ATTRIBUTE = "data-skill";
+/** The attribute that marks a chip's host, with its token as written. */
+export const CHIP_ATTRIBUTE = "data-token";
 
 const ELEMENT = 1;
 const TEXT = 3;
 
-const chipName = (node: FieldNode) =>
+const chipToken = (node: FieldNode) =>
   node.nodeType === ELEMENT ? (node.getAttribute?.(CHIP_ATTRIBUTE) ?? null) : null;
 
 const children = (node: FieldNode) => Array.from(node.childNodes);
 
 /** A chip or a line break: the caret goes before or after it, never inside. */
-const isAtom = (node: FieldNode) => chipName(node) !== null || node.nodeName === "BR";
+const isAtom = (node: FieldNode) => chipToken(node) !== null || node.nodeName === "BR";
 
 function textOf(node: FieldNode): string {
   if (node.nodeType === TEXT) return node.nodeValue ?? "";
   if (node.nodeType !== ELEMENT) return "";
-  const name = chipName(node);
-  if (name !== null) return `/${name}`;
+  const token = chipToken(node);
+  if (token !== null) return token;
   if (node.nodeName === "BR") return "\n";
   return children(node).map(textOf).join("");
 }
@@ -48,11 +49,11 @@ export function readField(root: FieldNode): Segment[] {
     if (end > from) segments.push({ kind: "text", text: text.slice(from, end) });
   };
   const visit = (node: FieldNode) => {
-    const name = chipName(node);
-    if (name !== null) {
-      const end = at + name.length + 1;
+    const token = chipToken(node);
+    if (token !== null) {
+      const end = at + token.length;
       textUpTo(at);
-      segments.push({ kind: "chip", name, start: at, end });
+      segments.push({ kind: "chip", mark: token[0] as Mark, name: token.slice(1), start: at, end });
       from = at = end;
     } else if (node.nodeType === TEXT || node.nodeName === "BR") {
       at += textOf(node).length;
@@ -72,9 +73,9 @@ const contains = (node: FieldNode, other: FieldNode): boolean =>
 export function offsetAt(root: FieldNode, container: FieldNode, offset: number): number | null {
   let count = 0;
   const visit = (node: FieldNode): boolean => {
-    const name = chipName(node);
-    if (name !== null) {
-      const length = name.length + 1;
+    const token = chipToken(node);
+    if (token !== null) {
+      const length = token.length;
       if (!contains(node, container)) {
         count += length;
         return false;

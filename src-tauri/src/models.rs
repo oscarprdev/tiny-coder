@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::services::provider::{Permission, Session};
+use crate::services::connector::ConnectionState;
+use crate::services::provider::{LoginOutcome, Permission, Session};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -339,6 +340,50 @@ pub struct CustomAction {
     pub id: String,
     pub title: String,
     pub command: String,
+}
+
+/// How an MCP server knows the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum McpSignIn {
+    /// An API key or access token, pasted.
+    Key,
+    /// Google's sign-in in the browser.
+    Google,
+    /// It asks for nothing.
+    None,
+}
+
+/// An MCP server the agents can use, or one the app knows and is not connected.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServer {
+    /// What a message names it by, after `@`.
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub sign_in: McpSignIn,
+    /// The user added it.
+    pub custom: bool,
+    pub state: ConnectionState,
+    /// Why it can't be reached.
+    pub detail: Option<String>,
+}
+
+/// How a sign-in with Google ended.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpSignInResult {
+    pub outcome: LoginOutcome,
+    pub server: McpServer,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServers {
+    pub servers: Vec<McpServer>,
+    /// The user already gave the OAuth client that Google's sign-in needs.
+    pub google_client: bool,
 }
 
 /// How a run of a custom action ended, unless it failed.
