@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { BookOpen, BrushCleaning, ChartPie, ChevronDown, FoldVertical, type LucideIcon } from "lucide-react";
+import { PROVIDERS } from "../../lib/providers";
 import { reveal } from "../../lib/reveal";
 import {
   headingKey,
@@ -13,6 +14,7 @@ import {
   type SlashSection,
 } from "../../lib/slash";
 import type { Provider } from "../../lib/types";
+import { useFitAbove } from "../../lib/useFitAbove";
 import { useLeave } from "../../lib/useLeave";
 import { HoverList } from "../ui/HoverList";
 import { useTooltip } from "../ui/Tooltip";
@@ -23,9 +25,6 @@ const COMMAND_ICONS: Record<CommandId, LucideIcon> = {
   clean: BrushCleaning,
   usage: ChartPie,
 };
-
-/** Whose the built-in skills are. */
-const PROVIDER_NAMES: Record<Provider, string> = { claude: "Claude Code", grok: "Grok" };
 
 /** Rows after this many appear together, so a long section does not trail behind its fold. */
 const STAGGER_MAX = 6;
@@ -49,6 +48,7 @@ interface SkillPopoverProps {
 export function SkillPopover({ sections, rows, active, provider, onActive, onSelect, onToggle, commandOff }: SkillPopoverProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const popover = useRef<HTMLDivElement>(null);
+  useFitAbove(popover);
   useLeave(popover);
 
   useLayoutEffect(() => {
@@ -91,7 +91,7 @@ export function SkillPopover({ sections, rows, active, provider, onActive, onSel
 
   return (
     // Clicks must not move focus out of the composer's field.
-    <div ref={popover} className="skill-popover chat-menu" onMouseDown={(e) => e.preventDefault()}>
+    <div ref={popover} className="skill-popover chat-menu is-list" onMouseDown={(e) => e.preventDefault()}>
       {sections.length === 0 ? (
         <div className="skill-empty">No commands or skills found</div>
       ) : (
@@ -123,7 +123,7 @@ export function SkillPopover({ sections, rows, active, provider, onActive, onSel
                   onClick={() => toggles && onToggle(id)}
                 >
                   <span>{title}</span>
-                  {id === "builtin" && <span className="skill-provider">{PROVIDER_NAMES[provider]}</span>}
+                  {id === "builtin" && <span className="skill-provider">{PROVIDERS[provider].name}</span>}
                   {toggles && <ChevronDown size={12} className="model-caret skill-caret" />}
                 </button>
                 <div

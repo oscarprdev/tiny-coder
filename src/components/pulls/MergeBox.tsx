@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { GitPullRequestClosed, GitPullRequestDraft, TriangleAlert, type LucideIcon } from "lucide-react";
+import type { ForgeWords } from "../../lib/forge";
 import type { ChecksState, MergeMethod, MessageCount, PullAction, PullRequestDetails, Reviewer } from "../../lib/types";
 import type { PullTab } from "../../store/pullDialog";
 import { plural } from "../git/GitActionDialog";
-import { MERGE_METHODS } from "../git/MergeDialog";
 import { Button } from "../ui/Button";
 import { Loading, Skeleton } from "../ui/Skeleton";
 import { SplitButton } from "../ui/SplitButton";
 import { StatusMark, type Status, type Tone } from "../ui/StatusMark";
-import { mergeBlocker, PULL_ACTIONS, type BusyAction } from "./usePullActions";
+import { mergeBlocker, type BusyAction } from "./usePullActions";
 
 interface MergeStatus {
   tone: Tone;
@@ -20,7 +20,7 @@ interface MergeStatus {
   action?: PullAction | "merge";
 }
 
-function statusOf(pull: PullRequestDetails): MergeStatus {
+function statusOf(pull: PullRequestDetails, forge: ForgeWords): MergeStatus {
   const { state, merge, base, canEdit } = pull;
   if (state === "merged") return { tone: "merged", title: "Merged", detail: `Its changes are in ${base}` };
   if (state === "closed") {
@@ -40,15 +40,15 @@ function statusOf(pull: PullRequestDetails): MergeStatus {
     case "behind":
       return { ...blocked, title: `Behind ${base}`, detail: `Update the branch with ${base} to merge it` };
     case "blocked":
-      return { ...blocked, title: "Merging is blocked", detail: "Needs a review or a required check" };
+      return { ...blocked, title: "Merging is blocked", detail: merge.reason ?? "Needs a review or a required check" };
     case "checking":
-      return { ...blocked, tone: "none", running: true, title: "Checking for conflicts", detail: "GitHub is still working it out" };
+      return { ...blocked, tone: "none", running: true, title: "Checking for conflicts", detail: `${forge.name} is still working it out` };
     default:
       return {
         ...blocked,
         tone: "none",
         title: "Merge status unknown",
-        detail: canEdit ? "GitHub didn't say. Refresh to ask again" : "Connect GitHub in Settings to merge",
+        detail: canEdit ? `${forge.name} didn't say. Refresh to ask again` : `Connect ${forge.name} in Settings to merge`,
       };
   }
 }
@@ -73,6 +73,7 @@ function reviewsOf(reviewers: Reviewer[]): Status {
 }
 
 interface MergeBoxProps {
+  forge: ForgeWords;
   pull: PullRequestDetails;
   checks: ChecksState | null;
   messages: MessageCount | null;
@@ -85,10 +86,10 @@ interface MergeBoxProps {
 }
 
 /** Whether it can be merged, the button to do it, and what that depends on. */
-export function MergeBox({ pull, checks, messages, busy, act, merge, unpushed, onTab }: MergeBoxProps) {
-  const { tone, icon, running, title, detail, action } = statusOf(pull);
+export function MergeBox({ forge, pull, checks, messages, busy, act, merge, unpushed, onTab }: MergeBoxProps) {
+  const { tone, icon, running, title, detail, action } = statusOf(pull, forge);
   const isMerge = action === "merge";
-  const isOff = busy !== null || !pull.canEdit || (isMerge && mergeBlocker(pull.merge) !== undefined);
+  const isOff = busy !== null || !pull.canEdit || (isMerge && mergeBlocker(pull.merge, forge) !== undefined);
   // Filled only when it is what to do next.
   const isNext = action === "ready" || (isMerge && pull.merge?.state === "ready");
   const className = `btn${isNext ? " btn-primary" : ""}`;
@@ -101,18 +102,18 @@ export function MergeBox({ pull, checks, messages, busy, act, merge, unpushed, o
         <span className="text-2">{detail}</span>
       </div>
       {action === "merge" ? (
-        <MergeButton methods={pull.merge?.methods ?? []} className={className} busy={busy === "merge"} disabled={isOff} merge={merge} />
+        <MergeButton forge={forge} methods={pull.merge?.methods ?? []} className={className} busy={busy === "merge"} disabled={isOff} merge={merge} />
       ) : (
         action && (
           <Button className={className} busy={busy === action} disabled={isOff} onClick={() => act(action)}>
-            {PULL_ACTIONS[action].label}
+            {forge.actions[action].label}
           </Button>
         )
       )}
       <div className="merge-chips">
         <Chip status={checks ? CHECKS[checks] : { tone: "none", label: "No checks" }} opens="Pipelines" onOpen={() => onTab("pipeline")} />
         <Chip status={reviewsOf(pull.reviewers)} />
-        {/* Unknown until GitHub is connected. */}
+        {/* Unknown until the forge is connected. */}
         {messages && <Chip status={commentsOf(messages)} opens="Messages" onOpen={() => onTab("messages")} />}
         {isMerge && unpushed > 0 && (
           <Chip status={{ tone: "wait", icon: TriangleAlert, label: `${plural(unpushed, "unpushed commit")} won't be included` }} />
@@ -123,6 +124,7 @@ export function MergeBox({ pull, checks, messages, busy, act, merge, unpushed, o
 }
 
 interface MergeButtonProps {
+  forge: ForgeWords;
   /** The ones the repository allows. */
   methods: MergeMethod[];
   className: string;
@@ -132,7 +134,7 @@ interface MergeButtonProps {
 }
 
 /** Merges at once, the way its caret picked: the button itself says which. */
-function MergeButton({ methods, className, busy, disabled, merge }: MergeButtonProps) {
+function MergeButton({ forge, methods, className, busy, disabled, merge }: MergeButtonProps) {
   const [picked, setPicked] = useState<MergeMethod | null>(null);
   const method = picked && methods.includes(picked) ? picked : (methods[0] ?? "merge");
   const onClick = () => void merge(method);
@@ -140,7 +142,7 @@ function MergeButton({ methods, className, busy, disabled, merge }: MergeButtonP
     <span className="merge-glow">
       {methods.length > 1 ? (
         <SplitButton
-          options={methods.map((id) => ({ id, label: MERGE_METHODS[id].action, about: MERGE_METHODS[id].about }))}
+          options={methods.map((id) => ({ id, label: forge.methods[id].action, about: forge.methods[id].about }))}
           value={method}
           onPick={setPicked}
           menuLabel="Merge method"
@@ -151,7 +153,7 @@ function MergeButton({ methods, className, busy, disabled, merge }: MergeButtonP
         />
       ) : (
         <Button className={className} busy={busy} disabled={disabled} onClick={onClick}>
-          {MERGE_METHODS[method].action}
+          {forge.methods[method].action}
         </Button>
       )}
     </span>

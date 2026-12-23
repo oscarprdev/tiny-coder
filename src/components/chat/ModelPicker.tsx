@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown, Plug, Search } from "lucide-react";
 import { isEnabled } from "../../lib/models";
+import { PROVIDER_IDS, providerOf, PROVIDERS } from "../../lib/providers";
 import { reveal } from "../../lib/reveal";
 import type { ModelInfo, Provider } from "../../lib/types";
 import { useAi } from "../../store/ai";
 import { useModelFor, useModels } from "../../store/models";
-import { type SettingsSection, useUi } from "../../store/ui";
+import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { Menu, MenuLabel, useMenuAnchor } from "../ui/Menu";
@@ -20,8 +21,7 @@ export function ModelPicker() {
   const menu = useMenuAnchor();
 
   const current = useModelFor(thread);
-  const currentModel = models.find((m) => m.id === current);
-  const label = currentModel?.name ?? current;
+  const label = models.find((m) => m.id === current)?.name ?? current;
 
   const pick = (id: string) => {
     menu.close();
@@ -29,9 +29,9 @@ export function ModelPicker() {
     if (thread) void setThreadModel(thread.id, id);
   };
 
-  const connect = (section: SettingsSection) => {
+  const connect = () => {
     menu.close();
-    openSettings(section);
+    openSettings("providers");
   };
 
   return (
@@ -43,7 +43,7 @@ export function ModelPicker() {
         aria-expanded={menu.anchor !== null}
         onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
       >
-        <ProviderIcon provider={currentModel?.provider ?? "claude"} size={13} />
+        <ProviderIcon provider={providerOf(current)} size={13} />
         {label}
         <ChevronDown size={12} className="text-3" />
       </button>
@@ -56,12 +56,6 @@ export function ModelPicker() {
   );
 }
 
-/** The agents the picker offers, with where to sign in to each. */
-const PROVIDERS: { id: Provider; label: string; connect: string; section: SettingsSection }[] = [
-  { id: "claude", label: "Claude subscription", connect: "Connect Claude Code", section: "claude" },
-  { id: "grok", label: "Grok subscription", connect: "Connect Grok", section: "grok" },
-];
-
 /** What the arrow keys move over: a model, or a subscription's header. */
 type Row = { key: string; model: ModelInfo } | { key: string; provider: Provider };
 
@@ -71,14 +65,13 @@ const STAGGER_MAX = 6;
 interface ModelListProps {
   current: string;
   onPick: (id: string) => void;
-  onConnect: (section: SettingsSection) => void;
+  onConnect: () => void;
 }
 
 function ModelList({ current, onPick, onConnect }: ModelListProps) {
   const models = useAi((s) => s.models);
-  const claudeConnected = useAi((s) => s.status?.state === "connected");
-  const grokConnected = useAi((s) => s.grokStatus?.state === "connected");
-  const connected: Record<Provider, boolean> = { claude: claudeConnected, grok: grokConnected };
+  const providers = useAi((s) => s.providers);
+  const isConnected = (id: Provider) => providers[id].status?.state === "connected";
   const overrides = useModels((s) => s.overrides);
   const recentModels = useUi((s) => s.recentModels);
   const [query, setQuery] = useState("");
@@ -88,10 +81,10 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
   const scroller = useRef<HTMLDivElement>(null);
 
   const q = query.trim().toLowerCase();
-  const available = models.filter((m) => connected[m.provider] && isEnabled(m, overrides));
+  const available = models.filter((m) => isConnected(m.provider) && isEnabled(m, overrides));
   const results = available.filter((m) => m.name.toLowerCase().includes(q));
   const recent = recentModels.flatMap((id) => available.find((m) => m.id === id) ?? []);
-  const sections = PROVIDERS.map((p) => ({ ...p, items: available.filter((m) => m.provider === p.id) })).filter(
+  const sections = PROVIDER_IDS.map((id) => ({ id, items: available.filter((m) => m.provider === id) })).filter(
     (s) => s.items.length > 0,
   );
 
@@ -164,7 +157,7 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
               <Subscription
                 key={s.id}
                 id={s.id}
-                label={s.label}
+                label={PROVIDERS[s.id].subscription}
                 open={isOpen(s.id)}
                 cursor={cursorKey === s.id}
                 onToggle={() => toggle(s.id)}
@@ -186,33 +179,20 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
         )}
 
         {!q &&
-          PROVIDERS.filter((p) => !connected[p.id]).map((p) => (
+          PROVIDER_IDS.filter((id) => !isConnected(id)).map((id) => (
             <button
-              key={p.id}
+              key={id}
               type="button"
               role="menuitem"
               className="menu-item hover-item model-item"
-              onClick={() => onConnect(p.section)}
+              onClick={onConnect}
             >
               <span className="menu-item-icon">
                 <Plug size={14} />
               </span>
-              <span className="menu-item-label">{p.connect}</span>
+              <span className="menu-item-label">Connect {PROVIDERS[id].name}</span>
             </button>
           ))}
-
-        {!q && (
-          <>
-            <MenuLabel>Local Subscriptions</MenuLabel>
-            <button type="button" role="menuitem" className="menu-item model-item" disabled>
-              <span className="menu-item-icon">
-                <Plug size={14} />
-              </span>
-              <span className="menu-item-label">Connect ChatGPT</span>
-              <span className="menu-item-hint">Soon</span>
-            </button>
-          </>
-        )}
       </div>
 
       <div className="menu-input model-search">

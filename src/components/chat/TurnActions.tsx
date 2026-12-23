@@ -8,6 +8,7 @@ import { useActiveRoot } from "../../store/workspace";
 import { Button } from "../ui/Button";
 import { Collapse } from "../ui/Collapse";
 import { HoverList } from "../ui/HoverList";
+import { RollingNumber } from "../ui/RollingNumber";
 
 const VISIBLE_ROWS = 3;
 const SUBJECT_MAX = 72;
@@ -105,9 +106,13 @@ function ChangesCard({ rootId, files }: { rootId: string; files: FileDiff[] }) {
           <span className="text-2">{dir}</span>
           {name}
         </span>
-        <span className="stat">
-          <span className="add">+{file.additions}</span>
-          <span className="del">−{file.deletions}</span>
+        <span className="stat" key={rootId}>
+          <span className="add">
+            +<RollingNumber value={file.additions} />
+          </span>
+          <span className="del">
+            −<RollingNumber value={file.deletions} />
+          </span>
         </span>
       </button>
     );
@@ -119,12 +124,16 @@ function ChangesCard({ rootId, files }: { rootId: string; files: FileDiff[] }) {
         <span>Changes</span>
         <span className="text-3">{files.length}</span>
         <div className="flex-1" />
-        <span className="stat">
-          <span className="add">+{additions}</span>
-          <span className="del">−{deletions}</span>
+        <span className="stat" key={rootId}>
+          <span className="add">
+            +<RollingNumber value={additions} />
+          </span>
+          <span className="del">
+            −<RollingNumber value={deletions} />
+          </span>
         </span>
       </header>
-      <HoverList className="changes-card-list">
+      <HoverList className={`changes-card-list${more > 0 ? " is-foldable" : ""}${all ? " is-open" : ""}`}>
         {files.slice(0, VISIBLE_ROWS).map(row)}
         {more > 0 && (
           <Collapse open={all}>
@@ -133,7 +142,7 @@ function ChangesCard({ rootId, files }: { rootId: string; files: FileDiff[] }) {
         )}
       </HoverList>
       {more > 0 && (
-        <button type="button" className="changes-card-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+        <button type="button" className="expandable-toggle" aria-expanded={all} onClick={() => setAll((v) => !v)}>
           {all ? "Show less" : `Show ${more} more`}
         </button>
       )}

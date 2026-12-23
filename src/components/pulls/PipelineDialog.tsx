@@ -2,22 +2,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Ellipsis, ExternalLink, Play, RefreshCw, RotateCw, Timer, X } from "lucide-react";
 import { gitPipeline, openLink } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
+import { FORGES } from "../../lib/forge";
 import { plainMarkdown } from "../../lib/githubMarkdown";
 import { timeAgo } from "../../lib/links";
 import { groupLabel, isActive, jobsOf, overall, workTime } from "../../lib/pipeline";
 import { formatDuration } from "../../lib/turns";
 import type { JobStatus, PipelineGroup, PipelineJob, PipelineRun, RunAction } from "../../lib/types";
+import { useForge } from "../../store/forge";
 import { reportError } from "../../store/toasts";
 import { Markdown } from "../chat/Markdown";
 import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
+import { FadeScroll } from "../ui/FadeScroll";
 import { IconButton } from "../ui/IconButton";
+import { Sheet } from "../ui/Sheet";
 import { Loading, SkeletonText } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
 import { StatusMark, type Status } from "../ui/StatusMark";
 import { shortSha } from "./CommitDialog";
 import { CommitSha } from "./CommitSha";
-import { Sheet } from "./Sheet";
 import { useRunActions } from "./useRunActions";
 
 export const JOB_STATUS: Record<JobStatus, Status> = {
@@ -33,7 +36,8 @@ export const JOB_STATUS: Record<JobStatus, Status> = {
 export function openLabel(url: string): string {
   try {
     const host = new URL(url).hostname.replace(/^www\./, "");
-    return host === "github.com" ? "Open on GitHub" : `Open on ${host}`;
+    const known = Object.values(FORGES).find((forge) => host === `${forge.id}.com`);
+    return known?.openLabel ?? `Open on ${host}`;
   } catch {
     return "Open link";
   }
@@ -80,7 +84,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
     const mine = ++latest.current;
     setLoading(true);
     try {
-      const next = await gitPipeline(rootId, sha);
+      const next = await gitPipeline(rootId, number, sha);
       if (latest.current !== mine) return;
       setKnown(next);
       setRead(true);
@@ -91,7 +95,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
       setError(toAppError(e).message);
     }
     setLoading(false);
-  }, [rootId, sha, onChanged]);
+  }, [rootId, number, sha, onChanged]);
 
   useEffect(() => {
     void load();
@@ -109,6 +113,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
     await onChanged();
   };
   const actions = useRunActions(rootId, number, reload);
+  const forge = useForge(rootId);
   const groups = known.map(actions.shown);
 
   const jobs = jobsOf(groups);
@@ -140,14 +145,17 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
               </Button>
             ) : (
               <>
-                {(asked?.kind === "rerunFailed" || jobs.some((j) => j.status === "failed")) && (
+                {(asked?.kind === "rerunFailed" ||
+                  jobs.some((j) => j.status === "failed" || (!forge.rerunsAll && j.status === "cancelled"))) && (
                   <Button className="btn btn-sm" busy={asked?.kind === "rerunFailed"} disabled={waiting} onClick={() => act("rerunFailed", runId)}>
                     Rerun failed
                   </Button>
                 )}
-                <Button className="btn btn-sm" busy={asked?.kind === "rerun"} disabled={waiting} onClick={() => act("rerun", runId)}>
-                  Rerun all
-                </Button>
+                {forge.rerunsAll && (
+                  <Button className="btn btn-sm" busy={asked?.kind === "rerun"} disabled={waiting} onClick={() => act("rerun", runId)}>
+                    Rerun all
+                  </Button>
+                )}
               </>
             ))}
         </header>
@@ -203,7 +211,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
                 {title}
               </h3>
               <div className="flex-1" />
-              <IconButton label="Open on GitHub" onClick={() => openUrl(`${url}/checks`)}>
+              <IconButton label={forge.openLabel} onClick={() => openUrl(forge.checksUrl(url))}>
                 <ExternalLink size={14} />
               </IconButton>
               <IconButton label="Refresh" disabled={loading} onClick={() => void load()}>
@@ -248,7 +256,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
                 </Button>
               </div>
             )}
-            <div className="pipeline-body fade-list">{groups.map(renderGroup)}</div>
+            <FadeScroll className="pipeline-body fade-list">{groups.map(renderGroup)}</FadeScroll>
             {job && <JobDetails key={job.id} job={job} pending={!read && !error} />}
           </div>
         </>
@@ -263,41 +271,44 @@ function JobDetails({ job, pending }: { job: PipelineJob; pending: boolean }) {
   const duration = startedAt && completedAt ? Date.parse(completedAt) - Date.parse(startedAt) : null;
   return (
     <section className="pipeline-details" aria-label="Job details">
-      <header className="pipeline-group-head">
-        <StatusMark {...JOB_STATUS[job.status]} />
-        <span className="truncate">{job.name}</span>
-        <span className="text-3">
-          {JOB_STATUS[job.status].label}
-          {duration != null && job.status !== "queued" && job.status !== "skipped" ? ` · ${formatDuration(duration)}` : ""}
-        </span>
-        <div className="flex-1" />
-        {url && (
-          <button type="button" className="md-link out-link" onClick={() => openUrl(url)}>
-            {openLabel(url)}
-            <ExternalLink size={12} />
-          </button>
+      {/* The box has a background, which the fade would take along: what scrolls is inside. */}
+      <FadeScroll padding={10} className="pipeline-details-scroll">
+        <header className="pipeline-group-head">
+          <StatusMark {...JOB_STATUS[job.status]} />
+          <span className="truncate">{job.name}</span>
+          <span className="text-3">
+            {JOB_STATUS[job.status].label}
+            {duration != null && job.status !== "queued" && job.status !== "skipped" ? ` · ${formatDuration(duration)}` : ""}
+          </span>
+          <div className="flex-1" />
+          {url && (
+            <button type="button" className="md-link out-link" onClick={() => openUrl(url)}>
+              {openLabel(url)}
+              <ExternalLink size={12} />
+            </button>
+          )}
+        </header>
+        {pending && (
+          <Loading label="Loading job details">
+            <SkeletonText widths={["34%", "46%", "28%"]} line={24} />
+          </Loading>
         )}
-      </header>
-      {pending && (
-        <Loading label="Loading job details">
-          <SkeletonText widths={["34%", "46%", "28%"]} line={24} />
-        </Loading>
-      )}
-      {job.steps.length > 0 && (
-        <ol className="pipeline-steps fade-list">
-          {job.steps.map((step, i) => (
-            <li key={i} className={`is-${step.status}`}>
-              <StatusMark {...JOB_STATUS[step.status]} size={14} />
-              <span className="truncate">{step.name}</span>
-            </li>
-          ))}
-        </ol>
-      )}
-      {job.summary && (
-        <div className="pipeline-summary pull-text">
-          <Markdown text={plainMarkdown(job.summary)} />
-        </div>
-      )}
+        {job.steps.length > 0 && (
+          <ol className="pipeline-steps fade-list">
+            {job.steps.map((step, i) => (
+              <li key={i} className={`is-${step.status}`}>
+                <StatusMark {...JOB_STATUS[step.status]} size={14} />
+                <span className="truncate">{step.name}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        {job.summary && (
+          <div className="pipeline-summary pull-text">
+            <Markdown text={plainMarkdown(job.summary)} />
+          </div>
+        )}
+      </FadeScroll>
     </section>
   );
 }

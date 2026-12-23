@@ -73,8 +73,16 @@ impl TerminalManager {
             .map_err(|_| AppError::internal("terminal state poisoned"))
     }
 
-    /// Spawns a login shell in `cwd` and streams its output to `sink` until it exits.
-    pub fn open<F>(&self, cwd: &Path, cols: u16, rows: u16, sink: F) -> AppResult<u32>
+    /// Spawns a login shell in `cwd` and streams its output to `sink` until it exits. `input` is
+    /// typed at its first prompt, for the user to run with Enter.
+    pub fn open<F>(
+        &self,
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        input: Option<String>,
+        sink: F,
+    ) -> AppResult<u32>
     where
         F: Fn(TerminalOutput) -> bool + Send + 'static,
     {
@@ -96,13 +104,15 @@ impl TerminalManager {
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader().map_err(AppError::internal)?;
         let writer = pair.master.take_writer().map_err(AppError::internal)?;
+        let writer = Arc::new(Mutex::new(writer));
+        let mut input = input.map(|text| (text, writer.clone()));
 
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         self.lock()?.insert(
             id,
             Session {
                 master: pair.master,
-                writer: Arc::new(Mutex::new(writer)),
+                writer,
                 child,
             },
         );
@@ -127,6 +137,11 @@ impl TerminalManager {
                 while let Some(batch) = next_batch(&incoming) {
                     if !sink(TerminalOutput::Data(batch)) {
                         break;
+                    }
+                    if let Some((text, writer)) = input.take_if(|_| at_prompt(&sessions, id)) {
+                        if let Ok(mut writer) = writer.lock() {
+                            let _ = writer.write_all(text.as_bytes());
+                        }
                     }
                 }
                 // The shell is gone: forget it, or it would stay as a zombie until the app quits.
@@ -186,6 +201,16 @@ impl TerminalManager {
             }
         });
     }
+}
+
+/// Whether the shell is reading a line: it then gets every key at once and echoes it itself. While
+/// its startup files run or ask something, the terminal still does one of the two.
+fn at_prompt(sessions: &Sessions, id: u32) -> bool {
+    let mode = sessions
+        .lock()
+        .ok()
+        .and_then(|sessions| sessions.get(&id)?.master.get_termios());
+    mode.is_some_and(|mode| libc::termios::from(mode).c_lflag & (libc::ICANON | libc::ECHO) == 0)
 }
 
 /// The next output, with what follows right behind it: a program that prints a lot does it in

@@ -1,8 +1,10 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
+import { FORGES } from "../lib/forge";
 import { sameJson } from "../lib/equal";
 import { toAppError, type AppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
+import { readQueue } from "../lib/readQueue";
 import type { FileDiff, GitOverview, NewPullRequest } from "../lib/types";
 import { reportError, useToasts } from "./toasts";
 import { activeRootId, placeLabel } from "./workspace";
@@ -16,6 +18,7 @@ export interface GitProjectState {
   deletions: number;
   loading: boolean;
   error: AppError | null;
+  /** When it was last read on request; a watched change leaves it. */
   loadedAt: number;
 }
 
@@ -23,6 +26,11 @@ interface GitState {
   byProject: Record<string, GitProjectState>;
   /** Reads the branch and every change. */
   refresh: (projectId: string) => Promise<void>;
+  /**
+   * The same when the watcher saw the folder change: quietly, so a failure keeps what shows, and
+   * once more afterwards when one is already running.
+   */
+  refreshChanged: (projectId: string) => void;
   /** Reads only the branch and its state: enough for a sidebar row, and it opens no files. */
   refreshOverview: (projectId: string) => Promise<void>;
   switchBranch: (projectId: string, branch: string) => Promise<boolean>;
@@ -55,7 +63,6 @@ const empty: GitProjectState = {
   loadedAt: 0,
 };
 
-const inFlight = new Map<string, Promise<void>>();
 /** Removed folders. Their ids are never used again. */
 const removed = new Set<string>();
 
@@ -77,9 +84,42 @@ export const useGit = create<GitState>((set, get) => {
     }));
   };
 
+  const read = async (projectId: string, isLoud: () => boolean) => {
+    try {
+      const next = await api.gitSnapshot(projectId);
+      const known = get().byProject[projectId] ?? empty;
+      const files = reuseFiles(known.files, [...(next.branch ?? next.working), ...next.untracked]);
+      // Without commits of its own the branch's list is the uncommitted one.
+      const working = next.branch ? reuseFiles(known.working, [...next.working, ...next.untracked]) : files;
+      const overview = sameJson(known.overview, next.overview) ? known.overview : next.overview;
+      // A folder that is not open keeps no diffs, also when its read ends after the user left it.
+      const open = projectId === activeRootId();
+      const loud = isLoud();
+      // A watched change that git sees no difference in renders nothing.
+      const same = overview === known.overview && files === known.files && working === known.working;
+      if (!loud && open && same && known.loadedAt && !known.loading && !known.error) return;
+      patch(projectId, {
+        overview,
+        files: open ? files : [],
+        working: open ? working : [],
+        additions: files.reduce((n, f) => n + f.additions, 0),
+        deletions: files.reduce((n, f) => n + f.deletions, 0),
+        error: null,
+        loading: false,
+        loadedAt: !open ? 0 : loud ? Date.now() : known.loadedAt || Date.now(),
+      });
+    } catch (e) {
+      // A watched read can catch the repository halfway through a change, which tells of itself.
+      if (!isLoud() && get().byProject[projectId]?.overview) return;
+      patch(projectId, { ...empty, error: toAppError(e), loadedAt: Date.now() });
+    }
+  };
+
+  const queue = readQueue(read, (projectId) => !removed.has(projectId) && projectId === activeRootId());
+
   /** Reads again after an action. A read already running may have started before it, so it does not count. */
   const reread = async (projectId: string) => {
-    await inFlight.get(projectId);
+    await queue.running(projectId);
     await get().refresh(projectId);
   };
 
@@ -100,6 +140,8 @@ export const useGit = create<GitState>((set, get) => {
     }
   };
 
+  const forgeOf = (rootId: string) => FORGES[get().byProject[rootId]?.overview?.forge ?? "github"];
+
   return {
     byProject: {},
 
@@ -110,6 +152,7 @@ export const useGit = create<GitState>((set, get) => {
     forget: (rootIds) => {
       for (const id of rootIds) {
         removed.add(id);
+        queue.drop(id);
         window.clearTimeout(scheduled.get(id));
         scheduled.delete(id);
       }
@@ -117,42 +160,18 @@ export const useGit = create<GitState>((set, get) => {
     },
 
     refresh: (projectId) => {
-      // Coalesce overlapping refreshes for the same project.
-      const running = inFlight.get(projectId);
-      if (running) return running;
-      const work = (async () => {
-        patch(projectId, { loading: true });
-        try {
-          const next = await api.gitSnapshot(projectId);
-          const known = get().byProject[projectId] ?? empty;
-          const files = reuseFiles(known.files, [...(next.branch ?? next.working), ...next.untracked]);
-          // Without commits of its own the branch's list is the uncommitted one.
-          const working = next.branch ? reuseFiles(known.working, [...next.working, ...next.untracked]) : files;
-          // A folder that is not open keeps no diffs, also when its read ends after the user left it.
-          const open = projectId === activeRootId();
-          patch(projectId, {
-            overview: sameJson(known.overview, next.overview) ? known.overview : next.overview,
-            files: open ? files : [],
-            working: open ? working : [],
-            additions: files.reduce((n, f) => n + f.additions, 0),
-            deletions: files.reduce((n, f) => n + f.deletions, 0),
-            error: null,
-            loading: false,
-            loadedAt: open ? Date.now() : 0,
-          });
-        } catch (e) {
-          patch(projectId, { ...empty, error: toAppError(e), loadedAt: Date.now() });
-        } finally {
-          inFlight.delete(projectId);
-        }
-      })();
-      inFlight.set(projectId, work);
-      return work;
+      if (!get().byProject[projectId]?.loading) patch(projectId, { loading: true });
+      // Coalesces overlapping refreshes for the same project.
+      return queue.request(projectId);
+    },
+
+    refreshChanged: (projectId) => {
+      if (!removed.has(projectId)) queue.changed(projectId);
     },
 
     refreshOverview: async (projectId) => {
       // A full read is on its way and brings this too.
-      const running = inFlight.get(projectId);
+      const running = queue.running(projectId);
       if (running) return running;
       try {
         const overview = await api.gitOverview(projectId);
@@ -212,8 +231,8 @@ export const useGit = create<GitState>((set, get) => {
         rootId,
         branch,
         () => api.gitCreatePullRequest(rootId, branch, pull),
-        "Created pull request",
-        "Create pull request failed",
+        forgeOf(rootId).created,
+        forgeOf(rootId).createFailed,
       ),
 
     discardFile: async (projectId, path) => {

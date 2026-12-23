@@ -19,6 +19,9 @@ pub enum AppError {
     /// A remote service could not be reached or refused; the message is safe to show.
     #[error("{0}")]
     Network(String),
+    /// A service's request limit is used up; the message says when to try again.
+    #[error("{0}")]
+    RateLimited(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -33,6 +36,14 @@ impl AppError {
     pub fn internal(e: impl std::fmt::Display) -> Self {
         AppError::Internal(e.to_string())
     }
+
+    /// What to say of a read that failed: `message`, unless the error says when to try again.
+    pub fn read_failure(self, message: &str) -> Self {
+        match self {
+            AppError::RateLimited(_) => self,
+            _ => AppError::Network(message.into()),
+        }
+    }
 }
 
 impl Serialize for AppError {
@@ -43,7 +54,7 @@ impl Serialize for AppError {
             AppError::NotGitRepo => ("notGitRepo", self.to_string()),
             AppError::Git(m) => ("git", m.clone()),
             AppError::NeedsForce(m) => ("needsForce", m.clone()),
-            AppError::Network(m) => ("network", m.clone()),
+            AppError::Network(m) | AppError::RateLimited(m) => ("network", m.clone()),
             internal => {
                 log::error!("internal command error: {internal:?}");
                 ("internal", "Something went wrong".to_string())

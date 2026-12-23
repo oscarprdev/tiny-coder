@@ -1,15 +1,11 @@
 import { useState } from "react";
+import type { ForgeWords } from "../../lib/forge";
 import type { Mergeability, MergeMethod, PullRequest } from "../../lib/types";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { plural } from "./GitActionDialog";
 
-export const MERGE_METHODS: Record<MergeMethod, { label: string; action: string; about: string }> = {
-  merge: { label: "Merge commit", action: "Merge pull request", about: "Keeps every commit and adds a merge commit." },
-  squash: { label: "Squash", action: "Squash and merge", about: "Combines every commit into one." },
-  rebase: { label: "Rebase", action: "Rebase and merge", about: "Adds every commit to the base, without a merge commit." },
-};
-
 interface MergeDialogProps {
+  forge: ForgeWords;
   pr: PullRequest;
   merge: Mergeability;
   /** Commits of its branch that are only on this Mac. */
@@ -20,7 +16,7 @@ interface MergeDialogProps {
 }
 
 /** Asks how to merge a pull request from its row in the overview. In its own dialog the button has the choice (`MergeBox`). */
-export function MergeDialog({ pr, merge, unpushed, busy, onMerge, onClose }: MergeDialogProps) {
+export function MergeDialog({ forge, pr, merge, unpushed, busy, onMerge, onClose }: MergeDialogProps) {
   const [picked, setPicked] = useState<MergeMethod>(merge.methods[0] ?? "merge");
 
   const unresolved = pr.messages?.unresolved ?? 0;
@@ -34,7 +30,7 @@ export function MergeDialog({ pr, merge, unpushed, busy, onMerge, onClose }: Mer
     <ConfirmDialog
       busy={busy}
       title={`Merge into ${merge.base}?`}
-      body={`#${pr.number} ${pr.title}`}
+      body={`${forge.ref(pr.number)} ${pr.title}`}
       confirmLabel="Merge"
       onConfirm={() => onMerge(picked)}
       onClose={onClose}
@@ -53,12 +49,12 @@ export function MergeDialog({ pr, merge, unpushed, busy, onMerge, onClose }: Mer
               disabled={busy}
               onClick={() => setPicked(method)}
             >
-              {MERGE_METHODS[method].label}
+              {forge.methods[method].label}
             </button>
           ))}
         </div>
       )}
-      <p className="merge-note text-3">{MERGE_METHODS[picked].about}</p>
+      <p className="merge-note text-3">{forge.methods[picked].about}</p>
       {warnings.map((warning) => (
         <p key={warning} className="merge-note is-warning">
           {warning}

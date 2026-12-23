@@ -87,6 +87,8 @@ export interface ToolStep {
   tasks?: SubTask[] | null;
   /** The skill the agent loaded, on the step that loads one. */
   skill?: string | null;
+  /** The model it was loaded for, which tells whose skill it is. Unset for one of Claude's. */
+  skillModel?: string | null;
 }
 
 /** How much a sub-agent has done so far. */
@@ -126,9 +128,11 @@ export interface CodeSelection extends CodeRef {
 export interface CommentRef {
   /** The pull request's number. */
   number: number;
-  /** GitHub's id of the comment. */
+  /** The forge's id of the comment. */
   commentId: string;
   author: string;
+  /** Where it was written; unset for GitHub. */
+  forge?: Forge;
   /** The file it was written on, unset for one about the whole pull request. */
   path?: string | null;
   line?: number | null;
@@ -162,6 +166,8 @@ export interface Message {
   step?: ToolStep | null;
   /** How long the turn ran; set on the last message it saved. */
   durationMs?: number | null;
+  /** The id of the model a `model` message switched to. The older ones only have its name. */
+  model?: string | null;
 }
 
 /** A file picked for the message being written; Rust keeps it until the message is sent. */
@@ -229,11 +235,35 @@ export interface LinkInfo {
 export interface Profile {
   name: string;
   email: string;
-  githubLogin: string | null;
-  /** Whether this build signs in to GitHub in the browser; otherwise it connects through the GitHub CLI. */
-  githubConfigured: boolean;
 }
 
+// ---------- Connections ----------
+
+export type ConnectionMethod = "token" | "cli" | "browser";
+
+/** The connection to GitHub or GitLab. */
+export interface ConnectionStatus {
+  forge: Forge;
+  /** `expired`: the sign-in no longer works, or the CLI has none any more. */
+  state: "connected" | "expired" | "unreachable" | "disconnected";
+  method: ConnectionMethod | null;
+  /** What the CLI is missing. */
+  needs: "install" | "login" | null;
+  /** The connected host, else the one last asked about. */
+  host: string;
+  login: string | null;
+  name: string | null;
+  /** Null when the sign-in doesn't say. */
+  canWrite: boolean | null;
+  /** The day a token stops working, `YYYY-MM-DD`. */
+  expiresAt: string | null;
+  /** Why it is not connected. */
+  detail: string | null;
+  /** This build has an app ID to sign in with in the browser. */
+  browser: boolean;
+}
+
+/** The code of a browser sign-in. */
 export interface DeviceFlowInfo {
   userCode: string;
   verificationUri: string;
@@ -241,18 +271,16 @@ export interface DeviceFlowInfo {
   expiresIn: number;
 }
 
-export type GithubStatus = "connected" | "denied" | "expired" | "cancelled";
-
-export interface GithubResult {
-  status: GithubStatus;
-  /** Set when `status` is `connected`. */
-  profile: Profile | null;
+export interface SignInResult {
+  outcome: "connected" | "denied" | "expired" | "cancelled";
+  /** Set when `outcome` is `connected`. */
+  status: ConnectionStatus | null;
 }
 
 // ---------- AI ----------
 
 /** The agent CLI that runs a model. */
-export type Provider = "claude" | "grok";
+export type Provider = "claude" | "openai" | "cursor";
 
 /** A font family installed on this machine, as CSS names it. */
 export interface FontFamily {
@@ -261,9 +289,11 @@ export interface FontFamily {
 }
 
 export interface ModelInfo {
-  /** The alias the agent accepts; Grok ids start with `grok:`. */
+  /** What its CLI calls it, after the provider's prefix (`openai:`); Claude's have none. */
   id: string;
   name: string;
+  /** What the CLI says about it, `null` when it says nothing. */
+  description: string | null;
   provider: Provider;
   /** The effort levels it takes: `null` when unknown, empty when it takes none. */
   efforts: string[] | null;
@@ -286,8 +316,8 @@ export interface UsageStats {
   models: ModelUsage[];
 }
 
-/** The current five hour session, the week, or the week for one model. */
-export type PlanLimitKind = "session" | "weekly" | "weeklyModel";
+/** The current session of a few hours, the week, the week for one model, or another number of days. */
+export type PlanLimitKind = "session" | "weekly" | "weeklyModel" | { days: number };
 
 export interface PlanLimit {
   kind: PlanLimitKind;
@@ -295,17 +325,17 @@ export interface PlanLimit {
   model: string | null;
   /** Used, 0 to 100. */
   percent: number;
-  /** When it starts over, as the CLI wrote it. */
+  /** When it starts over, in ISO 8601. */
   resetsAt: string | null;
 }
 
-/** A model's part of this week's Claude Code use on this machine, 0 to 100. */
+/** A model's part of this week's use on this machine, 0 to 100. */
 export interface ModelShare {
   model: string;
   share: number;
 }
 
-/** What Claude Code says about the subscription's limits. */
+/** What a provider's CLI says about the subscription's limits. */
 export interface PlanUsage {
   plan: string | null;
   /** Empty for an account without plan limits, such as an API key. */
@@ -315,27 +345,31 @@ export interface PlanUsage {
 
 export type ProviderState = "connected" | "loggedOut" | "notInstalled";
 
-export interface ClaudeStatus {
+/** Whether a provider's CLI can be used, and as whom. What its CLI doesn't say is null. */
+export interface ProviderStatus {
   state: ProviderState;
-  email: string | null;
-  /** Subscription plan as Claude Code reports it, e.g. "pro". */
+  /** There is a sign-in to end. Not so when it works without one, like the user's own model provider. */
+  signedIn: boolean;
+  /** Who is signed in, e.g. an email. */
+  account: string | null;
+  /** Subscription plan as the CLI reports it, e.g. "pro". */
   plan: string | null;
+  /** Why it can't be used, when the state alone doesn't tell. */
+  detail: string | null;
 }
 
-/** Grok reports no account, only whether a sign-in exists. */
-export interface GrokStatus {
-  state: ProviderState;
-}
+/** How the browser sign-in ended. */
+export type LoginOutcome = "connected" | "denied" | "expired" | "cancelled";
 
-/** How the browser sign-in ended; a cancel or denial in the browser is `denied`. */
-export type GrokLoginOutcome = "connected" | "denied" | "expired" | "cancelled";
-
-export interface GrokLoginResult {
-  outcome: GrokLoginOutcome;
-  status: GrokStatus;
+export interface LoginResult {
+  outcome: LoginOutcome;
+  status: ProviderStatus;
 }
 
 // ---------- Git ----------
+
+/** Who holds a folder's `origin`. */
+export type Forge = "github" | "gitlab";
 
 export interface GitOverview {
   branch: string | null;
@@ -347,6 +381,8 @@ export interface GitOverview {
   ahead: number;
   /** Whether the checked-out branch tracks a remote branch. */
   hasUpstream: boolean;
+  /** Whose pull requests `origin` has; null for any other remote. */
+  forge: Forge | null;
 }
 
 export type FileChangeStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
@@ -495,14 +531,18 @@ export interface Conversation {
 
 /** A comment, a review's summary, or a thread on a piece of code with its replies. */
 export interface ConversationItem {
-  /** GitHub's id: the thread's, else the comment's. */
+  /** The forge's id: the thread's, else the comment's. */
   id: string;
   /** What a review's summary came with. */
   verdict: ReviewState | null;
-  /** Set for a thread, the only kind that takes replies and can be resolved. */
+  /** Set for a thread on some code. */
   code: CommentedCode | null;
   resolved: boolean;
   canResolve: boolean;
+  /** A reply can be written under it. */
+  replies: boolean;
+  /** Counts as unresolved until it is resolved. */
+  resolvable: boolean;
   /** Never empty. */
   messages: PullMessage[];
 }
@@ -548,6 +588,8 @@ export interface Mergeability {
   base: string;
   /** The commit this was said about; merging asks for it, so nothing newer slips in. */
   headSha: string;
+  /** Why it is blocked, when the forge says. */
+  reason: string | null;
 }
 
 /** `unstable` can be merged, but checks that aren't required failed or still run. */

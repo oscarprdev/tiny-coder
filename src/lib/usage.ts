@@ -18,15 +18,18 @@ export function breakdown(models: ModelUsage[]): UsageBreakdown {
   return { total: sum(models), top: sorted.slice(0, TOP), others: { count: rest.length, tokens: sum(rest) } };
 }
 
-/** `claude-opus-5-6` as "Opus 5.6", the way the model picker writes it; `grok-4.6` as "Grok 4.6". */
+/**
+ * A model id the way the model picker writes it: `claude-opus-5-6` as "Opus 5.6" and `gpt-6.2-sol`
+ * as "GPT-6.2-Sol".
+ */
 export function modelLabel(id: string): string {
-  return id
+  const words = id
     .replace(/^claude-/, "")
     .replace(/-\d{8}$/, "") // the release date of a pinned version
     .replace(/(\d)-(?=\d)/g, "$1.")
     .split("-")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+    .map((word) => (word === "gpt" ? "GPT" : word.charAt(0).toUpperCase() + word.slice(1)));
+  return words.join(words[0] === "GPT" ? "-" : " ");
 }
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });

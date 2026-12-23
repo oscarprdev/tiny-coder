@@ -5,9 +5,11 @@ import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
 import { useRemote } from "../../lib/useRemote";
 import { useWhileChecking } from "../../lib/useWhileChecking";
+import { useForge } from "../../store/forge";
 import { usePullDialog, type PullTab } from "../../store/pullDialog";
 import { usePulls } from "../../store/pulls";
 import { Button } from "../ui/Button";
+import { FadeScroll } from "../ui/FadeScroll";
 import { Skeleton } from "../ui/Skeleton";
 import { CommitsTab } from "./CommitsTab";
 import { DescriptionSkeleton, DescriptionTab } from "./DescriptionTab";
@@ -28,7 +30,7 @@ export function PullRequestDialog() {
 function countMessages({ items }: Conversation): MessageCount {
   return {
     total: items.reduce((n, item) => n + item.messages.length, 0),
-    unresolved: items.filter((item) => item.code && !item.resolved).length,
+    unresolved: items.filter((item) => item.resolvable && !item.resolved).length,
   };
 }
 
@@ -43,6 +45,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
   const close = usePullDialog((s) => s.close);
   const setTab = usePullDialog((s) => s.setTab);
   const reloadList = usePulls((s) => s.reload);
+  const forge = useForge(rootId);
   // Shows at once while the pull request itself is read.
   const listed = usePulls((s) => s.byRoot[rootId]?.items.find((pr) => pr.number === number));
   const readDetails = useCallback(() => gitPullRequestDetails(rootId, number), [rootId, number]);
@@ -108,9 +111,17 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
 
   const panel = (id: PullTab, content: ReactNode) =>
     visited.includes(id) && (
-      <div key={id} id={`pull-panel-${id}`} className={`pull-body is-${id}`} role="tabpanel" aria-labelledby={`pull-tab-${id}`} hidden={tab !== id}>
+      <FadeScroll
+        key={id}
+        padding={20}
+        id={`pull-panel-${id}`}
+        className={`pull-body is-${id}`}
+        role="tabpanel"
+        aria-labelledby={`pull-tab-${id}`}
+        hidden={tab !== id}
+      >
         {content}
-      </div>
+      </FadeScroll>
     );
 
   return (
@@ -121,7 +132,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
           className="dialog pull-dialog"
           role="dialog"
           aria-modal="true"
-          aria-label={`Pull request #${number}`}
+          aria-label={`${forge.title} ${forge.ref(number)}`}
           tabIndex={-1}
         >
           <PullHeader
@@ -140,7 +151,7 @@ function Dialog({ rootId, number, tab, focus }: DialogProps) {
           />
 
           <div className="pull-bar">
-            <div className="scope-toggle pull-tabs" role="tablist" aria-label="Pull request">
+            <div className="scope-toggle pull-tabs" role="tablist" aria-label={forge.title}>
               <span className="scope-indicator" aria-hidden />
               {tabs.map(({ id, label }) => (
                 <button

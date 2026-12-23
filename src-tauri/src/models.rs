@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::services::claude::Permission;
+use crate::services::provider::{Permission, Session};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,6 +105,9 @@ pub struct ToolStep {
     /// The skill the agent loaded, on the step that loads one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<String>,
+    /// The model it was loaded for, which tells whose skill it is. `None` is one of Claude's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_model: Option<String>,
 }
 
 impl ToolStep {
@@ -127,6 +130,7 @@ impl ToolStep {
             text: None,
             tasks: None,
             skill: None,
+            skill_model: None,
         }
     }
 }
@@ -181,6 +185,9 @@ pub struct CommentRef {
     /// GitHub's id of the comment.
     pub comment_id: String,
     pub author: String,
+    /// Where it was written; unset for GitHub, also in what older builds saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forge: Option<Forge>,
     /// The file it was written on, unset for one about the whole pull request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -211,6 +218,9 @@ pub struct Message {
     /// How long the turn ran. Set on the last message the turn saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+    /// The id of the model a `Model` message switched to. The older ones only have its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// Live progress of one agent turn, streamed to the chat while the agent works.
@@ -270,6 +280,9 @@ pub struct Thread {
     /// The agent's conversation id, used to resume the thread's context.
     #[serde(default)]
     pub session_id: Option<String>,
+    /// The tokens used in that conversation so far; see `Session`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_tokens: Option<u64>,
     /// The model the last turn ran with. `model` also follows the picker, so only this
     /// tells whether the next message switches models.
     #[serde(default)]
@@ -277,6 +290,18 @@ pub struct Thread {
 }
 
 impl Thread {
+    pub fn session(&self) -> Option<Session> {
+        self.session_id.clone().map(|id| Session {
+            id,
+            tokens: self.session_tokens,
+        })
+    }
+
+    pub fn set_session(&mut self, session: Option<Session>) {
+        self.session_tokens = session.as_ref().and_then(|s| s.tokens);
+        self.session_id = session.map(|s| s.id);
+    }
+
     /// A copy for running a turn: the agent keeps the conversation itself, and a long history
     /// is not worth holding twice for as long as the turn lasts.
     pub fn without_messages(&self) -> Self {
@@ -292,6 +317,7 @@ impl Thread {
             effort: self.effort.clone(),
             permission: self.permission,
             session_id: self.session_id.clone(),
+            session_tokens: self.session_tokens,
             turn_model: self.turn_model.clone(),
         }
     }
@@ -399,6 +425,14 @@ pub struct LinkInfo {
     pub additions: Option<u64>,
     pub deletions: Option<u64>,
     pub changed_files: Option<u64>,
+}
+
+/// Who holds the folder's `origin`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Forge {
+    Github,
+    Gitlab,
 }
 
 /// A pull request opened from a branch, as the overview lists it.
@@ -549,14 +583,18 @@ pub struct Conversation {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationItem {
-    /// GitHub's id: the thread's, else the comment's.
+    /// The forge's id: the thread's, else the comment's.
     pub id: String,
     /// What a review's summary came with.
     pub verdict: Option<ReviewState>,
-    /// Set for a thread, the only kind that takes replies and can be resolved.
+    /// Set for a thread on some code.
     pub code: Option<CommentedCode>,
     pub resolved: bool,
     pub can_resolve: bool,
+    /// A reply can be written under it.
+    pub replies: bool,
+    /// Counts as unresolved until it is resolved.
+    pub resolvable: bool,
     /// Never empty.
     pub messages: Vec<PullMessage>,
 }
@@ -608,6 +646,8 @@ pub struct Mergeability {
     pub base: String,
     /// The commit this was said about; merging asks for it, so nothing newer slips in.
     pub head_sha: String,
+    /// Why it is blocked, when the forge says.
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -778,16 +818,31 @@ pub struct PipelineRun {
 #[serde(rename_all = "camelCase")]
 pub enum Provider {
     Claude,
-    Grok,
+    #[serde(rename = "openai")]
+    OpenAi,
+    Cursor,
 }
 
 impl Provider {
-    /// Grok model ids are prefixed `grok:`; every other id is a Claude alias.
-    pub fn of_model(id: &str) -> Self {
-        if id.starts_with("grok:") {
-            Self::Grok
-        } else {
-            Self::Claude
+    /// What the ids of its models start with in the app: its name in JSON and a colon. Claude's
+    /// have none.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Claude => "",
+            Self::OpenAi => "openai:",
+            Self::Cursor => "cursor:",
+        }
+    }
+
+    /// Whose model `id` is. `None` when a plain word before its first colon names no provider:
+    /// another version of the app saved it, for one this version does not know. Claude's own ids
+    /// may have a colon too, but never after a plain word (`us.anthropic.claude-opus-4-1-v1:0`).
+    pub fn of_model(id: &str) -> Option<Self> {
+        match id.split_once(':') {
+            Some((name, _)) if name.bytes().all(|b| b.is_ascii_lowercase()) => {
+                serde_json::from_value(name.into()).ok()
+            }
+            _ => Some(Self::Claude),
         }
     }
 }
@@ -815,12 +870,14 @@ pub struct UsageStats {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PlanLimitKind {
-    /// The current five hour session.
+    /// The current session, of a few hours.
     Session,
     /// The week, all models.
     Weekly,
     /// The week for one model, named by `PlanLimit.model`.
     WeeklyModel,
+    /// Another number of days, all models.
+    Days(u64),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -831,11 +888,11 @@ pub struct PlanLimit {
     pub model: Option<String>,
     /// Used, 0 to 100.
     pub percent: f64,
-    /// When it starts over, as the CLI wrote it.
+    /// When it starts over, in ISO 8601.
     pub resets_at: Option<String>,
 }
 
-/// A model's part of this week's Claude Code use on this machine.
+/// A model's part of this week's use on this machine.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelShare {
@@ -844,7 +901,7 @@ pub struct ModelShare {
     pub share: f64,
 }
 
-/// What Claude Code says about the subscription's limits.
+/// What a provider's CLI says about the subscription's limits.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanUsage {
@@ -890,6 +947,8 @@ pub struct FontFamily {
 pub struct ModelInfo {
     pub id: String,
     pub name: String,
+    /// What the CLI says about it, `None` when it says nothing.
+    pub description: Option<String>,
     pub provider: Provider,
     /// The effort levels it takes: `None` when unknown, empty when it takes none.
     pub efforts: Option<Vec<String>>,
@@ -905,21 +964,31 @@ pub enum ProviderState {
     NotInstalled,
 }
 
-/// Whether the local Claude Code install can be used, and as whom.
+/// Whether a provider's CLI can be used, and as whom. What its CLI doesn't say is `None`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ClaudeStatus {
+pub struct ProviderStatus {
     pub state: ProviderState,
-    pub email: Option<String>,
-    /// Subscription plan as Claude Code reports it, e.g. "pro".
+    /// There is a sign-in to end. Not so when it works without one, like the user's own model provider.
+    pub signed_in: bool,
+    /// Who is signed in, e.g. an email.
+    pub account: Option<String>,
+    /// Subscription plan as the CLI reports it, e.g. "pro".
     pub plan: Option<String>,
+    /// Why it can't be used, when the state alone doesn't tell.
+    pub detail: Option<String>,
 }
 
-/// Whether the local Grok CLI can be used. It reports no account, only whether a sign-in exists.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GrokStatus {
-    pub state: ProviderState,
+impl From<ProviderState> for ProviderStatus {
+    fn from(state: ProviderState) -> Self {
+        Self {
+            state,
+            signed_in: state == ProviderState::Connected,
+            account: None,
+            plan: None,
+            detail: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -945,6 +1014,8 @@ pub struct GitOverview {
     pub ahead: u32,
     /// Whether the checked-out branch tracks a remote branch.
     pub has_upstream: bool,
+    /// Whose pull requests `origin` has; `None` for any other remote.
+    pub forge: Option<Forge>,
 }
 
 /// Everything the app shows about a checkout, read in one go.

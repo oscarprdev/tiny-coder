@@ -10,6 +10,12 @@ use crate::state::WorkspaceState;
 
 use super::blocking;
 
+/// Whose skills a thread's composer offers. A model of a provider this version does not know can't
+/// run, so until the user picks another one they are Claude's, like the rest of the composer.
+fn provider_of(model: &str) -> Provider {
+    Provider::of_model(model).unwrap_or(Provider::Claude)
+}
+
 /// The skills the thread's provider offers in a folder (project or worktree), in the home folder
 /// and built in. The built-in ones are those last read: this never asks the CLI.
 #[tauri::command]
@@ -22,7 +28,7 @@ pub async fn list_skills(
 ) -> AppResult<Vec<Skill>> {
     let root = workspace.project_root(&project_id)?;
     let home = app.path().home_dir().ok();
-    let provider = Provider::of_model(&model);
+    let provider = provider_of(&model);
     let shipped = builtins.of(provider).list();
     blocking(move || Ok(skills::list(provider, &root, home.as_deref(), &shipped))).await
 }
@@ -39,7 +45,7 @@ pub async fn refresh_skills(
 ) -> AppResult<Vec<Skill>> {
     let root = workspace.project_root(&project_id)?;
     let home = app.path().home_dir().ok();
-    let provider = Provider::of_model(&model);
+    let provider = provider_of(&model);
     let builtins = builtins.inner().clone();
     blocking(move || {
         let catalog = builtins.of(provider);
@@ -61,7 +67,7 @@ pub async fn read_skill(
 ) -> AppResult<String> {
     let root = workspace.project_root(&project_id)?;
     let home = app.path().home_dir().ok();
-    let provider = Provider::of_model(&model);
+    let provider = provider_of(&model);
     let shipped = builtins.of(provider).list();
     blocking(move || skills::read_body(provider, &root, home.as_deref(), &name, &shipped)).await
 }

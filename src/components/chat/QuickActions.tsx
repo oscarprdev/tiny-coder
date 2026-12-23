@@ -3,6 +3,7 @@ import { ChevronDown, GitPullRequest, Zap } from "lucide-react";
 import { gitPullRequestPlan } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
 import type { PullRequestPlan } from "../../lib/types";
+import { useForge } from "../../store/forge";
 import { isNotRepo, useGitProject } from "../../store/git";
 import { usePulls } from "../../store/pulls";
 import { CreatePullRequestDialog } from "../Dialogs";
@@ -22,6 +23,7 @@ interface Checked {
 function usePullRequestCheck(rootId: string, branch: string | null, anchor: MenuAnchor | null) {
   const [checked, setChecked] = useState<Checked | null>(null);
   const pulls = usePulls((s) => s.byRoot[rootId]);
+  const { noun } = useForge(rootId);
 
   useEffect(() => {
     if (!anchor || !branch) return;
@@ -38,7 +40,7 @@ function usePullRequestCheck(rootId: string, branch: string | null, anchor: Menu
 
   const known = checked?.rootId === rootId && checked.branch === branch ? checked : null;
   const hasOpen = pulls?.branch === branch && pulls.items.some((pr) => pr.state === "open" || pr.state === "draft");
-  const reason = hasOpen ? "A pull request is already open" : (known?.reason ?? undefined);
+  const reason = hasOpen ? `A ${noun} is already open` : (known?.reason ?? undefined);
   return { plan: reason ? null : (known?.plan ?? null), reason };
 }
 
@@ -52,6 +54,7 @@ export function QuickActions({ projectId, worktreeId }: { projectId: string; wor
   const branch = git.overview?.branch ?? null;
   const reason = isNotRepo(git) ? "Requires a git repository" : !branch ? "Needs a checked-out branch" : undefined;
   const pullRequest = usePullRequestCheck(rootId, branch, menu.anchor);
+  const forge = useForge(rootId);
 
   return (
     <>
@@ -78,7 +81,7 @@ export function QuickActions({ projectId, worktreeId }: { projectId: string; wor
           />
           <MenuItem
             icon={<GitPullRequest size={14} />}
-            label="Create pull request"
+            label={`Create ${forge.noun}`}
             disabled={!pullRequest.plan}
             disabledReason={pullRequest.reason}
             onSelect={() => {

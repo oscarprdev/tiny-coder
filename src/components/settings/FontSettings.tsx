@@ -4,6 +4,7 @@ import { defaultLabel, type FontRole, fontRows, quoteFamily } from "../../lib/fo
 import { useFonts } from "../../store/fonts";
 import { Menu, useMenuAnchor, type MenuAnchor } from "../ui/Menu";
 import { Loading, SkeletonText } from "../ui/Skeleton";
+import { SettingList, SettingRow } from "./parts";
 
 const ROLES: { id: FontRole; label: string; hint: string }[] = [
   { id: "interface", label: "Interface", hint: "Menus and text" },
@@ -17,23 +18,27 @@ export function FontSettings() {
   useEffect(() => void loadInstalled(), [loadInstalled]);
 
   return (
-    <>
+    <SettingList>
       {ROLES.map(({ id, label, hint }) => (
-        <div key={id} className="font-setting">
-          <div className="settings-card-text">
-            <span className="settings-card-title">{label}</span>
-            <span className="text-3">{hint}</span>
-          </div>
-          <FontButton role={id} label={label} />
-        </div>
+        <SettingRow key={id} label={label} hint={hint}>
+          {(hintId) => <FontButton role={id} label={label} describedBy={hintId} />}
+        </SettingRow>
       ))}
-    </>
+    </SettingList>
   );
 }
 
-function FontButton({ role, label }: { role: FontRole; label: string }) {
+interface FontButtonProps {
+  role: FontRole;
+  label: string;
+  /** The id of the row's hint. */
+  describedBy: string | undefined;
+}
+
+function FontButton({ role, label, describedBy }: FontButtonProps) {
   const chosen = useFonts((s) => s.overrides[role]);
   const missing = useFonts((s) => Boolean(chosen && s.installed && !s.installed.some((f) => f.name === chosen)));
+  const name = chosen ?? defaultLabel(role);
   const menu = useMenuAnchor();
   const button = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -47,13 +52,16 @@ function FontButton({ role, label }: { role: FontRole; label: string }) {
         ref={button}
         type="button"
         className="btn font-button"
-        aria-label={`${label} font`}
+        aria-label={`${label} font, ${name}${missing ? ", not installed" : ""}`}
+        aria-describedby={describedBy}
         aria-haspopup="listbox"
         aria-expanded={menu.anchor !== null}
         onClick={(e) => menu.openAt(e)}
       >
-        <span className="truncate">{chosen ?? defaultLabel(role)}</span>
-        {missing && <span className="text-3">Not installed</span>}
+        <span className="truncate" title={name}>
+          {name}
+        </span>
+        {missing && <span className="text-2">Not installed</span>}
         <ChevronDown size={14} className="text-3" />
       </button>
       {menu.anchor && <FontMenu anchor={menu.anchor} role={role} onClose={close} />}

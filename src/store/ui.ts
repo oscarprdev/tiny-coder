@@ -6,7 +6,8 @@ export type PanelTab = "changes" | "files" | "terminal";
 /** What the Changes tab lists: the whole branch against its base, or only what no commit holds yet. */
 export type ChangesScope = "branch" | "uncommitted";
 
-export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "usage" | "claude" | "grok";
+/** The pages of Settings. Each AI provider has one. */
+export type SettingsSection = "account" | "appearance" | "shortcuts" | "usage" | "providers" | "git";
 
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";
@@ -26,6 +27,8 @@ export interface TerminalTab {
   key: string;
   projectId: string;
   title: string;
+  /** Typed at its first prompt; the user runs it with Enter. */
+  input?: string;
 }
 
 interface UiState {
@@ -89,7 +92,7 @@ interface UiState {
   openDiff: (projectId: string, path: string) => void;
   toggleOverview: () => void;
   setSearch: (search: string | null) => void;
-  addTerminal: (projectId: string) => void;
+  addTerminal: (projectId: string, input?: string) => void;
   /** Opens a shell for the folder only when it has none. */
   ensureTerminal: (projectId: string) => void;
   closeTerminal: (key: string) => void;
@@ -218,13 +221,14 @@ export const useUi = create<UiState>()(
       toggleOverview: () => set((s) => ({ overviewOpen: !s.overviewOpen })),
       setSearch: (search) => set({ search }),
 
-      addTerminal: (projectId) => {
+      addTerminal: (projectId, input) => {
         terminalSeq += 1;
         const count = get().terminals.filter((t) => t.projectId === projectId).length;
         const tab: TerminalTab = {
           key: `term-${Date.now()}-${terminalSeq}`,
           projectId,
           title: count === 0 ? "Terminal" : `Terminal ${count + 1}`,
+          input,
         };
         set((s) => ({
           terminals: [...s.terminals, tab],

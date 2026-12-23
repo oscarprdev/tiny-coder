@@ -1,4 +1,5 @@
 import { BookOpen, CircleSlash, TriangleAlert } from "lucide-react";
+import { DEFAULT_MODEL } from "../../lib/models";
 import type { SkillUse } from "../../lib/turns";
 import { useSkillPreview } from "../../store/skillPreview";
 import { Spinner } from "../ui/Spinner";
@@ -9,7 +10,7 @@ export function SkillCards({ skills, live }: { skills: SkillUse[]; live: boolean
   const toggle = useSkillPreview((s) => s.toggle);
   return (
     <div className={`skill-cards${live ? " is-live" : ""}`} role="group" aria-label="Skills">
-      {skills.map(({ name, state }) => {
+      {skills.map(({ name, model, state }) => {
         // Only the icon tells the state, so it is also said in words.
         const label = `/${name}: ${statusText(state, live)}`;
         return (
@@ -22,7 +23,7 @@ export function SkillCards({ skills, live }: { skills: SkillUse[]; live: boolean
             title={label}
             // The composer keeps the focus.
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => toggle(name, "card")}
+            onClick={() => toggle(name, model ?? DEFAULT_MODEL, "card")}
           >
             {state === "loaded" ? (
               <BookOpen size={14} className="skill-card-icon" />

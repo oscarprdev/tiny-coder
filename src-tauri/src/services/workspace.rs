@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::services::claude::Permission;
+use crate::services::provider::{Permission, Session};
 use crate::models::{
     Message, MessageRole, Project, Provider, Thread, ThreadSummary, Workspace,
     Worktree,
@@ -195,6 +195,7 @@ impl WorkspaceStore {
             effort: None,
             permission: None,
             session_id: None,
+            session_tokens: None,
             turn_model: None,
         };
         let summary = ThreadSummary::from(&thread);
@@ -260,7 +261,7 @@ impl WorkspaceStore {
     }
 
     /// Appends messages and, on the first user message, titles the thread after it.
-    /// Records the model and effort used and, when the agent returned one, its session id.
+    /// Records the model and effort used and, when the agent returned one, its session.
     pub fn append_messages(
         &mut self,
         thread_id: &str,
@@ -268,7 +269,7 @@ impl WorkspaceStore {
         model: &str,
         effort: &str,
         permission: Permission,
-        session_id: Option<String>,
+        session: Option<Session>,
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
         // A session belongs to the agent that made it.
@@ -277,14 +278,14 @@ impl WorkspaceStore {
             .as_deref()
             .is_some_and(|last| Provider::of_model(last) != Provider::of_model(model));
         if switched {
-            thread.session_id = None;
+            thread.set_session(None);
         }
         thread.model = Some(model.to_string());
         thread.turn_model = Some(model.to_string());
         thread.effort = Some(effort.to_string());
         thread.permission = Some(permission);
-        if session_id.is_some() {
-            thread.session_id = session_id;
+        if session.is_some() {
+            thread.set_session(session);
         }
         if thread.title == DEFAULT_THREAD_TITLE && thread.messages.is_empty() {
             if let Some(first) = messages.iter().find(|m| m.role == MessageRole::User) {
@@ -303,7 +304,7 @@ impl WorkspaceStore {
     pub fn clear_thread(&mut self, thread_id: &str) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
         thread.messages.clear();
-        thread.session_id = None;
+        thread.set_session(None);
         thread.turn_model = None;
         thread.updated_at = now_millis();
         let summary = ThreadSummary::from(&*thread);
@@ -311,8 +312,8 @@ impl WorkspaceStore {
         Ok(summary)
     }
 
-    /// Ends a summary run: the divider says "Summarized thread" and the session id moves on
-    /// (`/compact` keeps the conversation under a new one), or, when the run failed, the
+    /// Ends a summary run: the divider says "Summarized thread" and the session moves on
+    /// (`/compact` keeps the conversation under a new id), or, when the run failed, the
     /// divider goes and the error messages take its place.
     pub fn finish_summary(
         &mut self,
@@ -320,12 +321,12 @@ impl WorkspaceStore {
         divider_id: &str,
         done_text: &str,
         reply: Vec<Message>,
-        session_id: Option<String>,
+        session: Option<Session>,
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
-        match session_id {
-            Some(id) => {
-                thread.session_id = Some(id);
+        match session {
+            Some(_) => {
+                thread.set_session(session);
                 if let Some(divider) = thread.messages.iter_mut().find(|m| m.id == divider_id) {
                     divider.text = done_text.to_string();
                 }
@@ -371,6 +372,10 @@ fn title_from_prompt(prompt: &str) -> String {
 mod tests {
     use super::*;
 
+    fn session(id: &str) -> Session {
+        id.to_string().into()
+    }
+
     #[test]
     fn another_agent_does_not_inherit_the_session() {
         let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
@@ -378,9 +383,9 @@ mod tests {
         let mut store = WorkspaceStore::load(dir.join("workspace.json")).expect("store");
         let project = store.add_project(&dir).expect("project");
         let id = store.create_thread(&project.id, None).expect("thread").id;
-        let append = |store: &mut WorkspaceStore, model: &str, session: Option<&str>| {
+        let append = |store: &mut WorkspaceStore, model: &str, id_of_session: Option<&str>| {
             store
-                .append_messages(&id, vec![], model, "high", Permission::Edit, session.map(String::from))
+                .append_messages(&id, vec![], model, "high", Permission::Edit, id_of_session.map(session))
                 .expect("append");
         };
 
@@ -392,7 +397,44 @@ mod tests {
             Some("claude-session")
         );
         // Another agent starts fresh.
-        append(&mut store, "grok:default", None);
+        append(&mut store, "openai:gpt-6.2-sol", None);
+        assert_eq!(store.thread(&id).expect("thread").session_id, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_thread_of_a_removed_provider_loads_and_starts_afresh() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("workspace.json");
+        let mut store = WorkspaceStore::load(file.clone()).expect("store");
+        let project = store.add_project(&dir).expect("project");
+        let id = store.create_thread(&project.id, None).expect("thread").id;
+        let divider = Message {
+            id: new_id(),
+            role: MessageRole::Model,
+            text: "Grok".into(),
+            created_at: now_millis(),
+            references: Vec::new(),
+            comments: Vec::new(),
+            attachments: Vec::new(),
+            step: None,
+            duration_ms: None,
+            model: Some("grok:default".into()),
+        };
+        store
+            .append_messages(&id, vec![divider], "grok:default", "high", Permission::Edit, Some(session("g1")))
+            .expect("append");
+        drop(store);
+
+        let mut store = WorkspaceStore::load(file).expect("store");
+        let thread = store.thread(&id).expect("thread");
+        assert_eq!(thread.model.as_deref(), Some("grok:default"));
+        assert_eq!(thread.messages.len(), 1);
+        store
+            .append_messages(&id, vec![], "sonnet", "high", Permission::Edit, None)
+            .expect("append");
         assert_eq!(store.thread(&id).expect("thread").session_id, None);
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -415,9 +457,10 @@ mod tests {
             attachments: Vec::new(),
             step: None,
             duration_ms: None,
+            model: None,
         };
         store
-            .append_messages(&id, vec![hello], "sonnet", "high", Permission::Edit, Some("s1".into()))
+            .append_messages(&id, vec![hello], "sonnet", "high", Permission::Edit, Some(session("s1")))
             .expect("append");
         assert_eq!(store.thread(&id).expect("thread").messages.len(), 1);
 
@@ -450,15 +493,16 @@ mod tests {
             attachments: Vec::new(),
             step: None,
             duration_ms: None,
+            model: None,
         };
         let divider = message(MessageRole::Summary, "Summarizing thread...");
         let divider_id = divider.id.clone();
         store
-            .append_messages(&id, vec![divider], "sonnet", "high", Permission::Edit, Some("old".into()))
+            .append_messages(&id, vec![divider], "sonnet", "high", Permission::Edit, Some(session("old")))
             .expect("append");
 
         store
-            .finish_summary(&id, &divider_id, "Summarized thread", vec![], Some("new".into()))
+            .finish_summary(&id, &divider_id, "Summarized thread", vec![], Some(session("new")))
             .expect("finish");
         let thread = store.thread(&id).expect("thread");
         assert_eq!(thread.messages[0].text, "Summarized thread");

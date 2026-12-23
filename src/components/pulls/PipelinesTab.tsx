@@ -15,13 +15,14 @@ import { CommitDialog, shortSha } from "./CommitDialog";
 import { CommitSha } from "./CommitSha";
 import { JOB_STATUS, PipelineDialog } from "./PipelineDialog";
 import { StageBubble, StageMenu } from "./StageMenu";
+import { useForge } from "../../store/forge";
 import { useRunActions } from "./useRunActions";
 
 interface PipelinesTabProps {
   rootId: string;
   /** The pull request's number. */
   number: number;
-  /** False when GitHub is not connected: then only the last commit's is known. */
+  /** False when the forge is not connected: then only the last commit's is known. */
   connected: boolean;
   runs: Remote<PipelineRun[]>;
   /** Reads them again, and the mark of the pull request in the overview. */
@@ -46,6 +47,7 @@ export function PipelinesTab({ rootId, number, connected, runs, onChanged }: Pip
   const diffed = data?.find((run) => run.sha === diffSha);
   const [stage, setStage] = useState<OpenStage | null>(null);
   const actions = useRunActions(rootId, number, onChanged);
+  const forge = useForge(rootId);
   // Closing one with a new function each time would set its listeners again on every render.
   const closeStage = useCallback(() => setStage(null), []);
   const rows = data?.map((run) => ({ ...run, groups: run.groups.map(actions.shown) })) ?? [];
@@ -83,7 +85,7 @@ export function PipelinesTab({ rootId, number, connected, runs, onChanged }: Pip
       {stage && stageGroup && (
         <StageMenu group={stageGroup} index={stage.index} anchor={stage.anchor} actions={actions} onClose={closeStage} />
       )}
-      {data && !connected && <div className="pull-notice text-2">Connect GitHub in Settings to see the earlier ones</div>}
+      {data && !connected && <div className="pull-notice text-2">Connect {forge.name} in Settings to see the earlier ones</div>}
       {opened && (
         <PipelineDialog
           key={opened.sha}

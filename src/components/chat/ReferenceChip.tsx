@@ -1,6 +1,8 @@
 import { MessageSquare, Sparkles, X } from "lucide-react";
 import { splitPath } from "../../lib/path";
 import type { CodeRef, CommentRef } from "../../lib/types";
+import { FORGES } from "../../lib/forge";
+import { useGit } from "../../store/git";
 import { usePullDialog } from "../../store/pullDialog";
 import { useActiveRoot } from "../../store/workspace";
 import { FileTypeIcon } from "../ui/FileTypeIcon";
@@ -61,8 +63,8 @@ export function SkillChip({ name, open, onToggle, onRemove }: SkillChipProps) {
 }
 
 /** `octocat · app.ts:12`, or `octocat · #7` for a comment that is not on code. */
-function commentLabel({ author, number, path, line }: CommentRef) {
-  if (!path) return `${author} · #${number}`;
+function commentLabel({ author, number, path, line, forge }: CommentRef) {
+  if (!path) return `${author} · ${FORGES[forge ?? "github"].ref(number)}`;
   return `${author} · ${splitPath(path).name}${line ? `:${line}` : ""}`;
 }
 
@@ -70,13 +72,18 @@ function commentLabel({ author, number, path, line }: CommentRef) {
 export function CommentChip({ comment, onRemove }: { comment: CommentRef; onRemove?: () => void }) {
   const root = useActiveRoot();
   const show = usePullDialog((s) => s.show);
+  const here = useGit((s) => (root ? s.byProject[root.id]?.overview?.forge : undefined));
+  const from = comment.forge ?? "github";
+  // Its number would name something else there.
+  const isElsewhere = here != null && here !== from;
+  const about = comment.path ? ` on ${comment.path}` : "";
   return (
     <span className={`ref-chip${onRemove ? " is-removable" : ""}`}>
       <button
         type="button"
         className="ref-chip-open"
-        title={`Open comment${comment.path ? ` on ${comment.path}` : ""}`}
-        disabled={!root}
+        title={isElsewhere ? `This comment is from ${FORGES[from].name}` : `Open comment${about}`}
+        disabled={!root || isElsewhere}
         onClick={() => root && show(root.id, comment.number, "messages", comment.commentId)}
       >
         <MessageSquare size={12} />

@@ -9,6 +9,7 @@ import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { onSelectionEnd, useSelectionTooltip } from "../chat/SelectionTooltip";
 import { IconButton } from "../ui/IconButton";
+import { RollingNumber } from "../ui/RollingNumber";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { DiffSelectionLayer, type SelectionFx } from "../ui/SelectionLayer";
 
@@ -48,6 +49,7 @@ export const DiffFile = memo(function DiffFile({ projectId, file, viewed, onView
   const [open, setOpen] = useState(lineCount <= LARGE_DIFF_LINES);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const discardFile = useGit((s) => s.discardFile);
+  const scope = useUi((s) => s.changesScope);
   const openPanel = useUi((s) => s.openPanel);
   const selectFile = useUi((s) => s.selectFile);
   const menu = useMenuAnchor();
@@ -93,9 +95,17 @@ export const DiffFile = memo(function DiffFile({ projectId, file, viewed, onView
         </span>
         <span className="diff-file-dir truncate">{dir}</span>
         <div className="flex-1" />
-        <span className="stat">
-          {file.additions > 0 && <span className="add">+{file.additions}</span>}
-          {file.deletions > 0 && <span className="del">−{file.deletions}</span>}
+        <span className="stat" key={`${projectId}:${scope}`}>
+          {file.additions > 0 && (
+            <span className="add">
+              +<RollingNumber value={file.additions} />
+            </span>
+          )}
+          {file.deletions > 0 && (
+            <span className="del">
+              −<RollingNumber value={file.deletions} />
+            </span>
+          )}
         </span>
         <IconButton
           label={viewed ? "Unmark viewed" : "Mark viewed"}

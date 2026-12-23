@@ -1,15 +1,12 @@
 import { useEffect, useRef } from "react";
 import { useFitAbove } from "../../lib/useFitAbove";
 import { useLeave } from "../../lib/useLeave";
-import { planLabel } from "../../store/ai";
-import { usePlanUsage } from "../../store/planUsage";
 import { useUi } from "../../store/ui";
 import { PlanView } from "../usage/PlanView";
 
-/** `/usage`: the plan's limits above the composer. The composer's field keeps focus. */
+/** `/usage`: the plans' limits above the composer. The composer's field keeps focus. */
 export function UsagePopover({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const plan = usePlanUsage((s) => planLabel(s.usage?.plan ?? null));
   const openCurrentUsage = useUi((s) => s.openCurrentUsage);
   /** Another surface is over the chat. */
   const covered = useUi((s) => s.settings !== null || s.searchOpen);
@@ -50,14 +47,12 @@ export function UsagePopover({ onClose }: { onClose: () => void }) {
       onMouseDown={(e) => e.preventDefault()}
     >
       <div className="usage-popover-head">
-        <span className="truncate">{plan ? `${plan} plan` : "Usage"}</span>
+        <span>Usage</span>
         <button
           type="button"
           className="btn"
           onClick={() => {
             onClose();
-            // Or Enter would send the draft from behind Settings.
-            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
             openCurrentUsage();
           }}
         >

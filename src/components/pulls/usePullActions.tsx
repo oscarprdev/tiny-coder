@@ -1,43 +1,38 @@
 import { useState, type ReactNode } from "react";
 import { gitMergePullRequest, gitPullRequestAction } from "../../lib/commands";
+import type { ForgeWords } from "../../lib/forge";
 import type { Mergeability, MergeMethod, PullAction, PullRequest } from "../../lib/types";
+import { useForge } from "../../store/forge";
 import { useGitProject } from "../../store/git";
 import { reportError, useToasts } from "../../store/toasts";
 import { placeLabel } from "../../store/workspace";
 import { MergeDialog } from "../git/MergeDialog";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 
-export const PULL_ACTIONS: Record<PullAction, { label: string; done: string; failed: string }> = {
-  ready: { label: "Ready for review", done: "Marked ready for review", failed: "Ready for review failed" },
-  draft: { label: "Convert to draft", done: "Converted to draft", failed: "Convert to draft failed" },
-  close: { label: "Close pull request", done: "Closed pull request", failed: "Close failed" },
-  reopen: { label: "Reopen pull request", done: "Reopened pull request", failed: "Reopen failed" },
-};
-
 /** Why an open pull request can't be merged now; undefined when it can. */
-export function mergeBlocker(merge: Mergeability | null): string | undefined {
+export function mergeBlocker(merge: Mergeability | null, forge: ForgeWords): string | undefined {
   switch (merge?.state) {
     case "ready":
     case "unstable":
       return undefined;
     case "blocked":
-      return "Needs a review or a required check";
+      return merge.reason ?? "Needs a review or a required check";
     case "behind":
       return `Behind ${merge.base}`;
     case "conflicts":
       return `Conflicts with ${merge.base}`;
     case "checking":
-      return "GitHub is still checking";
+      return `${forge.name} is still checking`;
     default:
       return "Couldn't read its merge status";
   }
 }
 
-/** A change GitHub can be making. */
+/** A change the forge can be making. */
 export type BusyAction = PullAction | "merge";
 
 interface PullActions {
-  /** The change GitHub is making now. It lasts until the new state is read. */
+  /** The change the forge is making now. It lasts until the new state is read. */
   busy: BusyAction | null;
   /** Merge and close ask first. */
   act: (action: BusyAction) => void;
@@ -57,18 +52,19 @@ export function usePullActions(
   reload: () => Promise<void>,
 ): PullActions {
   const overview = useGitProject(rootId).overview;
+  const forge = useForge(rootId);
   const [busy, setBusy] = useState<BusyAction | null>(null);
   const [asking, setAsking] = useState<"close" | "merge" | null>(null);
 
   const run = async (action: PullAction) => {
     if (!pr || busy) return;
     setBusy(action);
-    const where = placeLabel(rootId, `#${pr.number}`);
+    const where = placeLabel(rootId, forge.ref(pr.number));
     try {
       await gitPullRequestAction(rootId, pr.number, action);
-      useToasts.getState().show(PULL_ACTIONS[action].done, where);
+      useToasts.getState().show(forge.actions[action].done, where);
     } catch (e) {
-      reportError(e, `${PULL_ACTIONS[action].failed} · ${where}`);
+      reportError(e, `${forge.actions[action].failed} · ${where}`);
     }
     await reload();
     setBusy(null);
@@ -77,10 +73,10 @@ export function usePullActions(
   const merge = async (method: MergeMethod) => {
     if (!pr?.merge || busy) return;
     setBusy("merge");
-    const where = placeLabel(rootId, `#${pr.number}`);
+    const where = placeLabel(rootId, forge.ref(pr.number));
     try {
       await gitMergePullRequest(rootId, pr.number, method, pr.merge.headSha);
-      useToasts.getState().show("Merged pull request", where);
+      useToasts.getState().show(forge.merged, where);
     } catch (e) {
       reportError(e, `Merge failed · ${where}`);
     }
@@ -100,9 +96,9 @@ export function usePullActions(
     <>
       {asking === "close" && (
         <ConfirmDialog
-          title="Close pull request?"
-          body={`#${pr.number} ${pr.title}`}
-          confirmLabel="Close pull request"
+          title={`Close ${forge.noun}?`}
+          body={`${forge.ref(pr.number)} ${pr.title}`}
+          confirmLabel={forge.actions.close.label}
           danger
           onConfirm={() => {
             setAsking(null);
@@ -113,6 +109,7 @@ export function usePullActions(
       )}
       {asking === "merge" && pr.merge && (
         <MergeDialog
+          forge={forge}
           pr={pr}
           merge={pr.merge}
           unpushed={unpushed}

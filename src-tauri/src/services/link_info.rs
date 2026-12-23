@@ -4,16 +4,13 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{LinkInfo, LinkKind};
-use crate::services::github;
+use crate::services::github_api;
 
-const API: &str = "https://api.github.com";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const DESCRIPTION_MAX: usize = 400;
 
 /// Whether the app may open this URL in the browser: plain http(s), no whitespace or
@@ -127,27 +124,8 @@ fn parse_github_url(url: &str) -> Option<GithubRef> {
     })
 }
 
-/// A GET on the GitHub API, signed in when the user connected GitHub.
-pub(crate) fn github_get(path: &str) -> AppResult<Value> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(REQUEST_TIMEOUT))
-        .build()
-        .into();
-    let mut req = agent
-        .get(&format!("{API}{path}"))
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .header("User-Agent", "tiny-coder");
-    if let Some(token) = github::read_token() {
-        req = req.header("Authorization", &format!("Bearer {token}"));
-    }
-    let mut resp = req.call().map_err(network_error)?;
-    resp.body_mut().read_json().map_err(network_error)
-}
-
-fn network_error(e: ureq::Error) -> AppError {
-    log::info!("link lookup failed: {e}");
-    AppError::Network("Can't read that link".into())
+fn github_get(path: &str) -> AppResult<Value> {
+    github_api::get(path).map_err(|e| e.read_failure("Can't read that link"))
 }
 
 fn text(v: &Value, pointer: &str) -> Option<String> {

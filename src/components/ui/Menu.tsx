@@ -49,7 +49,7 @@ export function Menu({ anchor, align = "start", width = 220, className, onClose,
       if (!ref.current || ref.current.contains(target)) return;
       onClose();
       // Pressing the backdrop of the dialog a menu opened from closes only the menu.
-      if (target.classList.contains("dialog-overlay")) e.stopPropagation();
+      if (target.matches(".dialog-overlay, .settings-overlay")) e.stopPropagation();
     };
     window.addEventListener("mousedown", onDown, true);
     window.addEventListener("blur", onClose);

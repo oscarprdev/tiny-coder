@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
+import { providerOf, PROVIDERS } from "../../lib/providers";
 import type { AttachmentInfo } from "../../lib/types";
 import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
 import { reportError } from "../../store/toasts";
 import { useModelFor } from "../../store/models";
 import { useReferences, useThreadComments, useThreadReferences } from "../../store/references";
 import { useSkillPreview } from "../../store/skillPreview";
-import { providerOf, slashToken, useRootSkills, useSkills } from "../../store/skills";
+import { slashToken, useRootSkills, useSkills } from "../../store/skills";
 import {
   holdHighlight,
   recordSkills,
@@ -20,6 +21,7 @@ import {
   type SlashRow,
 } from "../../lib/slash";
 import { removeChip, segmentText, typingAfterEdit, type Chip } from "../../lib/composerText";
+import { useGemLight } from "../../lib/useGemLight";
 import { useUi } from "../../store/ui";
 import { useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
@@ -34,8 +36,6 @@ import { SkillPreview } from "./SkillPreview";
 import { UsagePopover } from "./UsagePopover";
 import { useTooltip } from "../ui/Tooltip";
 
-/** Any Claude model: skill cards are Claude's, whichever model the composer is on. */
-const CARD_SKILL_MODEL = "sonnet";
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
 /** Gap between the controls (see `.composer-bar` in app.css). */
@@ -97,6 +97,7 @@ export function Composer() {
   const menu = useMenuAnchor();
   const ref = useRef<ComposerFieldHandle>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  useGemLight(formRef);
   const sendTip = useTooltip(sending ? "Stop" : "Send", sending ? undefined : "↩");
 
   // Skills: a `/` token at the caret opens the list above the composer.
@@ -138,7 +139,7 @@ export function Composer() {
   const commandOff = (id: CommandId) => {
     if (id === "usage") return null;
     if (!thread) return "Open a thread first";
-    return providerOf(model) === "grok" ? "Commands need Claude Code" : null;
+    return PROVIDERS[providerOf(model)].commands ? null : "Commands need Claude Code";
   };
   const recent = useUi((s) => s.recentSkills);
   const folded = useUi((s) => s.foldedSkills);
@@ -340,7 +341,7 @@ export function Composer() {
     <div className="composer-wrap">
       <form
         ref={formRef}
-        className={`composer${stacked ? " is-stacked" : ""}`}
+        className={`composer gem-border${stacked ? " is-stacked" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -361,9 +362,9 @@ export function Composer() {
         {usageOpen && <UsagePopover onClose={closeUsage} />}
         {previewShown && root && (
           <SkillPreview
-            key={`${previewShown.from}:${previewShown.name}`}
+            key={`${previewShown.from}:${previewShown.model}:${previewShown.name}`}
             rootId={root.id}
-            model={previewShown.from === "card" ? CARD_SKILL_MODEL : model}
+            model={previewShown.model}
             name={previewShown.name}
             onClose={closePreview}
           />
@@ -403,7 +404,7 @@ export function Composer() {
           onCaret={setCaret}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          onToggleSkill={(name) => togglePreview(name, "chip")}
+          onToggleSkill={(name) => togglePreview(name, model, "chip")}
           onRemoveSkill={dropSkill}
           onOutgrow={() => setTextStacked(true)}
           onKeyDown={(e) => {

@@ -1,7 +1,9 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
+import { useUi } from "../../store/ui";
 import { Button } from "./Button";
 
 interface ConfirmDialogProps {
@@ -39,28 +41,43 @@ export function ConfirmDialog({
   onClose,
 }: ConfirmDialogProps) {
   const overlay = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  // Asked from Settings it lies over it; when Settings opens later, that is what lies on top.
+  const [overSettings] = useState(() => useUi.getState().settings !== null);
   useLeave(overlay);
   useEscape(onClose);
+  useDialogFocus(dialog);
 
   return createPortal(
     // On press, not on click: selecting text and letting go outside the dialog is a click on the overlay.
     <div
       ref={overlay}
-      className="dialog-overlay"
+      className={`dialog-overlay${overSettings ? " is-over-settings" : ""}`}
       onMouseDown={(e) => {
         // A dialog opened from another one is its child in React, which would close too.
         e.stopPropagation();
-        if (e.target === e.currentTarget) onClose();
+        if (e.target !== e.currentTarget) return;
+        // The press would then take the focus from what closing gives it back to.
+        e.preventDefault();
+        onClose();
       }}
       onClick={(e) => e.stopPropagation()}
     >
-      <div className={`dialog${wide ? " is-wide" : ""}`} role="alertdialog" aria-modal="true" aria-label={title}>
+      <div
+        ref={dialog}
+        className={`dialog${wide ? " is-wide" : ""}`}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+      >
         <h3>{title}</h3>
         {body && <p className="dialog-body">{body}</p>}
         {wide ? <div className="dialog-scroll">{children}</div> : children}
         <div className="dialog-actions">
           {footer}
-          <button type="button" className="btn" autoFocus={danger && !children} onClick={onClose}>
+          {/* A new one for each title: a second question ("Force delete?") starts on Cancel again. */}
+          <button key={title} type="button" className="btn" autoFocus={danger && !children} onClick={onClose}>
             Cancel
           </button>
           <Button

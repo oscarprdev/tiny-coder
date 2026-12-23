@@ -4,7 +4,7 @@ A lightweight agentic coding desktop application built with Tauri 2, React 19, a
 
 ## Features
 
-- 🤖 **AI-Powered Coding** – Integrates with Claude Code and Grok for intelligent code assistance
+- 🤖 **AI-Powered Coding** – Integrates with Claude Code, OpenAI Codex and Cursor for intelligent code assistance
 - 📁 **Multi-Project Support** – Manage multiple projects and git repositories in one place
 - 🌳 **Git Worktrees** – Create and manage isolated worktrees for parallel development
 - 🧵 **Thread-Based Chat** – Organize conversations by project and feature
@@ -66,9 +66,9 @@ Before building the app, ensure you have:
 
 6. **Configure AI Provider**
    - Open Tiny Coder
-   - Go to **Settings** → **Integrations** → **AI Providers**
-   - Sign in with Claude Code or Grok
-   - Authorize GitHub integration for PR management (optional)
+   - Go to **Settings** → **AI providers**
+   - Sign in with Claude Code, OpenAI or Cursor
+   - Connect GitHub or GitLab for pull and merge requests (optional)
 
 7. **Open Your First Project**
    - Click the **+** button in the sidebar
@@ -133,19 +133,40 @@ cd src-tauri && cargo clippy
 
 Tiny Coder supports multiple AI providers:
 
-- **Claude Code** – Full code editing capabilities with reasoning
-- **Grok** – Alternative AI provider for coding assistance
+- **Claude Code** – Needs the `claude` CLI and a Claude subscription
+- **OpenAI** – Needs the Codex CLI (`codex`) and a ChatGPT plan or an API key
+- **Cursor** – Needs the Cursor CLI (`cursor-agent`) and a Cursor plan, or `CURSOR_API_KEY`. The Grok Build CLI, which can be installed under the same name, is not supported
 
-Accounts are managed through **Settings** → **Integrations** → **AI providers**. Credentials are securely stored in your system keychain.
+Each one has a card in **Settings** → **AI providers** → **Providers**: **Connect** signs in, or says what to run to install its CLI or sign in. The sign-in stays with each CLI; Tiny Coder never reads or stores it.
 
-### GitHub Integration
+#### What a repository can do under Cursor
 
-Connect your GitHub account to:
-- View and manage pull requests
-- Commit and push changes
-- Link issues and PRs to your work
+Cursor takes its permission rules from a config that the app writes for each level, but no flag stops these:
 
-Configure in **Settings** → **Integrations** → **Git connector** (GitHub).
+- The repository's hooks (`.cursor/hooks.json`, `.claude/settings.json`, `.claude/settings.local.json`) run commands at every level, **Read only** included.
+- A `Write(...)` allow rule in its `.claude/settings.json` lets **Edit** write outside the folder. **Read only** holds against it.
+
+Open repositories you don't trust with another provider.
+
+### GitHub and GitLab
+
+Connect in **Settings** → **Connectors** → **Git**, on the GitHub or GitLab card, to create, review and merge pull requests or merge requests. GitLab can be gitlab.com or your company's server (https). Without a connection, public GitHub repositories can still be read.
+
+Both pages offer the same ways to connect. None needs anything installed except the last one:
+
+1. **Sign in with GitHub / GitLab** – in the browser. Only in builds with an app ID (below), and for GitLab only on gitlab.com.
+2. **Access token** – **Get a token** opens the page with the scopes filled in (`repo` and `read:user` on GitHub, `api` on GitLab); paste the token and connect. It is kept in the macOS Keychain.
+3. **Use gh / Use glab** – reuses the sign-in of the CLI (`brew install gh` then `gh auth login`, or `brew install glab` then `glab auth login --hostname <host>`). The token is not saved.
+
+#### Browser sign-in
+
+It needs the ID of an OAuth app with the device flow turned on, set when building (or in the environment the app runs in):
+
+```bash
+TINY_CODER_GITHUB_CLIENT_ID=<id> TINY_CODER_GITLAB_CLIENT_ID=<id> pnpm tauri build
+```
+
+The GitHub one is an OAuth App with **Enable Device Flow** checked. The GitLab one is a gitlab.com application that is not confidential, with the `api` scope. No client secret is used.
 
 ## Usage
 
@@ -191,9 +212,9 @@ Use the **+** button in the composer to:
 
 ### AI Provider Not Working
 
-- Verify Claude Code or Grok CLI is installed: `claude --version` or `grok --version`
-- Check your authentication: Run `claude auth status` or check Grok's auth file
-- Restart the app after updating your credentials
+- Open **Settings** → **AI providers** → **Providers**: it checks every CLI again, and **Connect** says what is missing
+- Verify the CLI is installed: `claude --version`, `codex --version` or `cursor-agent --version`
+- Check your sign-in: run `claude auth status`, `codex login status` or `cursor-agent status`
 
 ### Terminal Not Appearing
 

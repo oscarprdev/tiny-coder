@@ -1,3 +1,4 @@
+import { Channel } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
 import { ChatView } from "./components/chat/ChatView";
 import { Dialogs } from "./components/Dialogs";
@@ -5,12 +6,15 @@ import { RightPanel } from "./components/panel/RightPanel";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { SidebarResize } from "./components/sidebar/SidebarResize";
 import { Toasts } from "./components/ui/Toasts";
+import { gitUnwatch, gitWatch } from "./lib/commands";
 import { type CommandId, commandFor, comboFromEvent } from "./lib/shortcuts";
 import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
 import { isNotRepo, useGit } from "./store/git";
 import { useProfile } from "./store/profile";
 import { usePullDialog } from "./store/pullDialog";
+import type { ConnectionStatus } from "./lib/types";
+import { CONNECTIONS, useGithub, useGitlab } from "./store/connections";
 import { usePulls } from "./store/pulls";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
 import { type PanelTab, useUi } from "./store/ui";
@@ -27,10 +31,13 @@ export function App() {
     void load();
     void useProfile.getState().load();
     void useAi.getState().load();
+    void useGithub.getState().load();
+    void useGitlab.getState().load();
   }, [load]);
 
   useShortcuts();
   useRefreshOnFocus();
+  useReloadOnConnection();
 
   return (
     <div
@@ -47,6 +54,7 @@ export function App() {
       <Dialogs />
       <Toasts />
       <SidebarWidth />
+      <RepoWatch />
     </div>
   );
 }
@@ -62,6 +70,44 @@ function SidebarWidth() {
   return null;
 }
 
+/** The watcher's calls, in order: a late one must not replace the folder that came after it. */
+let watching: Promise<unknown> = Promise.resolve();
+
+/**
+ * Has Rust watch the folder on screen, so its changes show as they happen. A component of its own,
+ * so another folder does not render the app.
+ */
+function RepoWatch() {
+  const rootId = useWorkspace((s) => s.activeWorktreeId ?? s.activeProjectId);
+  // Nothing to watch until git read the folder, nor without a repository.
+  const isRepo = useGit((s) => {
+    const git = rootId ? s.byProject[rootId] : undefined;
+    return !!git && !isNotRepo(git) && (git.overview !== null || git.error !== null);
+  });
+
+  useEffect(() => {
+    if (!rootId || !isRepo) return;
+    let current = true;
+    const changed = () => {
+      if (current) useGit.getState().refreshChanged(rootId);
+    };
+    const onChange = new Channel<null>();
+    onChange.onmessage = changed;
+    watching = watching
+      .then(() => gitWatch(rootId, onChange))
+      // What changed between the last read and the watch.
+      .then(changed)
+      // Without a watch, coming back to the window still reads.
+      .catch((e) => console.warn("watch failed", e));
+    return () => {
+      current = false;
+      watching = watching.then(gitUnwatch).catch((e) => console.warn("unwatch failed", e));
+    };
+  }, [rootId, isRepo]);
+
+  return null;
+}
+
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -71,6 +117,8 @@ function useShortcuts() {
       const id = commandFor(combo, useShortcutStore.getState().overrides);
       if (!id) return;
       e.preventDefault();
+      // Nothing moves behind Settings: only what closes it or takes its place.
+      if (useUi.getState().settings && id !== "settings" && id !== "search") return;
       ACTIONS[id]();
     };
     window.addEventListener("keydown", onKey);
@@ -111,7 +159,7 @@ const ACTIONS: Record<CommandId, () => void> = {
 function travel(delta: -1 | 1) {
   const ui = useUi.getState();
   // Moving would focus the editor behind the dialog.
-  if (ui.settings || ui.searchOpen || usePullDialog.getState().open) return;
+  if (ui.searchOpen || usePullDialog.getState().open) return;
   const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
   const rootId = activeWorktreeId ?? activeProjectId;
   if (rootId && ui.panelOpen && ui.panelTab === "files") ui.travel(rootId, delta);
@@ -122,6 +170,24 @@ function togglePanelTab(tab: PanelTab) {
   const ui = useUi.getState();
   if (ui.panelOpen && ui.panelTab === tab) ui.togglePanel();
   else ui.openPanel(tab);
+}
+
+/** Connecting or disconnecting a forge changes what its folders are and what they show. */
+function useReloadOnConnection() {
+  useEffect(() => {
+    const key = ({ state, host, login, method }: ConnectionStatus) => `${state}:${host}:${login}:${method}`;
+    const stops = Object.values(CONNECTIONS).map((connection) =>
+      connection.subscribe((state, before) => {
+        if (!state.status || !before.status || key(state.status) === key(before.status)) return;
+        const git = useGit.getState();
+        const pulls = usePulls.getState();
+        for (const id of Object.keys(git.byProject)) void git.refreshOverview(id);
+        for (const id of Object.keys(pulls.byRoot)) void pulls.reload(id);
+        for (const id of Object.keys(pulls.merged)) void pulls.checkMerged(id, true);
+      }),
+    );
+    return () => stops.forEach((stop) => stop());
+  }, []);
 }
 
 /** Files change outside the app; re-read git state when the window comes back. */

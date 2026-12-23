@@ -15,9 +15,8 @@ use crate::models::{
     PullRequestOptions, PullRequestPlan, ReviewState, Reviewer, RunAction,
 };
 use crate::services::conversation::{self, MAX_BODY};
-use crate::services::github_api::{graphql, send, Verb};
-use crate::services::link_info::{github_get, valid_name};
-use crate::services::{git, github, pipeline};
+use crate::services::github_api::{self, get as github_get, graphql, send, Verb};
+use crate::services::{git, github, pipeline, remote};
 
 /// Most pull requests the overview lists for one branch.
 const MAX_LISTED: usize = 5;
@@ -63,16 +62,16 @@ pub trait PullRequestProvider: Send + Sync {
         body: &str,
         thread: Option<&str>,
     ) -> AppResult<Option<String>>;
-    /// Marks a thread as resolved, or as open again.
-    fn resolve(&self, thread: &str, resolved: bool) -> AppResult<()>;
+    /// Marks a thread of pull request `number` as resolved, or as open again.
+    fn resolve(&self, root: &Path, number: u64, thread: &str, resolved: bool) -> AppResult<()>;
     /// Changes the state of pull request `number`.
     fn act(&self, root: &Path, number: u64, action: PullAction) -> AppResult<()>;
     /// Merges pull request `number`, unless its last commit is no longer `sha`.
     fn merge(&self, root: &Path, number: u64, method: MergeMethod, sha: &str) -> AppResult<()>;
     /// What ran for each commit of pull request `number`, newest first.
     fn pipelines(&self, root: &Path, number: u64) -> AppResult<Vec<PipelineRun>>;
-    /// The checks of commit `sha`, with the steps of their jobs.
-    fn pipeline(&self, root: &Path, sha: &str) -> AppResult<Vec<PipelineGroup>>;
+    /// The checks of commit `sha` of pull request `number`, with the steps of their jobs.
+    fn pipeline(&self, root: &Path, number: u64, sha: &str) -> AppResult<Vec<PipelineGroup>>;
     /// Runs a workflow run or its jobs again, or stops it.
     fn act_on_run(&self, root: &Path, action: RunAction) -> AppResult<()>;
     /// What a pull request from the checked-out `branch` would start from, or why there can't
@@ -161,14 +160,16 @@ fn lists(pull: &NewPullRequest) -> [(PullField, &[String]); 3] {
 }
 
 /// A username, or a label's name, which can be about anything.
-fn check_name(field: PullField, name: &str) -> AppResult<()> {
-    let user = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '[' | ']');
+pub(crate) fn check_name(field: PullField, name: &str) -> AppResult<()> {
+    let user = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '[' | ']');
     let fits = !name.is_empty()
         && name.chars().count() <= MAX_NAME
         && match field {
             // A label goes in a URL, where dots alone would name another resource.
             PullField::Label => !matches!(name, "." | "..") && !name.contains(char::is_control),
-            PullField::Reviewer | PullField::Assignee => name.chars().all(user),
+            PullField::Reviewer | PullField::Assignee => {
+                !matches!(name, "." | "..") && name.chars().all(user)
+            }
         };
     if fits {
         Ok(())
@@ -230,7 +231,7 @@ fn assigned(issue: &Value, names: &[String]) -> bool {
         .all(|name| known.iter().any(|k| k.eq_ignore_ascii_case(name)))
 }
 
-fn edit_payload(edit: &PullEdit) -> AppResult<Value> {
+pub(crate) fn edit_payload(edit: &PullEdit) -> AppResult<Value> {
     let mut payload = serde_json::Map::new();
     if let Some(title) = &edit.title {
         payload.insert("title".into(), json!(check_title(title)?));
@@ -293,7 +294,7 @@ impl PullRequestProvider for GithubPullRequests {
         let list = github_get(&branch_pulls_path(&owner, &repo, branch))?;
         let items = list.as_array().map(Vec::as_slice).unwrap_or_default();
         // Merging and messages take the token, and each answer is one more request.
-        let connected = github::read_token().is_some();
+        let connected = github_api::signed_in();
         let (owner, repo) = (owner.as_str(), repo.as_str());
         Ok(thread::scope(|scope| {
             let counts = scope.spawn(move || {
@@ -335,9 +336,10 @@ impl PullRequestProvider for GithubPullRequests {
         let (owner, repo) = require_repo(root)?;
         let (owner, repo) = (owner.as_str(), repo.as_str());
         let path = format!("/repos/{owner}/{repo}/pulls/{number}");
-        let unreadable = || AppError::Network("Can't read that pull request".into());
-        let pull = github_get(&path).map_err(|_| unreadable())?;
-        let connected = github::read_token().is_some();
+        const UNREADABLE: &str = "Can't read that pull request";
+        let unreadable = || AppError::Network(UNREADABLE.into());
+        let pull = github_get(&path).map_err(|e| e.read_failure(UNREADABLE))?;
+        let connected = github_api::signed_in();
         let (reviews, checks, merge) = thread::scope(|scope| {
             let reviews = scope.spawn(|| get_all(&format!("{path}/reviews")));
             let checks = scope.spawn(|| read_checks(owner, repo, &pull));
@@ -346,7 +348,9 @@ impl PullRequestProvider for GithubPullRequests {
                 .flatten();
             (reviews.join(), checks.join(), merge)
         });
-        let reviews = reviews.ok().and_then(Result::ok).ok_or_else(unreadable)?;
+        let reviews = reviews
+            .map_err(|_| unreadable())?
+            .map_err(|e| e.read_failure(UNREADABLE))?;
         let read = PullRequest {
             checks: checks.ok().flatten(),
             merge,
@@ -358,7 +362,7 @@ impl PullRequestProvider for GithubPullRequests {
     fn commits(&self, root: &Path, number: u64) -> AppResult<Vec<PullCommit>> {
         let (owner, repo) = require_repo(root)?;
         let list = get_all(&format!("/repos/{owner}/{repo}/pulls/{number}/commits"))
-            .map_err(|_| AppError::Network("Can't read its commits".into()))?;
+            .map_err(|e| e.read_failure("Can't read its commits"))?;
         Ok(list
             .as_array()
             .into_iter()
@@ -370,7 +374,7 @@ impl PullRequestProvider for GithubPullRequests {
     fn options(&self, root: &Path) -> AppResult<PullRequestOptions> {
         let (owner, repo) = require_repo(root)?;
         let read = |what: &str| {
-            get_all(&format!("/repos/{owner}/{repo}/{what}")).map_err(|_| AppError::Network("Can't read the repository's options".into()))
+            get_all(&format!("/repos/{owner}/{repo}/{what}")).map_err(|e| e.read_failure("Can't read the repository's options"))
         };
         let (people, labels, branches) = thread::scope(|scope| {
             let people = scope.spawn(|| read("assignees"));
@@ -430,7 +434,7 @@ impl PullRequestProvider for GithubPullRequests {
         conversation::comment(&owner, &repo, number, body, thread)
     }
 
-    fn resolve(&self, thread: &str, resolved: bool) -> AppResult<()> {
+    fn resolve(&self, _: &Path, _: u64, thread: &str, resolved: bool) -> AppResult<()> {
         conversation::resolve(thread, resolved)
     }
 
@@ -446,10 +450,11 @@ impl PullRequestProvider for GithubPullRequests {
             PullAction::Draft => "convertPullRequestToDraft",
         };
         // Drafts can only be toggled through GraphQL, which knows the PR by its node id.
-        let id = github_get(&path)
-            .ok()
-            .and_then(|v| v["node_id"].as_str().map(String::from))
-            .ok_or_else(|| AppError::Network("Can't read that pull request".into()))?;
+        let unreadable = "Can't read that pull request";
+        let pull = github_get(&path).map_err(|e| e.read_failure(unreadable))?;
+        let id = pull["node_id"]
+            .as_str()
+            .ok_or_else(|| AppError::Network(unreadable.into()))?;
         let query = format!(
             "mutation($id: ID!) {{ {mutation}(input: {{ pullRequestId: $id }}) {{ clientMutationId }} }}"
         );
@@ -468,7 +473,7 @@ impl PullRequestProvider for GithubPullRequests {
         pipeline::runs(root, &owner, &repo, number)
     }
 
-    fn pipeline(&self, root: &Path, sha: &str) -> AppResult<Vec<PipelineGroup>> {
+    fn pipeline(&self, root: &Path, _: u64, sha: &str) -> AppResult<Vec<PipelineGroup>> {
         let (owner, repo) = require_repo(root)?;
         pipeline::fetch(root, &owner, &repo, sha)
     }
@@ -756,6 +761,7 @@ fn mergeability(v: &Value) -> Option<Mergeability> {
         methods: merge_methods(&v["base"]["repo"]),
         base: v["base"]["ref"].as_str()?.to_string(),
         head_sha: v["head"]["sha"].as_str()?.to_string(),
+        reason: None,
     })
 }
 
@@ -800,26 +806,11 @@ fn merge_payload(method: MergeMethod, sha: &str) -> AppResult<Value> {
     Ok(json!({ "merge_method": method, "sha": sha }))
 }
 
-/// `owner/repo` of a github.com remote: `https://github.com/o/r(.git)`, `git@github.com:o/r(.git)`
-/// or `ssh://git@github.com/o/r(.git)`.
+/// `owner/repo` of a github.com remote.
 fn parse_github_remote(url: &str) -> Option<(String, String)> {
-    let url = url.trim();
-    let path = [
-        "https://github.com/",
-        "http://github.com/",
-        "git@github.com:",
-        "ssh://git@github.com/",
-    ]
-    .iter()
-    .find_map(|prefix| url.strip_prefix(prefix))?;
-    let mut parts = path.trim_end_matches('/').split('/');
-    let owner = parts.next()?;
-    let repo = parts.next()?;
-    let repo = repo.strip_suffix(".git").unwrap_or(repo);
-    if parts.next().is_some() || !valid_name(owner) || !valid_name(repo) {
-        return None;
-    }
-    Some((owner.to_string(), repo.to_string()))
+    let remote = remote::parse(url).filter(|r| r.host == "github.com")?;
+    let (owner, repo) = remote.path.split_once('/')?;
+    (!repo.contains('/')).then(|| (owner.to_string(), repo.to_string()))
 }
 
 /// Percent-encodes a query value, keeping `/` and `:` readable.
@@ -895,7 +886,7 @@ mod tests {
         ) -> AppResult<Option<String>> {
             unimplemented!()
         }
-        fn resolve(&self, _: &str, _: bool) -> AppResult<()> {
+        fn resolve(&self, _: &Path, _: u64, _: &str, _: bool) -> AppResult<()> {
             unimplemented!()
         }
         fn act(&self, _: &Path, _: u64, _: PullAction) -> AppResult<()> {
@@ -907,7 +898,7 @@ mod tests {
         fn pipelines(&self, _: &Path, _: u64) -> AppResult<Vec<PipelineRun>> {
             unimplemented!()
         }
-        fn pipeline(&self, _: &Path, _: &str) -> AppResult<Vec<PipelineGroup>> {
+        fn pipeline(&self, _: &Path, _: u64, _: &str) -> AppResult<Vec<PipelineGroup>> {
             unimplemented!()
         }
         fn act_on_run(&self, _: &Path, _: RunAction) -> AppResult<()> {
@@ -1253,6 +1244,7 @@ mod tests {
                 methods: vec![MergeMethod::Squash],
                 base: "main".to_string(),
                 head_sha: "abc".to_string(),
+                reason: None,
             })
         );
         assert_eq!(read("open", true), None);

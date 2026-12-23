@@ -10,32 +10,13 @@ use serde_json::Value;
 use crate::models::{ModelUsage, StepKind, StepProgress, ToolStep, TurnEvent};
 use crate::services::claude_tasks::{is_task_tool, TaskList};
 use crate::services::claude_usage::UsageCounter;
+use crate::services::step_text::{clip_at, input_target, result_text, CLIP};
 
-/// Longest tool output or edited text kept; the chat only needs a preview.
-const CLIP: usize = 4000;
-
-/// The same for a step inside a sub-agent. They come by the hundred and are saved with the thread.
+/// `CLIP` for a step inside a sub-agent. They come by the hundred and are saved with the thread.
 const NESTED_CLIP: usize = 800;
 
 /// Longest sub-agent report kept: it is an answer to read, not a preview.
 const REPORT_CLIP: usize = 12_000;
-
-/// Longest target taken from an unknown tool's input; it is saved with the thread.
-const TARGET_CLIP: usize = 200;
-
-/// Input keys that usually say what an unknown tool acted on, best first.
-const TARGET_KEYS: [&str; 10] = [
-    "description",
-    "query",
-    "skill",
-    "path",
-    "file_path",
-    "url",
-    "command",
-    "name",
-    "title",
-    "prompt",
-];
 
 /// The tool some sub-agents hand their report over with.
 const HANDBACK_TOOL: &str = "SubagentHandback";
@@ -433,19 +414,6 @@ fn progress_from(tokens: &Value, tool_uses: &Value) -> Option<StepProgress> {
     })
 }
 
-/// A result's content is a string, or a list of blocks of which only the text is kept.
-fn result_text(content: &Value) -> String {
-    match content {
-        Value::String(s) => s.clone(),
-        Value::Array(blocks) => blocks
-            .iter()
-            .filter_map(|b| b["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => String::new(),
-    }
-}
-
 /// A tool call as a row: what kind of step it is and what it acted on. Edited text is kept up
 /// to `max` characters.
 fn tool_step(id: String, name: &str, input: &Value, max: usize) -> ToolStep {
@@ -512,26 +480,6 @@ fn tool_step(id: String, name: &str, input: &Value, max: usize) -> ToolStep {
         prompt: prompt.filter(|p| !p.is_empty()),
         skill: skill.filter(|s| !s.is_empty()),
         ..ToolStep::new(id, kind, name.to_string(), target)
-    }
-}
-
-/// What an unknown tool (an MCP tool, a skill...) acted on: the first line of the first common
-/// input key that has text, or nothing.
-fn input_target(input: &Value) -> String {
-    TARGET_KEYS
-        .iter()
-        .filter_map(|key| input[key].as_str())
-        .filter_map(|text| text.trim().lines().next())
-        .find(|line| !line.is_empty())
-        .map(|line| clip_at(line, TARGET_CLIP))
-        .unwrap_or_default()
-}
-
-/// At most `max` characters, with an ellipsis when something was cut.
-fn clip_at(text: &str, max: usize) -> String {
-    match text.char_indices().nth(max) {
-        Some((end, _)) => format!("{}…", &text[..end]),
-        None => text.to_string(),
     }
 }
 
@@ -846,14 +794,5 @@ mod tests {
         assert!(!saved.contains("skill"), "{saved}");
         let old: ToolStep = serde_json::from_str(&saved).expect("a step saved before skills");
         assert_eq!(old.skill, None);
-    }
-
-    #[test]
-    fn long_output_is_clipped() {
-        let long = "x".repeat(CLIP + 10);
-        let clipped = clip_at(&long, CLIP);
-        assert_eq!(clipped.chars().count(), CLIP + 1);
-        assert!(clipped.ends_with('…'));
-        assert_eq!(clip_at("short", CLIP), "short");
     }
 }

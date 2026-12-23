@@ -15,6 +15,7 @@ import type { Provider } from "../../lib/types";
 import { CHART, CORNER, GAP, halfRing, REVEAL } from "../../lib/usage";
 import { useLeave } from "../../lib/useLeave";
 import { ProviderIcon } from "../ui/ProviderIcon";
+import { Skeleton, SkeletonText } from "../ui/Skeleton";
 
 /** How much of its provider's colour each of its models keeps, biggest first; the rest is white. */
 const SHADES = [100, 78, 60, 46, 34];
@@ -61,13 +62,36 @@ export function Row({ name, detail, value, sub, children }: RowProps) {
     <div className="usage-row">
       {children}
       <div className="usage-text">
-        <span className="truncate">{name}</span>
-        <span className="text-3">{detail}</span>
+        <span className="truncate" title={name}>
+          {name}
+        </span>
+        <span className="text-2">{detail}</span>
       </div>
       <div className="usage-text is-end">
         <span>{value}</span>
-        {sub && <span className="text-3">{sub}</span>}
+        {sub && <span className="text-2">{sub}</span>}
       </div>
+    </div>
+  );
+}
+
+/** A `Row` and its bar for some of the models to come. */
+export function RowsSkeleton() {
+  return (
+    <div className="usage-list">
+      {["40%", "32%", "36%"].map((width) => (
+        <div key={width}>
+          <div className="usage-row">
+            <Skeleton width={34} height={34} />
+            <div className="usage-text">
+              <SkeletonText widths={[width, "22%"]} />
+            </div>
+          </div>
+          <div className="usage-bar">
+            <Skeleton width="100%" height={4} />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -109,8 +133,13 @@ export function HalfRing({ parts }: { parts: Part[] }) {
         </mask>
         <g mask={`url(#${id}reveal)`}>
           {used.map(({ color, provider }, i) => (
-            <g key={i} style={partStyle(color)} onPointerMove={follow(i)} onPointerLeave={() => setHover(null)}>
-              {provider === "grok" && <path className="usage-arc-edge" d={paths[i]} strokeWidth={CORNER * 2 + 2} />}
+            <g
+              key={i}
+              data-provider={provider}
+              style={partStyle(color)}
+              onPointerMove={follow(i)}
+              onPointerLeave={() => setHover(null)}
+            >
               <linearGradient id={`${id}${i}`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" className="usage-arc-top" />
                 <stop offset="1" className="usage-arc-bottom" />
@@ -130,6 +159,21 @@ export function HalfRing({ parts }: { parts: Part[] }) {
       </svg>
       {hover && hovered && <PartTooltip part={hovered} x={hover.x} y={hover.y} />}
     </>
+  );
+}
+
+/** The chart before its parts are known: one grey ring, and the two lines inside it. */
+export function RingSkeleton() {
+  return (
+    <div className="usage-chart">
+      <svg viewBox={`0 0 ${CHART.width} ${CHART.height}`} aria-hidden>
+        <path className="usage-arc is-skeleton" d={halfRing([1])[0]} strokeWidth={CORNER * 2} />
+      </svg>
+      <div className="usage-total">
+        <Skeleton width={72} height={22} />
+        <SkeletonText widths={["96px"]} />
+      </div>
+    </div>
   );
 }
 

@@ -55,12 +55,6 @@ impl ProfileStore {
         self.save()?;
         Ok(self.get())
     }
-
-    pub fn set_github_login(&mut self, login: Option<String>) -> AppResult<Profile> {
-        self.profile.github_login = login;
-        self.save()?;
-        Ok(self.get())
-    }
 }
 
 fn clean_name(name: &str) -> String {

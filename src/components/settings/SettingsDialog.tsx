@@ -1,56 +1,17 @@
-import { Fragment, useRef, type ReactNode } from "react";
-import { ChartPie, GitBranch, Keyboard, Palette, UserRound, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { X } from "lucide-react";
+import { searchPages } from "../../lib/settingsSearch";
+import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
+import { useScrollFade } from "../../lib/useScrollFade";
 import { type SettingsSection, useUi } from "../../store/ui";
-import { ClaudeIcon } from "../ui/ClaudeIcon";
-import { GrokIcon } from "../ui/GrokIcon";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
-import { AccountSection } from "./AccountSection";
-import { AppearanceSection } from "./AppearanceSection";
-import { ClaudeSection } from "./ClaudeSection";
-import { GithubSection } from "./GithubSection";
-import { GrokSection } from "./GrokSection";
-import { ShortcutsSection } from "./ShortcutsSection";
-import { UsageSection } from "./UsageSection";
+import { SearchField } from "../ui/SearchField";
+import { NAV, PAGES, SEARCHABLE } from "./nav";
 
-interface NavItem {
-  id: SettingsSection;
-  label: string;
-  icon: ReactNode;
-}
-
-interface NavGroup {
-  /** A heading above the items: level 1 is a group, level 2 a sub-group. */
-  heading?: { label: string; level: 1 | 2 };
-  items: NavItem[];
-}
-
-const NAV: NavGroup[] = [
-  {
-    items: [
-      { id: "account", label: "Account", icon: <UserRound size={15} /> },
-      { id: "appearance", label: "Appearance", icon: <Palette size={15} /> },
-      { id: "shortcuts", label: "Shortcuts", icon: <Keyboard size={15} /> },
-    ],
-  },
-  { heading: { label: "Integrations", level: 1 }, items: [] },
-  {
-    heading: { label: "Git connector", level: 2 },
-    items: [{ id: "github", label: "GitHub", icon: <GitBranch size={15} /> }],
-  },
-  {
-    heading: { label: "AI providers", level: 2 },
-    items: [
-      { id: "usage", label: "Usage", icon: <ChartPie size={15} /> },
-      { id: "claude", label: "Claude Code", icon: <ClaudeIcon size={15} /> },
-      { id: "grok", label: "Grok", icon: <GrokIcon size={15} /> },
-    ],
-  },
-];
-
-/** ⌘,: profile, preferences and integrations. */
+/** ⌘,: profile, preferences and what the app connects to. */
 export function SettingsDialog() {
   const section = useUi((s) => s.settings);
   if (!section) return null;
@@ -59,57 +20,176 @@ export function SettingsDialog() {
 
 function Dialog({ section }: { section: SettingsSection }) {
   const close = useUi((s) => s.closeSettings);
-  const select = useUi((s) => s.setSettingsSection);
-
-  useEscape(close);
+  const [query, setQuery] = useState("");
   const overlay = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const { page: Page } = PAGES[section];
+
+  const clear = () => {
+    setQuery("");
+    field.current?.focus();
+  };
+
+  useEscape(() => (query ? clear() : close()));
   useLeave(overlay);
+  useDialogFocus(dialog, ".search-field input", field);
 
   return (
-    <div ref={overlay} className="settings-overlay" onMouseDown={close}>
-      <div className="settings" role="dialog" aria-label="Settings" onMouseDown={(e) => e.stopPropagation()}>
-        <nav className="settings-nav">
-          <div className="settings-title">Settings</div>
-          <HoverList className="settings-menu">
-            {NAV.map((group, i) => (
-              <Fragment key={group.heading?.label ?? i}>
-                {group.heading && (
-                  <div className={`settings-nav-heading is-level-${group.heading.level}`}>{group.heading.label}</div>
-                )}
-                {group.items.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`settings-nav-item hover-item${section === s.id ? " is-active" : ""}`}
-                    aria-current={section === s.id ? "page" : undefined}
-                    onClick={() => select(s.id)}
-                  >
-                    {s.icon}
-                    {s.label}
-                  </button>
-                ))}
-              </Fragment>
-            ))}
-          </HoverList>
-        </nav>
+    <div
+      ref={overlay}
+      className="settings-overlay"
+      onMouseDown={(e) => {
+        // The press would then take the focus from what closing gives it back to.
+        e.preventDefault();
+        close();
+      }}
+    >
+      <div
+        ref={dialog}
+        className="settings"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        tabIndex={-1}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <Nav section={section} query={query} field={field} onSearch={setQuery} onClear={clear} />
         <div className="settings-main">
           <div className="settings-close">
             <IconButton label="Close settings" shortcut="Esc" onClick={close}>
               <X size={16} />
             </IconButton>
           </div>
-          {/* The nav stays put; only the page scrolls. */}
-          <div className="settings-body">
-            {section === "account" && <AccountSection />}
-            {section === "appearance" && <AppearanceSection />}
-            {section === "shortcuts" && <ShortcutsSection />}
-            {section === "github" && <GithubSection />}
-            {section === "usage" && <UsageSection />}
-            {section === "claude" && <ClaudeSection />}
-            {section === "grok" && <GrokSection />}
-          </div>
+          {/* Only the page scrolls, each from its top. */}
+          <Body key={section}>
+            <Page />
+          </Body>
         </div>
       </div>
     </div>
+  );
+}
+
+function Body({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // The page's bottom padding is not content left to see.
+  const more = useScrollFade(ref, 28);
+  return (
+    <div ref={ref} className={`settings-body scroll-fade${more ? " has-more" : ""}`}>
+      {children}
+    </div>
+  );
+}
+
+interface NavProps {
+  /** The page that shows. */
+  section: SettingsSection;
+  query: string;
+  field: RefObject<HTMLInputElement | null>;
+  onSearch: (query: string) => void;
+  onClear: () => void;
+}
+
+/** The pages in their groups, or the ones the search finds. The arrows go from the field to the rows and along them. */
+function Nav({ section, query, field, onSearch, onClear }: NavProps) {
+  const select = useUi((s) => s.setSettingsSection);
+  const list = useRef<HTMLDivElement>(null);
+  const more = useScrollFade(list, 16);
+  const searching = query.trim() !== "";
+  const hits = searchPages(SEARCHABLE, query);
+  const empty = hits.length === 0;
+  // Tab stops once in the list: at the page that shows, else at the first one.
+  const stop = hits.some((hit) => hit.page.id === section) ? section : hits[0]?.page.id;
+
+  const rows = () => [...(list.current?.querySelectorAll<HTMLElement>(".settings-nav-item") ?? [])];
+  const current = () => list.current?.querySelector<HTMLElement>('[aria-current="page"]');
+  // The open page may be further down than the list shows.
+  useEffect(() => {
+    // Braces: some engines return a promise here, which React would take for a cleanup.
+    current()?.scrollIntoView({ block: "nearest" });
+  }, []);
+  /** Moved by a key: after a press, WebKit draws the ring only when it is asked to. */
+  const moveTo = (el: HTMLElement | null | undefined) => el?.focus({ focusVisible: true });
+
+  const onFieldKey = (e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+    const [first] = hits;
+    if (e.key === "ArrowDown") moveTo((!searching && current()) || rows()[0]);
+    else if (e.key === "Enter" && searching && first) select(first.page.id);
+    else return;
+    e.preventDefault();
+  };
+
+  const onRowKey = (e: KeyboardEvent) => {
+    const all = rows();
+    const at = all.findIndex((row) => row === e.target);
+    if (e.key === "ArrowDown") moveTo(all[at + 1]);
+    else if (e.key === "ArrowUp") moveTo(all[at - 1] ?? field.current);
+    else if (e.key === "Home") moveTo(all[0]);
+    else if (e.key === "End") moveTo(all[all.length - 1]);
+    else return;
+    e.preventDefault();
+  };
+
+  const row = (id: SettingsSection, hint: string | null = null) => (
+    <button
+      key={id}
+      type="button"
+      className={`settings-nav-item hover-item${section === id ? " is-active" : ""}`}
+      aria-current={section === id ? "page" : undefined}
+      tabIndex={stop === id ? 0 : -1}
+      onClick={(e) => {
+        // WebKit leaves a pressed button without the focus, and the arrows go on from it.
+        e.currentTarget.focus();
+        select(id);
+      }}
+    >
+      {PAGES[id].icon}
+      <span className="settings-nav-text">
+        <span>{PAGES[id].label}</span>
+        {hint && <span className="settings-nav-hint">{hint}</span>}
+      </span>
+    </button>
+  );
+
+  return (
+    <nav className="settings-nav" aria-label="Settings">
+      <div className="settings-title">Settings</div>
+      <SearchField ref={field} value={query} label="Search settings" placeholder="Search" onChange={onSearch} onKeyDown={onFieldKey} />
+      {/* Stays with no results, so the fade keeps following it. */}
+      <HoverList
+        ref={list}
+        className={`settings-menu scroll-fade${more ? " has-more" : ""}`}
+        hidden={empty}
+        onKeyDown={onRowKey}
+      >
+        {searching ? (
+          <div className="list-section" role="group" aria-label="Results">
+            {hits.map(({ page, hint }) => row(page.id, hint))}
+          </div>
+        ) : (
+          NAV.map(({ label, untitled, pages }) => (
+            <div key={label} className="list-section" role="group" aria-label={label}>
+              {!untitled && (
+                <div className="settings-nav-heading" aria-hidden>
+                  {label}
+                </div>
+              )}
+              {pages.map((id) => row(id))}
+            </div>
+          ))
+        )}
+      </HoverList>
+      <div className="settings-nav-empty">
+        {/* Always there, or screen readers would miss what it comes to say. */}
+        <span role="status">{empty && `No results for “${query.trim()}”`}</span>
+        {empty && (
+          <button type="button" className="btn btn-sm" onClick={onClear}>
+            Clear
+          </button>
+        )}
+      </div>
+    </nav>
   );
 }

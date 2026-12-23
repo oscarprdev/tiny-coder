@@ -19,6 +19,8 @@
   --border: #2a2a2a;
   --border-strong: #353535;
   --border-hover: #454545;
+  /* The lit part of a `.gem-border`; a mix, so it suits every theme. */
+  --border-gem: color-mix(in srgb, var(--text) 35%, var(--border));
 
   --text: #ececec;
   --text-2: #a3a3a3;
@@ -77,6 +79,7 @@
   --scrim: rgba(0, 0, 0, 0.45);
   --scrim-strong: rgba(0, 0, 0, 0.6);
   --shadow: rgba(0, 0, 0, 0.45);
+  --shadow-edge: rgba(0, 0, 0, 0.18);
 
   /* Syntax highlighting (atom-one). */
   --hl-comment: #5c6370;
@@ -89,17 +92,18 @@
   --hl-builtin: #e6c07b;
 
   /* The usage chart: each model is a shade of its provider's colour, the same in every theme.
-     Then the rest, the icons, and the edge of a colour too dark for a dark background. */
+     Then the rest and the icons. */
   --provider-claude: #d97757;
   --provider-openai: #34a4fa;
-  --provider-grok: #1e1d1d;
+  --provider-cursor: #d9609f;
   --chart-other: #6e6e6e;
-  --chart-edge: color-mix(in srgb, var(--text) 35%, transparent);
   --chart-glyph: #ffffff;
 
   --radius-sm: 6px;
   --radius: 8px;
   --radius-lg: 12px;
+  /* The side of a brand's box (`ui/BrandMark.tsx`). */
+  --brand-mark: 42px;
 
   /* Space between the items of a list: menus, pickers, sidebar rows, results. */
   --list-gap: 2px;
@@ -202,6 +206,7 @@
   --scrim: rgba(0, 0, 0, 0.28);
   --scrim-strong: rgba(0, 0, 0, 0.4);
   --shadow: rgba(0, 0, 0, 0.16);
+  --shadow-edge: rgba(0, 0, 0, 0.05);
 
   --hl-comment: #a0a1a7;
   --hl-keyword: #a626a4;
@@ -259,9 +264,22 @@ button {
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
-[role="tab"]:focus-visible {
+[role="tab"]:focus-visible,
+/* The box that stands for the radio in it. */
+:is(.scope-btn, .theme-option):has(:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
+}
+/* The native radio of an option drawn some other way: unseen over it, it takes the focus and the
+   arrow keys, and presses go to its label. */
+.unseen-radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 input,
@@ -303,6 +321,17 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+/* An icon beside a title with more lines under it lines up with the title, not with the whole block:
+   it sits at the top, in a box as tall as the title's line. A mark taller than that line is pulled
+   level by its own rule, and one as tall as the whole text only starts at its top. */
+.agent-card > .agent-icon,
+.search-row:has(.search-snippet) > svg,
+.settings-nav-item:has(.settings-nav-hint) > svg,
+.task-row > .step-icon {
+  align-self: flex-start;
+  align-items: center;
+  height: 1lh;
 }
 .text-2 {
   color: var(--text-2);
@@ -379,14 +408,26 @@ kbd {
   --sidebar-slot: 0px;
 }
 
-/* The sidebar stays mounted and slides behind this clipping slot. */
+/*
+ * The sidebar stays mounted and slides behind this clipping slot. The slot casts the sidebar's
+ * shadow, as it would clip one of the sidebar's own: hence its vertical margin and right corners
+ * match the card's.
+ */
 .sidebar-slot {
   position: relative;
   flex: none;
   display: flex;
   width: var(--sidebar-slot);
+  margin: 6px 0;
   overflow: hidden;
-  transition: width var(--t-move) var(--ease);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  box-shadow: 4px 0 12px -4px var(--shadow-edge);
+  transition:
+    width var(--t-move) var(--ease),
+    box-shadow var(--t-move) var(--ease);
+}
+.app.sidebar-hidden .sidebar-slot {
+  box-shadow: none;
 }
 
 /* The sidebar's right edge is a handle: col-resize tells it can be dragged. */
@@ -402,9 +443,9 @@ kbd {
 .sidebar-resize::after {
   content: "";
   position: absolute;
-  top: 12px;
+  top: 6px;
   right: 0;
-  bottom: 12px;
+  bottom: 6px;
   width: 2px;
   border-radius: 1px;
   background: transparent;
@@ -590,7 +631,7 @@ body.is-resizing .sidebar-slot {
     opacity var(--t-fast) var(--ease),
     transform var(--t-fast) var(--ease);
 }
-.btn:active:not(:disabled) {
+.btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: scale(0.97);
 }
 .btn-primary {
@@ -607,7 +648,7 @@ body.is-resizing .sidebar-slot {
 .split-btn {
   display: inline-flex;
 }
-.split-btn > .btn:active:not(:disabled) {
+.split-btn > .btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: none;
 }
 .split-btn > .btn:first-child {
@@ -652,7 +693,7 @@ body.is-resizing .sidebar-slot {
 .sidebar {
   width: var(--sidebar-w);
   flex: none;
-  margin: 6px 0 6px 6px;
+  margin-left: 6px;
   --hover-radius: var(--radius);
   display: flex;
   flex-direction: column;
@@ -672,7 +713,8 @@ body.is-resizing .sidebar-slot {
   padding: 0 8px;
 }
 
-.sidebar-search {
+.sidebar-search,
+.search-field {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -683,7 +725,8 @@ body.is-resizing .sidebar-slot {
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-.sidebar-search input {
+.sidebar-search input,
+.search-field input {
   flex: 1;
   min-width: 0;
   background: none;
@@ -1126,13 +1169,17 @@ button.status-chip:hover:not(:disabled) {
 }
 
 /* The messages take what the sub-agent cards and the composer leave. A sub-agent's window lies
-   over the messages, in the same row. */
+   over the messages, in the same row. An empty thread has the composer in the middle instead. */
 .chat-column {
   flex: 1;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto auto;
+}
+/* Nothing said yet: as much room under the composer as over it. What sits above it goes below. */
+.chat-column.is-centered {
+  grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr);
 }
 
 .chat-scroll {
@@ -1194,14 +1241,15 @@ button.status-chip:hover:not(:disabled) {
   margin-bottom: 8px;
 }
 /* "There is more below": the last stretch fades out. The fade is a mask, so it needs no colour of
-   its own, and `--fade` is registered so it can animate. Shared by a folded message and the
-   scrollers that say they go on (`.scroll-fade`, `lib/useScrollFade.ts`). */
+   its own, and `--fade` is registered so it can animate. Shared by a folded message, a folded
+   changes card and the scrollers that say they go on (`.scroll-fade`, `lib/useScrollFade.ts`). */
 @property --fade {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
 }
 .expandable.is-expandable,
+.changes-card-list.is-foldable,
 .scroll-fade {
   mask-image: linear-gradient(to bottom, black calc(100% - var(--fade)), transparent);
 }
@@ -1221,9 +1269,11 @@ button.status-chip:hover:not(:disabled) {
 .expandable.is-open {
   --fade: 0px;
 }
+/* "Show more" under a folded message or changes card: text only, as wide as its words. */
 .expandable-toggle {
   display: block;
-  margin-top: 4px;
+  margin: 4px auto 0;
+  line-height: 20px;
   color: var(--text-2);
   font-size: 12.5px;
   -webkit-user-select: none;
@@ -1410,9 +1460,10 @@ button.status-chip:hover:not(:disabled) {
 }
 .task-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   min-height: 26px;
+  padding: 3px 0;
   color: var(--text-2);
   font-size: 14px;
 }
@@ -1603,6 +1654,15 @@ button.status-chip:hover:not(:disabled) {
   --hover-radius: var(--radius-sm);
   --hover-bg: var(--bg-hover);
 }
+/* Folded, the last row fades out. A row reached by keyboard is shown whole. */
+.changes-card-list.is-foldable {
+  --fade: 30px;
+  transition: --fade var(--t-move) var(--ease);
+}
+.changes-card-list.is-open,
+.changes-card-list.is-foldable:has(:focus-visible) {
+  --fade: 0px;
+}
 .changes-card-row {
   display: flex;
   align-items: center;
@@ -1629,18 +1689,6 @@ button.status-chip:hover:not(:disabled) {
 .changes-card-list > .collapse .list-section {
   padding-top: var(--list-gap);
 }
-.changes-card-more {
-  width: 100%;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-  font-size: 12.5px;
-  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
-}
-.changes-card-more:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-}
 .turn-buttons {
   display: flex;
   justify-content: flex-start;
@@ -1657,10 +1705,10 @@ button.status-chip:hover:not(:disabled) {
   font-size: 13px;
   transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
-.chip-btn:hover:not(:disabled) {
+.chip-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--bg-active);
 }
-.chip-btn:active:not(:disabled) {
+.chip-btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: scale(0.97);
 }
 .chip-btn:disabled {
@@ -1880,6 +1928,10 @@ button.status-chip:hover:not(:disabled) {
   grid-row: 2;
   padding: 0 40px 8px;
 }
+.chat-column.is-centered .agent-dock {
+  grid-row: 4;
+  align-self: start;
+}
 .agent-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
@@ -1920,10 +1972,13 @@ button.status-chip:hover:not(:disabled) {
   outline-offset: -2px;
 }
 .agent-card .agent-icon {
-  grid-row: 1 / 3;
+  grid-row: 1;
+  align-self: end;
 }
 .agent-card-title,
 .agent-card-status {
+  /* The icon only takes the first row: without this the status would fill the cell under it. */
+  grid-column: 2;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2050,9 +2105,72 @@ button.status-chip:hover:not(:disabled) {
   outline-offset: -2px;
 }
 
+/* A border that catches the light like a cut gem: brighter at its top right and bottom left
+   corners, fading into the plain border. The border itself is transparent and shows the layers
+   painted under it, so `--gem-fill`, the element's background, must be opaque. With `--gem-spot`
+   set, a light also shows at `--gem-x`, `--gem-y`. Registered, so the lights can fade and a move of
+   the pointer restyles only the element. */
+@property --gem-corner {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --gem-spot {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --gem-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --gem-y {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+.gem-border {
+  --gem-corner: var(--border-gem);
+  /* How far a corner's light runs along each side. */
+  --gem-reach: 30px 30px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--gem-fill), var(--gem-fill)) padding-box,
+    radial-gradient(circle 160px at var(--gem-x) var(--gem-y), var(--gem-spot), transparent) border-box,
+    radial-gradient(var(--gem-reach) at 100% 0, var(--gem-corner), transparent) border-box,
+    radial-gradient(var(--gem-reach) at 0 100%, var(--gem-corner), transparent) border-box,
+    var(--border) border-box;
+}
+
 /* Composer */
-.composer-wrap {
+/* The composer and, in an empty thread, the question over it. It glides between the middle and the
+   bottom (`lib/useComposerGlide.ts`), and the question with it as it fades. */
+.composer-slot {
+  position: relative;
   grid-row: 3;
+  min-width: 0;
+}
+.composer-greeting {
+  position: absolute;
+  right: 40px;
+  bottom: calc(100% + 20px);
+  left: 40px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  transition:
+    opacity var(--t-overlay) ease-out,
+    visibility var(--t-overlay);
+}
+.composer-greeting.is-gone {
+  opacity: 0;
+  visibility: hidden;
+}
+.composer-wrap {
   padding: 0 40px 16px;
 }
 .branch-banner {
@@ -2085,10 +2203,20 @@ button.status-chip:hover:not(:disabled) {
   align-items: flex-end;
   gap: 8px;
   padding: 7px 7px 7px 8px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
+  --gem-fill: var(--bg-input);
+  --gem-reach: 120px 40px;
   border-radius: 16px;
-  transition: border-color var(--t-fast) var(--ease);
+  transition:
+    background-color var(--t-fast) var(--ease),
+    --gem-corner var(--t-move) var(--ease),
+    --gem-spot var(--t-move) var(--ease);
+}
+/* The pointer has been near: the light left the corners for good. It moves with the pointer
+   and stays where that left it (`lib/useGemLight.ts`). Its position has no transition: one would
+   restart on every move and trail behind. */
+.composer[data-lit] {
+  --gem-corner: transparent;
+  --gem-spot: var(--border-gem);
 }
 /* Once the text outgrows one line (and until it is empty again) the controls drop below it. */
 .composer.is-stacked {
@@ -2180,7 +2308,8 @@ button.status-chip:hover:not(:disabled) {
   font-size: 12.5px;
 }
 .composer:focus-within {
-  border-color: var(--border-strong);
+  /* Under the lights: the plain part of the border. */
+  background-color: var(--border-strong);
 }
 /* A `contenteditable`, so a skill token can be a chip in the text. It grows with its content. */
 .composer-field {
@@ -2751,6 +2880,9 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
     width var(--t-move) var(--ease);
 }
 .scope-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
   height: 22px;
   padding: 0 10px;
   border-radius: 999px;
@@ -2797,8 +2929,69 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
   font-size: 12.5px;
 }
 
+/* A number that rolls to its new value (`ui/RollingNumber.tsx`). Plain text until it changes. */
+.rolling {
+  font-variant-numeric: tabular-nums;
+}
+/* One place. Clipped by `clip-path`: `overflow: hidden` would move an inline block's baseline. */
+.rolling-digit {
+  --t-roll: calc(var(--t-move) * 2);
+  position: relative;
+  display: inline-block;
+  clip-path: inset(0);
+  white-space: pre;
+}
+.rolling-space {
+  visibility: hidden;
+}
+.rolling-reel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  -webkit-user-select: none;
+  user-select: none;
+  animation: rolling-reel var(--t-roll) var(--ease) both;
+}
+.rolling-reel > span {
+  height: 1lh;
+}
+/* A place the number gains or loses opens or closes meanwhile. */
+.rolling-digit.is-grows {
+  animation: rolling-open var(--t-roll) var(--ease) both;
+}
+.rolling-digit.is-shrinks {
+  animation: rolling-open var(--t-roll) var(--ease) reverse both;
+}
+@keyframes rolling-reel {
+  from {
+    transform: translateY(calc(var(--from) * -1lh));
+  }
+  to {
+    transform: translateY(calc(var(--to) * -1lh));
+  }
+}
+@keyframes rolling-open {
+  from {
+    max-width: 0;
+  }
+  to {
+    max-width: 1ch;
+  }
+}
+/* Read, not seen. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Only shows when it takes a while, so quick loads do not flash it. */
-.panel-empty.is-late {
+.is-late {
   animation: late-in var(--t-fast) var(--ease) 250ms both;
 }
 @keyframes late-in {
@@ -2964,6 +3157,10 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
 .files-tree.is-collapsed {
   margin-right: calc(-1 * min(var(--tree-w), calc(100% - var(--viewer-min))));
 }
+/* Shut, the tree is just past the edge and its shadow would still reach in. */
+.files-tree.is-collapsed .files-tree-inner {
+  box-shadow: none;
+}
 body.is-resizing .files-tree {
   transition: none;
 }
@@ -3000,6 +3197,8 @@ body.is-resizing-tree .files-tree-resize::after {
   flex-direction: column;
   border-radius: var(--radius-lg);
   background: var(--bg-card);
+  box-shadow: -4px 0 12px -4px var(--shadow-edge);
+  transition: box-shadow var(--t-move) var(--ease);
   --hover-radius: 5px;
 }
 .files-tree-head,
@@ -3460,6 +3659,10 @@ pre code.hljs {
   z-index: 150;
   animation: fade-in var(--t-overlay) ease-out;
 }
+/* Asked from Settings: over it, and under its own menus. */
+.dialog-overlay.is-over-settings {
+  z-index: 185;
+}
 
 .dialog {
   animation: dialog-in var(--t-overlay) ease-out;
@@ -3471,6 +3674,7 @@ pre code.hljs {
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   box-shadow: 0 20px 40px var(--shadow);
+  outline: none;
   max-width: 380px;
   width: 90%;
 }
@@ -3513,7 +3717,7 @@ pre code.hljs {
 
 .dialog input:focus,
 .dialog textarea:focus {
-  border-color: var(--border-strong);
+  border-color: var(--text-2);
 }
 
 .dialog-actions {
@@ -3610,7 +3814,7 @@ pre code.hljs {
   transition: border-color var(--t-fast) var(--ease);
 }
 .md-editor:focus-within {
-  border-color: var(--border-strong);
+  border-color: var(--text-2);
 }
 .md-editor-bar {
   display: flex;
@@ -3674,13 +3878,12 @@ pre code.hljs {
   max-width: min(960px, 100% - 48px);
   height: min(760px, 100vh - 80px);
   padding: 16px 0 0;
-  outline: none;
 }
 /* Their usual background is the dialog's own in dark mode. */
-:is(.pull-dialog, .sheet-dialog) .btn:not(.btn-primary) {
+:is(.pull-dialog, .sheet-dialog, .settings) .btn:not(.btn-primary) {
   background: var(--bg-active);
 }
-:is(.pull-dialog, .sheet-dialog) .btn:not(.btn-primary):hover:not(:disabled) {
+:is(.pull-dialog, .sheet-dialog, .settings) .btn:not(.btn-primary):hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--ov-5);
 }
 .pull-head {
@@ -3857,8 +4060,6 @@ pre code.hljs {
   flex: none;
 }
 .pull-tabs .scope-btn {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
   height: 24px;
   padding: 0 12px;
@@ -3894,7 +4095,8 @@ pre code.hljs {
   gap: 10px;
 }
 .pull-note,
-.pull-notice {
+.pull-notice,
+.read-error {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3997,18 +4199,21 @@ pre code.hljs {
 }
 /* A soft ring sets the main status apart from the ones in the pills. */
 .merge-box > .status-mark {
-  margin: 5px;
+  align-self: start;
+  margin: 1px 5px 5px;
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone) 18%, transparent);
 }
 .merge-box > .status-mark.is-running {
   box-shadow: none;
 }
 .merge-box > .skeleton:first-child {
-  margin: 5px;
+  align-self: start;
+  margin: 1px 5px 5px;
 }
 .merge-text {
   display: flex;
   flex-direction: column;
+  margin-top: 4px;
   min-width: 0;
   font-size: 12.5px;
   line-height: 20px;
@@ -4030,7 +4235,7 @@ pre code.hljs {
 .merge-glow .btn:not(.btn-primary) {
   background: linear-gradient(var(--bg-active) 0 0), var(--bg-input);
 }
-.merge-glow .btn:not(.btn-primary):hover:not(:disabled) {
+.merge-glow .btn:not(.btn-primary):hover:not(:disabled, [aria-disabled="true"]) {
   background: linear-gradient(var(--ov-5) 0 0), var(--bg-input);
 }
 .merge-glow::before {
@@ -4055,7 +4260,7 @@ pre code.hljs {
   transition: opacity var(--t-move) var(--ease);
   animation: glow-drift 3s linear infinite paused;
 }
-.merge-glow:has(.btn:enabled):hover::before {
+.merge-glow:has(.btn:enabled:not([aria-disabled="true"])):hover::before {
   opacity: 0.6;
   animation-play-state: running;
 }
@@ -4370,8 +4575,16 @@ pre code.hljs {
   height: var(--below-h);
   padding: 16px 0 0;
   overflow: hidden;
-  outline: none;
   animation: sheet-in var(--t-move) var(--ease);
+}
+/* Over Settings it follows `.settings`, at the same size, moved the same 24px. */
+.dialog-overlay.sheet-overlay.is-over-settings {
+  --below-w: min(max(50vw, 720px), 100vw - 48px);
+  --below-h: min(max(75vh, 480px), 100vh - 48px);
+}
+.is-over-settings > .dialog.sheet-dialog {
+  width: min(var(--below-w), 100vw - var(--left) - 16px);
+  height: min(var(--below-h), 100vh - 80px);
 }
 /* It slides off the dialog under it. */
 @keyframes sheet-in {
@@ -4765,6 +4978,10 @@ button.stage-bubble:hover {
   gap: 6px;
   padding: 6px 12px;
 }
+.stage-job > .stage-bubble {
+  align-self: flex-start;
+  margin-top: -3px;
+}
 .stage-job-text {
   display: flex;
   flex: 1;
@@ -4904,13 +5121,20 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
-  gap: 8px;
   max-height: 35vh;
   min-height: 64px;
-  padding: 10px 12px;
-  overflow-y: auto;
+  overflow: hidden;
   background: var(--bg-card);
   border-radius: var(--radius);
+}
+.pipeline-details-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
 }
 .pipeline-steps {
   display: grid;
@@ -5123,8 +5347,14 @@ button.stage-bubble:hover {
     0 2px 6px var(--shadow);
   animation: menu-in var(--t-overlay) ease-out;
 }
+/* The list gives way when there is less room above the composer than it takes (`useFitAbove`). */
+.skill-popover.is-list {
+  display: flex;
+  flex-direction: column;
+}
 .skill-list {
   --hover-bg: var(--bg-active);
+  min-height: 0;
   max-height: 232px;
   overflow-y: auto;
 }
@@ -5568,47 +5798,85 @@ button.stage-bubble:hover {
   overflow: hidden;
   background: var(--bg-modal);
   border-radius: 14px;
+  /* It takes the focus only to hold it: no ring. */
+  outline: none;
   box-shadow:
     0 24px 60px var(--shadow),
     0 0 0 1px var(--ov-3);
   animation: pop-in var(--t-overlay) ease-out;
 }
+/* The title and the search stay; only the pages scroll. */
 .settings-nav {
+  display: flex;
   flex: none;
+  flex-direction: column;
   width: 200px;
-  padding: 16px 10px;
-  overflow-y: auto;
   background: var(--bg-sidebar);
 }
-.settings-title {
-  padding: 0 8px 12px;
-  font-size: 15px;
+/* "Settings", the page's title and the X are on one line. */
+.settings-title,
+.settings-section h2 {
+  line-height: 28px;
   font-weight: 600;
+}
+.settings-title {
+  padding: 14px 18px 8px;
+  font-size: 15px;
+}
+.search-field {
+  flex: none;
+  margin: 0;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.settings-nav > .search-field {
+  margin: 0 10px 8px;
+}
+/* A dialog styles its own fields: this one's box is around the input. */
+.dialog .search-field > input {
+  height: auto;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.search-field:focus-within {
+  border-color: var(--text-2);
+}
+.search-field > svg {
+  flex: none;
+  color: var(--text-2);
 }
 .settings-menu {
   --hover-radius: var(--radius);
+  flex: 1;
+  min-height: 0;
+  padding: 4px 10px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 28px;
+}
+.settings-menu[hidden] {
+  display: none;
 }
 .settings-nav-heading {
   padding: 14px 8px 4px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 11px;
+  font-weight: 500;
   letter-spacing: 0.02em;
-}
-.settings-nav-heading.is-level-1 {
-  padding-top: 18px;
-  font-weight: 600;
-  text-transform: uppercase;
 }
 .settings-nav-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
-  padding: 0 8px;
+  min-height: 30px;
+  padding: 4px 8px;
   border-radius: var(--radius);
   color: var(--text-2);
   text-align: left;
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.settings-nav-item > svg {
+  flex: none;
 }
 .settings-nav-item:hover {
   color: var(--text);
@@ -5616,6 +5884,28 @@ button.stage-bubble:hover {
 .settings-nav-item.is-active {
   background: var(--bg-selected);
   color: var(--text);
+}
+.settings-nav-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The keyword that found the page, under its name. */
+.settings-nav-hint {
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.settings-nav-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.settings-nav-empty:has(button) {
+  padding: 4px 18px;
 }
 .settings-main {
   position: relative;
@@ -5627,19 +5917,37 @@ button.stage-bubble:hover {
 .settings-body {
   flex: 1;
   min-width: 0;
-  overflow-y: auto;
+  /* Always the room of its bar, so the column is as wide on every page. */
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  /* What takes the focus is not left under the page's title, or under the bottom fade. */
+  scroll-padding: 56px 0 28px;
 }
 .settings-close {
   position: absolute;
-  top: 10px;
+  top: 14px;
   right: 18px;
-  z-index: 1;
+  z-index: 2;
 }
 .settings-section {
   display: flex;
   flex-direction: column;
   gap: var(--settings-gap);
-  padding: 24px 28px;
+  /* 732px at most with 28px at each side, the scroller's 10px bar being part of the right one;
+     centred in the whole side, bar included. */
+  max-width: 722px;
+  margin-left: max(0px, calc(50% - 361px));
+  padding: 0 18px 28px 28px;
+}
+/* It stays while the page scrolls, which fades out under it. */
+.settings-section h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -18px -14px -28px;
+  padding: 14px 54px 10px 28px;
+  background: linear-gradient(var(--bg-modal) 80%, transparent);
+  font-size: 16px;
 }
 /* A titled section of a page (Models, Themes, Fonts). */
 .settings-panel {
@@ -5651,35 +5959,32 @@ button.stage-bubble:hover {
 .settings-section > :not(h2, .settings-lead) + .settings-panel {
   margin-top: calc(var(--settings-section-gap) - var(--settings-gap));
 }
-.settings-section h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-.settings-section h3 {
+:is(.settings-section, .settings-sheet-body) h3 {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
 }
-.settings-lead {
+.settings-lead,
+.settings-note {
   margin: 0;
   color: var(--text-2);
   text-wrap: pretty;
 }
+.settings-section > .scope-toggle {
+  align-self: flex-start;
+}
 .settings-identity {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
 }
-.settings-identity-text,
-.settings-card-text {
+.settings-identity-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-.settings-identity-name,
-.settings-card-title {
+.settings-identity-name {
   font-weight: 500;
 }
 .settings-form {
@@ -5700,15 +6005,15 @@ button.stage-bubble:hover {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  outline: none;
   color: var(--text);
   font-size: 13px;
+  outline: none;
   -webkit-user-select: text;
   user-select: text;
   transition: border-color var(--t-fast) var(--ease);
 }
 .field input:focus {
-  border-color: var(--border-strong);
+  border-color: var(--text-2);
 }
 .field input[aria-invalid="true"] {
   border-color: var(--del-bar);
@@ -5719,60 +6024,83 @@ button.stage-bubble:hover {
 }
 .settings-actions {
   display: flex;
-  justify-content: flex-end;
-}
-.settings-actions .btn:disabled {
-  opacity: 0.5;
-}
-.settings-card {
-  display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
-  padding: 12px 14px;
+}
+
+/* A card of settings, one a row: its name, what it is for, and its control at the end. */
+.setting-list,
+.connection-card {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
-.settings-card.is-column {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
+.setting-list {
+  overflow: hidden;
 }
-.provider-card {
-  gap: 6px;
-}
-.provider-card .settings-card-title {
-  flex: 1;
-}
-/* Under the title, lined up with it, not with the icon. */
-.provider-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-left: 30px;
-}
-.settings-card-row {
+.setting-row {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-height: 44px;
+  padding: 6px 14px;
 }
-.settings-card-text {
-  flex: 1;
+.setting-row + .setting-row {
+  border-top: 1px solid var(--border);
 }
-/* A provider's models, one switch a row. */
-.settings-card.model-settings {
-  gap: var(--list-gap);
-  padding: 6px;
+/* Its icon, not its box, ends on the line of the other controls. */
+.setting-row > .icon-btn:last-child {
+  margin-right: -7px;
 }
-.model-setting {
-  justify-content: space-between;
-  min-height: 34px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
+/* Only there when there is something to reset; its room stays. */
+.shortcut-reset:disabled {
+  visibility: hidden;
+}
+/* The whole row flips it. */
+.setting-row.is-switch {
   transition: background-color var(--t-fast) var(--ease);
 }
-.model-setting:hover {
+.setting-row.is-switch:hover {
   background: var(--bg-hover);
+}
+.setting-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.setting-hint {
+  color: var(--text-2);
+  font-size: 12px;
+}
+/* With a second line, the switch lines up with the title: centred on a box of its height. */
+.setting-row:has(.setting-hint) > .switch {
+  align-self: flex-start;
+  margin-top: calc((1lh - 18px) / 2);
+}
+/* The hint on the label's line: same baseline, cut at the end. The switch is centred on the one line. */
+.setting-text.is-inline {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.setting-text.is-inline > span {
+  white-space: nowrap;
+}
+.setting-text.is-inline > span:first-child {
+  flex: none;
+}
+.setting-text.is-inline > .setting-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setting-row:has(.setting-text.is-inline) > .switch {
+  align-self: center;
+  margin-top: 0;
 }
 .switch {
   position: relative;
@@ -5800,21 +6128,39 @@ button.stage-bubble:hover {
   background: var(--bg);
   transform: translateX(12px);
 }
-.settings-card .btn:disabled {
+
+/* The ways to connect, one under the other. */
+.connect-methods {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-section-gap);
+}
+.field-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.field-head .text-btn:disabled {
   opacity: 0.5;
 }
-.install-command {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 10px;
-  overflow-x: auto;
-  border-radius: var(--radius-sm);
-  background: var(--bg-active);
-  font-family: var(--mono);
+.field input:read-only {
+  color: var(--text-2);
+}
+/* The CLI's sign-in is another way, set apart from the form. */
+.connect-cli {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: var(--settings-section-gap);
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
   font-size: 12px;
-  white-space: nowrap;
-  -webkit-user-select: text;
-  user-select: text;
+}
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .device-code {
   padding: 4px 10px;
@@ -5826,44 +6172,197 @@ button.stage-bubble:hover {
   -webkit-user-select: text;
   user-select: text;
 }
-.status-pill {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
+.command-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 2px 10px;
+  border-radius: var(--radius-sm);
   background: var(--bg-active);
+}
+/* A long one wraps: what will run is all in sight. */
+.command-line > code {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* A connection of the app, a short card: its mark in a box as tall as the two rows beside it, the
+   name with its badge over the account with its chip, and the buttons. */
+.connection-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+/* Where they don't fit beside the name, the buttons go under it, still at the end. */
+.connection-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.brand-mark {
+  --gem-fill: var(--bg-raised);
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--brand-mark);
+  height: var(--brand-mark);
+  border-radius: var(--radius);
+}
+.connection-text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+/* Both keep their height when empty, so every card is the same size. */
+.connection-title,
+.connection-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  min-width: 0;
+}
+.connection-name {
+  font-weight: 500;
+}
+.connection-status {
+  display: flex;
+  flex: none;
+}
+.connection-status .status-chip {
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px 0 3px;
+  font-size: 11px;
+}
+.connection-sub {
   color: var(--text-2);
   font-size: 12px;
 }
-.status-pill.is-on {
-  background: var(--add-bg);
-  color: var(--green);
+.connection-detail {
+  min-width: 0;
 }
-.status-pill.is-off {
-  background: var(--del-bg);
-  color: var(--red-text);
+/* However long the email is, the chip stays near it. */
+.connection-account {
+  max-width: 240px;
+}
+/* A short word: how a forge is connected, or a provider's plan. */
+.connection-tag {
+  flex: none;
+  padding: 0 7px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.connection-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.connection-actions:empty {
+  display: none;
+}
+/* Checking again: at work, not off. */
+.connection-actions > .icon-btn:has(.spinner) {
+  opacity: 1;
+}
+/* Lined up with the name, past the mark and its gap. */
+.connection-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: calc(var(--brand-mark) + 12px);
+  /* A CLI's own words may have a path or a token with nowhere to break. */
+  overflow-wrap: anywhere;
+}
+.connection-body:empty {
+  display: none;
+}
+/* Something to know about a connection that works. */
+.connection-note {
+  display: flex;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.connection-note > .status-mark {
+  flex: none;
+  margin-top: 2px;
+}
+/* The second dialog over Settings: its title, what stays under it and what scrolls, all in one
+   centred column. Only Close stays in the dialog's corner. */
+.settings-sheet-head {
+  flex: none;
+  margin-bottom: 8px;
+  padding-top: 8px;
+}
+.settings-sheet-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.settings-sheet-head h3 {
+  font-size: 18px;
+  line-height: 28px;
+}
+.settings-sheet-column {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--settings-section-gap);
+  width: min(100% - 48px, 520px);
+  margin: 0 auto;
+}
+.settings-sheet-head > .settings-sheet-column {
+  gap: 8px;
+}
+/* The left padding is as wide as the scrollbar, always there, so its column is centred as the others. */
+.settings-sheet-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 0 24px 10px;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.settings-sheet-column.is-top + .settings-sheet-body {
+  padding-top: 8px;
+}
+.settings-sheet-body > .settings-sheet-column {
+  width: min(100% - 28px, 520px);
+}
+.settings-sheet-column > * {
+  flex: none;
+}
+/* For a button with an icon. */
+.settings-sheet-column .btn {
+  gap: 6px;
+}
+.settings-sheet-group,
+.settings-sheet-column .settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* Shortcuts */
-.shortcut-list {
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.shortcut-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 6px 10px 6px 14px;
-}
-.shortcut-row + .shortcut-row {
-  border-top: 1px solid var(--border);
-}
-.shortcut-label {
-  flex: 1;
-}
 .shortcut-key {
   min-width: 84px;
   height: 26px;
@@ -5884,11 +6383,6 @@ button.stage-bubble:hover {
 }
 
 /* Appearance */
-.font-setting {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 .font-button {
   display: inline-flex;
   align-items: center;
@@ -5920,16 +6414,18 @@ button.stage-bubble:hover {
 }
 .font-sample {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   white-space: nowrap;
 }
 
+/* As wide as two of the themes under them. */
 .theme-options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 220px));
+  grid-template-columns: repeat(4, minmax(0, 160px));
   gap: 12px;
 }
 .theme-option {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -5950,21 +6446,16 @@ button.stage-bubble:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 4px 2px;
+  /* Nearer the card's end, so the longest name fits on one line in a narrow window. */
+  margin-right: -4px;
+  padding: 0 0 2px 4px;
   font-weight: 500;
-}
-/* The themes, four a row and smaller than the two modes above them. */
-.theme-options.is-palettes {
-  grid-template-columns: repeat(4, minmax(0, 160px));
-}
-.theme-options.is-palettes .theme-preview {
-  height: 56px;
 }
 /* A miniature drawn with the tokens of the theme it carries, so the choice shows what it does. */
 .theme-preview {
   display: flex;
   gap: 4px;
-  height: 72px;
+  height: 56px;
   padding: 6px;
   border-radius: var(--radius);
   background: var(--bg);
@@ -5981,6 +6472,7 @@ button.stage-bubble:hover {
   flex: 1;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
   padding: 6px 4px;
 }
 .theme-preview-line {
@@ -5998,7 +6490,7 @@ button.stage-bubble:hover {
   margin-top: auto;
 }
 .theme-preview-code > i {
-  width: 14px;
+  flex: 0 1 14px;
   height: 6px;
   border-radius: 3px;
   background: var(--hl-keyword);
@@ -6015,11 +6507,14 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 440px;
-  margin: 12px auto 0;
+  margin-top: 12px;
 }
+/* Rows and bars take the page's column; the ring is not drawn larger than this. */
 .usage-chart {
   position: relative;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
 }
 .usage-chart > svg {
   display: block;
@@ -6027,6 +6522,13 @@ button.stage-bubble:hover {
 }
 .usage-arc {
   stroke-linejoin: round;
+}
+/* Not known yet. Opaque, or the stroke would show over the fill. */
+.usage-arc.is-skeleton {
+  fill: currentColor;
+  stroke: currentColor;
+  color: color-mix(in srgb, var(--text) 10%, var(--bg-modal));
+  animation: skeleton-pulse 900ms ease-in-out infinite alternate;
 }
 .usage-arc-top {
   stop-color: color-mix(in srgb, var(--part) 92%, white);
@@ -6065,7 +6567,7 @@ button.stage-bubble:hover {
 }
 .usage-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
 }
 .usage-text {
@@ -6077,6 +6579,7 @@ button.stage-bubble:hover {
 }
 .usage-text.is-end {
   flex: none;
+  align-self: center;
   align-items: flex-end;
   font-variant-numeric: tabular-nums;
 }
@@ -6092,17 +6595,6 @@ button.stage-bubble:hover {
   border-radius: var(--radius);
   background: linear-gradient(color-mix(in srgb, var(--part) 92%, white), var(--part));
   color: var(--chart-glyph);
-}
-/* Grok's black is close to the dark backgrounds: a faint edge keeps it visible. */
-.usage-arc-edge {
-  fill: var(--chart-edge);
-  stroke: var(--chart-edge);
-  stroke-linejoin: round;
-}
-.usage [data-provider="grok"] .usage-icon,
-.usage-tip[data-provider="grok"] .usage-icon,
-.usage [data-provider="grok"] .usage-bar > i:last-child {
-  box-shadow: 0 0 0 1px var(--chart-edge);
 }
 /* The chart's tooltip: the model under the pointer. */
 .usage-tip {
@@ -6153,9 +6645,34 @@ button.stage-bubble:hover {
   margin-left: -17px;
 }
 
-/* The current plan usage, in Settings > Usage and the /usage popover. */
-.usage-tabs {
-  align-self: flex-start;
+/* The current plan usage, in Settings > Usage and the /usage popover: a section per provider. */
+.plan {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin-top: 12px;
+}
+.usage-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-gap);
+  /* What shows first, the graph, is `--settings-section-gap` under All / Current, on both tabs. */
+  margin-top: calc(var(--settings-section-gap) - var(--settings-gap));
+}
+.usage-tab > :first-child,
+.usage-tab > .plan:first-child > .usage:first-child {
+  margin-top: 0;
+}
+.usage-tab > :is(.plan, .usage-note) + .plan {
+  margin-top: 24px;
+}
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
 }
 .usage-note {
   display: flex;
@@ -6163,7 +6680,7 @@ button.stage-bubble:hover {
   justify-content: center;
   gap: 8px;
   margin: 8px 0 0;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 12px;
   text-align: center;
 }
@@ -6187,12 +6704,12 @@ button.stage-bubble:hover {
 }
 .limit-reset {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 12px;
 }
 /* What is used fills from the left. */
 .limit-bar {
-  --part: var(--provider-claude);
+  --part: var(--plan-color);
   height: 4px;
   margin: 8px 0 0;
   border-radius: 2px;
@@ -6221,6 +6738,10 @@ button.stage-bubble:hover {
 .usage-popover > * {
   flex: none;
 }
+/* Quieter over the chat. */
+.usage-popover :is(.usage-note, .limit-reset) {
+  color: var(--text-3);
+}
 .usage-popover-head {
   display: flex;
   align-items: center;
@@ -6236,9 +6757,6 @@ button.stage-bubble:hover {
 }
 .usage-popover-head > .btn:hover {
   background: var(--bg-active);
-}
-.usage.is-compact {
-  max-width: none;
 }
 .usage.is-compact .limit-list {
   margin-top: 0;
@@ -6264,13 +6782,12 @@ button.stage-bubble:hover {
     stroke-dashoffset: 1;
   }
 }
-/* Past the edges by 2px, so Grok's faint outline is not cut. */
 @keyframes bar-reveal {
   from {
-    clip-path: inset(-2px 100% -2px -2px);
+    clip-path: inset(0 100% 0 0);
   }
   to {
-    clip-path: inset(-2px);
+    clip-path: inset(0);
   }
 }
 
@@ -6345,6 +6862,7 @@ button.stage-bubble:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .composer,
   .tree-collapse,
   .tree-collapse > .tree-collapse-inner > .tree > .tree-item {
     transition: none !important;
@@ -6365,7 +6883,8 @@ button.stage-bubble:hover {
     animation: none;
     opacity: 0.6;
   }
-  .skeleton {
+  .skeleton,
+  .usage-arc.is-skeleton {
     animation: none;
   }
   /* Still, and all the way round. */
@@ -6426,7 +6945,7 @@ button.stage-bubble:hover {
   opacity: 0.5;
 }
 /* At work, not off: it stays readable, with room for its spinner. */
-:is(.btn, .chip-btn)[aria-busy="true"]:disabled {
+:is(.btn, .chip-btn)[aria-busy="true"] {
   gap: 6px;
   opacity: 0.85;
 }

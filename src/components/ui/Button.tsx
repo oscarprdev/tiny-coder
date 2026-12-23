@@ -9,9 +9,19 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 /** A button with a label that starts something which takes a while. `className` gives its look. */
-export function Button({ busy = false, icon, disabled, className = "btn", children, ...rest }: ButtonProps) {
+export function Button({ busy = false, icon, disabled, className = "btn", onClick, children, ...rest }: ButtonProps) {
   return (
-    <button type="button" className={className} disabled={disabled || busy} aria-busy={busy || undefined} {...rest}>
+    <button
+      type="button"
+      className={className}
+      // Not while it is busy: that would take the focus away.
+      disabled={disabled && !busy}
+      aria-disabled={busy || undefined}
+      aria-busy={busy || undefined}
+      // Enter in a field of its form is a click here too, which would send the form.
+      onClick={(e) => (busy ? e.preventDefault() : onClick?.(e))}
+      {...rest}
+    >
       {busy ? <Spinner size={13} /> : icon}
       {children}
     </button>

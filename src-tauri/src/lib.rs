@@ -9,26 +9,35 @@ use std::time::Duration;
 
 use tauri::{Manager, RunEvent};
 
-use services::agent::{Agent, ClaudeCodeAgent, GrokAgent, MeteredAgent};
+use models::Provider;
+use services::agent::{Agent, CliAgent, MeteredAgent};
 use services::attachments::AttachmentStore;
 use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
-use services::claude_models::ModelCatalog;
+use services::codex::CodexCli;
+use services::connector::Connectors;
+use services::cursor::CursorCli;
 use services::fonts::FontCatalog;
-use services::git;
-use services::github::GithubAuth;
-use services::grok::{GrokAuth, GrokCli};
+use services::github::{self, Github};
+use services::gitlab::Gitlab;
 use services::link_info::{GithubLinkInfo, Links};
+use services::model_catalog::ModelCatalog;
 use services::profile::ProfileStore;
-use services::pulls::{GithubPullRequests, Pulls};
+use services::provider::{ProviderEntry, Providers};
+use services::pulls::Pulls;
+use services::pulls_router::RoutedPullRequests;
+use services::secrets::Keychain;
 use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
 use services::usage::UsageStore;
+use services::watcher::GitWatcher;
 use services::workspace::WorkspaceStore;
+use services::{claude_models, codex, cursor, git};
 use state::{ProfileState, WorkspaceState, WorktreesDir};
 
-/// How long quitting waits for running turns: what a stopped agent gets to end, and to be saved.
-const QUIT_LIMIT: Duration = Duration::from_secs(3);
+/// How long quitting waits at most for running turns: what a stopped agent gets to end, and to be
+/// saved. It goes on as soon as all of them are.
+const QUIT_LIMIT: Duration = Duration::from_secs(6);
 
 /// How long the list of installed fonts is served before the folders are read again.
 const FONTS_MAX_AGE: Duration = Duration::from_secs(60);
@@ -53,37 +62,58 @@ pub fn run() {
             app.manage(WorktreesDir(worktrees.clone()));
             std::thread::spawn(move || git::sweep_removed(&worktrees));
             let profile = ProfileStore::load(data_dir.join("profile.json"))?;
-            if profile.get().github_login.is_some() {
-                // `gh` is only asked when something needs the token.
-                services::github_cli::connect(None);
-            }
+            let legacy_github = profile.get().github_login;
             app.manage(ProfileState(Mutex::new(profile)));
             app.manage(Arc::new(AttachmentStore::new(data_dir.join("attachments"))));
             app.manage(Links(Arc::new(GithubLinkInfo::default())));
-            app.manage(Pulls(Arc::new(GithubPullRequests)));
+            let secrets = Arc::new(Keychain::default());
+            let github = Arc::new(Github::load(
+                data_dir.join("github.json"),
+                secrets.clone(),
+                legacy_github,
+            ));
+            github::install(github.clone());
+            let gitlab = Arc::new(Gitlab::load(data_dir.join("gitlab.json"), secrets));
+            app.manage(gitlab.clone());
+            app.manage(Connectors {
+                github,
+                gitlab: gitlab.clone(),
+            });
+            app.manage(Pulls(Arc::new(RoutedPullRequests::new(gitlab))));
             app.manage(TerminalManager::default());
+            app.manage(Arc::new(GitWatcher::default()));
             app.manage(Arc::new(FontCatalog::new(FONTS_MAX_AGE)));
             app.manage(TurnRegistry::default());
-            app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
-            app.manage(claude.clone());
-            let catalog = Arc::new(ModelCatalog::load(data_dir.join("models.json")));
-            app.manage(catalog.clone());
-            let grok = Arc::new(GrokCli);
-            app.manage(grok.clone());
-            app.manage(Arc::new(GrokAuth::default()));
-            let usage = Arc::new(UsageStore::load(data_dir.join("usage.json"))?);
-            app.manage(usage.clone());
+            let openai = Arc::new(CodexCli);
+            let cursor = Arc::new(CursorCli::new(data_dir.join("cursor")));
             app.manage(Arc::new(BuiltinSkills::new(
                 BuiltinSkillCatalog::load(claude.clone(), data_dir.join("claude-skills.json")),
-                BuiltinSkillCatalog::load(grok.clone(), data_dir.join("grok-skills.json")),
+                BuiltinSkillCatalog::load(openai.clone(), data_dir.join("openai-skills.json")),
+                BuiltinSkillCatalog::load(cursor.clone(), data_dir.join("cursor-skills.json")),
             )));
-            let claude = ClaudeCodeAgent::new(claude, catalog);
-            let grok = GrokAgent::new(grok);
-            app.manage(Agent::new(
-                Arc::new(MeteredAgent::new(claude, usage.clone())),
-                Arc::new(MeteredAgent::new(grok, usage)),
-            ));
+            let models = |provider, file, fallback| {
+                ModelCatalog::load(provider, data_dir.join(file), fallback)
+            };
+            let providers = Arc::new(Providers {
+                claude: ProviderEntry::new(
+                    claude,
+                    models(Provider::Claude, "models.json", claude_models::fallback()),
+                ),
+                openai: ProviderEntry::new(
+                    openai,
+                    models(Provider::OpenAi, "openai-models.json", codex::fallback()),
+                ),
+                cursor: ProviderEntry::new(
+                    cursor,
+                    models(Provider::Cursor, "cursor-models.json", cursor::fallback()),
+                ),
+            });
+            app.manage(providers.clone());
+            let usage = Arc::new(UsageStore::load(data_dir.join("usage.json"))?);
+            app.manage(usage.clone());
+            let agent = MeteredAgent::new(CliAgent::new(providers), usage);
+            app.manage(Agent(Arc::new(agent)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -112,23 +142,27 @@ pub fn run() {
             commands::ai::refresh_models,
             commands::ai::get_usage,
             commands::ai::get_plan_usage,
-            commands::ai::get_claude_status,
-            commands::ai::get_grok_status,
-            commands::ai::grok_login,
-            commands::ai::grok_cancel_login,
-            commands::ai::grok_logout,
+            commands::ai::provider_status,
+            commands::ai::provider_login,
+            commands::ai::provider_cancel_login,
+            commands::ai::provider_logout,
             commands::ai::link_info,
             commands::ai::open_link,
             commands::profile::get_profile,
             commands::profile::update_profile,
-            commands::github::github_start,
-            commands::github::github_open_verification,
-            commands::github::github_wait,
-            commands::github::github_connect_cli,
-            commands::github::github_cancel,
-            commands::github::github_disconnect,
+            commands::connectors::connector_status,
+            commands::connectors::connector_connect_token,
+            commands::connectors::connector_connect_cli,
+            commands::connectors::connector_sign_in_start,
+            commands::connectors::connector_sign_in_wait,
+            commands::connectors::connector_sign_in_cancel,
+            commands::connectors::connector_sign_in_open,
+            commands::connectors::connector_open_token_page,
+            commands::connectors::connector_disconnect,
             commands::git::git_overview,
             commands::git::git_snapshot,
+            commands::git::git_watch,
+            commands::git::git_unwatch,
             commands::git::git_pull_requests,
             commands::git::git_merged_pull,
             commands::git::git_pull_request_plan,
@@ -181,7 +215,11 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            handle.state::<TurnRegistry>().stop_all(QUIT_LIMIT);
+            // At the same time: both wait for processes that may take seconds to end.
+            std::thread::scope(|scope| {
+                scope.spawn(|| handle.state::<Arc<Providers>>().end_logins());
+                handle.state::<TurnRegistry>().stop_all(QUIT_LIMIT);
+            });
             handle.state::<TerminalManager>().close_all();
         }
     });

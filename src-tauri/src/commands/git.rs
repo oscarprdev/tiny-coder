@@ -1,14 +1,21 @@
+use std::sync::Arc;
+
+use tauri::ipc::Channel;
 use tauri::State;
 
 use super::blocking;
 use crate::error::AppResult;
 use crate::models::{
+    Forge,
     BranchChanges, Conversation, FileDiff, GitOverview, GitSnapshot, MergeMethod, NewPullRequest,
     PipelineGroup, PipelineRun, PullAction, PullCommit, PullEdit, PullField, PullRequest, PullRequestDetails, PullRequestOptions,
     PullRequestPlan, RunAction,
 };
 use crate::services::git;
+use crate::services::gitlab::Gitlab;
 use crate::services::pulls::{self, Pulls};
+use crate::services::remote;
+use crate::services::watcher::GitWatcher;
 use crate::state::WorkspaceState;
 
 /// Only the branch and its state, without the changes: what a sidebar row needs.
@@ -16,9 +23,16 @@ use crate::state::WorkspaceState;
 pub async fn git_overview(
     project_id: String,
     workspace: State<'_, WorkspaceState>,
+    gitlab: State<'_, Arc<Gitlab>>,
 ) -> AppResult<GitOverview> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::overview(&root)).await
+    let gitlab = gitlab.inner().clone();
+    blocking(move || {
+        let mut overview = git::overview(&root)?;
+        overview.forge = remote::forge(&root, gitlab.host().as_deref());
+        Ok(overview)
+    })
+    .await
 }
 
 /// The overview plus every change, committed on the branch or not.
@@ -26,9 +40,46 @@ pub async fn git_overview(
 pub async fn git_snapshot(
     project_id: String,
     workspace: State<'_, WorkspaceState>,
+    gitlab: State<'_, Arc<Gitlab>>,
 ) -> AppResult<GitSnapshot> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::snapshot(&root)).await
+    let gitlab = gitlab.inner().clone();
+    blocking(move || {
+        let mut snapshot = git::snapshot(&root)?;
+        snapshot.overview.forge = remote::forge(&root, gitlab.host().as_deref());
+        Ok(snapshot)
+    })
+    .await
+}
+
+/// Says on `on_change` that the folder's changes may have, until `git_unwatch` or the next watch.
+/// One folder is watched at a time: the one on screen.
+#[tauri::command]
+pub async fn git_watch(
+    project_id: String,
+    on_change: Channel<()>,
+    workspace: State<'_, WorkspaceState>,
+    watcher: State<'_, Arc<GitWatcher>>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    let watcher = watcher.inner().clone();
+    blocking(move || {
+        watcher.watch(&root, move || {
+            // It only fails once the webview is gone.
+            let _ = on_change.send(());
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_unwatch(watcher: State<'_, Arc<GitWatcher>>) -> AppResult<()> {
+    let watcher = watcher.inner().clone();
+    blocking(move || {
+        watcher.stop();
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -116,7 +167,7 @@ pub async fn git_discard_file(
     blocking(move || git::discard_file(&root, &path)).await
 }
 
-/// The pull requests opened from `branch`. Empty without a GitHub remote; an error when GitHub
+/// The pull requests opened from `branch`. Empty without a remote of a forge; an error when it
 /// can't be read, so the list keeps what it showed.
 #[tauri::command]
 pub async fn git_pull_requests(
@@ -217,9 +268,15 @@ pub async fn git_commit_diff(
     number: u64,
     sha: String,
     workspace: State<'_, WorkspaceState>,
+    gitlab: State<'_, Arc<Gitlab>>,
 ) -> AppResult<Vec<FileDiff>> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::pull_commit_diff(&root, number, &sha)).await
+    let gitlab = gitlab.inner().clone();
+    blocking(move || match remote::forge(&root, gitlab.host().as_deref()) {
+        Some(Forge::Gitlab) => git::merge_request_commit_diff(&root, number, &sha),
+        _ => git::pull_commit_diff(&root, number, &sha),
+    })
+    .await
 }
 
 /// The people, labels and branches a pull request's fields can be set to.
@@ -296,12 +353,16 @@ pub async fn git_comment(
 /// Marks a thread of a pull request as resolved, or as open again.
 #[tauri::command]
 pub async fn git_resolve_thread(
+    project_id: String,
+    number: u64,
     thread: String,
     resolved: bool,
+    workspace: State<'_, WorkspaceState>,
     pulls: State<'_, Pulls>,
 ) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
-    blocking(move || provider.resolve(&thread, resolved)).await
+    blocking(move || provider.resolve(&root, number, &thread, resolved)).await
 }
 
 #[tauri::command]
@@ -347,13 +408,14 @@ pub async fn git_pipelines(
 #[tauri::command]
 pub async fn git_pipeline(
     project_id: String,
+    number: u64,
     sha: String,
     workspace: State<'_, WorkspaceState>,
     pulls: State<'_, Pulls>,
 ) -> AppResult<Vec<PipelineGroup>> {
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
-    blocking(move || provider.pipeline(&root, &sha)).await
+    blocking(move || provider.pipeline(&root, number, &sha)).await
 }
 
 #[tauri::command]

@@ -6,11 +6,12 @@ import type {
   AttachmentPreview,
   BranchChanges,
   CodeSelection,
-  ClaudeStatus,
   CommentSelection,
+  ConnectionStatus,
   Conversation,
   Definition,
   FontFamily,
+  Forge,
   Permission,
   PipelineGroup,
   PipelineRun,
@@ -18,8 +19,6 @@ import type {
   PullEdit,
   PullField,
   RunAction,
-  GrokLoginResult,
-  GrokStatus,
   DeviceFlowInfo,
   DirEntry,
   FileDiff,
@@ -27,14 +26,16 @@ import type {
   FileMatch,
   GitOverview,
   GitSnapshot,
-  GithubResult,
   LinkInfo,
+  LoginResult,
   MergeMethod,
   Message,
   ModelInfo,
   PlanUsage,
   Profile,
   Project,
+  Provider,
+  ProviderStatus,
   NewPullRequest,
   PullCommit,
   PullRequest,
@@ -42,6 +43,7 @@ import type {
   PullRequestOptions,
   PullRequestPlan,
   SendMessageResult,
+  SignInResult,
   Skill,
   TextMatch,
   ThreadSummary,
@@ -140,14 +142,21 @@ export const sendMessage = (
 export const getProfile = () => call<Profile>("get_profile");
 export const updateProfile = (name: string, email: string) => call<Profile>("update_profile", { name, email });
 
-// GitHub sign-in
-export const githubStart = () => call<DeviceFlowInfo>("github_start");
-export const githubOpenVerification = () => call<void>("github_open_verification");
-export const githubWait = () => call<GithubResult>("github_wait");
-/** Connects with the account the local GitHub CLI is signed in to. */
-export const githubConnectCli = () => call<Profile>("github_connect_cli");
-export const githubCancel = () => call<void>("github_cancel");
-export const githubDisconnect = () => call<Profile>("github_disconnect");
+// GitHub and GitLab
+export const connectorStatus = (forge: Forge) => call<ConnectionStatus>("connector_status", { forge });
+export const connectorConnectToken = (forge: Forge, host: string, token: string) =>
+  call<ConnectionStatus>("connector_connect_token", { forge, host, token });
+/** Connects with the sign-in the forge's CLI has for the host. */
+export const connectorConnectCli = (forge: Forge, host: string) =>
+  call<ConnectionStatus>("connector_connect_cli", { forge, host });
+export const connectorSignInStart = (forge: Forge, host: string) =>
+  call<DeviceFlowInfo>("connector_sign_in_start", { forge, host });
+export const connectorSignInWait = (forge: Forge) => call<SignInResult>("connector_sign_in_wait", { forge });
+export const connectorSignInCancel = (forge: Forge) => call<void>("connector_sign_in_cancel", { forge });
+export const connectorSignInOpen = (forge: Forge) => call<void>("connector_sign_in_open", { forge });
+export const connectorOpenTokenPage = (forge: Forge, host: string) =>
+  call<void>("connector_open_token_page", { forge, host });
+export const connectorDisconnect = (forge: Forge) => call<ConnectionStatus>("connector_disconnect", { forge });
 
 // Fonts
 /** The families installed on this machine, cached for a minute in Rust. */
@@ -155,18 +164,18 @@ export const listFonts = () => call<FontFamily[]>("list_fonts");
 
 // AI
 export const listModels = () => call<ModelInfo[]>("list_models");
-/** Asks Claude Code again (throttled in Rust) and resolves to the list after it. */
-export const refreshModels = () => call<ModelInfo[]>("refresh_models");
+/** Asks one provider for its models now, or all of them (throttled in Rust). Resolves to the whole list after it. */
+export const refreshModels = (provider?: Provider) => call<ModelInfo[]>("refresh_models", { provider });
 /** The tokens every turn of the app used, per model. */
 export const getUsage = () => call<UsageStats>("get_usage");
-/** The subscription's limits from Claude Code; null when it can't say. */
-export const getPlanUsage = () => call<PlanUsage | null>("get_plan_usage");
-export const getClaudeStatus = () => call<ClaudeStatus>("get_claude_status");
-export const getGrokStatus = () => call<GrokStatus>("get_grok_status");
+/** The subscription's limits from a provider's CLI; null when it can't say. */
+export const getPlanUsage = (provider: Provider) => call<PlanUsage | null>("get_plan_usage", { provider });
+export const providerStatus = (provider: Provider) => call<ProviderStatus>("provider_status", { provider });
 /** Opens the browser sign-in and resolves when it ends. */
-export const grokLogin = () => call<GrokLoginResult>("grok_login");
-export const grokCancelLogin = () => call<void>("grok_cancel_login");
-export const grokLogout = () => call<GrokStatus>("grok_logout");
+export const providerLogin = (provider: Provider) => call<LoginResult>("provider_login", { provider });
+/** Ends a sign-in that is still waiting: `providerLogin` resolves with `cancelled`. */
+export const providerCancelLogin = (provider: Provider) => call<void>("provider_cancel_login", { provider });
+export const providerLogout = (provider: Provider) => call<ProviderStatus>("provider_logout", { provider });
 /** Details of a GitHub link; null for any other URL. Rejects when GitHub can't be read. */
 /** Opens an http(s) link in the default browser. */
 export const openLink = (url: string) => call<void>("open_link", { url });
@@ -176,7 +185,11 @@ export const linkInfo = (url: string) => call<LinkInfo | null>("link_info", { ur
 /** The branch and its state only; `gitSnapshot` also reads the changes. */
 export const gitOverview = (projectId: string) => call<GitOverview>("git_overview", { projectId });
 export const gitSnapshot = (projectId: string) => call<GitSnapshot>("git_snapshot", { projectId });
-/** The pull requests opened from `branch`; empty without a GitHub remote. Rejects when GitHub can't be read. */
+/** `onChange` hears that the folder's changes may have, until `gitUnwatch` or the next watch. */
+export const gitWatch = (projectId: string, onChange: Channel<null>) =>
+  call<void>("git_watch", { projectId, onChange });
+export const gitUnwatch = () => call<void>("git_unwatch");
+/** The pull requests opened from `branch`; empty without a GitHub or GitLab remote. Rejects when it can't be read. */
 export const gitPullRequests = (projectId: string, branch: string) =>
   call<PullRequest[]>("git_pull_requests", { projectId, branch });
 /** The pull request that merged the checked-out `branch`; null when it has work that is not merged. */
@@ -208,14 +221,14 @@ export const gitEditPullRequest = (projectId: string, number: number, edit: Pull
 /** Adds a reviewer, an assignee or a label, or takes it off. */
 export const gitSetPullRequestField = (projectId: string, number: number, field: PullField, name: string, on: boolean) =>
   call<void>("git_set_pull_request_field", { projectId, number, field, name, on });
-/** Everything written on a pull request. Needs GitHub connected. */
+/** Everything written on a pull request. Needs its forge connected. */
 export const gitConversation = (projectId: string, number: number) =>
   call<Conversation>("git_conversation", { projectId, number });
 /** Writes on a pull request: a reply in `thread`, else a comment of its own. Resolves to what to tell the user when nobody else can read it yet. */
 export const gitComment = (projectId: string, number: number, body: string, thread: string | null) =>
   call<string | null>("git_comment", { projectId, number, body, thread });
-export const gitResolveThread = (thread: string, resolved: boolean) =>
-  call<void>("git_resolve_thread", { thread, resolved });
+export const gitResolveThread = (projectId: string, number: number, thread: string, resolved: boolean) =>
+  call<void>("git_resolve_thread", { projectId, number, thread, resolved });
 export const gitPullRequestAction = (projectId: string, number: number, action: PullAction) =>
   call<void>("git_pull_request_action", { projectId, number, action });
 /** Merges a pull request, unless its last commit is no longer `sha`. */
@@ -226,7 +239,8 @@ export const gitMergePullRequest = (projectId: string, number: number, method: M
 export const gitPipelines = (projectId: string, number: number) => call<PipelineRun[]>("git_pipelines", { projectId, number });
 
 /** The checks of one commit, with the steps of their jobs. */
-export const gitPipeline = (projectId: string, sha: string) => call<PipelineGroup[]>("git_pipeline", { projectId, sha });
+export const gitPipeline = (projectId: string, number: number, sha: string) =>
+  call<PipelineGroup[]>("git_pipeline", { projectId, number, sha });
 export const gitRunAction = (projectId: string, action: RunAction) => call<void>("git_run_action", { projectId, action });
 export const gitSwitchBranch = (projectId: string, branch: string) =>
   call<void>("git_switch_branch", { projectId, branch });
@@ -281,8 +295,14 @@ export const readSkill = (projectId: string, model: string, name: string) =>
 // Terminal
 export type TerminalMessage = ArrayBuffer | number[] | { exit: true };
 
-export const terminalOpen = (projectId: string, cols: number, rows: number, onOutput: Channel<TerminalMessage>) =>
-  call<number>("terminal_open", { projectId, cols, rows, onOutput });
+/** `input` is typed at the shell's first prompt, not run. */
+export const terminalOpen = (
+  projectId: string,
+  cols: number,
+  rows: number,
+  input: string | undefined,
+  onOutput: Channel<TerminalMessage>,
+) => call<number>("terminal_open", { projectId, cols, rows, input, onOutput });
 export const terminalWrite = (id: number, data: string) => call<void>("terminal_write", { id, data });
 export const terminalResize = (id: number, cols: number, rows: number) =>
   call<void>("terminal_resize", { id, cols, rows });

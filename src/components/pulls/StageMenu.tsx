@@ -2,6 +2,7 @@ import { ExternalLink, RotateCw, Square } from "lucide-react";
 import { groupLabel, isActive, overall, workTime } from "../../lib/pipeline";
 import { formatDuration } from "../../lib/turns";
 import type { PipelineGroup, PipelineJob } from "../../lib/types";
+import { FadeScroll } from "../ui/FadeScroll";
 import { IconButton } from "../ui/IconButton";
 import { Menu, type MenuAnchor } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
@@ -67,11 +68,11 @@ export function StageMenu({ group, index, anchor, actions, onClose }: StageMenuP
           </span>
         )}
       </header>
-      <div className="stage-jobs">
+      <FadeScroll padding={4} className="stage-jobs">
         {group.stages[index]?.map((job) => (
           <Job key={job.id} group={group} job={job} actions={actions} />
         ))}
-      </div>
+      </FadeScroll>
     </Menu>
   );
 }
@@ -118,6 +119,7 @@ function JobAction({ group, job, actions }: { group: PipelineGroup; job: Pipelin
   }
   if (!isActive(group)) {
     const { rerunId } = job;
+    if (rerunId === null && !actions.rerunsAll) return null;
     return (
       <IconButton
         label={rerunId === null ? "Rerun all" : "Rerun job"}

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::models::Provider;
-use crate::services::claude_models::save;
+use crate::services::model_catalog::save;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(10 * 60);
 
@@ -86,18 +86,28 @@ impl BuiltinSkillCatalog {
 /// Every provider's catalog, picked by the thread's model.
 pub struct BuiltinSkills {
     claude: BuiltinSkillCatalog,
-    grok: BuiltinSkillCatalog,
+    openai: BuiltinSkillCatalog,
+    cursor: BuiltinSkillCatalog,
 }
 
 impl BuiltinSkills {
-    pub fn new(claude: BuiltinSkillCatalog, grok: BuiltinSkillCatalog) -> Self {
-        Self { claude, grok }
+    pub fn new(
+        claude: BuiltinSkillCatalog,
+        openai: BuiltinSkillCatalog,
+        cursor: BuiltinSkillCatalog,
+    ) -> Self {
+        Self {
+            claude,
+            openai,
+            cursor,
+        }
     }
 
     pub fn of(&self, provider: Provider) -> &BuiltinSkillCatalog {
         match provider {
             Provider::Claude => &self.claude,
-            Provider::Grok => &self.grok,
+            Provider::OpenAi => &self.openai,
+            Provider::Cursor => &self.cursor,
         }
     }
 }
@@ -174,12 +184,13 @@ mod tests {
     fn each_provider_has_its_own_source() {
         let skills = BuiltinSkills::new(
             BuiltinSkillCatalog::load(fake(Some(&["verify"])), cache()),
-            BuiltinSkillCatalog::load(Arc::new(crate::services::grok::GrokCli), cache()),
+            BuiltinSkillCatalog::load(Arc::new(crate::services::codex::CodexCli), cache()),
+            BuiltinSkillCatalog::load(fake(None), cache()),
         );
         skills.of(Provider::Claude).refresh();
-        skills.of(Provider::Grok).refresh();
+        skills.of(Provider::OpenAi).refresh();
         assert_eq!(names(skills.of(Provider::Claude)), ["verify"]);
-        // Grok has no way to report its own, so the group stays hidden.
-        assert!(skills.of(Provider::Grok).list().is_empty());
+        // Codex's are about itself and are not offered, so the group stays hidden.
+        assert!(skills.of(Provider::OpenAi).list().is_empty());
     }
 }

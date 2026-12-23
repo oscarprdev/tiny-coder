@@ -1,7 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { markOf } from "../../lib/providers";
 import { formatClock, groupTurns } from "../../lib/turns";
 import type { Message } from "../../lib/types";
+import { useComposerGlide } from "../../lib/useComposerGlide";
+import { useScrollFade } from "../../lib/useScrollFade";
 import { useAi } from "../../store/ai";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
@@ -21,6 +24,8 @@ import { Turn } from "./Turn";
 import { TurnActions } from "./TurnActions";
 
 const EMPTY: Message[] = [];
+/** The room under the last message: `.messages` and `.chat-scroll` bottom padding. */
+const SCROLL_PADDING_BOTTOM = 56;
 
 export function ChatView() {
   const project = useActiveProject();
@@ -48,6 +53,14 @@ export function ChatView() {
   /** Follow the end only while the user is at the bottom, so reading back up is not interrupted. */
   const stickRef = useRef(true);
   const lastTopRef = useRef(0);
+  const moreBelow = useScrollFade(scrollRef, SCROLL_PADDING_BOTTOM);
+  const slotRef = useRef<HTMLDivElement>(null);
+  /** Nothing said yet: the composer waits in the middle, under a question. */
+  const centered = loaded && project !== null && (!thread || saved?.length === 0);
+  // A thread still loading is not the same view, so opening an old empty one does not glide. Nor is
+  // having no project: the composer that first shows was nowhere before.
+  const view = !project ? "none" : !thread ? "" : saved ? thread.id : "loading";
+  useComposerGlide({ slot: slotRef, scroll: scrollRef, centered, view });
   const lastRole = messages[messages.length - 1]?.role;
   const items = useMemo(() => groupTurns(messages), [messages]);
   const lastItem = items[items.length - 1];
@@ -123,9 +136,9 @@ export function ChatView() {
       </header>
 
       <div className="chat-body">
-        <div className="chat-column">
+        <div className={`chat-column${centered ? " is-centered" : ""}`}>
           <div
-            className="chat-scroll"
+            className={`chat-scroll scroll-fade${moreBelow ? " has-more" : ""}`}
             ref={attachScroll}
             onScroll={(e) => {
               const el = e.currentTarget;
@@ -143,17 +156,9 @@ export function ChatView() {
                 hint={openProjectKey}
                 onAction={() => void openProject()}
               />
-            ) : !thread ? (
-              <EmptyState
-                title={root ? `New thread in ${root.name}` : "Pick a project"}
-                body="Describe what to build or fix."
-                action={project ? "New Thread" : undefined}
-                hint={newThreadKey}
-                onAction={() => void createThread()}
-              />
-            ) : !saved ? null : messages.length === 0 ? (
-              <EmptyState title={thread.title} body="Ask anything about this project." />
-            ) : (
+            ) : !project ? (
+              <EmptyState title="Pick a project" body="Describe what to build or fix." />
+            ) : !thread || messages.length === 0 ? null : (
               <div className="messages" ref={followResize}>
                 {items.map((item) =>
                   item.kind === "turn" ? (
@@ -174,7 +179,15 @@ export function ChatView() {
           {thread && root && !sending && (
             <FreshThreadCard key={`fresh-${thread.id}`} rootId={root.id} projectId={thread.projectId} />
           )}
-          {project && <Composer />}
+          {project && (
+            <div className="composer-slot" ref={slotRef}>
+              {/* By thread, so it only fades where the first message was sent, not when another thread opens. */}
+              <h2 key={thread?.id} className={`composer-greeting${centered ? "" : " is-gone"}`}>
+                What should we build in {root?.name ?? project.name}?
+              </h2>
+              <Composer />
+            </div>
+          )}
         </div>
         {project && (
           <div className={`overview-slot${overviewOpen ? "" : " is-collapsed"}`} inert={!overviewOpen}>
@@ -186,14 +199,14 @@ export function ChatView() {
   );
 }
 
-/** "Switched to <model>" between two messages. */
-function ModelSwitch({ name }: { name: string }) {
-  const provider = useAi((s) => s.models.find((m) => m.name === name)?.provider ?? "claude");
+/** "Switched to <model>" between two messages. Those saved before the id was have only the name. */
+function ModelSwitch({ name, id }: { name: string; id: string | null | undefined }) {
+  const provider = useAi((s) => markOf(id ?? s.models.find((m) => m.name === name)?.id ?? name));
   return (
     <div className="model-switch" role="separator">
       <span className="model-switch-line" />
       <span className="model-switch-label">
-        <ProviderIcon provider={provider} size={14} />
+        {provider && <ProviderIcon provider={provider} size={14} />}
         Switched to {name}
       </span>
       <span className="model-switch-line" />
@@ -203,7 +216,7 @@ function ModelSwitch({ name }: { name: string }) {
 
 /** What is not the agent's: the user's messages and the dividers. */
 const MessageItem = memo(function MessageItem({ message }: { message: Message }) {
-  if (message.role === "model") return <ModelSwitch name={message.text} />;
+  if (message.role === "model") return <ModelSwitch name={message.text} id={message.model} />;
   if (message.role === "summary") {
     // "Summarizing thread..." while /compact runs, "Summarized thread" once it is done.
     const running = message.text.endsWith("...");

@@ -1,15 +1,135 @@
-//! Signed-in calls to the GitHub API: REST changes and GraphQL. They need the token, and a
-//! failure carries GitHub's own message. Plain Rust, no Tauri types.
+//! Calls to the GitHub API: reads, which work signed out too, and REST changes and GraphQL, which
+//! need the token and carry GitHub's own message when refused. Plain Rust, no Tauri types.
 
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
+use ureq::http::{HeaderMap, Response};
+use ureq::Body;
 
 use crate::error::{AppError, AppResult};
 use crate::services::github;
 
 const API: &str = "https://api.github.com";
 const TIMEOUT: Duration = Duration::from_secs(15);
+const READ_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// The token GitHub last refused. It isn't sent with reads again: a public repository can be read
+/// without it, and GitHub answers 403 to valid tokens too after several bad ones.
+static REFUSED: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn refuse(token: &str) {
+    if let Ok(mut refused) = REFUSED.lock() {
+        *refused = Some(token.to_string());
+    }
+}
+
+/// Forgets that `token` was refused: GitHub takes it again.
+pub fn accept(token: &str) {
+    if let Ok(mut refused) = REFUSED.lock() {
+        refused.take_if(|refused| refused == token);
+    }
+}
+
+fn is_refused(token: &str) -> bool {
+    REFUSED
+        .lock()
+        .is_ok_and(|refused| refused.as_deref() == Some(token))
+}
+
+/// Whether there is a token GitHub hasn't refused.
+pub fn signed_in() -> bool {
+    github::read_token().is_some_and(|token| !is_refused(&token))
+}
+
+/// A GET, signed in when the user connected GitHub. A sign-in that is refused must not break what
+/// anybody can read, so the request then goes again without it.
+pub fn get(path: &str) -> AppResult<Value> {
+    let token = github::read_token().filter(|token| !is_refused(token));
+    let mut answer = read(path, token.as_deref())?;
+    if let Some(token) = &token {
+        let status = answer.status().as_u16();
+        if status == 401 {
+            refuse(token);
+        }
+        // An organization with single sign-on refuses a token it hasn't authorized.
+        if status == 401 || (status == 403 && answer.headers().contains_key("x-github-sso")) {
+            answer = read(path, None)?;
+        }
+    }
+    let unreadable = || AppError::Network("Can't read that from GitHub".into());
+    if !answer.status().is_success() {
+        log::info!("github answered {}", answer.status());
+        return Err(match limit_wait(answer.headers(), now()) {
+            Some(minutes) => rate_limited(minutes, token.is_some()),
+            None => unreadable(),
+        });
+    }
+    answer.body_mut().read_json().map_err(|e| {
+        log::info!("github answer unreadable: {e}");
+        unreadable()
+    })
+}
+
+fn read(path: &str, token: Option<&str>) -> AppResult<Response<Body>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(READ_TIMEOUT))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut request = agent
+        .get(&format!("{API}{path}"))
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header("User-Agent", "tiny-coder");
+    if let Some(token) = token {
+        request = request.header("Authorization", &format!("Bearer {token}"));
+    }
+    request.call().map_err(|e| {
+        log::info!("github request failed: {e}");
+        AppError::Network("Can't reach GitHub".into())
+    })
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// Minutes until GitHub takes requests again, when a failed answer is about its limits.
+fn limit_wait(headers: &HeaderMap, now: u64) -> Option<u64> {
+    let number = |name: &str| headers.get(name)?.to_str().ok()?.parse::<u64>().ok();
+    let seconds = match number("retry-after") {
+        Some(seconds) => seconds,
+        None if number("x-ratelimit-remaining") == Some(0) => {
+            number("x-ratelimit-reset").map_or(60, |at| at.saturating_sub(now))
+        }
+        None => return None,
+    };
+    Some(seconds.div_ceil(60).max(1))
+}
+
+/// The error of a failed answer to a signed-in request: the wait when it is about a limit.
+pub fn limit_error(headers: &HeaderMap, otherwise: &str) -> AppError {
+    limit_wait(headers, now()).map_or_else(
+        || AppError::Network(otherwise.into()),
+        |minutes| rate_limited(minutes, true),
+    )
+}
+
+fn rate_limited(minutes: u64, signed_in: bool) -> AppError {
+    let unit = if minutes == 1 { "minute" } else { "minutes" };
+    let connect = if signed_in {
+        ""
+    } else {
+        ", or connect GitHub in Settings"
+    };
+    AppError::RateLimited(format!(
+        "GitHub's limit is reached. Try again in {minutes} {unit}{connect}"
+    ))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -43,6 +163,10 @@ pub fn send(verb: Verb, path: &str, body: &Value) -> AppResult<Value> {
             AppError::Network("Can't reach GitHub".into())
         })?;
     let status = resp.status();
+    if status.as_u16() == 401 {
+        refuse(&token);
+    }
+    let wait = limit_wait(resp.headers(), now());
     let scopes = resp.headers().get("x-oauth-scopes");
     let can_write = can_write(scopes.and_then(|v| v.to_str().ok()));
     let answer = resp
@@ -55,7 +179,8 @@ pub fn send(verb: Verb, path: &str, body: &Value) -> AppResult<Value> {
         answer.as_ref().unwrap_or(&Value::Null),
         can_write,
     ) {
-        return Err(error);
+        // A used up limit is what GraphQL says with a 200.
+        return Err(wait.map_or(error, |minutes| rate_limited(minutes, true)));
     }
     answer.ok_or_else(|| {
         AppError::Network("GitHub's answer was cut off. Refresh to see what changed".into())
@@ -83,7 +208,7 @@ fn parse_answer(text: &str) -> Option<Value> {
 
 /// Whether the token's scopes let it change a repository. Tokens without any listed are of the
 /// kind that doesn't have them, so nothing can be told from that.
-fn can_write(scopes: Option<&str>) -> bool {
+pub fn can_write(scopes: Option<&str>) -> bool {
     let Some(scopes) = scopes else {
         return true;
     };

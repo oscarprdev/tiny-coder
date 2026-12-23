@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
 
@@ -10,23 +11,26 @@ interface SheetProps {
   /** Names it for screen readers. */
   label: string;
   onClose: () => void;
+  /** It lies over Settings, not over the pull request's dialog. */
+  overSettings?: boolean;
   /** Gets what closes it, with its fade. */
   children: (close: () => void) => ReactNode;
 }
 
 /**
- * A dialog over the pull request's, whose corner stays in sight. Esc or a click outside closes
- * only this one.
+ * A second dialog over another (the pull request's, or Settings), whose corner stays in sight. Esc or
+ * a click outside closes only this one, and Tab stays inside it.
  */
-export function Sheet({ label, onClose, children }: SheetProps) {
+export function Sheet({ label, onClose, overSettings = false, children }: SheetProps) {
   const [closing, setClosing] = useState(false);
   const overlay = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
 
   // A commit's thousands of lines are slow to put back on the page, as `useLeave` does, so it fades
-  // while still mounted. The hook is for when the pull request's dialog goes and takes it along.
+  // while still mounted. The hook is for when the dialog under it goes and takes it along.
   useLeave(overlay);
-  const close = () => setClosing(true);
+  // The same one on every render, as what it holds may close it from an effect.
+  const close = useCallback(() => setClosing(true), []);
   useEscape(close, !closing);
   const closed = useRef(onClose);
   useEffect(() => {
@@ -37,23 +41,17 @@ export function Sheet({ label, onClose, children }: SheetProps) {
     const timer = window.setTimeout(() => closed.current(), CLOSE_MAX_MS);
     return () => window.clearTimeout(timer);
   }, [closing]);
-  useEffect(() => {
-    const before = document.activeElement;
-    dialog.current?.focus();
-    return () => {
-      if (before instanceof HTMLElement) before.focus();
-    };
-  }, []);
+  useDialogFocus(dialog);
 
   return createPortal(
     <div
       ref={overlay}
-      className={`dialog-overlay sheet-overlay${closing ? " is-closing" : ""}`}
+      className={`dialog-overlay sheet-overlay${overSettings ? " is-over-settings" : ""}${closing ? " is-closing" : ""}`}
       onAnimationEnd={(e) => {
         if (closing && e.target === e.currentTarget) onClose();
       }}
       onMouseDown={(e) => {
-        // The pull request's dialog is its parent in React, and must stay open.
+        // The dialog under it is its parent in React, and must stay open.
         e.stopPropagation();
         if (e.target === e.currentTarget) close();
       }}

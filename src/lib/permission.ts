@@ -1,6 +1,6 @@
 import type { Permission } from "./types";
 
-/** Permission levels, safest first. Mapped to `claude` flags in `services::claude`. */
+/** Permission levels, safest first. Each provider maps the ones it takes to flags of its CLI. */
 export const PERMISSIONS: { id: Permission; name: string }[] = [
   { id: "readOnly", name: "Read only" },
   { id: "edit", name: "Edit" },

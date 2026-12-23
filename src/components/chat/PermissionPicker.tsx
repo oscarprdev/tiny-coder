@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PERMISSIONS, permissionName } from "../../lib/permission";
+import { providerOf, PROVIDERS } from "../../lib/providers";
 import type { Permission } from "../../lib/types";
-import { useAi } from "../../store/ai";
 import { useModelFor } from "../../store/models";
 import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
@@ -20,11 +20,12 @@ export function PermissionPicker() {
   const menu = useMenuAnchor();
   const [confirming, setConfirming] = useState(false);
 
-  const current = thread?.permission ?? lastPermission;
-  const model = useModelFor(thread);
-  // Grok has its own allow/deny flags and ignores this setting.
-  const disabled = useAi((s) => s.models.find((m) => m.id === model)?.provider === "grok");
-  const tip = useTooltip("Grok ignores permissions");
+  const chosen = thread?.permission ?? lastPermission;
+  const { name, permissions } = PROVIDERS[providerOf(useModelFor(thread))];
+  const disabled = permissions.length === 0;
+  // A level picked for another provider that this one doesn't have works as Edit.
+  const current = disabled || permissions.includes(chosen) ? chosen : "edit";
+  const tip = useTooltip(`${name} ignores permissions`);
 
   const apply = (id: Permission) => {
     touchPermission(id);
@@ -55,7 +56,7 @@ export function PermissionPicker() {
       {disabled && tip.tooltip}
       {menu.anchor && (
         <Menu anchor={menu.anchor} align="end" width={208} className="chat-menu" onClose={menu.close}>
-          {PERMISSIONS.map((p) => (
+          {PERMISSIONS.filter((p) => permissions.includes(p.id)).map((p) => (
             <MenuItem key={p.id} label={p.name} checked={p.id === current} onSelect={() => pick(p.id)} />
           ))}
         </Menu>

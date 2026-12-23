@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { Check, Plus } from "lucide-react";
-import { HoverList } from "../ui/HoverList";
+import { FadeScroll } from "../ui/FadeScroll";
 import { Menu, MenuItem, type MenuAnchor } from "../ui/Menu";
 import { Loading, SkeletonText } from "../ui/Skeleton";
 
@@ -64,7 +64,7 @@ export function OptionPicker({ anchor, placeholder, options, error, selected, al
           }}
         />
       </div>
-      <HoverList className="menu-scroll">
+      <FadeScroll hover className="menu-scroll">
         {matches.map((option) => (
           <MenuItem
             key={option.name}
@@ -89,7 +89,7 @@ export function OptionPicker({ anchor, placeholder, options, error, selected, al
         {!waiting && matches.length === 0 && !isOther && (
           <div className="menu-empty">{error ?? (query ? "No match" : "None")}</div>
         )}
-      </HoverList>
+      </FadeScroll>
     </Menu>
   );
 }
