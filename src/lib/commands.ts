@@ -6,6 +6,9 @@ import type {
   CustomAction,
   AttachmentInfo,
   AttachmentPreview,
+  Automation,
+  AutomationEvent,
+  AutomationInput,
   BranchChanges,
   CodeSelection,
   CommentSelection,
@@ -169,6 +172,27 @@ export const sendMessage = (request: SendRequest, onEvent: (event: TurnEvent) =>
 /** The same next to the thread's turn, by an agent of its own; `runId` is new in the thread. */
 export const runParallel = (request: SendRequest, runId: string, onEvent: (event: TurnEvent) => void) =>
   call<SendMessageResult>("run_parallel", { ...sendArgs(request, onEvent), runId });
+
+// Automations
+export const listAutomations = () => call<Automation[]>("list_automations");
+/** Creates an automation when `id` is null, else changes that one. */
+export const saveAutomation = (id: string | null, input: AutomationInput) =>
+  call<Automation>("save_automation", { id, input });
+/** Also stops its running turn. */
+export const deleteAutomation = (id: string) => call<void>("delete_automation", { id });
+export const setAutomationPaused = (id: string, paused: boolean) =>
+  call<Automation>("set_automation_paused", { id, paused });
+/** Resolves once the run is started; `stopTurn` on its thread stops it. */
+export const runAutomation = (id: string) => call<Automation>("run_automation", { id });
+/** The next three times the schedule comes round, in ms. */
+export const previewSchedule = (cron: string, timezone: string) =>
+  call<number[]>("preview_schedule", { cron, timezone });
+/** `onEvent` hears what Rust does with automations on its own, until the next watch. */
+export const automationsWatch = (onEvent: (event: AutomationEvent) => void) => {
+  const events = new Channel<AutomationEvent>();
+  events.onmessage = onEvent;
+  return call<void>("automations_watch", { onEvent: events });
+};
 
 // Profile
 export const getProfile = () => call<Profile>("get_profile");

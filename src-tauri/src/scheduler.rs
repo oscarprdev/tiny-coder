@@ -50,7 +50,7 @@ impl Scheduler {
         *self.watcher() = Some(watcher);
     }
 
-    fn send(&self, event: AutomationEvent) {
+    pub fn send(&self, event: AutomationEvent) {
         if let Some(watcher) = self.watcher().as_ref() {
             // It only fails once the webview is gone.
             let _ = watcher.send(event);

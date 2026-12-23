@@ -7,7 +7,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
-use super::blocking;
+use super::{automations, blocking};
 use crate::error::{AppError, AppResult};
 use crate::models::{
     AttachmentInfo, AttachmentPreview, Message, MessageRole, Project, Provider, ThreadSummary,
@@ -89,6 +89,7 @@ pub async fn open_project(
 #[tauri::command]
 pub async fn remove_project(
     project_id: String,
+    app: AppHandle,
     workspace: State<'_, WorkspaceState>,
     actions: State<'_, Arc<RunningActions>>,
     turns: State<'_, TurnRegistry>,
@@ -104,7 +105,9 @@ pub async fn remove_project(
         .collect();
     roots.push(project_id.clone());
     stop_actions(&actions, roots).await?;
-    workspace.lock()?.remove_project(&project_id)
+    workspace.lock()?.remove_project(&project_id)?;
+    automations::forget_project(&app, &project_id);
+    Ok(())
 }
 
 /// Stops the agents of threads that are going away.
@@ -196,6 +199,7 @@ pub async fn prepare_worktree(
 pub async fn remove_worktree(
     worktree_id: String,
     force: bool,
+    app: AppHandle,
     workspace: State<'_, WorkspaceState>,
     actions: State<'_, Arc<RunningActions>>,
     turns: State<'_, TurnRegistry>,
@@ -212,7 +216,9 @@ pub async fn remove_worktree(
     stop_agents(&turns, workspace.lock()?.threads_in(&worktree_id));
     stop_actions(&actions, vec![worktree_id.clone()]).await?;
     blocking(move || git::remove_worktree(&root, &path, force)).await?;
-    workspace.lock()?.forget_worktree(&worktree_id)
+    workspace.lock()?.forget_worktree(&worktree_id)?;
+    automations::forget_worktree(&app, &worktree_id);
+    Ok(())
 }
 
 #[tauri::command]
