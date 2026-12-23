@@ -16,6 +16,8 @@ use crate::models::{
 
 pub const DEFAULT_THREAD_TITLE: &str = "New thread";
 const MAX_TITLE_LEN: usize = 120;
+/// The longest message a turn takes.
+pub const MAX_PROMPT_LEN: usize = 100_000;
 
 pub fn now_millis() -> i64 {
     SystemTime::now()
