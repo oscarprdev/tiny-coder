@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { automationState, deleteNotice, errorField, formOf, hasIdleTarget, inputOf, keepThreads, lastOutcome, nameFrom, newForm, placesLabel, runFolder, runTitle, shownAutomations, targetsOf, toggleTarget, withPrompt, withTargets, onBranch, tellsFolders, withRunFolders, pastRuns, upcomingAutomations, executionsOf, templateForm } from "./automations.ts";
+import { automationState, deleteNotice, errorField, formOf, hasIdleTarget, inputOf, asSaved, lastOutcome, nameFrom, newForm, placesLabel, runFolder, runTitle, shownAutomations, targetsOf, toggleTarget, withPrompt, withTargets, onBranch, tellsFolders, withRunFolders, pastRuns, upcomingAutomations, executionsOf, templateForm } from "./automations.ts";
 import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
 import { fromCron, toCron } from "./schedule.ts";
 import type { Automation } from "./types";
@@ -32,22 +32,33 @@ test("a template's name stays while the prompt still starts as it did", () => {
   assert.equal(withPrompt(form, "").name, "");
 });
 
-test("a new automation is featured with the default icon, and a saved one keeps its own", () => {
+test("a new automation is a featured draft, and a saved one keeps its own status", () => {
   const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
   assert.equal(form.category, "featured");
-  assert.equal(form.icon, "bolt");
-  const saved = { ...inputOf({ ...form, projectId: "p", category: "reports", icon: "key" }), id: "a", paused: false } as Automation;
+  assert.equal(form.paused, true);
+  const saved = { ...inputOf({ ...form, projectId: "p", category: "reports", paused: false }), id: "a" } as Automation;
   assert.equal(formOf(saved).category, "reports");
-  assert.equal(formOf(saved).icon, "key");
+  assert.equal(formOf(saved).paused, false);
 });
 
-test("a state is what goes on now, else a pause, else how the last run ended", () => {
+test("a form typed before the status changed doesn't bring the old one back", () => {
+  const base = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
+  const typed = { ...base, prompt: "Typed" };
+  for (const reuseThread of [false, true]) {
+    const form = asSaved({ ...typed, reuseThread }, { ...base, paused: false });
+    assert.equal(form.paused, false);
+    assert.equal(form.prompt, "Typed");
+  }
+});
+
+test("a state is what goes on now, else how the last run ended, whatever the status", () => {
   const state = (paused: boolean, ...statuses: string[]) =>
-    automationState({ paused, runs: statuses.map((status) => ({ status })) } as Automation);
+    automationState({ paused, projectId: "p", worktreeId: null, threadId: null, runs: statuses.map((status) => ({ status })) } as Automation);
   assert.equal(state(false), "scheduled");
+  assert.equal(state(true), "scheduled");
   assert.equal(state(false, "completed", "stopped"), "scheduled");
   assert.equal(state(false, "running", "failed"), "running");
-  assert.equal(state(true, "stopped"), "paused");
+  assert.equal(state(true, "stopped"), "stopped");
   assert.equal(state(false, "skipped", "stopped"), "stopped");
   assert.equal(state(false, "failed"), "failed");
 });
@@ -97,7 +108,7 @@ test("a refusal of Rust's is told by what it is about", () => {
   assert.equal(errorField("Something else"), null);
 });
 
-test("the running filter shows those with a run going, paused or not", () => {
+test("the running filter shows those with a run going, drafts too", () => {
   const list = [
     { id: "going", paused: true, runs: [{ status: "running" }] },
     { id: "idle", paused: false, runs: [{ status: "completed" }] },
@@ -150,8 +161,8 @@ test("a folder that is as saved again keeps the thread made there", () => {
   const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
   const base = { ...form, reuseThread: true, ...withTargets([at("p", null, "tp"), at("q", null, "tq")]) };
   const now = { ...base, ...withTargets([at("q"), at("p", "w")]) };
-  assert.deepEqual(targetsOf(keepThreads(now, base)), [at("q", null, "tq"), at("p", "w")]);
-  assert.deepEqual(targetsOf(keepThreads({ ...now, reuseThread: false }, base)), [at("q"), at("p", "w")]);
+  assert.deepEqual(targetsOf(asSaved(now, base)), [at("q", null, "tq"), at("p", "w")]);
+  assert.deepEqual(targetsOf(asSaved({ ...now, reuseThread: false }, base)), [at("q"), at("p", "w")]);
 });
 
 test("one folder's success doesn't hide another's failure", () => {
@@ -236,9 +247,9 @@ test("upcoming are those due within the window, soonest first", () => {
   assert.deepEqual(ids("month"), ["day", "week", "month"]);
 });
 
-test("what is paused, running or has no next run is not upcoming, and one just due still is", () => {
+test("a draft, one running or with no next run is not upcoming, and one just due still is", () => {
   const list = [
-    due("paused", NOW + 1, { paused: true }),
+    due("draft", NOW + 1, { paused: true }),
     due("running", NOW + 1, { runs: [{ status: "running" }] as Automation["runs"] }),
     due("never", null),
     due("late", NOW - 1000),
@@ -258,16 +269,16 @@ test("history is every run that went to an end, newest first", () => {
   );
 });
 
-test("executions are those running, paused or failed", () => {
+test("executions are those running or failed last, never a draft that did neither", () => {
   const list = [
     { id: "going", runs: [{ status: "running" }] },
-    { id: "paused", paused: true, runs: [] },
+    { id: "draft", paused: true, runs: [] },
     { id: "failed", runs: [{ status: "failed" }] },
     { id: "done", runs: [{ status: "completed" }] },
     { id: "stopped", runs: [{ status: "stopped" }] },
     { id: "new", runs: [] },
   ].map((a) => ({ paused: false, projectId: "p", worktreeId: null, threadId: null, ...a }) as unknown as Automation);
-  assert.deepEqual(executionsOf(list).map((a) => a.id), ["going", "paused", "failed"]);
+  assert.deepEqual(executionsOf(list).map((a) => a.id), ["going", "failed"]);
 });
 
 const blank = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
@@ -278,7 +289,7 @@ test("a template's form has what the template says, where and with what a new on
   const form = templateForm(blank, picked, true);
   assert.equal(form.name, picked.name);
   assert.equal(form.prompt, picked.prompt);
-  assert.equal(form.icon, picked.icon);
+  assert.equal(form.paused, true);
   assert.equal(form.category, picked.category);
   assert.equal(toCron(form.schedule), picked.cron);
   assert.equal(form.projectId, "p");

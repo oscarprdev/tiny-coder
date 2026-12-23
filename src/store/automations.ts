@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { applyEvent, endedRuns, runningRuns, runNotice, runTitle, withRunFolders, type AutomationFilter, type AutomationForm } from "../lib/automations";
-import { startTab, type GalleryTab } from "../lib/automationGallery";
+import type { GalleryTab } from "../lib/automationGallery";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
@@ -36,7 +36,7 @@ interface AutomationsState {
   gallery: GalleryTab;
   galleryQuery: string;
   /** What each is waiting on. */
-  busy: Record<string, "run" | "pause" | "delete">;
+  busy: Record<string, "run" | "status" | "delete">;
   /** The runs each was last told to stop. It is stopping while one of those still runs. */
   stopping: Record<string, string[]>;
 
@@ -45,8 +45,10 @@ interface AutomationsState {
   openDialog: (id: string) => void;
   openReport: (automationId: string, run: AutomationRun) => void;
   openTemplate: (id: TemplateId) => void;
-  /** The dialog or the report, whichever is open. */
+  /** The dialogs and the report. */
   close: () => void;
+  /** Only the report, which may lie over the automation's dialog. */
+  closeReport: () => void;
   setQuery: (query: string) => void;
   setFilter: (filter: AutomationFilter) => void;
   /** Ends a search. */
@@ -71,7 +73,7 @@ const early: AutomationEvent[] = [];
 const deleted = new Set<string>();
 
 export const useAutomations = create<AutomationsState>((set, get) => {
-  /** Takes what a save or a pause returns. The runs are the events' to tell, which may be ahead. */
+  /** Takes what a save or a change of status returns. The runs are the events' to tell, which may be ahead. */
   const adopt = (automation: Automation) => {
     set((s) => {
       const known = s.list?.find((a) => a.id === automation.id);
@@ -134,7 +136,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
   };
 
   /** Runs one action of an automation, marked busy meanwhile. */
-  const act = async (id: string, what: "run" | "pause" | "delete", action: () => Promise<void>) => {
+  const act = async (id: string, what: "run" | "status" | "delete", action: () => Promise<void>) => {
     if (get().busy[id]) return;
     set((s) => ({ busy: { ...s.busy, [id]: what } }));
     try {
@@ -156,7 +158,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     drafts: {},
     query: "",
     filter: "all",
-    gallery: startTab(useAutomationPrefs.getState()),
+    gallery: "all",
     galleryQuery: "",
     busy: {},
     stopping: {},
@@ -184,6 +186,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     openReport: (automationId, run) => set({ report: { automationId, run } }),
     openTemplate: (template) => set({ template }),
     close: () => set({ open: null, report: null, template: null }),
+    closeReport: () => set({ report: null }),
     setQuery: (query) => set({ query }),
     setFilter: (filter) => set({ filter }),
     setGallery: (gallery) => set({ gallery, galleryQuery: "" }),
@@ -213,7 +216,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       set((s) => ({ stopping: { ...s.stopping, [id]: runs.map((run) => run.id) } }));
       for (const thread of threads) void useWorkspace.getState().stopTurn(thread);
     },
-    setPaused: (id, paused) => act(id, "pause", async () => adopt(await api.setAutomationPaused(id, paused))),
+    setPaused: (id, paused) => act(id, "status", async () => adopt(await api.setAutomationPaused(id, paused))),
     remove: (id) =>
       act(id, "delete", async () => {
         await useWorkspace.getState().deleteAutomation(id);

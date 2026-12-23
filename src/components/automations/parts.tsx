@@ -1,6 +1,6 @@
 // What the views of an automation share.
 import { useCallback, useEffect, useState } from "react";
-import { Pause, Square } from "lucide-react";
+import { Square } from "lucide-react";
 import type { AutomationState } from "../../lib/automations";
 import { effortName } from "../../lib/effort";
 import { effortFor } from "../../lib/models";
@@ -16,12 +16,11 @@ import { StatusMark, type Status } from "../ui/StatusMark";
 
 const STATES: Record<Exclude<AutomationState, "scheduled">, Status> = {
   running: { tone: "none", label: "Running", running: true },
-  paused: { tone: "none", label: "Paused", icon: Pause },
   failed: { tone: "bad", label: "Last run failed" },
   stopped: { tone: "none", label: "Last run stopped", icon: Square },
 };
 
-/** What is out of the ordinary. One that only waits for its time has no mark. */
+/** What is out of the ordinary with its runs. One that only waits has no mark. */
 export function StateMark({ state }: { state: AutomationState }) {
   if (state === "scheduled") return null;
   return <StatusMark {...STATES[state]} />;

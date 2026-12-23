@@ -4224,18 +4224,8 @@ pre code.hljs {
   width: 100%;
   margin: 0;
 }
-/* A new one's icon leads the prompt, level with its first line and over the bar's buttons. */
-.automation-lead {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-.automation-lead > .icon-btn {
-  margin: -2px 0 0 -8px;
-}
 .composer textarea.automation-prompt {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   min-height: 82px;
   max-height: 240px;
   padding: 2px 8px 2px 0;
@@ -4284,8 +4274,18 @@ pre code.hljs {
   padding: 0;
   border-radius: var(--radius-sm);
 }
+/* The status folds to its mark. */
+.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks > .status-badge {
+  justify-content: center;
+  gap: 0;
+  width: 26px;
+  padding: 0;
+}
+.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks > .status-badge > svg {
+  display: none;
+}
 /* As `.sr-only`: a screen reader still says what is picked. */
-.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks :is(.picker-label, .picker-more),
+.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks :is(.picker-label, .picker-more, .status-badge-label),
 .composer-bar[data-fold="2"] .composer-model .picker-label {
   position: absolute;
   width: 1px;
@@ -4334,13 +4334,6 @@ pre code.hljs {
   display: block;
   max-width: 110px;
 }
-/* The icons to pick from, `ICON_COLUMNS` a row. */
-.icon-grid {
-  display: grid;
-  grid-template-columns: repeat(8, 28px);
-  gap: var(--list-gap);
-}
-
 .schedule-form {
   display: flex;
   flex-direction: column;
@@ -4500,17 +4493,25 @@ pre code.hljs {
   line-height: 18px;
   text-align: left;
 }
-.gallery-open > svg {
+/* As tall as the status badge, which lies over it. */
+.gallery-lead {
   flex: none;
+  height: 26px;
+  margin: -3px 0 10px;
+}
+.gallery-badge {
+  position: absolute;
+  top: 11px;
+  left: 14px;
+  display: flex;
 }
 .gallery-title {
   display: flex;
-  gap: 6px;
   max-width: 100%;
-  margin-top: 10px;
 }
-.gallery-title > .status-mark {
-  margin-top: calc((1lh - 16px) / 2);
+/* Without a badge over it, a title is level with the corner. */
+.gallery-title:first-child {
+  padding-right: 44px;
 }
 .gallery-name {
   min-width: 0;
@@ -4541,15 +4542,6 @@ pre code.hljs {
   margin-top: auto;
   color: var(--text-3);
   font-size: 12px;
-}
-.gallery-when {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.gallery-when > svg {
-  flex: none;
 }
 /* At the card's end, below the schedule once they don't fit beside it. */
 .gallery-places,
@@ -4584,10 +4576,10 @@ pre code.hljs {
   font-size: 12px;
   line-height: 20px;
 }
-/* Level with the icon at the card's top. */
+/* Level with the badge at the card's top. */
 .gallery-corner {
   position: absolute;
-  top: 11px;
+  top: 12px;
   right: 10px;
   display: flex;
   align-items: center;
@@ -4697,6 +4689,13 @@ pre code.hljs {
 .automation-mark {
   display: flex;
   flex: none;
+}
+/* A row's status, level with its title: a button can't hold another, so it stands beside it. */
+.automation-status {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  margin: 5px 0 0 8px;
 }
 .automation-text {
   flex: 1;

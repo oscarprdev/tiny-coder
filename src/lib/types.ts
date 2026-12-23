@@ -267,8 +267,6 @@ export interface AutomationInput {
   name: string;
   prompt: string;
   category: AutomationCategory;
-  /** An id of `lib/automationIcons.ts`, or one only another build has: read it with `iconOf`. */
-  icon: string;
   /** Five fields: minute, hour, day of month, month, day of week. */
   cron: string;
   /** The IANA name of the zone the schedule is read in. */
@@ -288,15 +286,16 @@ export interface AutomationInput {
   effort: string;
   permission: Permission;
   notify: AutomationNotify;
+  /** What the UI calls Draft, else Ready. Counts only on create: a saved one changes it apart. */
+  paused: boolean;
 }
 
 /** A prompt that runs by itself on a schedule. */
 export interface Automation extends AutomationInput {
   id: string;
-  paused: boolean;
   createdAt: number;
   updatedAt: number;
-  /** Null while paused. */
+  /** Null while a draft. */
   nextRunAt: number | null;
   /** Newest first. */
   runs: AutomationRun[];

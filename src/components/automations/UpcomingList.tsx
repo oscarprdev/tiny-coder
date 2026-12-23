@@ -30,6 +30,7 @@ export function UpcomingList() {
         <div className="panel-empty">
           <CalendarClock size={22} className="text-3" />
           <p>Nothing in the next {WINDOWS.find((w) => w.id === within)?.label}</p>
+          {list?.some((a) => a.paused) && <p className="text-3">Drafts aren't scheduled.</p>}
         </div>
       );
     }

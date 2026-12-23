@@ -42,26 +42,6 @@ export function Picker({ label, icon, value, more, caret, className, align, widt
     button.current?.focus();
   };
 
-  // Where the menu has a search of its own, that takes the focus.
-  const enter = useCallback((node: HTMLDivElement | null) => {
-    if (!node || node.querySelector("input")) return;
-    const row = node.querySelector<HTMLElement>(".is-checked") ?? node.querySelector<HTMLElement>('[role="menuitem"]');
-    row?.focus({ preventScroll: true });
-  }, []);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Tab") {
-      // The menu is at the end of the page: Tab from it would lead away.
-      e.preventDefault();
-      return close();
-    }
-    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.target instanceof HTMLInputElement) return;
-    e.preventDefault();
-    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
-    const at = rows.indexOf(document.activeElement as HTMLElement);
-    rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
-  };
-
   return (
     <>
       <button
@@ -99,12 +79,39 @@ export function Picker({ label, icon, value, more, caret, className, align, widt
           {form ? (
             children(close)
           ) : (
-            <div className="picker-rows" ref={enter} onKeyDown={onKeyDown}>
-              {children(close)}
-            </div>
+            <PickerRows onClose={close}>{children(close)}</PickerRows>
           )}
         </Menu>
       )}
     </>
+  );
+}
+
+/** The rows of a menu that takes the keyboard: it goes to the picked one, arrows move and Tab leaves. */
+export function PickerRows({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  // Where the menu has a search of its own, that takes the focus.
+  const enter = useCallback((node: HTMLDivElement | null) => {
+    if (!node || node.querySelector("input")) return;
+    const row = node.querySelector<HTMLElement>(".is-checked") ?? node.querySelector<HTMLElement>('[role="menuitem"]');
+    row?.focus({ preventScroll: true });
+  }, []);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Tab") {
+      // The menu is at the end of the page: Tab from it would lead away.
+      e.preventDefault();
+      return onClose();
+    }
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.target instanceof HTMLInputElement) return;
+    e.preventDefault();
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
+  };
+
+  return (
+    <div className="picker-rows" ref={enter} onKeyDown={onKeyDown}>
+      {children}
+    </div>
   );
 }

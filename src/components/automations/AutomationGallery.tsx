@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import { CalendarClock, SquarePen, X } from "lucide-react";
+import { SquarePen, X } from "lucide-react";
 import { automationsOf, removedCount, searchTemplates, templatesOf, type GalleryTab } from "../../lib/automationGallery";
 import { automationState, shownAutomations, targetsOf } from "../../lib/automations";
 import type { AutomationTemplate } from "../../lib/automationTemplates";
@@ -15,14 +15,15 @@ import { ReadError } from "../ui/ReadError";
 import { SearchField } from "../ui/SearchField";
 import { Segmented } from "../ui/Segmented";
 import { Loading, Skeleton } from "../ui/Skeleton";
-import { AutomationIcon } from "./AutomationIcon";
 import { useAutomationMenu } from "./AutomationMenu";
 import { CATEGORIES, CATEGORY_IDS } from "./CategoryPicker";
 import { StateMark, usePlace } from "./parts";
 import { ProjectChip } from "./ProjectChip";
+import { StatusBadge } from "./StatusBadge";
 import { TemplateDialog } from "./TemplateDialog";
 
 const TABS: { id: GalleryTab; label: string }[] = [
+  { id: "all", label: "All" },
   { id: "bookmarked", label: "Bookmarked" },
   ...CATEGORY_IDS.map((id) => ({ id, label: CATEGORIES[id] })),
 ];
@@ -32,8 +33,8 @@ interface GalleryProps {
 }
 
 /**
- * Under the composer: the user's automations and the templates by category, those bookmarked, and a
- * search over all of them.
+ * Under the composer: all the user's automations, then they and the templates by category and those
+ * bookmarked, and a search over all of them.
  */
 export function AutomationGallery({ onPick }: GalleryProps) {
   const tab = useAutomations((s) => s.gallery);
@@ -98,6 +99,14 @@ function Shelf({ tab, onPick }: GalleryProps & { tab: GalleryTab }) {
 }
 
 function Empty({ tab }: { tab: GalleryTab }) {
+  if (tab === "all") {
+    return (
+      <div className="gallery-empty">
+        <p className="text-2">No automations yet</p>
+        <p className="text-3">Write a prompt, or start from a template.</p>
+      </div>
+    );
+  }
   if (tab !== "bookmarked") return <p className="gallery-empty text-2">Nothing in {CATEGORIES[tab]}</p>;
   return (
     <div className="gallery-empty">
@@ -181,7 +190,9 @@ function Waiting() {
       {[130, 170].map((width) => (
         <div key={width} className="gallery-card">
           <div className="gallery-open">
-            <Skeleton width={16} height={16} round />
+            <span className="gallery-lead">
+              <Skeleton width={84} height={26} round />
+            </span>
             <span className="gallery-title skeleton-line">
               <Skeleton width={width} />
             </span>
@@ -199,36 +210,37 @@ function Waiting() {
   );
 }
 
-/** A card's schedule, its icon never apart from its words. */
-const When = ({ cron }: { cron: string }) => (
-  <span className="gallery-when">
-    <CalendarClock size={13} />
-    <span className="truncate">{describeSchedule(cron)}</span>
-  </span>
-);
+const When = ({ cron }: { cron: string }) => <span className="truncate">{describeSchedule(cron)}</span>;
 
 function AutomationCard({ automation }: { automation: Automation }) {
+  const { id, paused, permission } = automation;
   const openDialog = useAutomations((s) => s.openDialog);
+  const busy = useAutomations((s) => s.busy[id] === "status");
+  const setPaused = useAutomations((s) => s.setPaused);
   const { bookmarked, onContextMenu, more, dialog } = useAutomationMenu(automation);
 
   return (
     <li className="gallery-card" onContextMenu={onContextMenu}>
-      <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={() => openDialog(automation.id)}>
-        <AutomationIcon icon={automation.icon} />
+      <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={() => openDialog(id)}>
+        {/* The badge's room: a button can't hold another, so it lies over the card. */}
+        <span className="gallery-lead" aria-hidden />
         <span className="gallery-title">
           <span className="gallery-name">{automation.name}</span>
-          <StateMark state={automationState(automation)} />
         </span>
         <span className="gallery-about">
           <span className="gallery-prompt">{automation.prompt}</span>
         </span>
         <span className="gallery-foot">
+          <StateMark state={automationState(automation)} />
           <When cron={automation.cron} />
           <span className="gallery-places">
             <ProjectChip folders={targetsOf(automation)} />
           </span>
         </span>
       </button>
+      <span className="gallery-badge">
+        <StatusBadge paused={paused} permission={permission} busy={busy} onChange={(to) => void setPaused(id, to)} />
+      </span>
       <span className="gallery-corner">
         {bookmarked && <BookmarkMark />}
         {more}
@@ -239,7 +251,7 @@ function AutomationCard({ automation }: { automation: Automation }) {
 }
 
 function TemplateCard({ template, onPick }: GalleryProps & { template: AutomationTemplate }) {
-  const { id, icon, name, description, cron } = template;
+  const { id, name, description, cron } = template;
   const bookmarked = useAutomationPrefs((s) => s.bookmarkedTemplates.includes(id));
   const toggleBookmark = useAutomationPrefs((s) => s.toggleTemplate);
   const remove = useAutomationPrefs((s) => s.removeTemplate);
@@ -258,7 +270,6 @@ function TemplateCard({ template, onPick }: GalleryProps & { template: Automatio
   return (
     <li className="gallery-card" onContextMenu={onContextMenu}>
       <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={() => openTemplate(id)}>
-        <AutomationIcon icon={icon} />
         <span className="gallery-title">
           <span className="gallery-name">{name}</span>
         </span>

@@ -27,7 +27,7 @@ export function StateNow({ automation, now }: { automation: Automation; now: num
   if (running.length > 1) return <p className="automation-state">{running.length} running</p>;
   const [run] = running;
   if (run) return <RunningNow run={run} />;
-  if (paused) return <p className="automation-state">Paused. It won't run until resumed.</p>;
+  if (paused) return <p className="automation-state">Draft. It isn't scheduled.</p>;
   return (
     <p className="automation-state">
       {nextRunAt === null ? "No next run" : `Next run ${formatWhen(nextRunAt, timezone)}, ${timeUntil(nextRunAt, now)}`}
@@ -55,8 +55,13 @@ export function RunProgress({ run }: { run: AutomationRun }) {
   );
 }
 
-/** Its runs, newest first. One opens its thread while that exists. */
-export function RunHistory({ automation, onOpenThread }: { automation: Automation; onOpenThread: (threadId: string) => void }) {
+interface Opens {
+  onOpenThread: (threadId: string) => void;
+  onOpenReport: (run: AutomationRun) => void;
+}
+
+/** Its runs, newest first. A finished one opens its report, any other its thread while that exists. */
+export function RunHistory({ automation, onOpenThread, onOpenReport }: Opens & { automation: Automation }) {
   const { runs, timezone } = automation;
   const several = tellsFolders(automation);
   return (
@@ -73,6 +78,7 @@ export function RunHistory({ automation, onOpenThread }: { automation: Automatio
               folder={several ? runFolder(automation, run) : null}
               timezone={timezone}
               onOpenThread={onOpenThread}
+              onOpenReport={onOpenReport}
             />
           ))}
         </HoverList>
@@ -81,12 +87,11 @@ export function RunHistory({ automation, onOpenThread }: { automation: Automatio
   );
 }
 
-interface RunProps {
+interface RunProps extends Opens {
   run: AutomationRun;
   /** Where it was, told when the automation runs in several places. */
   folder: Folder | null;
   timezone: string;
-  onOpenThread: (threadId: string) => void;
 }
 
 /** How long a run that went to an end took; null for one going, or that never ran. */
@@ -95,10 +100,12 @@ export function runTook({ status, startedAt, endedAt }: AutomationRun): string |
   return ran && endedAt !== null ? formatDuration(endedAt - startedAt) : null;
 }
 
-function Run({ run, folder, timezone, onOpenThread }: RunProps) {
+function Run({ run, folder, timezone, onOpenThread, onOpenReport }: RunProps) {
   const { status, trigger, startedAt, threadId, detail } = run;
   const exists = useWorkspace((s) => s.threads.some((t) => t.id === threadId));
   const took = runTook(run);
+  const finished = status === "completed" || status === "failed" || status === "stopped";
+  const open = finished ? () => onOpenReport(run) : threadId && exists ? () => onOpenThread(threadId) : null;
 
   const head = (
     <>
@@ -115,8 +122,8 @@ function Run({ run, folder, timezone, onOpenThread }: RunProps) {
 
   return (
     <div>
-      {threadId && exists ? (
-        <button type="button" className="history-head hover-item" onClick={() => onOpenThread(threadId)}>
+      {open ? (
+        <button type="button" className="history-head hover-item" onClick={open}>
           {head}
         </button>
       ) : (

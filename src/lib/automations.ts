@@ -1,13 +1,12 @@
 // What the Automations view reads off an automation. Pure, so it can be tested with `node --test`.
-import { DEFAULT_ICON } from "./automationIcons.ts";
 import { neededPermission, type AutomationTemplate } from "./automationTemplates.ts";
 import { isBelow } from "./permission.ts";
 import { providerOf } from "./providers.ts";
 import { DEFAULT_SCHEDULE, fromCron, toCron, type Schedule } from "./schedule.ts";
 import type { Automation, AutomationBranch, AutomationCategory, AutomationEvent, AutomationInput, AutomationRun, AutomationTarget, Permission } from "./types";
 
-export type AutomationState = "running" | "paused" | "failed" | "stopped" | "scheduled";
-export type AutomationFilter = "all" | "running" | "paused" | "failed";
+export type AutomationState = "running" | "failed" | "stopped" | "scheduled";
+export type AutomationFilter = "all" | "running" | "failed";
 
 /** A folder, whatever thread is kept there. */
 export type Folder = Pick<AutomationTarget, "projectId" | "worktreeId">;
@@ -93,10 +92,10 @@ export const hasIdleTarget = (a: Automation) => {
 
 const FINISHED = ["completed", "failed", "stopped"];
 
-/** Those the Executions list is for: a run going, paused, or failed last. */
-export const executionsOf = (list: Automation[]) => list.filter((a) => runningRun(a) !== null || a.paused || lastOutcome(a) === "failed");
+/** Those the Executions list is for: a run going, or failed last. */
+export const executionsOf = (list: Automation[]) => list.filter((a) => runningRun(a) !== null || lastOutcome(a) === "failed");
 
-/** Those that will run within `window` of `now`, soonest first: the paused and the running wait for nothing. */
+/** Those that will run within `window` of `now`, soonest first: drafts and the running wait for nothing. */
 export function upcomingAutomations(list: Automation[], window: UpcomingWindow, now: number): (Automation & { nextRunAt: number })[] {
   const until = now + UPCOMING_MS[window];
   return list
@@ -129,7 +128,6 @@ export function lastOutcome(a: Automation): "completed" | "failed" | "stopped" |
 
 export function automationState(a: Automation): AutomationState {
   if (runningRun(a)) return "running";
-  if (a.paused) return "paused";
   const last = lastOutcome(a);
   return last === "failed" || last === "stopped" ? last : "scheduled";
 }
@@ -163,7 +161,6 @@ export function shownAutomations(
 ): Automation[] {
   return list.filter((a) => {
     if (filter === "running" && !runningRun(a)) return false;
-    if (filter === "paused" && !a.paused) return false;
     if (filter === "failed" && lastOutcome(a) !== "failed") return false;
     const places = targetsOf(a).map(place).join("\n");
     return hasWords(`${a.name}\n${a.prompt}\n${categoryWords(a.category)}\n${places}`, query);
@@ -218,7 +215,7 @@ export function newForm(defaults: FormDefaults): AutomationForm {
     name: "",
     prompt: "",
     category: "featured",
-    icon: DEFAULT_ICON,
+    paused: true,
     schedule: DEFAULT_SCHEDULE,
     reuseThread: false,
     branch: "current",
@@ -230,8 +227,8 @@ export function newForm(defaults: FormDefaults): AutomationForm {
 }
 
 /** What a template says of a form. */
-export function templateFields({ name, icon, cron, category }: AutomationTemplate) {
-  return { name, icon, category, schedule: fromCron(cron) };
+export function templateFields({ name, cron, category }: AutomationTemplate) {
+  return { name, category, schedule: fromCron(cron) };
 }
 
 /** Never Read only: that is Claude's plan mode, which is for plans rather than reports. */
@@ -248,14 +245,18 @@ export function templateForm(blank: AutomationForm, template: AutomationTemplate
 }
 
 export function formOf(a: Automation): AutomationForm {
-  const { name, prompt, category, icon, timezone, projectId, worktreeId, reuseThread, branch, threadId, model, effort, permission, notify } = a;
+  const { name, prompt, category, paused, timezone, projectId, worktreeId, reuseThread, branch, threadId, model, effort, permission, notify } = a;
   const schedule = fromCron(a.cron);
   const moreTargets = a.moreTargets ?? [];
-  return { name, prompt, category, icon, schedule, timezone, projectId, worktreeId, reuseThread, branch, threadId, moreTargets, model, effort, permission, notify };
+  return { name, prompt, category, paused, schedule, timezone, projectId, worktreeId, reuseThread, branch, threadId, moreTargets, model, effort, permission, notify };
 }
 
-/** The form of a saved one, where a folder that is as saved has its thread: a run may have made it since. */
-export function keepThreads(form: AutomationForm, base: AutomationForm): AutomationForm {
+/**
+ * The form of a saved one with what is not typed in it as saved: its status, which changes apart
+ * from the form, and the thread of a folder, which a run may have made since.
+ */
+export function asSaved(typed: AutomationForm, base: AutomationForm): AutomationForm {
+  const form = { ...typed, paused: base.paused };
   if (!form.reuseThread) return form;
   const saved = targetsOf(base);
   const targets = targetsOf(form).map((t) => ({ ...t, threadId: t.threadId ?? saved.find((s) => sameFolder(s, t))?.threadId ?? null }));

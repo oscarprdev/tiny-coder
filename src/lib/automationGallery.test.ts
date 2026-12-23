@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { automationsOf, removedCount, searchTemplates, startTab, templatesOf, toggled, type GalleryMarks } from "./automationGallery.ts";
+import { automationsOf, removedCount, searchTemplates, templatesOf, toggled, type GalleryMarks } from "./automationGallery.ts";
 import { shownAutomations } from "./automations.ts";
 import { TEMPLATES } from "./automationTemplates.ts";
 import type { Automation } from "./types";
@@ -18,12 +18,17 @@ test("toggling adds an id once and takes it away again", () => {
   assert.deepEqual(toggled(["a", "b"], "a"), ["b"]);
 });
 
-test("the app starts on the bookmarks only when there is one to show", () => {
-  assert.equal(startTab(marks()), "featured");
-  assert.equal(startTab(marks({ bookmarkedAutomations: ["x"] })), "bookmarked");
-  assert.equal(startTab(marks({ bookmarkedTemplates: ["fixTests"] })), "bookmarked");
-  assert.equal(startTab(marks({ bookmarkedTemplates: ["fixTests"], removedTemplates: ["fixTests"] })), "featured");
-  assert.equal(startTab(marks({ bookmarkedTemplates: ["goneInThisVersion"] })), "featured");
+test("All has every automation and no template: the ready ones by next run, then the drafts, newest first", () => {
+  const list = [
+    { id: "oldDraft", paused: true, createdAt: 1, nextRunAt: null },
+    { id: "later", paused: false, createdAt: 2, nextRunAt: 20 },
+    { id: "newDraft", paused: true, createdAt: 3, nextRunAt: null },
+    { id: "never", paused: false, createdAt: 4, nextRunAt: null },
+    { id: "sooner", paused: false, createdAt: 5, nextRunAt: 10 },
+  ] as Automation[];
+  assert.deepEqual(ids(automationsOf("all", list, marks())), ["sooner", "later", "never", "newDraft", "oldDraft"]);
+  assert.equal(list[0]?.id, "oldDraft");
+  assert.deepEqual(templatesOf("all", marks()), []);
 });
 
 test("every template is in the tab of its category", () => {

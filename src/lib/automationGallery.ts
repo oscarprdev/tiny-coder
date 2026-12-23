@@ -3,7 +3,8 @@ import { hasWords } from "./automations.ts";
 import { TEMPLATES, type AutomationTemplate } from "./automationTemplates.ts";
 import type { Automation, AutomationCategory } from "./types";
 
-export type GalleryTab = "bookmarked" | AutomationCategory;
+/** `all` has every automation and no template, and is where the view opens. */
+export type GalleryTab = "all" | "bookmarked" | AutomationCategory;
 
 /** What the user marked. Ids of what is gone may be among them, and are passed over. */
 export interface GalleryMarks {
@@ -22,19 +23,25 @@ const kept = ({ removedTemplates }: Pick<GalleryMarks, "removedTemplates">, regi
 export const removedCount = (marks: Pick<GalleryMarks, "removedTemplates">) => TEMPLATES.length - kept(marks).length;
 
 export function templatesOf(tab: GalleryTab, marks: GalleryMarks, registered?: string[]): AutomationTemplate[] {
+  if (tab === "all") return [];
   const shown = kept(marks, registered);
   if (tab === "bookmarked") return shown.filter((t) => marks.bookmarkedTemplates.includes(t.id));
   return shown.filter((t) => (tab === "featured" ? t.featured : t.category === tab));
 }
 
+/** Ready first, the soonest to run first, then the drafts, the newest first. */
+function byStatus(a: Automation, b: Automation): number {
+  if (a.paused !== b.paused) return a.paused ? 1 : -1;
+  if (a.paused) return b.createdAt - a.createdAt;
+  return (a.nextRunAt ?? Number.MAX_SAFE_INTEGER) - (b.nextRunAt ?? Number.MAX_SAFE_INTEGER);
+}
+
 /** The user's own automations of a tab, which come before its templates. */
-export const automationsOf = (tab: GalleryTab, list: Automation[], marks: Pick<GalleryMarks, "bookmarkedAutomations">) =>
-  list.filter((a) => (tab === "bookmarked" ? marks.bookmarkedAutomations.includes(a.id) : a.category === tab));
+export function automationsOf(tab: GalleryTab, list: Automation[], marks: Pick<GalleryMarks, "bookmarkedAutomations">) {
+  if (tab === "all") return [...list].sort(byStatus);
+  return list.filter((a) => (tab === "bookmarked" ? marks.bookmarkedAutomations.includes(a.id) : a.category === tab));
+}
 
 /** Those with every word of `query`, whatever their category. */
 export const searchTemplates = (query: string, marks: GalleryMarks, registered?: string[]) =>
   kept(marks, registered).filter((t) => hasWords(`${t.name}\n${t.description}\n${t.prompt}\n${t.category}`, query));
-
-/** The tab the app starts on: the bookmarks once there is one. The automations are not read yet by then. */
-export const startTab = (marks: GalleryMarks): GalleryTab =>
-  marks.bookmarkedAutomations.length > 0 || templatesOf("bookmarked", marks).length > 0 ? "bookmarked" : "featured";

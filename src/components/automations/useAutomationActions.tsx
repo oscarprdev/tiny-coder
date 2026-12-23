@@ -4,11 +4,12 @@ import type { Automation } from "../../lib/types";
 import { useAutomationPrefs } from "../../store/automationPrefs";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
+import { useFullAccessGate } from "../chat/PermissionPicker";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 
-/** What can be done with an automation, for its menu and its dialog. `dialog` is what deleting asks. */
+/** What can be done with an automation, for its menu and its dialog. `dialog` is what some of it asks. */
 export function useAutomationActions(automation: Automation) {
-  const { id, name, paused } = automation;
+  const { id, name, paused, permission } = automation;
   const running = runningRuns(automation);
   const busy = useAutomations((s) => s.busy[id]);
   const runNow = useAutomations((s) => s.runNow);
@@ -21,6 +22,7 @@ export function useAutomationActions(automation: Automation) {
   const toggleBookmark = useAutomationPrefs((s) => s.toggleAutomation);
   /** What deleting will take, as it was when asked: it changes while it happens. */
   const [confirming, setConfirming] = useState<string | null>(null);
+  const gate = useFullAccessGate();
   /** A run has no turn to stop until its thread is there, and Stop is for all of them. */
   const canStop = running.length > 0 && running.every((run) => run.threadId !== null) && !stopping;
 
@@ -36,23 +38,32 @@ export function useAutomationActions(automation: Automation) {
     stop: () => {
       if (canStop) stop(id);
     },
-    togglePaused: () => void setPaused(id, !paused),
+    /** Draft to Ready and back. */
+    toggleStatus: () => {
+      if (paused) gate.ask(permission, () => void setPaused(id, false));
+      else void setPaused(id, true);
+    },
     bookmarked,
     toggleBookmark: () => toggleBookmark(id),
     askDelete: () => {
       const threads = useWorkspace.getState().threads.filter((t) => t.automationId === id).length;
       setConfirming(deleteNotice(running.length > 0, threads));
     },
-    dialog: confirming !== null && (
-      <ConfirmDialog
-        title={`Delete “${name}”?`}
-        body={confirming}
-        confirmLabel="Delete"
-        danger
-        busy={busy === "delete"}
-        onConfirm={() => void remove(id).then(() => setConfirming(null))}
-        onClose={() => setConfirming(null)}
-      />
+    dialog: (
+      <>
+        {gate.dialog}
+        {confirming !== null && (
+          <ConfirmDialog
+            title={`Delete “${name}”?`}
+            body={confirming}
+            confirmLabel="Delete"
+            danger
+            busy={busy === "delete"}
+            onConfirm={() => void remove(id).then(() => setConfirming(null))}
+            onClose={() => setConfirming(null)}
+          />
+        )}
+      </>
     ),
   };
 }

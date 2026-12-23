@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import {
   errorField,
   inputOf,
-  keepThreads,
+  asSaved,
   nameFrom,
   newForm,
   targetsOf,
@@ -62,7 +62,9 @@ export function useAutomationForm(id: string | null, base: AutomationForm, key =
   const picked = targetsOf(typed);
   const there = picked.filter(isThere);
   // A folder removed since it was picked is left out while another stays, as Rust does with the saved ones.
-  const form = there.length > 0 && there.length < picked.length ? { ...typed, ...withTargets(there) } : typed;
+  const whole = there.length > 0 && there.length < picked.length ? { ...typed, ...withTargets(there) } : typed;
+  // A draft typed before its status changed must not show the old one.
+  const form = id === null ? whole : asSaved(whole, base);
   const { projectId } = form;
   const gone = targetsOf(form).find((t) => !isThere(t));
   const hasFolder = projectId !== null && !gone;
@@ -82,7 +84,7 @@ export function useAutomationForm(id: string | null, base: AutomationForm, key =
     const next = { ...now, ...change, ...prompt };
     if (id === null) return setDraft(key, next);
     // Its first run may have made a thread since; Rust keeps that one too.
-    const kept = keepThreads(next, base);
+    const kept = asSaved(next, base);
     setDraft(key, sameJson(kept, base) ? null : kept);
   };
 

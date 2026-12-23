@@ -2,13 +2,13 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { templateForm } from "../../lib/automations";
 import type { AutomationTemplate } from "../../lib/automationTemplates";
+import { useAutomations } from "../../store/automations";
 import { useUi } from "../../store/ui";
 import { Button } from "../ui/Button";
 import { FadeScroll } from "../ui/FadeScroll";
 import { IconButton } from "../ui/IconButton";
 import { Sheet } from "../ui/Sheet";
 import { AutomationComposer } from "./AutomationComposer";
-import { IconPicker } from "./AutomationIcon";
 import { useAnnounceCreated } from "./useAnnounceCreated";
 import { useAutomationForm, useNewForm } from "./useAutomationForm";
 
@@ -31,20 +31,22 @@ function Content({ template, close }: { template: AutomationTemplate; close: () 
     `template:${template.id}`,
   );
   const announce = useAnnounceCreated();
+  const closeNow = useAutomations((s) => s.close);
 
   const complete = form.prompt.trim() !== "" && hasFolder;
   const create = async () => {
     if (!complete) return;
     const created = await submit();
     if (!created) return;
+    // A draft takes the gallery to All, and this dialog's card with it, so it can't wait for the fade.
+    if (created.paused) closeNow();
+    else close();
     announce(created);
-    close();
   };
 
   return (
     <>
       <header className="automation-dialog-head">
-        <IconPicker icon={form.icon} onPick={(icon) => update({ icon })} />
         <input
           className="automation-name-field"
           aria-label="Name"

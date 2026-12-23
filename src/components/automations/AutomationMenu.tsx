@@ -1,14 +1,15 @@
-import { CalendarClock, MessageSquare, Pause, Pencil, Play, Square, Trash2 } from "lucide-react";
+import { MessageSquare, Pencil, Play, Square, Trash2 } from "lucide-react";
 import { runToOpen } from "../../lib/runThread";
 import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
 import { MenuItem, MenuSeparator } from "../ui/Menu";
 import { BookmarkItem, useMoreMenu } from "../ui/MoreMenu";
+import { PullRequestIcon } from "../ui/PullRequestIcon";
 import { useOpenThread } from "./RowActions";
 import { useAutomationActions } from "./useAutomationActions";
 
-/** The menu of an automation, the same on its row and on its card. `dialog` is what deleting asks. */
+/** The menu of an automation, the same on its row and on its card. `dialog` is what some of it asks. */
 export function useAutomationMenu(automation: Automation) {
   const actions = useAutomationActions(automation);
   const openDialog = useAutomations((s) => s.openDialog);
@@ -32,10 +33,10 @@ export function useAutomationMenu(automation: Automation) {
         <MenuItem icon={<Play size={14} />} label="Run now" disabled={!!actions.busy} onSelect={pick(actions.runNow)} />
       )}
       <MenuItem
-        icon={actions.paused ? <CalendarClock size={14} /> : <Pause size={14} />}
-        label={actions.paused ? "Resume" : "Pause"}
+        icon={<PullRequestIcon state={actions.paused ? "open" : "draft"} />}
+        label={actions.paused ? "Mark as ready" : "Convert to draft"}
         disabled={!!actions.busy}
-        onSelect={pick(actions.togglePaused)}
+        onSelect={pick(actions.toggleStatus)}
       />
       <BookmarkItem on={actions.bookmarked} onSelect={pick(actions.toggleBookmark)} />
       <MenuSeparator />

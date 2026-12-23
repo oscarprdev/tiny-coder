@@ -20,7 +20,6 @@ test("a template is saved as its filled form would be, in the project's own fold
     name: "Stand-up notes",
     prompt: template("standup").prompt,
     category: "reports",
-    icon: "message",
     cron: "30 8 * * mon,tue,wed,thu,fri",
     timezone: "Europe/Madrid",
     projectId: "p",
@@ -33,6 +32,7 @@ test("a template is saved as its filled form would be, in the project's own fold
     effort: "high",
     permission: "editShell",
     notify: "all",
+    paused: true,
   });
 });
 

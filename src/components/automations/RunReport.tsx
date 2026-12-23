@@ -32,7 +32,7 @@ import { RUNS, runTook } from "./RunHistory";
 export function RunReport() {
   const report = useAutomations((s) => s.report);
   const automation = useAutomations((s) => s.list?.find((a) => a.id === s.report?.automationId));
-  const close = useAutomations((s) => s.close);
+  const close = useAutomations((s) => s.closeReport);
   if (!report || !automation) return null;
   return (
     <Sheet key={report.run.id} label={`${automation.name} run`} under="nothing" onClose={close}>

@@ -12,12 +12,10 @@ use crate::error::{AppError, AppResult};
 use crate::models::{
     Automation, AutomationBranch, AutomationInput, AutomationRun, AutomationTarget, RunStatus, RunTrigger,
 };
-use crate::services::provider::Permission;
 use crate::services::schedule;
 use crate::services::workspace::{new_id, MAX_PROMPT_LEN};
 
 const MAX_NAME_LEN: usize = 60;
-const MAX_ICON_LEN: usize = 32;
 const MAX_TEMPLATE_LEN: usize = 32;
 /// Beside the automations, in a file of its own so builds from before it still read theirs.
 const REGISTERED_FILE: &str = "automation-templates.json";
@@ -37,7 +35,7 @@ pub const QUIT: &str = "Tiny Coder quit while it ran";
 pub struct Forgotten {
     /// Left with no folder, so deleted.
     pub removed: Vec<Automation>,
-    /// Still there, with a folder less or paused.
+    /// Still there, with a folder less or made a draft.
     pub changed: Vec<Automation>,
     /// The threads of the runs going in the removed folder, of those still there.
     pub stopped: Vec<String>,
@@ -139,7 +137,7 @@ impl AutomationStore {
     }
 
     /// Creates an automation when there is no `id`, else changes that one, which keeps its
-    /// history and stays paused if it was.
+    /// history and its status, whatever `input` says of it.
     pub fn save(
         &self,
         id: Option<&str>,
@@ -158,7 +156,7 @@ impl AutomationStore {
     }
 
     /// Makes a built-in template an automation, once ever: `None` when it was before, whatever
-    /// became of that one. With Full access it starts paused, for the user to resume.
+    /// became of that one. It is a draft, for the user to mark as ready.
     pub fn register_template(
         &self,
         template: &str,
@@ -180,7 +178,6 @@ impl AutomationStore {
         input.reuse_thread &= input.branch == AutomationBranch::Current;
         let name = clean_name(&input.name)?;
         let prompt = clean_prompt(&input.prompt)?;
-        check_icon(&input.icon)?;
         if let Some(template) = &input.template {
             check_template(template)?;
         }
@@ -226,14 +223,13 @@ impl AutomationStore {
             }
             let paused = match old {
                 Some(a) => a.paused,
-                None => template.is_some() && input.permission == Permission::Full,
+                None => template.is_some() || input.paused,
             };
             let mut automation = Automation {
                 id: old.map_or_else(new_id, |a| a.id.clone()),
                 name,
                 prompt: prompt.clone(),
                 category: input.category,
-                icon: input.icon,
                 next_run_at: match paused {
                     true => None,
                     false => schedule::next_after(&cron, &input.timezone, now),
@@ -276,7 +272,7 @@ impl AutomationStore {
         })
     }
 
-    /// Resuming counts from `now`: what passed while paused is not missed.
+    /// `paused` makes it a draft. Ready counts from `now`: what passed as a draft is not missed.
     pub fn set_paused(&self, id: &str, paused: bool, now: i64) -> AppResult<Automation> {
         self.change(|list| {
             let a = find(list, id)?;
@@ -439,7 +435,7 @@ impl AutomationStore {
         })
     }
 
-    /// Takes a removed worktree out of the automations, pausing those that ran nowhere else.
+    /// Takes a removed worktree out of the automations, making drafts of those that ran nowhere else.
     pub fn forget_worktree(&self, worktree_id: &str) -> AppResult<Forgotten> {
         self.change(|list| {
             let mut forgotten = Forgotten::default();
@@ -635,24 +631,16 @@ fn clean_prompt(prompt: &str) -> AppResult<String> {
     }
 }
 
-/// Which icons there are is the webview's to know: here one only has to look like an id.
-fn check_icon(icon: &str) -> AppResult<()> {
-    match is_id(icon, MAX_ICON_LEN) {
-        true => Ok(()),
-        false => Err(invalid("Pick another icon")),
-    }
-}
-
-/// The same for the templates.
+/// Which templates there are is the webview's to know: here one only has to look like an id.
 fn check_template(template: &str) -> AppResult<()> {
-    match is_id(template, MAX_TEMPLATE_LEN) {
+    match is_id(template) {
         true => Ok(()),
         false => Err(invalid("Unknown template")),
     }
 }
 
-fn is_id(id: &str, max: usize) -> bool {
-    !id.is_empty() && id.len() <= max && id.bytes().all(|b| b.is_ascii_alphabetic())
+fn is_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_TEMPLATE_LEN && id.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
 #[cfg(test)]
@@ -661,6 +649,7 @@ mod tests {
 
     use super::*;
     use crate::models::AutomationCategory;
+    use crate::services::provider::Permission;
 
     fn fields() -> Value {
         json!({
@@ -676,6 +665,7 @@ mod tests {
             "effort": "high",
             "permission": "edit",
             "notify": "all",
+            "paused": false,
         })
     }
 
@@ -709,20 +699,55 @@ mod tests {
     }
 
     #[test]
-    fn a_template_is_registered_once_and_paused_only_with_full_access() {
+    fn a_new_one_is_a_draft_unless_it_says_ready() {
+        let (dir, store) = temp();
+        let mut silent = fields();
+        silent.as_object_mut().unwrap().remove("paused");
+        let silent: AutomationInput = serde_json::from_value(silent).unwrap();
+        let draft = store.save(None, silent, 0).unwrap();
+        assert!(draft.paused);
+        assert_eq!(draft.next_run_at, None);
+        assert!(store.take_due(i64::MAX).unwrap().is_empty());
+
+        let ready = store.save(None, input(json!({})), 0).unwrap();
+        assert!(!ready.paused);
+        assert!(ready.next_run_at.is_some());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saving_keeps_the_status_and_counts_the_next_run_anew_when_ready() {
+        let (dir, store) = temp();
+        let draft = store
+            .save(None, input(json!({ "paused": true })), 0)
+            .unwrap();
+        let saved = store.save(Some(&draft.id), input(json!({})), 1).unwrap();
+        assert!(saved.paused);
+        assert_eq!(saved.next_run_at, None);
+
+        let ready = store.set_paused(&draft.id, false, 2).unwrap();
+        let hourly = input(json!({ "paused": true, "cron": "0 * * * *" }));
+        let saved = store.save(Some(&draft.id), hourly, 2).unwrap();
+        assert!(!saved.paused);
+        assert!(saved.next_run_at.is_some());
+        assert_ne!(saved.next_run_at, ready.next_run_at);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_template_is_registered_once_and_always_as_a_draft() {
         let (dir, store) = temp();
         let report = register(&store, "standup", json!({})).unwrap();
         assert_eq!(report.template.as_deref(), Some("standup"));
-        assert!(!report.paused);
-        assert!(report.next_run_at.is_some());
+        assert!(report.paused);
+        assert_eq!(report.next_run_at, None);
 
         let full = register(&store, "fixTests", json!({ "permission": "full" })).unwrap();
         assert!(full.paused);
-        assert_eq!(full.next_run_at, None);
+        assert_eq!(full.permission, Permission::Full);
 
         assert_eq!(register(&store, "standup", json!({})), None);
         assert_eq!(register(&store, "fixTests", json!({})), None);
-        assert!(store.get(&full.id).unwrap().paused);
         assert_eq!(store.list().len(), 2);
         assert_eq!(store.registered_templates(), ["fixTests", "standup"]);
         fs::remove_dir_all(dir).unwrap();
@@ -877,14 +902,14 @@ mod tests {
     }
 
     #[test]
-    fn one_saved_before_categories_and_icons_or_by_a_later_build_is_still_read() {
+    fn one_saved_with_an_icon_before_categories_or_by_a_later_build_is_still_read() {
         let dir = std::env::temp_dir().join(format!("tiny-coder-automations-{}", new_id()));
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("automations.json");
         let own = json!({
             "id": "a", "paused": false, "createdAt": 1, "updatedAt": 1, "nextRunAt": null, "runs": [],
         });
-        let later = json!({ "id": "b", "category": "fromALaterBuild", "icon": "later" });
+        let later = json!({ "id": "b", "category": "fromALaterBuild", "icon": "bolt" });
         let saved = with(fields(), own);
         fs::write(
             &file,
@@ -893,10 +918,10 @@ mod tests {
         .unwrap();
 
         let store = AutomationStore::load(file, 2).unwrap();
-        for (id, icon) in [("a", "bolt"), ("b", "later")] {
+        for id in ["a", "b"] {
             let read = store.get(id).unwrap();
             assert_eq!(read.category, AutomationCategory::Featured);
-            assert_eq!(read.icon, icon);
+            assert!(!read.paused);
         }
         fs::remove_dir_all(dir).unwrap();
     }
@@ -914,29 +939,11 @@ mod tests {
         store
             .save(Some(&id), input(json!({ "category": "security" })), 3)
             .unwrap();
-        // Pausing leaves it alone.
+        // A change of status leaves it alone.
         store.set_paused(&id, true, 4).unwrap();
 
         let read = AutomationStore::load(file, 5).unwrap().get(&id).unwrap();
         assert_eq!(read.category, AutomationCategory::Security);
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn the_icon_is_saved_apart_from_the_category() {
-        let dir = std::env::temp_dir().join(format!("tiny-coder-automations-{}", new_id()));
-        let store = AutomationStore::load(dir.join("automations.json"), 1).unwrap();
-        let with_icon = |icon: &str| input(json!({ "category": "security", "icon": icon }));
-        let made = store.save(None, with_icon("key"), 1).unwrap();
-        assert_eq!(made.icon, "key");
-
-        let changed = store.save(Some(&made.id), with_icon("bug"), 2).unwrap();
-        assert_eq!(changed.icon, "bug");
-        assert_eq!(changed.category, AutomationCategory::Security);
-        for bad in ["", "../bug", &"a".repeat(33)] {
-            assert!(store.save(Some(&made.id), with_icon(bad), 3).is_err());
-        }
-        assert_eq!(store.get(&made.id).unwrap().icon, "bug");
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1130,7 +1137,7 @@ mod tests {
     }
 
     #[test]
-    fn a_removed_worktree_takes_its_folder_and_pauses_only_the_last_one() {
+    fn a_removed_worktree_takes_its_folder_and_only_the_last_one_makes_a_draft() {
         let (dir, store) = temp();
         let id = store.save(None, two(), 0).unwrap().id;
         let (_, started) = store.start_manual(&id, &[], 1).unwrap();

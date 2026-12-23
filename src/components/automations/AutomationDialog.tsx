@@ -1,4 +1,4 @@
-import { CalendarClock, Pause, Play, Square, Trash2, X } from "lucide-react";
+import { Play, Square, Trash2, X } from "lucide-react";
 import { formOf } from "../../lib/automations";
 import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
@@ -11,7 +11,6 @@ import { MenuItem, MenuSeparator } from "../ui/Menu";
 import { BookmarkItem, BookmarkMark, useMoreMenu } from "../ui/MoreMenu";
 import { Sheet } from "../ui/Sheet";
 import { AutomationComposer } from "./AutomationComposer";
-import { IconPicker } from "./AutomationIcon";
 import { useMinute } from "./parts";
 import { RunHistory, StateNow } from "./RunHistory";
 import { useAutomationActions } from "./useAutomationActions";
@@ -45,6 +44,7 @@ function Content({ automation, close }: { automation: Automation; close: () => v
   );
   // At once: the thread takes the window, and nothing of the dialog should lie over it.
   const closeNow = useAutomations((s) => s.close);
+  const openReport = useAutomations((s) => s.openReport);
   const selectThread = useWorkspace((s) => s.selectThread);
   const shrinkPanel = useUi((s) => s.shrinkPanel);
 
@@ -57,8 +57,6 @@ function Content({ automation, close }: { automation: Automation; close: () => v
   return (
     <>
       <header className="automation-dialog-head">
-        {/* Its state is told in words under the form. */}
-        <IconPicker icon={form.icon} onPick={(icon) => update({ icon })} />
         <input
           className="automation-name-field"
           aria-label="Name"
@@ -99,14 +97,6 @@ function Content({ automation, close }: { automation: Automation; close: () => v
             Run now
           </Button>
         )}
-        <Button
-          className="btn btn-sm"
-          icon={actions.paused ? <CalendarClock size={13} /> : <Pause size={13} />}
-          busy={actions.busy === "pause"}
-          onClick={actions.togglePaused}
-        >
-          {actions.paused ? "Resume" : "Pause"}
-        </Button>
         {actions.bookmarked && <BookmarkMark />}
         {menu.more}
         <IconButton label="Close" shortcut="Esc" onClick={close}>
@@ -115,7 +105,7 @@ function Content({ automation, close }: { automation: Automation; close: () => v
       </header>
       <FadeScroll className="automation-dialog-body" padding={20} top={0}>
         <div className="automation-edit">
-          <AutomationComposer form={form} update={update} problem={problem} onSubmit={() => void save()} />
+          <AutomationComposer form={form} update={update} problem={problem} saved={automation} onSubmit={() => void save()} />
           <footer className="automation-edit-actions">
             <StateNow automation={automation} now={now} />
             {changed && <span className="text-3">Unsaved changes</span>}
@@ -136,6 +126,7 @@ function Content({ automation, close }: { automation: Automation; close: () => v
         </div>
         <RunHistory
           automation={automation}
+          onOpenReport={(run) => openReport(automation.id, run)}
           onOpenThread={(threadId) => {
             closeNow();
             shrinkPanel();

@@ -7,10 +7,11 @@ import { effortFor } from "../../lib/models";
 import { permissionName } from "../../lib/permission";
 import { providerOf, PROVIDERS } from "../../lib/providers";
 import { describeSchedule, toCron } from "../../lib/schedule";
-import type { AutomationNotify } from "../../lib/types";
+import type { Automation, AutomationNotify } from "../../lib/types";
 import { useFoldingBar } from "../../lib/useFoldingBar";
 import { useGemLight } from "../../lib/useGemLight";
 import { useAi } from "../../store/ai";
+import { useAutomations } from "../../store/automations";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { EffortItems, effortLevels } from "../chat/EffortPicker";
@@ -19,11 +20,11 @@ import { PermissionItems, permissionFor, useFullAccessAsk } from "../chat/Permis
 import { useFolderBranch } from "../sidebar/CheckoutTree";
 import { MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
 import { ProviderIcon } from "../ui/ProviderIcon";
-import { IconPicker } from "./AutomationIcon";
 import { CategoryPicker } from "./CategoryPicker";
 import { usePlace } from "./parts";
 import { Picker } from "./Picker";
 import { SCHEDULE_TALLEST, ScheduleFields } from "./ScheduleFields";
+import { StatusBadge } from "./StatusBadge";
 import type { FormProblem } from "./useAutomationForm";
 
 const NOTIFY: { id: AutomationNotify; label: string }[] = [
@@ -39,8 +40,10 @@ interface FormProps {
 
 interface AutomationComposerProps extends FormProps {
   problem: FormProblem | null;
-  /** Enter creates a new one, as in the chat, and its icon is picked here. A saved one takes ⌘Enter. */
+  /** Enter creates a new one, as in the chat. A saved one takes ⌘Enter. */
   isNew?: boolean;
+  /** The one the form edits: its status is changed at once, apart from what is typed. */
+  saved?: Automation;
   onSubmit: () => void;
   field?: RefObject<HTMLTextAreaElement | null>;
   autoFocus?: boolean;
@@ -49,7 +52,7 @@ interface AutomationComposerProps extends FormProps {
 }
 
 /** An automation as a message: its prompt, and under it where, when, what for and how it runs. */
-export function AutomationComposer({ form, update, problem, isNew = false, onSubmit, field, autoFocus, children }: AutomationComposerProps) {
+export function AutomationComposer({ form, update, problem, isNew = false, saved, onSubmit, field, autoFocus, children }: AutomationComposerProps) {
   const box = useRef<HTMLDivElement>(null);
   const own = useRef<HTMLTextAreaElement>(null);
   const text = field ?? own;
@@ -58,29 +61,27 @@ export function AutomationComposer({ form, update, problem, isNew = false, onSub
   useAutoHeight(text, form.prompt);
   useFoldingBar(bar);
   const provider = providerOf(form.model);
-  const note = permissionNote(form.prompt, permissionFor(form.permission, provider), provider);
+  const provided = permissionFor(form.permission, provider);
+  const note = permissionNote(form.prompt, provided, provider);
 
   return (
     <div ref={box} className="composer gem-border is-stacked automation-composer">
-      <div className="automation-lead">
-        {isNew && <IconPicker icon={form.icon} onPick={(icon) => update({ icon })} />}
-        <textarea
-          ref={text}
-          className="automation-prompt"
-          aria-label="Prompt"
-          placeholder="What should run on its own?"
-          autoFocus={autoFocus}
-          value={form.prompt}
-          aria-invalid={problem?.field === "prompt" || undefined}
-          onChange={(e) => update({ prompt: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-            if (isNew ? e.shiftKey : !e.metaKey) return;
-            e.preventDefault();
-            onSubmit();
-          }}
-        />
-      </div>
+      <textarea
+        ref={text}
+        className="automation-prompt"
+        aria-label="Prompt"
+        placeholder="What should run on its own?"
+        autoFocus={autoFocus}
+        value={form.prompt}
+        aria-invalid={problem?.field === "prompt" || undefined}
+        onChange={(e) => update({ prompt: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+          if (isNew ? e.shiftKey : !e.metaKey) return;
+          e.preventDefault();
+          onSubmit();
+        }}
+      />
       {problem && (
         <p className="field-error" role="alert">
           {problem.message}
@@ -93,6 +94,11 @@ export function AutomationComposer({ form, update, problem, isNew = false, onSub
           <SchedulePicker form={form} update={update} invalid={problem?.field === "schedule"} />
           <CategoryPicker category={form.category} onPick={(category) => update({ category })} />
           <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} />
+          {saved ? (
+            <SavedStatus automation={saved} />
+          ) : (
+            <StatusBadge paused={form.paused} permission={provided} onChange={(paused) => update({ paused })} />
+          )}
         </div>
         <div className="composer-meta">
           <AgentPickers form={form} update={update} invalid={problem?.field === "model"} />
@@ -101,6 +107,13 @@ export function AutomationComposer({ form, update, problem, isNew = false, onSub
       </div>
     </div>
   );
+}
+
+function SavedStatus({ automation }: { automation: Automation }) {
+  const { id, paused, permission } = automation;
+  const busy = useAutomations((s) => s.busy[id] === "status");
+  const setPaused = useAutomations((s) => s.setPaused);
+  return <StatusBadge paused={paused} permission={permission} busy={busy} onChange={(next) => void setPaused(id, next)} />;
 }
 
 /** Makes a textarea as tall as its text; its CSS says from where to where. */

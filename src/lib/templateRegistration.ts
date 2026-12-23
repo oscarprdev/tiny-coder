@@ -8,7 +8,7 @@ type Defaults = Pick<AutomationForm, "timezone" | "model" | "effort" | "permissi
 
 /**
  * What Create would save once the template filled a new form, in the project's own folder. With the
- * permission it needs, Full access too: Rust starts that one paused, for the user to allow.
+ * permission it needs, Full access too: it is a draft, and marking it ready asks for that.
  */
 export function templateInput(template: AutomationTemplate, { projectId, ...defaults }: Defaults): AutomationInput {
   const form = templateForm(newForm({ ...defaults, projectId, worktreeId: null }), template, true);

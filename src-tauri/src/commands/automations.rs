@@ -160,7 +160,7 @@ pub async fn set_automation_paused(
     Ok(automation)
 }
 
-/// Runs it now in every folder that is free, paused or not, and leaves its schedule alone.
+/// Runs it now in every folder that is free, a draft too, and leaves its schedule alone.
 /// Returns once the runs are started.
 #[tauri::command]
 pub async fn run_automation(

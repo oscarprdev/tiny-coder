@@ -357,9 +357,6 @@ pub struct Automation {
     /// Absent in those saved before there were categories.
     #[serde(default)]
     pub category: AutomationCategory,
-    /// The id of one of the webview's icons, which shows its default for one it doesn't have.
-    #[serde(default = "default_icon")]
-    pub icon: String,
     /// Five fields: minute, hour, day of month, month, day of week.
     pub cron: String,
     /// The IANA name of the zone the schedule is read in.
@@ -382,10 +379,12 @@ pub struct Automation {
     pub effort: String,
     pub permission: Permission,
     pub notify: AutomationNotify,
+    /// What the UI calls Draft, else Ready. The name stays, as builds from before require it in
+    /// the file.
     pub paused: bool,
     pub created_at: i64,
     pub updated_at: i64,
-    /// `None` while paused.
+    /// `None` while a draft.
     pub next_run_at: Option<i64>,
     /// Newest first.
     pub runs: Vec<AutomationRun>,
@@ -462,8 +461,8 @@ impl Automation {
     }
 }
 
-fn default_icon() -> String {
-    "bolt".into()
+fn default_paused() -> bool {
+    true
 }
 
 /// Where the gallery shows it.
@@ -536,8 +535,6 @@ pub struct AutomationInput {
     pub prompt: String,
     #[serde(default)]
     pub category: AutomationCategory,
-    #[serde(default = "default_icon")]
-    pub icon: String,
     pub cron: String,
     pub timezone: String,
     pub project_id: String,
@@ -552,6 +549,9 @@ pub struct AutomationInput {
     pub effort: String,
     pub permission: Permission,
     pub notify: AutomationNotify,
+    /// A draft, unless it says otherwise. Counts only on create, see `Automation::paused`.
+    #[serde(default = "default_paused")]
+    pub paused: bool,
     /// The built-in template a new one was made from.
     #[serde(default)]
     pub template: Option<String>,
@@ -584,7 +584,7 @@ impl AutomationInput {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum AutomationEvent {
-    /// A run started, got its thread, ended or did not happen, or a removal paused it.
+    /// A run started, got its thread, ended or did not happen, or a removal made it a draft.
     Changed { automation: Box<Automation> },
     /// Removed with their project.
     Removed { ids: Vec<String> },

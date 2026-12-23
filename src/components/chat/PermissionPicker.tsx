@@ -29,18 +29,21 @@ export function PermissionItems({ provider, current, onPick }: PermissionItemsPr
   ));
 }
 
-/** Asks before Full access the first time it is picked. `dialog` is the question. */
-export function useFullAccessAsk(apply: (id: Permission) => void) {
+/**
+ * Asks before something lets Full access run for the first time: picking it, or scheduling what has
+ * it. `dialog` is the question.
+ */
+export function useFullAccessGate() {
   const fullAccessAck = useUi((s) => s.fullAccessAck);
   const acknowledgeFullAccess = useUi((s) => s.acknowledgeFullAccess);
-  const [confirming, setConfirming] = useState(false);
+  const [pending, setPending] = useState<(() => void) | null>(null);
 
   return {
-    pick: (id: Permission) => {
-      if (id === "full" && !fullAccessAck) setConfirming(true);
-      else apply(id);
+    ask: (permission: Permission, apply: () => void) => {
+      if (permission === "full" && !fullAccessAck) setPending(() => apply);
+      else apply();
     },
-    dialog: confirming && (
+    dialog: pending && (
       <ConfirmDialog
         title="Allow full access?"
         body="The agent will run any command and edit any file without asking, including git commit and push. Review what it does."
@@ -48,13 +51,19 @@ export function useFullAccessAsk(apply: (id: Permission) => void) {
         danger
         onConfirm={() => {
           acknowledgeFullAccess();
-          apply("full");
-          setConfirming(false);
+          pending();
+          setPending(null);
         }}
-        onClose={() => setConfirming(false)}
+        onClose={() => setPending(null)}
       />
     ),
   };
+}
+
+/** `useFullAccessGate` for a permission picker. */
+export function useFullAccessAsk(apply: (id: Permission) => void) {
+  const { ask, dialog } = useFullAccessGate();
+  return { pick: (id: Permission) => ask(id, () => apply(id)), dialog };
 }
 
 /** The composer's permission button and its dropdown. Per thread, like the effort. */
