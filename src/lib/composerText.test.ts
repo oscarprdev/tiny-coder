@@ -12,9 +12,9 @@ import {
   type Segment,
 } from "./composerText.ts";
 
-const known = new Set(["tauri", "tauri-patterns", "vercel", "vercel:deploy"]);
+const known = { "/": new Set(["tauri", "tauri-patterns", "vercel", "vercel:deploy"]), "@": new Set<string>() };
 const text = (value: string): Segment => ({ kind: "text", text: value });
-const chip = (name: string, start: number): Chip => ({ kind: "chip", name, start, end: start + name.length + 1 });
+const chip = (name: string, start: number): Chip => ({ kind: "chip", mark: "/", name, start, end: start + name.length + 1 });
 const names = (segments: Segment[]) => segments.flatMap((s) => (s.kind === "chip" ? [s.name] : []));
 
 test("a finished token is a chip at its place in the sentence", () => {

@@ -1,6 +1,9 @@
-/** The composer's `/` list: its sections, their order, the rows the arrows walk and the recently used skills. */
-import { skillSpans } from "./skillTokens.ts";
-import type { Skill } from "./types";
+/**
+ * The composer's lists: `/` for commands and skills, `@` for MCP servers. Their sections and order,
+ * the rows the arrows walk and the recently used skills.
+ */
+import { tokenSpans } from "./skillTokens.ts";
+import type { McpServer, Skill } from "./types";
 
 /** Built-in commands: run at once when picked, never sent as prompt text. */
 export type CommandId = "clean" | "summarize" | "usage";
@@ -13,21 +16,25 @@ export const COMMANDS: { id: CommandId; description: string }[] = [
 
 export type SlashItem =
   | { kind: "command"; id: CommandId; name: string; description: string }
-  | { kind: "skill"; skill: Skill; name: string; description: string };
+  | { kind: "skill"; skill: Skill; name: string; description: string }
+  | { kind: "server"; server: McpServer; name: string; description: string }
+  /** Opens the MCP page of Settings. */
+  | { kind: "settings"; name: string; description: string };
 
 /** The sections whose title row folds them. */
 export type FoldableSection = Skill["scope"];
-export type SectionId = "commands" | "recent" | FoldableSection;
+export type SectionId = "commands" | "recent" | "servers" | FoldableSection;
 
 const TITLES: Record<SectionId, string> = {
   commands: "Commands",
   recent: "Recently used",
+  servers: "MCP servers",
   builtin: "Built-in",
   project: "Project",
   global: "Global",
 };
 
-export const isFoldable = (id: SectionId): id is FoldableSection => id !== "commands" && id !== "recent";
+export const isFoldable = (id: SectionId): id is FoldableSection => id !== "commands" && id !== "recent" && id !== "servers";
 
 export interface SlashSection {
   id: SectionId;
@@ -77,7 +84,7 @@ export function recordSkills(recent: string[], sent: string[]): string[] {
 
 /** The skills a message uses, once each, in the order written. */
 export function sentSkills(text: string, skills: Skill[]): string[] {
-  return [...new Set(skillSpans(text, new Set(skills.map((s) => s.name))).map((s) => s.name))];
+  return [...new Set(tokenSpans(text, { "/": new Set(skills.map((s) => s.name)), "@": new Set() }).map((s) => s.name))];
 }
 
 export function toggleFold(folded: FoldableSection[], id: FoldableSection): FoldableSection[] {
@@ -121,7 +128,7 @@ export const headingKey = (section: SectionId) => `heading:${section}`;
 
 /** A row's key: a skill may be listed in several sections and scopes. */
 export const itemKey = (section: SectionId, item: SlashItem) =>
-  `${section}:${item.kind === "command" ? item.id : `${item.skill.scope}:${item.name}`}`;
+  `${section}:${item.kind === "command" ? item.id : item.kind === "skill" ? `${item.skill.scope}:${item.name}` : item.name}`;
 
 /**
  * The section to scroll into view once its fold ends: the last one the user unfolded. None
@@ -160,4 +167,28 @@ export function visibleRows(sections: SlashSection[]): SlashRow[] {
       : [];
     return [...heading, ...items];
   });
+}
+
+/** The connected servers, named by what is typed after `@`. */
+export function serverSections(servers: McpServer[], query: string): SlashSection[] {
+  const items: SlashItem[] = servers
+    .filter((server) => server.state !== "disconnected")
+    .map((server) => ({ kind: "server", server, name: server.id, description: server.name }));
+  const found = rank(items, query);
+  return found.length > 0 ? [{ id: "servers", title: TITLES.servers, open: true, toggles: false, items: found }] : [];
+}
+
+/** The last row of the `@` list, always in sight under the others. */
+export const SETTINGS_ROW = {
+  kind: "item",
+  key: "settings",
+  item: { kind: "settings", name: "MCP settings", description: "" },
+} as const satisfies SlashRow;
+
+/**
+ * What the arrow keys walk in the `@` list. Nothing when what is typed finds no server: Enter then
+ * sends the message, as for any other word.
+ */
+export function serverRows(sections: SlashSection[], query: string): SlashRow[] {
+  return sections.length > 0 || query === "" ? [...visibleRows(sections), SETTINGS_ROW] : [];
 }

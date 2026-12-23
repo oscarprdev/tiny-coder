@@ -13,7 +13,7 @@ import { chipBeside, chipsIn, sameSegments, segmentsText, type Chip, type Segmen
 import { CHIP_ATTRIBUTE, offsetAt, positionAt, readField } from "../../lib/fieldDom";
 import { useFonts } from "../../store/fonts";
 import { ComposerSelectionLayer } from "./ComposerSelectionLayer";
-import { SkillChip } from "./ReferenceChip";
+import { ServerChip, SkillChip } from "./ReferenceChip";
 import { onSelectionEnd } from "./SelectionTooltip";
 
 /** Height of the field with one line of text; taller content means the text outgrew its row. */
@@ -30,7 +30,8 @@ interface Span {
 /** The element a chip is drawn into; the editable text holds it as one piece. */
 interface Host {
   element: HTMLElement;
-  name: string;
+  /** As written: `/name` or `@name`. */
+  token: string;
   key: number;
 }
 
@@ -43,7 +44,7 @@ export interface ComposerFieldHandle {
 
 interface ComposerFieldProps {
   ref: Ref<ComposerFieldHandle>;
-  /** The draft: its text, and a chip per finished skill token. */
+  /** The draft: its text, and a chip per finished token. */
   segments: Segment[];
   placeholder: string;
   listOpen: boolean;
@@ -58,7 +59,7 @@ interface ComposerFieldProps {
   onFocus: () => void;
   onBlur: () => void;
   onToggleSkill: (name: string) => void;
-  onRemoveSkill: (chip: Chip) => void;
+  onRemoveChip: (chip: Chip) => void;
   /** The text takes more than one line while the composer is one row. */
   onOutgrow: () => void;
 }
@@ -82,13 +83,13 @@ function toNode(segment: Segment): Node {
   if (segment.kind === "text") return document.createTextNode(segment.text);
   const host = document.createElement("span");
   host.contentEditable = "false";
-  host.setAttribute(CHIP_ATTRIBUTE, segment.name);
+  host.setAttribute(CHIP_ATTRIBUTE, segment.mark + segment.name);
   return host;
 }
 
 /**
- * The composer's text: a plain string shown in a `contenteditable` where each finished skill
- * token is a chip. React never renders what is inside: the DOM is built here and only rebuilt
+ * The composer's text: a plain string shown in a `contenteditable` where each finished token
+ * is a chip. React never renders what is inside: the DOM is built here and only rebuilt
  * when it no longer matches the segments, so typing, IME composition and native editing are
  * left to the browser.
  */
@@ -105,7 +106,7 @@ export function ComposerField({
   onFocus,
   onBlur,
   onToggleSkill,
-  onRemoveSkill,
+  onRemoveChip,
   onOutgrow,
 }: ComposerFieldProps) {
   const fieldRef = useRef<HTMLDivElement>(null);
@@ -165,7 +166,7 @@ export function ComposerField({
     const found = [...el.querySelectorAll<HTMLElement>(`[${CHIP_ATTRIBUTE}]`)].map((element) => {
       let key = keys.current.of.get(element);
       if (key === undefined) keys.current.of.set(element, (key = keys.current.next++));
-      return { element, name: element.getAttribute(CHIP_ATTRIBUTE)!, key };
+      return { element, token: element.getAttribute(CHIP_ATTRIBUTE)!, key };
     });
     setHosts((list) =>
       list.length === found.length && list.every((host, i) => host.element === found[i]!.element) ? list : found,
@@ -227,7 +228,7 @@ export function ComposerField({
     onEdit(value.slice(0, chip.start) + value.slice(chip.end), chip.start, false);
   };
 
-  /** A copied chip is its `/name`, whatever is drawn in it. */
+  /** A copied chip is its token, whatever is drawn in it. */
   const copy = (e: ClipboardEvent<HTMLDivElement>, cut: boolean) => {
     const el = fieldRef.current;
     const selection = el && readSelection(el);
@@ -244,7 +245,7 @@ export function ComposerField({
     const el = fieldRef.current;
     const at = el && offsetAt(el, host.element, 0);
     const chip = at === null ? null : chipBeside(segments, at, "forward");
-    if (chip) onRemoveSkill(chip);
+    if (chip) onRemoveChip(chip);
   };
 
   return (
@@ -303,18 +304,23 @@ export function ComposerField({
         />
         <ComposerSelectionLayer fieldRef={fieldRef} />
       </div>
-      {hosts.map((host) =>
-        createPortal(
-          <SkillChip
-            name={host.name}
-            open={host.name === openSkill}
-            onToggle={() => onToggleSkill(host.name)}
-            onRemove={() => remove(host)}
-          />,
+      {hosts.map((host) => {
+        const name = host.token.slice(1);
+        return createPortal(
+          host.token.startsWith("@") ? (
+            <ServerChip id={name} onRemove={() => remove(host)} />
+          ) : (
+            <SkillChip
+              name={name}
+              open={name === openSkill}
+              onToggle={() => onToggleSkill(name)}
+              onRemove={() => remove(host)}
+            />
+          ),
           host.element,
           String(host.key),
-        ),
-      )}
+        );
+      })}
     </>
   );
 }

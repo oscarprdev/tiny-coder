@@ -59,13 +59,6 @@ export function useRootSkills(rootId: string | undefined, model: string): Skill[
   return useSkills((s) => (rootId ? s.byKey[key(rootId, providerOf(model))] : undefined));
 }
 
-/** The token being typed at the caret: a `/` at the start or after whitespace, up to the caret. */
-export function slashToken(text: string, caret: number): { start: number; query: string } | null {
-  const match = /(^|\s)\/(\S*)$/.exec(text.slice(0, caret));
-  if (!match) return null;
-  return { start: match.index + (match[1] ?? "").length, query: match[2] ?? "" };
-}
-
 /** Skills whose name contains the query, the ones that start with it first. Case-insensitive. */
 export function filterSkills(skills: Skill[], query: string): Skill[] {
   const q = query.toLowerCase();

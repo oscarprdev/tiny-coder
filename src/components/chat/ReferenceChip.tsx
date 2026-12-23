@@ -7,6 +7,7 @@ import { usePullDialog } from "../../store/pullDialog";
 import { useActiveRoot } from "../../store/workspace";
 import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { IconButton } from "../ui/IconButton";
+import { McpIcon } from "../ui/McpIcon";
 
 /** `src/app.ts:12-18`, `src/app.ts:7`, or with `(removed)` for old-file lines. */
 export function referenceLabel({ path, startLine, endLine, removed }: CodeRef) {
@@ -56,6 +57,19 @@ export function SkillChip({ name, open, onToggle, onRemove }: SkillChipProps) {
         <span className="truncate">/{name}</span>
       </button>
       <IconButton label="Remove skill" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={onRemove}>
+        <X size={12} />
+      </IconButton>
+    </span>
+  );
+}
+
+/** An MCP server written in the composer. */
+export function ServerChip({ id, onRemove }: { id: string; onRemove: () => void }) {
+  return (
+    <span className="ref-chip is-removable">
+      <McpIcon id={id} size={12} />
+      <span className="truncate">@{id}</span>
+      <IconButton label="Remove server" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={onRemove}>
         <X size={12} />
       </IconButton>
     </span>
