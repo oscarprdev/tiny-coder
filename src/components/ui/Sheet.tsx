@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
@@ -29,7 +29,8 @@ export function Sheet({ label, onClose, overSettings = false, children }: SheetP
   // A commit's thousands of lines are slow to put back on the page, as `useLeave` does, so it fades
   // while still mounted. The hook is for when the dialog under it goes and takes it along.
   useLeave(overlay);
-  const close = () => setClosing(true);
+  // The same one on every render, as what it holds may close it from an effect.
+  const close = useCallback(() => setClosing(true), []);
   useEscape(close, !closing);
   const closed = useRef(onClose);
   useEffect(() => {
