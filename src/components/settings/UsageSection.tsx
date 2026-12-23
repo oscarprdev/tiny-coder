@@ -51,8 +51,9 @@ function AllUsage() {
   const [failed, setFailed] = useState(false);
   /** Reads again when it goes up. */
   const [attempt, setAttempt] = useState(0);
-  // A turn is counted when it ends, so read again whenever one does.
-  const running = useLive((s) => Object.keys(s.turns).length);
+  // A turn is counted when it ends, so read again whenever one does. By when each started, as a
+  // queued message starts the next one right away.
+  const running = useLive((s) => Object.values(s.turns).map((t) => t.startedAt).join());
 
   useEffect(() => {
     let current = true;

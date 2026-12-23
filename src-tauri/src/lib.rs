@@ -142,6 +142,7 @@ pub fn run() {
             commands::workspace::pick_attachments,
             commands::workspace::stop_turn,
             commands::workspace::send_message,
+            commands::workspace::run_parallel,
             commands::ai::list_models,
             commands::ai::refresh_models,
             commands::ai::get_usage,

@@ -4,7 +4,7 @@ import { useForge } from "../../store/forge";
 import { useGit, useGitProject } from "../../store/git";
 import { useMergedPull } from "../../store/pulls";
 import { useToasts } from "../../store/toasts";
-import { placeLabel, useWorkspace } from "../../store/workspace";
+import { isWorking, placeLabel, useWorkspace } from "../../store/workspace";
 import { Button } from "../ui/Button";
 
 interface FreshThreadCardProps {
@@ -52,14 +52,14 @@ export function FreshThreadCard({ rootId, projectId }: FreshThreadCardProps) {
 
 async function openFreshThread(rootId: string, projectId: string, main: string) {
   const folder = await folderFor(rootId, projectId, main);
-  const { threads, sending, createThread } = useWorkspace.getState();
+  const workspace = useWorkspace.getState();
   // Its files would change under the agent.
-  if (threads.some((t) => (t.worktreeId ?? t.projectId) === folder && sending[t.id])) {
+  if (workspace.threads.some((t) => (t.worktreeId ?? t.projectId) === folder && isWorking(workspace, t.id))) {
     useToasts.getState().show("Wait for the agent to finish", placeLabel(folder, main));
     return;
   }
   if (!(await useGit.getState().syncDefault(folder, main))) return;
-  await createThread({ projectId, worktreeId: folder === projectId ? null : folder });
+  await workspace.createThread({ projectId, worktreeId: folder === projectId ? null : folder });
 }
 
 /**

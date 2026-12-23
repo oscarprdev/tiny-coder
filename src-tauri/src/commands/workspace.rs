@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -12,18 +13,19 @@ use crate::models::{
     AttachmentInfo, AttachmentPreview, Message, MessageRole, Project, Provider, ThreadSummary,
     Thread, TurnEvent, Workspace, Worktree,
 };
-use crate::services::agent::{Agent, AgentRequest};
+use crate::services::agent::{Agent, AgentProvider, AgentReply, AgentRequest};
 use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
-use crate::services::builtin_skills::BuiltinSkills;
+use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkills};
 use crate::services::comments::{self, CommentInput};
 use crate::services::custom_actions::{RunningActions, STOP_LIMIT};
 use crate::services::git;
 use crate::services::model_catalog::is_known_effort;
+use crate::services::parallel::{self, RunLog};
 use crate::services::provider::{Permission, Providers};
 use crate::services::references::{self, ReferenceInput};
 use crate::services::skills;
-use crate::services::turns::TurnRegistry;
-use crate::services::workspace::{new_id, now_millis};
+use crate::services::turns::{run_key, TurnRegistry};
+use crate::services::workspace::new_message;
 use crate::state::{WorkspaceState, WorktreesDir};
 
 const MAX_PROMPT_LEN: usize = 100_000;
@@ -51,6 +53,8 @@ pub struct SendMessageResult {
     pub thread: ThreadSummary,
     /// The messages added by this call: the user's, then the agent's.
     pub messages: Vec<Message>,
+    /// The agent ended the turn itself: it was not stopped and did not fail.
+    pub completed: bool,
 }
 
 #[tauri::command]
@@ -88,7 +92,9 @@ pub async fn remove_project(
     project_id: String,
     workspace: State<'_, WorkspaceState>,
     actions: State<'_, Arc<RunningActions>>,
+    turns: State<'_, TurnRegistry>,
 ) -> AppResult<()> {
+    stop_agents(&turns, workspace.lock()?.threads_in(&project_id));
     let mut roots: Vec<String> = workspace
         .lock()?
         .snapshot()
@@ -100,6 +106,13 @@ pub async fn remove_project(
     roots.push(project_id.clone());
     stop_actions(&actions, roots).await?;
     workspace.lock()?.remove_project(&project_id)
+}
+
+/// Stops the agents of threads that are going away.
+fn stop_agents(turns: &TurnRegistry, threads: Vec<String>) {
+    for id in threads {
+        turns.stop_thread(&id);
+    }
 }
 
 /// Stops the custom actions running in folders that are going away.
@@ -186,6 +199,7 @@ pub async fn remove_worktree(
     force: bool,
     workspace: State<'_, WorkspaceState>,
     actions: State<'_, Arc<RunningActions>>,
+    turns: State<'_, TurnRegistry>,
 ) -> AppResult<()> {
     let (root, path) = {
         let store = workspace.lock()?;
@@ -196,6 +210,7 @@ pub async fn remove_worktree(
         )
     };
     // One still at work would write into the folder while it goes away.
+    stop_agents(&turns, workspace.lock()?.threads_in(&worktree_id));
     stop_actions(&actions, vec![worktree_id.clone()]).await?;
     blocking(move || git::remove_worktree(&root, &path, force)).await?;
     workspace.lock()?.forget_worktree(&worktree_id)
@@ -214,7 +229,9 @@ pub async fn rename_thread(
 pub async fn delete_thread(
     thread_id: String,
     workspace: State<'_, WorkspaceState>,
+    turns: State<'_, TurnRegistry>,
 ) -> AppResult<()> {
+    turns.stop_thread(&thread_id);
     workspace.lock()?.delete_thread(&thread_id)
 }
 
@@ -308,22 +325,67 @@ pub async fn pick_attachments(
     blocking(move || store.add(&paths)).await
 }
 
-/// Runs one turn. The user's message is saved before the agent starts; the reply
-/// text arrives on `on_event` while it is written, and the saved messages come back
-/// when the turn ends.
-#[tauri::command]
-// Every argument past the request is injected state.
-#[allow(clippy::too_many_arguments)]
-pub async fn send_message(
+/// One run of the agent, with everything it needs copied out of the workspace, so no lock is held
+/// while it works.
+struct Work {
+    agent: Arc<dyn AgentProvider>,
+    project: Project,
+    cwd: PathBuf,
+    thread: Thread,
+    /// The user's own text: only it asks for skills, never the code or comments sent with it.
+    text: String,
+    prompt: String,
+    provider: Provider,
+    model: String,
+    effort: String,
+    permission: Permission,
+    extra_dirs: Vec<PathBuf>,
+    builtins: Vec<BuiltinSkill>,
+}
+
+impl Work {
+    /// Blocking, for minutes: call it off the async runtime.
+    fn run(
+        &self,
+        cancel: &AtomicBool,
+        on_event: &mut dyn FnMut(TurnEvent),
+    ) -> AppResult<AgentReply> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let requested = skills::requested(
+            &self.text,
+            self.provider,
+            &self.cwd,
+            home.as_deref(),
+            &self.builtins,
+        );
+        self.agent.respond(
+            AgentRequest {
+                project: &self.project,
+                cwd: &self.cwd,
+                thread: &self.thread,
+                prompt: &self.prompt,
+                provider: self.provider,
+                model: &self.model,
+                effort: &self.effort,
+                permission: self.permission,
+                extra_dirs: &self.extra_dirs,
+                skills: &requested,
+                cancel,
+            },
+            on_event,
+        )
+    }
+}
+
+/// Checks what the user sends and makes of it the message to save and the work to do.
+fn prepare(
     request: SendRequest,
-    on_event: Channel<TurnEvent>,
-    workspace: State<'_, WorkspaceState>,
-    agent: State<'_, Agent>,
-    attachments: State<'_, Arc<AttachmentStore>>,
-    turns: State<'_, TurnRegistry>,
-    providers: State<'_, Arc<Providers>>,
-    builtins: State<'_, Arc<BuiltinSkills>>,
-) -> AppResult<SendMessageResult> {
+    workspace: &WorkspaceState,
+    agent: &Agent,
+    attachments: &AttachmentStore,
+    providers: &Providers,
+    builtins: &BuiltinSkills,
+) -> AppResult<(Message, Work)> {
     let SendRequest {
         thread_id,
         text,
@@ -334,7 +396,7 @@ pub async fn send_message(
         references: reference_inputs,
         comments: comment_inputs,
     } = request;
-    let provider = check_model(&providers, &model, workspace.lock()?.thread(&thread_id)?)?;
+    let provider = check_model(providers, &model, workspace.lock()?.thread(&thread_id)?)?;
     check_effort(&effort)?;
     let text = text.trim().to_string();
     if text.is_empty() {
@@ -353,8 +415,7 @@ pub async fn send_message(
         vec![attachments.dir().to_path_buf()]
     };
 
-    // Copy what the agent needs, then release the lock while it works. A thread in a
-    // worktree runs there, not in the project folder.
+    // A thread in a worktree runs there, not in the project folder.
     let (thread, project, cwd) = {
         let store = workspace.lock()?;
         let mut thread = store.thread(&thread_id)?.without_messages();
@@ -367,95 +428,189 @@ pub async fn send_message(
         (thread, project, cwd)
     };
 
-    let user_message = Message {
-        id: new_id(),
-        role: MessageRole::User,
-        text: text.clone(),
-        created_at: now_millis(),
-        references: code_refs.clone(),
-        comments: comment_refs,
-        attachments: infos(&files),
-        step: None,
-        duration_ms: None,
-        model: None,
-    };
-    // Registered before the message is saved, so a stop from now on reaches this turn, and
-    // until the reply is.
-    let turn = turns.begin(&thread_id);
-    // A thread that last ran with another model shows a divider before this message.
-    let mut saved = Vec::new();
-    if thread
-        .turn_model
-        .as_deref()
-        .is_some_and(|last| last != model)
-    {
-        saved.push(Message {
-            id: new_id(),
-            role: MessageRole::Model,
-            text: providers.of(provider).catalog.name(&model),
-            created_at: now_millis(),
-            references: Vec::new(),
-            comments: Vec::new(),
-            attachments: Vec::new(),
-            step: None,
-            duration_ms: None,
-            model: Some(model.clone()),
-        });
-    }
-    saved.push(user_message.clone());
-    workspace
-        .lock()?
-        .append_messages(&thread_id, saved.clone(), &model, &effort, permission, None)?;
-    // The agent can run for minutes; keep it off the async runtime.
-    let agent = agent.0.clone();
     let prompt = format!(
         "{text}{}{}{}",
         references::prompt_suffix(&code_refs, &reference_inputs),
         comments::prompt_suffix(&comment_inputs),
         prompt_suffix(&files)
     );
-    let turn_model = model.clone();
-    let turn_effort = effort.clone();
-    let turn_cancel = turn.cancel.clone();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let shipped = builtins.of(provider).list();
-    let joined = tauri::async_runtime::spawn_blocking(move || {
-        // Only the user's own text asks for skills, never the code or comments sent with it.
-        let requested = skills::requested(&text, provider, &cwd, home.as_deref(), &shipped);
-        agent.respond(
-            AgentRequest {
-                project: &project,
-                cwd: &cwd,
-                thread: &thread,
-                prompt: &prompt,
-                provider,
-                model: &turn_model,
-                effort: &turn_effort,
-                permission,
-                extra_dirs: &extra_dirs,
-                skills: &requested,
-                cancel: &turn_cancel,
-            },
-            // A closed channel only means nobody is watching; the turn still finishes.
-            &mut |event| {
-                let _ = on_event.send(event);
-            },
-        )
-    })
-    .await;
-    let reply = joined.map_err(AppError::internal)??;
+    let message = Message {
+        references: code_refs,
+        comments: comment_refs,
+        attachments: infos(&files),
+        ..new_message(MessageRole::User, text.clone())
+    };
+    let work = Work {
+        agent: agent.0.clone(),
+        project,
+        cwd,
+        thread,
+        text,
+        prompt,
+        provider,
+        model,
+        effort,
+        permission,
+        extra_dirs,
+        builtins: builtins.of(provider).list(),
+    };
+    Ok((message, work))
+}
 
-    let thread = workspace.lock()?.append_messages(
+/// Runs one turn. The user's message is saved before the agent starts; the reply
+/// text arrives on `on_event` while it is written, and the saved messages come back
+/// when the turn ends.
+#[tauri::command]
+// Every argument past the request is injected state.
+#[allow(clippy::too_many_arguments)]
+pub async fn send_message(
+    request: SendRequest,
+    on_event: Channel<TurnEvent>,
+    workspace: State<'_, WorkspaceState>,
+    agent: State<'_, Agent>,
+    attachments: State<'_, Arc<AttachmentStore>>,
+    turns: State<'_, TurnRegistry>,
+    providers: State<'_, Arc<Providers>>,
+    builtins: State<'_, Arc<BuiltinSkills>>,
+) -> AppResult<SendMessageResult> {
+    let thread_id = request.thread_id.clone();
+    let (user_message, mut work) = prepare(
+        request,
+        &workspace,
+        &agent,
+        &attachments,
+        &providers,
+        &builtins,
+    )?;
+    let (model, effort, permission) = (work.model.clone(), work.effort.clone(), work.permission);
+    let anchor = user_message.id.clone();
+    // Registered before the message is saved, so a stop from now on reaches this turn, and
+    // until the reply is.
+    let turn = turns.begin(&thread_id);
+    // A thread that last ran with another model shows a divider before this message.
+    let mut saved = Vec::new();
+    let last = work.thread.turn_model.as_deref();
+    if last.is_some_and(|last| last != model) {
+        let name = providers.of(work.provider).catalog.name(&model);
+        saved.push(Message {
+            model: Some(model.clone()),
+            ..new_message(MessageRole::Model, name)
+        });
+    }
+    saved.push(user_message);
+    let told = {
+        let mut store = workspace.lock()?;
+        let thread = store.thread(&thread_id)?;
+        let untold = thread.untold.clone();
+        work.prompt
+            .push_str(&parallel::reports(&thread.messages, &untold));
+        store.append_messages(&thread_id, saved.clone(), &model, &effort, permission, None)?;
+        untold
+    };
+    let cancel = turn.cancel.clone();
+    let reply = blocking(move || {
+        // A closed channel only means nobody is watching; the turn still finishes.
+        work.run(&cancel, &mut |event| {
+            let _ = on_event.send(event);
+        })
+    })
+    .await?;
+
+    let (thread, kept) = workspace.lock()?.finish_turn(
         &thread_id,
+        &anchor,
         reply.messages.clone(),
         &model,
         &effort,
         permission,
         reply.session,
+        &told,
     )?;
-    let mut messages = saved;
-    messages.extend(reply.messages);
-    Ok(SendMessageResult { thread, messages })
+    let mut messages = Vec::new();
+    if kept {
+        messages = saved;
+        messages.extend(reply.messages);
+    }
+    Ok(SendMessageResult {
+        thread,
+        messages,
+        completed: reply.completed,
+    })
+}
+
+/// Runs a message next to the thread's turn, with an agent and a conversation of its own, told as
+/// a sub-agent of the thread (`services::parallel`). `run_id` names it from the start, to stop it
+/// and to tell its messages apart.
+#[tauri::command]
+// Every argument past the request and the id is injected state.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_parallel(
+    request: SendRequest,
+    run_id: String,
+    on_event: Channel<TurnEvent>,
+    workspace: State<'_, WorkspaceState>,
+    agent: State<'_, Agent>,
+    attachments: State<'_, Arc<AttachmentStore>>,
+    turns: State<'_, TurnRegistry>,
+    providers: State<'_, Arc<Providers>>,
+    builtins: State<'_, Arc<BuiltinSkills>>,
+) -> AppResult<SendMessageResult> {
+    parallel::check_run_id(&run_id)?;
+    let thread_id = request.thread_id.clone();
+    let (mut user_message, mut work) = prepare(
+        request,
+        &workspace,
+        &agent,
+        &attachments,
+        &providers,
+        &builtins,
+    )?;
+    user_message.run = Some(run_id.clone());
+    // The conversation is the main agent's, which may be writing in it right now.
+    work.thread.set_session(None);
+    let turn = {
+        let mut store = workspace.lock()?;
+        let messages = &store.thread(&thread_id)?.messages;
+        if messages.iter().any(|m| m.run.as_ref() == Some(&run_id)) {
+            return Err(AppError::InvalidInput("That run already exists".into()));
+        }
+        let working = parallel::working_on(messages, turns.is_running(&thread_id), |run| {
+            turns.is_running(&run_key(&thread_id, run))
+        });
+        work.prompt
+            .insert_str(0, &parallel::background(messages, &working));
+        let turn = turns.begin(&run_key(&thread_id, &run_id));
+        store.start_run(&thread_id, user_message.clone())?;
+        turn
+    };
+    let cancel = turn.cancel.clone();
+    let run = run_id.clone();
+    let (reply, completed) = blocking(move || {
+        let mut send = |event| {
+            let _ = on_event.send(event);
+        };
+        let mut log = RunLog::start(&run, &work.text, &mut send);
+        let reply = work.run(&cancel, &mut |event| log.event(event, &mut send))?;
+        let completed = reply.completed;
+        let stopped = cancel.load(Ordering::SeqCst);
+        Ok((log.finish(reply, stopped, &mut send), completed))
+    })
+    .await?;
+
+    let (thread, kept) =
+        workspace
+            .lock()?
+            .finish_run(&thread_id, &user_message.id, &run_id, reply.clone())?;
+    let mut messages = Vec::new();
+    if kept {
+        messages.push(user_message);
+        messages.extend(reply);
+    }
+    Ok(SendMessageResult {
+        thread,
+        messages,
+        completed,
+    })
 }
 
 /// What `summarize_thread` needs: the thread and how the agent runs, like a normal turn.
@@ -466,6 +621,14 @@ pub struct SummarizeRequest {
     pub model: String,
     pub effort: String,
     pub permission: Permission,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummarizeResult {
+    pub thread: ThreadSummary,
+    /// It ended by itself: it was not stopped and did not fail.
+    pub completed: bool,
 }
 
 /// The `/compact` run that makes the summary. Relies on the CLI handling it in print mode.
@@ -484,7 +647,7 @@ pub async fn summarize_thread(
     agent: State<'_, Agent>,
     turns: State<'_, TurnRegistry>,
     providers: State<'_, Arc<Providers>>,
-) -> AppResult<ThreadSummary> {
+) -> AppResult<SummarizeResult> {
     let SummarizeRequest {
         thread_id,
         model,
@@ -516,18 +679,7 @@ pub async fn summarize_thread(
     };
 
     let turn = turns.begin(&thread_id);
-    let divider = Message {
-        id: new_id(),
-        role: MessageRole::Summary,
-        text: SUMMARIZING.into(),
-        created_at: now_millis(),
-        references: Vec::new(),
-        comments: Vec::new(),
-        attachments: Vec::new(),
-        step: None,
-        duration_ms: None,
-        model: None,
-    };
+    let divider = new_message(MessageRole::Summary, SUMMARIZING.into());
     workspace.lock()?.append_messages(
         &thread_id,
         vec![divider.clone()],
@@ -571,24 +723,26 @@ pub async fn summarize_thread(
         }
     };
 
-    workspace.lock()?.finish_summary(
+    let completed = reply.completed;
+    let thread = workspace.lock()?.finish_summary(
         &thread_id,
         &divider.id,
         SUMMARIZED,
         reply.messages,
         // A stopped or failed run has a session too, but no summary.
-        reply.session.filter(|_| reply.completed),
-    )
+        reply.session.filter(|_| completed),
+    )?;
+    Ok(SummarizeResult { thread, completed })
 }
 
-/// The `clean` command: stops the thread's turn, then forgets its messages and session.
+/// The `clean` command: stops the thread's turn and parallel runs, then forgets its messages and session.
 #[tauri::command]
 pub async fn clean_thread(
     thread_id: String,
     workspace: State<'_, WorkspaceState>,
     turns: State<'_, TurnRegistry>,
 ) -> AppResult<ThreadSummary> {
-    turns.stop(&thread_id);
+    turns.stop_thread(&thread_id);
     workspace.lock()?.clear_thread(&thread_id)
 }
 
@@ -602,8 +756,12 @@ pub async fn preview_attachment(
     blocking(move || Ok(store.preview(&id))).await
 }
 
-/// Stops the thread's running turn: the reply so far is saved, then "Stopped".
+/// Stops the thread's running turn, or only the parallel run `run_id` of it: the reply so far is
+/// saved, then "Stopped".
 #[tauri::command]
-pub fn stop_turn(thread_id: String, turns: State<'_, TurnRegistry>) {
-    turns.stop(&thread_id);
+pub fn stop_turn(thread_id: String, run_id: Option<String>, turns: State<'_, TurnRegistry>) {
+    match run_id {
+        Some(run) => turns.stop(&run_key(&thread_id, &run)),
+        None => turns.stop(&thread_id),
+    }
 }

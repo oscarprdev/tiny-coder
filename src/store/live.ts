@@ -13,7 +13,7 @@ export interface LiveTurn {
 }
 
 /**
- * The running turns, by thread. Apart from the workspace store because they change many times a
+ * The running turns, by thread, and the messages running in parallel, by run id. Apart from the workspace store because they change many times a
  * second and only the open chat reads them: the sidebar must not wake up for every word.
  */
 export const useLive = create<{ turns: Record<string, LiveTurn> }>(() => ({ turns: {} }));

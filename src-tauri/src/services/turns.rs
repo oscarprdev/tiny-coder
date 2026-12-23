@@ -5,6 +5,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
+/// What a parallel run of a thread is registered under, so it and the thread's own turn never
+/// stop each other.
+pub fn run_key(thread_id: &str, run_id: &str) -> String {
+    format!("{thread_id}/{run_id}")
+}
+
 /// One stop flag per thread with a turn running; the turn checks it while it works.
 #[derive(Default)]
 pub struct TurnRegistry {
@@ -60,6 +66,20 @@ impl TurnRegistry {
         }
     }
 
+    /// Tells the thread's turn and all its parallel runs to stop.
+    pub fn stop_thread(&self, thread_id: &str) {
+        let runs = run_key(thread_id, "");
+        for (key, flag) in self.lock().iter() {
+            if key == thread_id || key.starts_with(&runs) {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    pub fn is_running(&self, key: &str) -> bool {
+        self.lock().contains_key(key)
+    }
+
     /// Stops every turn and waits until they are over, for `limit` at most: when the app
     /// quits, so no agent works on alone and what it did so far is saved.
     pub fn stop_all(&self, limit: Duration) {
@@ -92,6 +112,23 @@ mod tests {
         drop(second);
         turns.stop("t");
         assert!(stopped(&third));
+    }
+
+    #[test]
+    fn a_run_and_the_turn_of_its_thread_stop_apart() {
+        let turns = TurnRegistry::default();
+        let stopped = |turn: &Turn<'_>| turn.cancel.load(Ordering::SeqCst);
+        let main = turns.begin("t");
+        let one = turns.begin(&run_key("t", "1"));
+        let two = turns.begin(&run_key("t", "2"));
+        let other = turns.begin("t2");
+        turns.stop(&run_key("t", "1"));
+        assert!(stopped(&one) && !stopped(&main) && !stopped(&two));
+        turns.stop_thread("t");
+        assert!(stopped(&main) && stopped(&two) && !stopped(&other));
+        drop(one);
+        assert!(!turns.is_running(&run_key("t", "1")));
+        assert!(turns.is_running("t"));
     }
 
     #[test]

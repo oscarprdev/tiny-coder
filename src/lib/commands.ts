@@ -45,6 +45,7 @@ import type {
   PullRequestOptions,
   PullRequestPlan,
   SendMessageResult,
+  SummarizeResult,
   SignInResult,
   Skill,
   TextMatch,
@@ -104,8 +105,8 @@ export const setThreadEffort = (threadId: string, effort: string) =>
   call<ThreadSummary>("set_thread_effort", { threadId, effort });
 export const setThreadPermission = (threadId: string, permission: Permission) =>
   call<ThreadSummary>("set_thread_permission", { threadId, permission });
-/** Stops the thread's running turn; its reply so far is saved with a "Stopped" line. */
-export const stopTurn = (threadId: string) => call<void>("stop_turn", { threadId });
+/** Stops the thread's running turn, or only its parallel run `runId`; the reply so far is saved with a "Stopped" line. */
+export const stopTurn = (threadId: string, runId: string | null = null) => call<void>("stop_turn", { threadId, runId });
 /** The `clean` command: drops the thread's messages and agent session. */
 export const cleanThread = (threadId: string) => call<ThreadSummary>("clean_thread", { threadId });
 /** The `summarize` command: runs `/compact` in the thread's session; `onEvent` gets the text as it is written. */
@@ -118,38 +119,35 @@ export const summarizeThread = (
 ) => {
   const events = new Channel<TurnEvent>();
   events.onmessage = onEvent;
-  return call<ThreadSummary>("summarize_thread", { request: { threadId, model, effort, permission }, onEvent: events });
+  return call<SummarizeResult>("summarize_thread", { request: { threadId, model, effort, permission }, onEvent: events });
 };
 /** What an attachment card shows for a file id; the file itself stays in Rust. */
 export const previewAttachment = (id: string) => call<AttachmentPreview>("preview_attachment", { id });
-/** Saves the message, then runs the turn; `onEvent` gets the reply text while it is written. */
-export const sendMessage = (
-  threadId: string,
-  text: string,
-  model: string,
-  effort: string,
-  permission: Permission,
-  attachmentIds: string[],
-  references: CodeSelection[],
-  comments: CommentSelection[],
-  onEvent: (event: TurnEvent) => void,
-) => {
+/** What `send_message` and `run_parallel` take: a message and how the agent runs it. */
+export interface SendRequest {
+  threadId: string;
+  text: string;
+  model: string;
+  effort: string;
+  permission: Permission;
+  attachmentIds: string[];
+  references: CodeSelection[];
+  comments: CommentSelection[];
+}
+
+const sendArgs = (request: SendRequest, onEvent: (event: TurnEvent) => void) => {
   const events = new Channel<TurnEvent>();
   events.onmessage = onEvent;
-  return call<SendMessageResult>("send_message", {
-    request: {
-      threadId,
-      text,
-      model,
-      effort,
-      permission,
-      attachmentIds,
-      references: references.map(({ path, startLine, endLine, removed, text }) => ({ path, startLine, endLine, removed, text })),
-      comments,
-    },
-    onEvent: events,
-  });
+  const references = request.references.map(({ path, startLine, endLine, removed, text }) => ({ path, startLine, endLine, removed, text }));
+  return { request: { ...request, references }, onEvent: events };
 };
+
+/** Saves the message, then runs the turn; `onEvent` gets the reply text while it is written. */
+export const sendMessage = (request: SendRequest, onEvent: (event: TurnEvent) => void) =>
+  call<SendMessageResult>("send_message", sendArgs(request, onEvent));
+/** The same next to the thread's turn, by an agent of its own; `runId` is new in the thread. */
+export const runParallel = (request: SendRequest, runId: string, onEvent: (event: TurnEvent) => void) =>
+  call<SendMessageResult>("run_parallel", { ...sendArgs(request, onEvent), runId });
 
 // Profile
 export const getProfile = () => call<Profile>("get_profile");

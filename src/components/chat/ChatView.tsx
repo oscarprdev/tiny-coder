@@ -1,8 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import { markOf } from "../../lib/providers";
-import { blinkBlock } from "../../lib/selectionPainter";
-import { formatClock, groupTurns } from "../../lib/turns";
+import { groupTurns } from "../../lib/turns";
+import type { QueuedMessage } from "../../lib/messageQueue";
 import type { Message } from "../../lib/types";
 import { useComposerGlide } from "../../lib/useComposerGlide";
 import { useScrollFades } from "../../lib/useScrollFade";
@@ -10,26 +10,28 @@ import { useAi } from "../../store/ai";
 import { NO_THREAD } from "../../store/composerDrafts";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
-import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
+import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace, isWorking } from "../../store/workspace";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { TextSelectionLayer } from "../ui/TextSelectionLayer";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
 import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
-import { CopyButton } from "./CopyButton";
-import { ExpandableText } from "./ExpandableText";
 import { FreshThreadCard } from "./FreshThreadCard";
 import { GhostKeys } from "./GhostKeys";
 import { CanOpenFiles } from "./InlineCode";
+import { LiveRun } from "./LiveRun";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
-import { CommentChip, ReferenceChip } from "./ReferenceChip";
+import { QueuedMessages } from "./QueuedMessages";
 import { onSelectionEnd } from "./SelectionTooltip";
 import { Turn } from "./Turn";
 import { TurnActions } from "./TurnActions";
+import { UserMessage } from "./UserMessage";
 
 const EMPTY: Message[] = [];
+const NO_RUNS: string[] = [];
+const NO_QUEUE: QueuedMessage[] = [];
 /** The room under the last message: `.messages` and `.chat-scroll` bottom padding. */
 const SCROLL_PADDING_BOTTOM = 56;
 /** `.chat-scroll` top padding. */
@@ -44,6 +46,10 @@ export function ChatView() {
   const saved = useWorkspace((s) => (thread ? s.messages[thread.id] : undefined));
   const messages = saved ?? EMPTY;
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
+  const runs = useWorkspace((s) => (thread ? s.runs[thread.id] : undefined)) ?? NO_RUNS;
+  const queue = useWorkspace((s) => (thread ? s.queued[thread.id] : undefined)) ?? NO_QUEUE;
+  /** An agent is at work here: on the thread's turn, or on a message run in parallel. */
+  const working = sending || runs.length > 0;
   const openProject = useWorkspace((s) => s.openProject);
   const createThread = useWorkspace((s) => s.createThread);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -56,7 +62,7 @@ export function ChatView() {
   const panelKey = useShortcutLabel("togglePanel");
   const overviewOpen = useUi((s) => s.overviewOpen);
   const toggleOverview = useUi((s) => s.toggleOverview);
-  const anyWorking = useWorkspace((s) => Object.values(s.sending).some(Boolean));
+  const anyWorking = useWorkspace((s) => s.threads.some((t) => isWorking(s, t.id)));
   const scrollRef = useRef<HTMLDivElement>(null);
   /** Follow the end only while the user is at the bottom, so reading back up is not interrupted. */
   const stickRef = useRef(true);
@@ -69,10 +75,16 @@ export function ChatView() {
   // having no project: the composer that first shows was nowhere before.
   const view = !project ? "none" : !thread ? "" : saved ? thread.id : "loading";
   useComposerGlide({ slot: slotRef, scroll: scrollRef, centered, view });
-  const lastRole = messages[messages.length - 1]?.role;
+  const last = messages[messages.length - 1];
+  /** The message sent last, if nothing came after it. It keeps its id when it leaves the queue. */
+  const lastSent = queue[queue.length - 1]?.id ?? (last?.role === "user" ? last.id : null);
   const items = useMemo(() => groupTurns(messages), [messages]);
   const lastItem = items[items.length - 1];
-  const actionable = !sending && lastRole !== "user";
+  const actionable = !working && last?.role !== "user";
+  // The running turn goes under its own message: one run in parallel may have come after it.
+  const asked = sending
+    ? items.reduce((at, item, i) => (item.kind === "message" && item.message.role === "user" && !item.message.run ? i : at), -1)
+    : -1;
 
   const followEnd = useCallback(() => {
     const el = scrollRef.current;
@@ -101,9 +113,9 @@ export function ChatView() {
     stickRef.current = true;
   }, [thread?.id]);
   useEffect(() => {
-    if (lastRole === "user") stickRef.current = true;
-  }, [messages.length, lastRole]);
-  useEffect(followEnd, [messages.length, sending, thread?.id, followEnd]);
+    if (lastSent) stickRef.current = true;
+  }, [lastSent]);
+  useEffect(followEnd, [messages.length, queue.length, working, thread?.id, followEnd]);
 
   return (
     <main className="chat">
@@ -173,15 +185,21 @@ export function ChatView() {
                   ref={followResize}
                   onMouseDown={(e) => onSelectionEnd(e)}
                 >
-                  {items.map((item) =>
-                    item.kind === "turn" ? (
-                      <Turn key={item.id} item={item} thread={actionable && item === lastItem ? messages : null} />
-                    ) : (
-                      <MessageItem key={item.message.id} message={item.message} />
-                    ),
-                  )}
+                  {items.map((item, i) => {
+                    if (item.kind === "turn") {
+                      return <Turn key={item.id} item={item} thread={actionable && item === lastItem ? messages : null} />;
+                    }
+                    const { id, run } = item.message;
+                    return (
+                      <Fragment key={id}>
+                        <MessageItem message={item.message} />
+                        {i === asked && <LiveTurn threadId={thread.id} />}
+                        {run && runs.includes(run) && <LiveRun threadId={thread.id} run={run} />}
+                      </Fragment>
+                    );
+                  })}
                   {actionable && lastItem?.kind !== "turn" && <TurnActions messages={messages} />}
-                  {sending && <LiveTurn threadId={thread.id} />}
+                  <QueuedMessages threadId={thread.id} queue={queue} running={sending} />
                   <TextSelectionLayer />
                 </div>
               </CanOpenFiles>
@@ -189,11 +207,11 @@ export function ChatView() {
           </div>
           {thread && (
             <CanOpenFiles value={true}>
-              <AgentDock key={thread.id} threadId={thread.id} items={items} live={sending} />
+              <AgentDock key={thread.id} threadId={thread.id} items={items} live={sending} runs={runs} />
             </CanOpenFiles>
           )}
-          {/* The sub-agents of a running turn have this place while it runs. */}
-          {thread && root && !sending && (
+          {/* The sub-agents at work have this place while they are. */}
+          {thread && root && !working && (
             <FreshThreadCard key={`fresh-${thread.id}`} rootId={root.id} projectId={thread.projectId} />
           )}
           {project && (
@@ -234,7 +252,6 @@ function ModelSwitch({ name, id }: { name: string; id: string | null | undefined
 
 /** What is not the agent's: the user's messages and the dividers. */
 const MessageItem = memo(function MessageItem({ message }: { message: Message }) {
-  const bubble = useRef<HTMLDivElement>(null);
   if (message.role === "model") return <ModelSwitch name={message.text} id={message.model} />;
   if (message.role === "summary") {
     // "Summarizing thread..." while /compact runs, "Summarized thread" once it is done.
@@ -250,28 +267,7 @@ const MessageItem = memo(function MessageItem({ message }: { message: Message })
       </div>
     );
   }
-  const comments = message.comments ?? [];
-  return (
-    <div className="message message-user">
-      <div className="bubble" ref={bubble}>
-        {(message.references.length > 0 || comments.length > 0) && (
-          <div className="bubble-refs">
-            {comments.map((c) => (
-              <CommentChip key={c.commentId} comment={c} />
-            ))}
-            {message.references.map((r, i) => (
-              <ReferenceChip key={i} reference={r} />
-            ))}
-          </div>
-        )}
-        <ExpandableText text={message.text} />
-      </div>
-      <div className="user-meta">
-        <time dateTime={new Date(message.createdAt).toISOString()}>{formatClock(message.createdAt)}</time>
-        <CopyButton text={message.text} label="Copy message" onCopied={() => blinkBlock(bubble.current)} />
-      </div>
-    </div>
-  );
+  return <UserMessage message={message} />;
 });
 
 interface EmptyStateProps {

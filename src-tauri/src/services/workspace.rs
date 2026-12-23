@@ -28,6 +28,23 @@ pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+/// A message made now, with nothing but its text.
+pub fn new_message(role: MessageRole, text: String) -> Message {
+    Message {
+        id: new_id(),
+        role,
+        text,
+        created_at: now_millis(),
+        references: Vec::new(),
+        comments: Vec::new(),
+        attachments: Vec::new(),
+        step: None,
+        duration_ms: None,
+        model: None,
+        run: None,
+    }
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct WorkspaceData {
     #[serde(default)]
@@ -197,11 +214,21 @@ impl WorkspaceStore {
             session_id: None,
             session_tokens: None,
             turn_model: None,
+            untold: Vec::new(),
         };
         let summary = ThreadSummary::from(&thread);
         self.data.threads.push(thread);
         self.save()?;
         Ok(summary)
+    }
+
+    /// The threads a removed project or worktree takes along.
+    pub fn threads_in(&self, folder_id: &str) -> Vec<String> {
+        let inside = |t: &&Thread| {
+            t.project_id == folder_id || t.worktree_id.as_deref() == Some(folder_id)
+        };
+        let threads = self.data.threads.iter().filter(inside);
+        threads.map(|t| t.id.clone()).collect()
     }
 
     pub fn thread(&self, thread_id: &str) -> AppResult<&Thread> {
@@ -272,27 +299,73 @@ impl WorkspaceStore {
         session: Option<Session>,
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
-        // A session belongs to the agent that made it.
-        let switched = thread
-            .turn_model
-            .as_deref()
-            .is_some_and(|last| Provider::of_model(last) != Provider::of_model(model));
-        if switched {
-            thread.set_session(None);
-        }
-        thread.model = Some(model.to_string());
-        thread.turn_model = Some(model.to_string());
-        thread.effort = Some(effort.to_string());
-        thread.permission = Some(permission);
-        if session.is_some() {
-            thread.set_session(session);
-        }
+        record_turn(thread, model, effort, permission, session);
         if thread.title == DEFAULT_THREAD_TITLE && thread.messages.is_empty() {
             if let Some(first) = messages.iter().find(|m| m.role == MessageRole::User) {
                 thread.title = title_from_prompt(&first.text);
             }
         }
         thread.messages.extend(messages);
+        self.touch(thread_id)
+    }
+
+    /// Saves what a turn did, right under the user's message it answers (`anchor`), as a message
+    /// run in parallel may have been saved below that one meanwhile. `told` are the parallel runs
+    /// its prompt told about: known from now on, if the turn reached the agent. `false` when that
+    /// message is gone (a cleaned thread): then nothing is kept, not the session either.
+    #[allow(clippy::too_many_arguments)]
+    pub fn finish_turn(
+        &mut self,
+        thread_id: &str,
+        anchor: &str,
+        reply: Vec<Message>,
+        model: &str,
+        effort: &str,
+        permission: Permission,
+        session: Option<Session>,
+        told: &[String],
+    ) -> AppResult<(ThreadSummary, bool)> {
+        let thread = self.thread_mut(thread_id)?;
+        let Some(at) = place_under(&thread.messages, anchor) else {
+            return Ok((ThreadSummary::from(&*thread), false));
+        };
+        if session.is_some() {
+            thread.untold.retain(|run| !told.contains(run));
+        }
+        record_turn(thread, model, effort, permission, session);
+        thread.messages.splice(at..at, reply);
+        self.touch(thread_id).map(|summary| (summary, true))
+    }
+
+    /// Saves the message a parallel run starts with. The thread's session and model stay as they
+    /// are: those are its own agent's.
+    pub fn start_run(&mut self, thread_id: &str, message: Message) -> AppResult<ThreadSummary> {
+        self.thread_mut(thread_id)?.messages.push(message);
+        self.touch(thread_id)
+    }
+
+    /// Saves what a parallel run did under the message it started with, and remembers that the
+    /// thread's own agent has to be told. `false` when that message is gone (a cleaned thread):
+    /// then nothing is saved.
+    pub fn finish_run(
+        &mut self,
+        thread_id: &str,
+        anchor: &str,
+        run: &str,
+        reply: Vec<Message>,
+    ) -> AppResult<(ThreadSummary, bool)> {
+        let thread = self.thread_mut(thread_id)?;
+        let Some(at) = place_under(&thread.messages, anchor) else {
+            return Ok((ThreadSummary::from(&*thread), false));
+        };
+        thread.messages.splice(at..at, reply);
+        thread.untold.push(run.to_string());
+        self.touch(thread_id).map(|summary| (summary, true))
+    }
+
+    /// Marks the thread as changed now and saves.
+    fn touch(&mut self, thread_id: &str) -> AppResult<ThreadSummary> {
+        let thread = self.thread_mut(thread_id)?;
         thread.updated_at = now_millis();
         let summary = ThreadSummary::from(&*thread);
         self.save()?;
@@ -306,6 +379,7 @@ impl WorkspaceStore {
         thread.messages.clear();
         thread.set_session(None);
         thread.turn_model = None;
+        thread.untold.clear();
         thread.updated_at = now_millis();
         let summary = ThreadSummary::from(&*thread);
         self.save()?;
@@ -314,7 +388,8 @@ impl WorkspaceStore {
 
     /// Ends a summary run: the divider says "Summarized thread" and the session moves on
     /// (`/compact` keeps the conversation under a new id), or, when the run failed, the
-    /// divider goes and the error messages take its place.
+    /// divider goes and the error messages take its place. Nothing is kept when the divider is
+    /// gone: the thread was cleaned meanwhile.
     pub fn finish_summary(
         &mut self,
         thread_id: &str,
@@ -324,22 +399,52 @@ impl WorkspaceStore {
         session: Option<Session>,
     ) -> AppResult<ThreadSummary> {
         let thread = self.thread_mut(thread_id)?;
+        let Some(at) = thread.messages.iter().position(|m| m.id == divider_id) else {
+            return Ok(ThreadSummary::from(&*thread));
+        };
         match session {
             Some(_) => {
                 thread.set_session(session);
-                if let Some(divider) = thread.messages.iter_mut().find(|m| m.id == divider_id) {
-                    divider.text = done_text.to_string();
-                }
+                thread.messages[at].text = done_text.to_string();
             }
             None => {
-                thread.messages.retain(|m| m.id != divider_id);
-                thread.messages.extend(reply);
+                thread.messages.splice(at..=at, reply);
             }
         }
         thread.updated_at = now_millis();
         let summary = ThreadSummary::from(&*thread);
         self.save()?;
         Ok(summary)
+    }
+}
+
+/// Where what answers the message `id` goes; `None` when it is gone.
+fn place_under(messages: &[Message], id: &str) -> Option<usize> {
+    messages.iter().position(|m| m.id == id).map(|at| at + 1)
+}
+
+/// Records how a turn ran and, when the agent returned one, its session.
+fn record_turn(
+    thread: &mut Thread,
+    model: &str,
+    effort: &str,
+    permission: Permission,
+    session: Option<Session>,
+) {
+    // A session belongs to the agent that made it.
+    let switched = thread
+        .turn_model
+        .as_deref()
+        .is_some_and(|last| Provider::of_model(last) != Provider::of_model(model));
+    if switched {
+        thread.set_session(None);
+    }
+    thread.model = Some(model.to_string());
+    thread.turn_model = Some(model.to_string());
+    thread.effort = Some(effort.to_string());
+    thread.permission = Some(permission);
+    if session.is_some() {
+        thread.set_session(session);
     }
 }
 
@@ -351,7 +456,7 @@ fn clean_title(title: &str) -> AppResult<String> {
     Ok(title.chars().take(MAX_TITLE_LEN).collect())
 }
 
-fn title_from_prompt(prompt: &str) -> String {
+pub(crate) fn title_from_prompt(prompt: &str) -> String {
     let line = prompt
         .lines()
         .find(|l| !l.trim().is_empty())
@@ -422,6 +527,7 @@ mod tests {
             step: None,
             duration_ms: None,
             model: Some("grok:default".into()),
+            run: None,
         };
         store
             .append_messages(&id, vec![divider], "grok:default", "high", Permission::Edit, Some(session("g1")))
@@ -436,6 +542,66 @@ mod tests {
             .append_messages(&id, vec![], "sonnet", "high", Permission::Edit, None)
             .expect("append");
         assert_eq!(store.thread(&id).expect("thread").session_id, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replies_go_under_their_own_message_and_the_agent_hears_of_the_runs() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let mut store = WorkspaceStore::load(dir.join("workspace.json")).expect("store");
+        let project = store.add_project(&dir).expect("project");
+        let id = store.create_thread(&project.id, None).expect("thread").id;
+        let ask = new_message(MessageRole::User, "main".into());
+        let parallel = Message {
+            run: Some("r".into()),
+            ..new_message(MessageRole::User, "parallel".into())
+        };
+        let (main_id, run_id) = (ask.id.clone(), parallel.id.clone());
+        let answer = |text: &str| vec![new_message(MessageRole::Assistant, text.into())];
+        let texts = |store: &WorkspaceStore| -> Vec<String> {
+            let thread = store.thread(&id).expect("thread");
+            thread.messages.iter().map(|m| m.text.clone()).collect()
+        };
+        let level = Permission::Edit;
+        store
+            .append_messages(&id, vec![ask], "sonnet", "high", level, None)
+            .expect("append");
+        store.start_run(&id, parallel).expect("start");
+        let (_, kept) = store
+            .finish_run(&id, &run_id, "r", answer("from the run"))
+            .expect("finish");
+        assert!(kept);
+        // A turn that never reached the agent told it nothing.
+        let told = ["r".to_string()];
+        let finish = |store: &mut WorkspaceStore, text, session| {
+            store
+                .finish_turn(&id, &main_id, answer(text), "sonnet", "high", level, session, &told)
+                .expect("finish")
+                .1
+        };
+        assert!(finish(&mut store, "failed", None));
+        assert_eq!(store.thread(&id).expect("thread").untold, told);
+        assert!(finish(&mut store, "from main", Some(session("s1"))));
+        assert!(store.thread(&id).expect("thread").untold.is_empty());
+        assert_eq!(
+            texts(&store),
+            ["main", "from main", "failed", "parallel", "from the run"]
+        );
+
+        // Cleaned while they ran: what they did goes with the conversation, the session too.
+        store.clear_thread(&id).expect("clear");
+        let (_, kept) = store
+            .finish_run(&id, &run_id, "r", answer("late"))
+            .expect("finish");
+        assert!(!kept);
+        assert!(!finish(&mut store, "late", Some(session("s2"))));
+        let summary = store.finish_summary(&id, "gone", "Done", answer("late"), Some(session("s3")));
+        summary.expect("finish");
+        let thread = store.thread(&id).expect("thread");
+        assert!(thread.messages.is_empty() && thread.untold.is_empty());
+        assert_eq!((&thread.session_id, &thread.turn_model), (&None, &None));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -458,6 +624,7 @@ mod tests {
             step: None,
             duration_ms: None,
             model: None,
+            run: None,
         };
         store
             .append_messages(&id, vec![hello], "sonnet", "high", Permission::Edit, Some(session("s1")))
@@ -494,6 +661,7 @@ mod tests {
             step: None,
             duration_ms: None,
             model: None,
+            run: None,
         };
         let divider = message(MessageRole::Summary, "Summarizing thread...");
         let divider_id = divider.id.clone();

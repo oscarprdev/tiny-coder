@@ -98,7 +98,10 @@ export function Composer() {
   const ref = useRef<ComposerFieldHandle>(null);
   const formRef = useRef<HTMLFormElement>(null);
   useGemLight(formRef);
-  const sendTip = useTooltip(sending ? "Stop" : "Send", sending ? undefined : "↩");
+  const canSend = text.trim().length > 0;
+  // While a turn runs, a message can still be sent: it waits in the chat (`QueuedMessages`).
+  const showStop = sending && !canSend;
+  const sendTip = useTooltip(showStop ? "Stop" : "Send", showStop ? undefined : "↩");
 
   // Skills: a `/` token at the caret opens the list above the composer.
   const root = useActiveRoot();
@@ -291,9 +294,6 @@ export function Composer() {
     ref.current?.focus();
   }, [thread?.id, focusSeq]);
 
-  // A message sent while the agent answers stops that answer first.
-  const canSend = text.trim().length > 0;
-
   const submit = async () => {
     if (!canSend) return;
     closeUsage();
@@ -458,7 +458,7 @@ export function Composer() {
             <EffortPicker />
             <PermissionPicker />
           </div>
-          {sending ? (
+          {showStop ? (
             <button
               type="button"
               className="send-btn is-stop"

@@ -18,7 +18,7 @@ use crate::services::provider::{
 };
 use crate::services::skills::{with_skills, Requested};
 use crate::services::usage::UsageStore;
-use crate::services::workspace::{new_id, now_millis};
+use crate::services::workspace::{new_id, new_message, now_millis};
 
 /// Everything a provider gets for one turn. `thread` carries the resumable session;
 /// `project` is only read by the offline fallback.
@@ -67,29 +67,14 @@ pub trait AgentProvider: Send + Sync {
     ) -> AppResult<AgentReply>;
 }
 
-fn message(role: MessageRole, text: String) -> Message {
-    Message {
-        id: new_id(),
-        role,
-        text,
-        created_at: now_millis(),
-        references: Vec::new(),
-        comments: Vec::new(),
-        attachments: Vec::new(),
-        step: None,
-        duration_ms: None,
-        model: None,
-    }
-}
-
 fn assistant_message(text: String) -> Message {
-    message(MessageRole::Assistant, text)
+    new_message(MessageRole::Assistant, text)
 }
 
 fn step_message(step: ToolStep) -> Message {
     Message {
         step: Some(step),
-        ..message(MessageRole::Step, String::new())
+        ..new_message(MessageRole::Step, String::new())
     }
 }
 
@@ -131,8 +116,8 @@ fn release(waiting: &mut Vec<TurnEvent>, event: TurnEvent, on_event: &mut dyn Fn
 /// What a turn did so far, in order: the text blocks and steps become the turn's messages,
 /// and the text still being written is kept in case the turn fails halfway.
 #[derive(Default)]
-struct TurnLog {
-    messages: Vec<Message>,
+pub(crate) struct TurnLog {
+    pub(crate) messages: Vec<Message>,
     draft: String,
 }
 
@@ -146,7 +131,7 @@ impl TurnLog {
             .find(|s| s.id == id)
     }
 
-    fn record(&mut self, event: &TurnEvent) {
+    pub(crate) fn record(&mut self, event: &TurnEvent) {
         match event {
             TurnEvent::Delta { text } => self.draft.push_str(text),
             TurnEvent::Reset => self.draft.clear(),
@@ -302,7 +287,7 @@ fn reply_from(end: TurnEnd, log: TurnLog, started: Instant, provider: Provider) 
             if !draft.is_empty() {
                 messages.push(assistant_message(draft.to_string()));
             }
-            messages.push(message(MessageRole::Activity, "Stopped".into()));
+            messages.push(new_message(MessageRole::Activity, "Stopped".into()));
         }
         Ok(text) => {
             let written = messages
@@ -333,12 +318,12 @@ fn reply_from(end: TurnEnd, log: TurnLog, started: Instant, provider: Provider) 
                 messages.push(assistant_message(draft.to_string()));
             }
             let note = format!("Interrupted. {}", describe_error(&e, provider));
-            messages.push(message(MessageRole::Activity, note));
+            messages.push(new_message(MessageRole::Activity, note));
         }
         Err(e) => messages.push(assistant_message(describe_error(&e, provider))),
     }
     if let Some(note) = end.note {
-        messages.push(message(MessageRole::Activity, note.into()));
+        messages.push(new_message(MessageRole::Activity, note.into()));
     }
     if let Some(last) = messages.last_mut() {
         last.duration_ms = Some(started.elapsed().as_millis() as u64);

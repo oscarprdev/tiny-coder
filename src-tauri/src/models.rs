@@ -221,6 +221,10 @@ pub struct Message {
     /// The id of the model a `Model` message switched to. The older ones only have its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The parallel run it belongs to: set on the message the user ran in parallel and on all that
+    /// run saved; see `services::parallel`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 /// Live progress of one agent turn, streamed to the chat while the agent works.
@@ -287,6 +291,9 @@ pub struct Thread {
     /// tells whether the next message switches models.
     #[serde(default)]
     pub turn_model: Option<String>,
+    /// The parallel runs that ended and the thread's own agent has not been told about yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untold: Vec<String>,
 }
 
 impl Thread {
@@ -319,6 +326,7 @@ impl Thread {
             session_id: self.session_id.clone(),
             session_tokens: self.session_tokens,
             turn_model: self.turn_model.clone(),
+            untold: Vec::new(),
         }
     }
 }

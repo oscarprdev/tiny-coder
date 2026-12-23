@@ -1243,6 +1243,42 @@ button.status-chip:hover:not(:disabled) {
   background: var(--bg-raised);
   border-radius: var(--radius-lg);
 }
+/* Sent while the agent works: it waits for the turn to end, or for one of the actions under it. */
+.message-user.is-pending .bubble {
+  padding: 9px 13px;
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-2);
+}
+.queued-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 4px;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.queued-state {
+  margin-right: 4px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+/* What a message running in parallel is on, and its Stop. */
+.live-run {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.live-run > .message {
+  min-width: 0;
+}
+.live-run > .chip-btn {
+  flex: none;
+}
 .bubble-refs {
   display: flex;
   flex-wrap: wrap;
@@ -2679,6 +2715,9 @@ button.status-chip:hover:not(:disabled) {
   background: var(--bg-raised);
   border-radius: 999px;
   font-size: 12.5px;
+}
+.attach-chip.is-fixed {
+  padding-right: 10px;
 }
 .composer:focus-within {
   /* Under the lights: the plain part of the border. */

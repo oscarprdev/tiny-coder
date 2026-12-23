@@ -1,9 +1,11 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
+import { hold, holdAll, markSending, putBack, shownMessage, whenOver, type QueuedMessage } from "../lib/messageQueue";
 import { once } from "../lib/once";
 import { omit } from "../lib/omit";
 import { hasProvider, providerOf, PROVIDERS } from "../lib/providers";
+import { mergeSaved, replaceInPlace } from "../lib/threadMessages";
 import type {
   AttachmentInfo,
   CodeSelection,
@@ -44,7 +46,14 @@ interface WorkspaceState {
   /** Open sidebar groups: projects (closed by default), worktrees (open by default). */
   expanded: Record<string, boolean>;
   messages: Record<string, Message[]>;
+  /** The thread's own agent is on a turn. What it runs in parallel is in `runs`; see `isWorking`. */
   sending: Record<string, boolean>;
+  /** The parallel runs at work in each thread, by the id their messages carry (`Message.run`). */
+  runs: Record<string, string[]>;
+  /** Messages sent while the thread's turn was running, in order. They wait for its end, or for the user. */
+  queued: Record<string, QueuedMessage[]>;
+  /** Threads being cleaned or removed, by how many such actions are at it: nothing starts in them; see `isSettling`. */
+  settling: Record<string, number>;
   /** A turn ended and the thread has not been opened or sent to since: the sidebar shows a tick. */
   finished: Record<string, boolean>;
 
@@ -66,8 +75,11 @@ interface WorkspaceState {
   setThreadModel: (threadId: string, model: string) => Promise<void>;
   setThreadEffort: (threadId: string, effort: string) => Promise<void>;
   setThreadPermission: (threadId: string, permission: Permission) => Promise<void>;
-  /** Stops the thread's running turn. The reply so far stays in the chat. */
+  /** Stops the thread's running turn, and holds what is queued. The reply so far stays in the chat. */
   stopTurn: (threadId: string) => Promise<void>;
+  /** Stops one parallel run of the thread. */
+  stopRun: (threadId: string, run: string) => Promise<void>;
+  /** Sends to the open thread. While its turn runs the message is queued, and that counts as sent. */
   sendMessage: (
     text: string,
     attachments?: AttachmentInfo[],
@@ -76,27 +88,354 @@ interface WorkspaceState {
     /** Runs once the message is known to be saved, which may be long before the turn ends. */
     onSaved?: () => void,
   ) => Promise<boolean>;
+  /** Stops the running turn and sends this queued message; the others stay queued. */
+  sendNow: (threadId: string, messageId: string) => Promise<void>;
+  /** Gives a queued message to a second agent, which works next to the thread's turn like a sub-agent. */
+  runInParallel: (threadId: string, messageId: string) => Promise<void>;
+  removeQueued: (threadId: string, messageId: string) => void;
   /** The `clean` command: stops the turn, then empties the thread and forgets its session. */
   cleanThread: (threadId: string) => Promise<void>;
   /** The `summarize` command: runs `/compact` in the thread's session. */
   summarizeThread: (threadId: string) => Promise<void>;
 }
 
-/** The turn running per thread, so a new message can wait for the one it stopped. */
-const inflight = new Map<string, Promise<unknown>>();
+/** The turn running per thread, and each parallel run by its id: over once its messages are in the store. */
+const inflight = new Map<string, Promise<void>>();
+/** Threads whose running turn the user stopped. */
+const stopped = new Set<string>();
+/** How many wait for a thread's turn to end to start the next one themselves. */
+const waiting = new Map<string, number>();
+/** How long a turn told to stop may go on before it is told again: the first time it may not have been there yet. */
+const STOP_AGAIN = 1500;
 
-/** Stops the turns running in these threads and waits until what they wrote is saved. */
-async function settleTurns(threadIds: string[]) {
-  const { sending, stopTurn } = useWorkspace.getState();
-  await Promise.all(
-    threadIds
-      .filter((id) => sending[id])
-      .map(async (id) => {
-        await stopTurn(id);
-        await inflight.get(id);
-      }),
-  );
+/** Registers a turn or a run; the function returned ends it. */
+function track(key: string): () => void {
+  let done = () => {};
+  const turn = new Promise<void>((resolve) => (done = resolve));
+  inflight.set(key, turn);
+  return () => {
+    if (inflight.get(key) === turn) inflight.delete(key);
+    done();
+  };
 }
+
+/** Whether an agent works in the thread: on its turn, or on a message run in parallel. */
+export function isWorking(s: Pick<WorkspaceState, "sending" | "runs">, threadId: string): boolean {
+  return Boolean(s.sending[threadId]) || (s.runs[threadId]?.length ?? 0) > 0;
+}
+
+function setQueue(threadId: string, change: (queue: QueuedMessage[]) => QueuedMessage[]) {
+  useWorkspace.setState((s) => {
+    const queue = change(s.queued[threadId] ?? []);
+    return { queued: queue.length > 0 ? { ...s.queued, [threadId]: queue } : omit(s.queued, [threadId]) };
+  });
+}
+
+/** Whether the thread is being cleaned or removed: no agent may start in it. */
+export function isSettling(s: Pick<WorkspaceState, "settling">, threadId: string): boolean {
+  return Boolean(s.settling[threadId]);
+}
+
+const settlingNow = (threadId: string) => isSettling(useWorkspace.getState(), threadId);
+
+/** Stops the thread's own turn, or its parallel run `run`, and waits until what it did is saved. */
+async function stopAndWait(threadId: string, run: string | null = null) {
+  const turn = inflight.get(run ?? threadId);
+  if (!turn) return;
+  let over = false;
+  void turn.then(() => (over = true));
+  while (!over) {
+    try {
+      await api.stopTurn(threadId, run);
+    } catch (e) {
+      reportError(e);
+      return turn;
+    }
+    await Promise.race([turn, new Promise((resolve) => window.setTimeout(resolve, STOP_AGAIN))]);
+  }
+}
+
+/**
+ * Stops the thread's own turn and runs `start`, which starts another in its place; its parallel
+ * runs go on, and what is queued goes on after that one. A thread being cleaned or removed
+ * meanwhile starts nothing.
+ */
+async function takeTurn(threadId: string, start: () => Promise<void>) {
+  waiting.set(threadId, (waiting.get(threadId) ?? 0) + 1);
+  try {
+    // Again when another got there first.
+    while (inflight.has(threadId) && !settlingNow(threadId)) await stopAndWait(threadId);
+  } finally {
+    const left = waiting.get(threadId)! - 1;
+    if (left > 0) waiting.set(threadId, left);
+    else waiting.delete(threadId);
+  }
+  if (!settlingNow(threadId)) await start();
+}
+
+/**
+ * Cleans or removes threads: stops all that runs in them, waits until it is saved and then runs
+ * `action`. Until that is over nothing starts in them. What is queued is held, in case it fails.
+ */
+async function settled<T>(threadIds: string[], action: () => Promise<T>): Promise<T> {
+  const count = (by: number) =>
+    useWorkspace.setState((s) => {
+      const settling = { ...s.settling };
+      for (const id of threadIds) {
+        const left = (settling[id] ?? 0) + by;
+        if (left > 0) settling[id] = left;
+        else delete settling[id];
+      }
+      return { settling };
+    });
+  count(1);
+  try {
+    for (const id of threadIds) setQueue(id, holdAll);
+    await Promise.all(
+      threadIds.map(async (id) => {
+        const runs = () => useWorkspace.getState().runs[id] ?? [];
+        while (inflight.has(id) || runs().length > 0) {
+          await Promise.all([stopAndWait(id), ...runs().map((run) => stopAndWait(id, run))]);
+        }
+      }),
+    );
+    return await action();
+  } finally {
+    count(-1);
+  }
+}
+
+/** How a message to this thread runs: as its pickers say now. */
+function turnSettings(threadId: string) {
+  const thread = useWorkspace.getState().threads.find((t) => t.id === threadId);
+  const { lastEffort, lastPermission } = useUi.getState();
+  return {
+    thread,
+    model: modelFor(thread),
+    effort: thread?.effort ?? lastEffort,
+    permission: thread?.permission ?? lastPermission,
+  };
+}
+
+function sendRequest(threadId: string, message: QueuedMessage): api.SendRequest {
+  const { model, effort, permission } = turnSettings(threadId);
+  const { text, attachments, references, comments } = message;
+  return { threadId, text, model, effort, permission, attachmentIds: attachments.map((a) => a.id), references, comments };
+}
+
+/** The thread's own turn is over: sends what waited for it, and reads git when nothing else will. */
+function afterTurn(threadId: string, completed: boolean) {
+  const { queue, next } = whenOver(useWorkspace.getState().queued[threadId] ?? [], {
+    completed,
+    stopped: stopped.has(threadId),
+    taken: waiting.has(threadId) || settlingNow(threadId),
+  });
+  setQueue(threadId, () => queue);
+  if (next) void sendQueued(threadId, next);
+  refreshIfWorking(threadId);
+}
+
+/** The buttons under the last reply read git as they show, but not while an agent still works. */
+function refreshIfWorking(threadId: string) {
+  const s = useWorkspace.getState();
+  const thread = s.threads.find((t) => t.id === threadId);
+  const root = thread && (thread.worktreeId ?? thread.projectId);
+  if (root && root === activeRootId() && isWorking(s, threadId)) void useGit.getState().refresh(root);
+}
+
+/** Takes a message off the queue and sends it. One that could not be saved goes back and waits for the user. */
+async function sendQueued(threadId: string, message: QueuedMessage) {
+  setQueue(threadId, (queue) => queue.filter((m) => m.id !== message.id));
+  if (!(await deliver(threadId, message))) requeue(threadId, message);
+}
+
+function requeue(threadId: string, message: QueuedMessage) {
+  if (useWorkspace.getState().threads.some((t) => t.id === threadId)) setQueue(threadId, (queue) => putBack(queue, message));
+}
+
+/** Runs a turn of the thread's own agent, which must have none running. False when the message was not saved. */
+async function deliver(id: string, message: QueuedMessage): Promise<boolean> {
+  const set = useWorkspace.setState;
+  // Rust saves the message before the agent runs: its first event says so.
+  let reached = false;
+  const markSaved = once(() => {
+    reached = true;
+    message.onSaved();
+  });
+  const request = sendRequest(id, message);
+  const { model } = request;
+  // Show the message at once; the saved copy replaces it when the turn ends.
+  const pending: Message = { ...shownMessage(message), createdAt: Date.now() };
+  // A thread whose last turn ran with another model shows the divider at once, as Rust will save it.
+  const lastModel = turnSettings(id).thread?.turnModel;
+  const switched: Message | null =
+    lastModel && lastModel !== model
+      ? {
+          id: `${pending.id}-model`,
+          role: "model",
+          text: useAi.getState().models.find((m) => m.id === model)?.name ?? model,
+          model,
+          createdAt: Date.now(),
+          references: [],
+          attachments: [],
+        }
+      : null;
+  const isPending = (m: Message) => m.id === pending.id || m.id === switched?.id;
+  stopped.delete(id);
+  set((s) => ({
+    sending: { ...s.sending, [id]: true },
+    finished: { ...s.finished, [id]: false },
+    messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...(switched ? [switched] : []), pending] },
+  }));
+  beginTurn(id);
+  const turnOver = track(id);
+  let completed = false;
+  try {
+    const result = await api.sendMessage(request, (event) => {
+      markSaved();
+      pushTurnEvent(id, event);
+    });
+    markSaved();
+    completed = result.completed;
+    useUi.getState().touchModel(model);
+    set((s) => {
+      const shown = s.messages[id] ?? [];
+      return {
+        sending: { ...s.sending, [id]: false },
+        finished: { ...s.finished, [id]: true },
+        threads: upsertThread(s.threads, result.thread),
+        messages: { ...s.messages, [id]: replaceInPlace(shown, isPending, result.messages) ?? shown },
+      };
+    });
+    return true;
+  } catch (e) {
+    reportError(e);
+    // The message may have been saved before the failure: the saved thread is the truth.
+    const saved = await api.getThreadMessages(id).catch(() => null);
+    const kept = reached || (saved?.some((m) => m.role === "user" && !m.run && m.createdAt >= pending.createdAt) ?? false);
+    set((s) => {
+      const shown = s.messages[id] ?? [];
+      const messages = saved ? mergeSaved(saved, shown) : kept ? shown : shown.filter((m) => !isPending(m));
+      return { sending: { ...s.sending, [id]: false }, messages: { ...s.messages, [id]: messages } };
+    });
+    // Saved: it stays in the chat, so the composer must not take the text back.
+    if (kept) markSaved();
+    return kept;
+  } finally {
+    endTurn(id);
+    turnOver();
+    afterTurn(id, completed);
+  }
+}
+
+/** The turn of the `summarize` command. */
+async function runSummary(threadId: string, model: string) {
+  const set = useWorkspace.setState;
+  const { effort, permission } = turnSettings(threadId);
+  const pending: Message = {
+    id: `pending-summary-${Date.now()}`,
+    role: "summary",
+    text: "Summarizing thread...",
+    createdAt: Date.now(),
+    references: [],
+    attachments: [],
+  };
+  stopped.delete(threadId);
+  set((s) => ({
+    sending: { ...s.sending, [threadId]: true },
+    finished: { ...s.finished, [threadId]: false },
+    messages: { ...s.messages, [threadId]: [...(s.messages[threadId] ?? []), pending] },
+  }));
+  const turnOver = track(threadId);
+  let completed = false;
+  try {
+    // The compact output is not shown: the divider is the whole feedback.
+    const summary = await api.summarizeThread(threadId, model, effort, permission, () => {});
+    completed = summary.completed;
+    const saved = await api.getThreadMessages(threadId);
+    set((s) => ({
+      sending: { ...s.sending, [threadId]: false },
+      finished: { ...s.finished, [threadId]: true },
+      threads: upsertThread(s.threads, summary.thread),
+      messages: { ...s.messages, [threadId]: mergeSaved(saved, s.messages[threadId] ?? []) },
+    }));
+  } catch (e) {
+    reportError(e);
+    const saved = await api.getThreadMessages(threadId).catch(() => null);
+    set((s) => {
+      const shown = s.messages[threadId] ?? [];
+      return {
+        sending: { ...s.sending, [threadId]: false },
+        messages: { ...s.messages, [threadId]: saved ? mergeSaved(saved, shown) : shown.filter((m) => m.id !== pending.id) },
+      };
+    });
+  } finally {
+    turnOver();
+    afterTurn(threadId, completed);
+  }
+}
+
+/** Runs a message next to the thread's turn. False when it was not saved. */
+async function deliverRun(id: string, message: QueuedMessage): Promise<boolean> {
+  const set = useWorkspace.setState;
+  let reached = false;
+  const markSaved = once(() => {
+    reached = true;
+    message.onSaved();
+  });
+  const run = newRunId();
+  const request = sendRequest(id, message);
+  const isCopy = (m: Message) => m.run === run;
+  /** The run is over, and `reply` is what the thread shows of it; null leaves what it has. */
+  const settle = (s: WorkspaceState, reply: Message[] | null) => {
+    const shown = s.messages[id];
+    const left = (s.runs[id] ?? []).filter((r) => r !== run);
+    return {
+      runs: left.length > 0 ? { ...s.runs, [id]: left } : omit(s.runs, [id]),
+      messages: shown && reply ? { ...s.messages, [id]: replaceInPlace(shown, isCopy, reply) ?? shown } : s.messages,
+    };
+  };
+  set((s) => ({
+    runs: { ...s.runs, [id]: [...(s.runs[id] ?? []), run] },
+    finished: { ...s.finished, [id]: false },
+    messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), { ...shownMessage(message, run), createdAt: Date.now() }] },
+  }));
+  beginTurn(run);
+  const runOver = track(run);
+  try {
+    const result = await api.runParallel(request, run, (event) => {
+      markSaved();
+      pushTurnEvent(run, event);
+    });
+    markSaved();
+    useUi.getState().touchModel(request.model);
+    set((s) => ({
+      ...settle(s, result.messages),
+      finished: { ...s.finished, [id]: true },
+      threads: upsertThread(s.threads, result.thread),
+    }));
+    return true;
+  } catch (e) {
+    reportError(e);
+    const saved = await api.getThreadMessages(id).catch(() => null);
+    const own = saved?.filter(isCopy) ?? [];
+    const kept = reached || own.length > 0;
+    set((s) => settle(s, own.length > 0 || !kept ? own : null));
+    if (kept) markSaved();
+    return kept;
+  } finally {
+    endTurn(run);
+    runOver();
+    refreshIfWorking(id);
+  }
+}
+
+/** Letters and digits only: Rust takes no other. */
+function newRunId(): string {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+let messageSeq = 0;
 
 const LAST_SELECTION_KEY = "tiny-coder:selection";
 
@@ -113,17 +452,20 @@ function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
 let recentThreads: string[] = [];
 const KEEP_THREADS = 6;
 
-/** The loaded messages without those of threads opened long ago. A thread with a turn running keeps its own. */
+/** The loaded messages without those of threads opened long ago. One with an agent at work, or messages queued, keeps its own. */
 function trimMessages(s: WorkspaceState, opened: string) {
   recentThreads = [opened, ...recentThreads.filter((id) => id !== opened)].slice(0, KEEP_THREADS);
-  return Object.fromEntries(Object.entries(s.messages).filter(([id]) => recentThreads.includes(id) || s.sending[id]));
+  return Object.fromEntries(
+    Object.entries(s.messages).filter(([id]) => recentThreads.includes(id) || isWorking(s, id) || s.queued[id]),
+  );
 }
 
-/** State without the given threads and their messages; clears the selection if it was one of them. */
+/** State without the given threads, their messages and what they had queued; clears the selection if it was one of them. */
 function withoutThreads(s: WorkspaceState, gone: Set<string>) {
   return {
     threads: s.threads.filter((t) => !gone.has(t.id)),
-    messages: Object.fromEntries(Object.entries(s.messages).filter(([id]) => !gone.has(id))),
+    messages: omit(s.messages, [...gone]),
+    queued: omit(s.queued, [...gone]),
     activeThreadId: s.activeThreadId && gone.has(s.activeThreadId) ? null : s.activeThreadId,
   };
 }
@@ -155,6 +497,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   expanded: {},
   messages: {},
   sending: {},
+  runs: {},
+  queued: {},
+  settling: {},
   finished: {},
 
   load: async () => {
@@ -212,8 +557,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   removeProject: async (projectId) => {
     try {
       const rootIds = [projectId, ...get().worktrees.filter((w) => w.projectId === projectId).map((w) => w.id)];
-      await settleTurns(get().threads.filter((t) => t.projectId === projectId).map((t) => t.id));
-      await api.removeProject(projectId);
+      const threadIds = get().threads.filter((t) => t.projectId === projectId).map((t) => t.id);
+      await settled(threadIds, () => api.removeProject(projectId));
       set((s) => {
         const projects = s.projects.filter((p) => p.id !== projectId);
         const removedActive = s.activeProjectId === projectId;
@@ -298,8 +643,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   removeWorktree: async (worktreeId, force) => {
     try {
       // An agent still at work would write into the folder while it goes away.
-      await settleTurns(get().threads.filter((t) => t.worktreeId === worktreeId).map((t) => t.id));
-      await api.removeWorktree(worktreeId, force);
+      const threadIds = get().threads.filter((t) => t.worktreeId === worktreeId).map((t) => t.id);
+      await settled(threadIds, () => api.removeWorktree(worktreeId, force));
     } catch (e) {
       if (toAppError(e).kind === "needsForce") return "needsForce";
       reportError(e);
@@ -392,15 +737,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   deleteThread: async (threadId) => {
     try {
-      await settleTurns([threadId]);
-      await api.deleteThread(threadId);
-      set((s) => {
-        const { [threadId]: _removed, ...messages } = s.messages;
-        return {
-          threads: s.threads.filter((t) => t.id !== threadId),
-          messages,
-          activeThreadId: s.activeThreadId === threadId ? null : s.activeThreadId,
-        };
+      await settled([threadId], async () => {
+        await api.deleteThread(threadId);
+        set((s) => withoutThreads(s, new Set([threadId])));
       });
     } catch (e) {
       reportError(e);
@@ -435,6 +774,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   stopTurn: async (threadId) => {
+    if (inflight.has(threadId)) {
+      stopped.add(threadId);
+      setQueue(threadId, hold);
+    }
     try {
       await api.stopTurn(threadId);
     } catch (e) {
@@ -442,16 +785,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  stopRun: async (threadId, run) => {
+    await stopAndWait(threadId, run);
+  },
+
   cleanThread: async (threadId) => {
-    // The stopped turn saves its messages first; clearing before that would let them land after.
-    await settleTurns([threadId]);
     try {
-      const thread = await api.cleanThread(threadId);
-      set((s) => ({
-        threads: upsertThread(s.threads, thread),
-        messages: { ...s.messages, [threadId]: [] },
-        finished: { ...s.finished, [threadId]: false },
-      }));
+      // The stopped turn saves its messages first; clearing before that would let them land after.
+      await settled([threadId], async () => {
+        const thread = await api.cleanThread(threadId);
+        set((s) => ({
+          threads: upsertThread(s.threads, thread),
+          messages: { ...s.messages, [threadId]: [] },
+          queued: omit(s.queued, [threadId]),
+          finished: { ...s.finished, [threadId]: false },
+        }));
+      });
     } catch (e) {
       reportError(e);
     }
@@ -473,136 +822,54 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       useToasts.getState().show("Only a conversation with Claude Code can be summarized");
       return;
     }
-    await settleTurns([threadId]);
-    const effort = thread?.effort ?? useUi.getState().lastEffort;
-    const permission = thread?.permission ?? useUi.getState().lastPermission;
-    const pending: Message = {
-      id: `pending-summary-${Date.now()}`,
-      role: "summary",
-      text: "Summarizing thread...",
-      createdAt: Date.now(),
-      references: [],
-      attachments: [],
-    };
-    set((s) => ({
-      sending: { ...s.sending, [threadId]: true },
-      finished: { ...s.finished, [threadId]: false },
-      messages: { ...s.messages, [threadId]: [...(s.messages[threadId] ?? []), pending] },
-    }));
-    let turnDone = () => {};
-    const turn = new Promise<void>((resolve) => (turnDone = resolve));
-    inflight.set(threadId, turn);
-    try {
-      // The compact output is not shown: the divider is the whole feedback.
-      const summary = await api.summarizeThread(threadId, model, effort, permission, () => {});
-      const saved = await api.getThreadMessages(threadId);
-      set((s) => ({
-        sending: { ...s.sending, [threadId]: false },
-        finished: { ...s.finished, [threadId]: true },
-        threads: upsertThread(s.threads, summary),
-        messages: { ...s.messages, [threadId]: saved },
-      }));
-    } catch (e) {
-      reportError(e);
-      const saved = await api.getThreadMessages(threadId).catch(() => null);
-      set((s) => ({
-        sending: { ...s.sending, [threadId]: false },
-        messages: { ...s.messages, [threadId]: saved ?? (s.messages[threadId] ?? []).filter((m) => m.id !== pending.id) },
-      }));
-    } finally {
-      if (inflight.get(threadId) === turn) inflight.delete(threadId);
-      turnDone();
-    }
+    if (!settlingNow(threadId)) await takeTurn(threadId, () => runSummary(threadId, model));
   },
 
   sendMessage: async (text, attachments = [], references = [], comments = [], onSaved = () => {}) => {
-    // Rust saves the message before the agent runs: its first event says so.
-    const markSaved = once(onSaved);
-    let threadId = get().activeThreadId;
-    if (!threadId) {
-      const created = await get().createThread();
-      if (!created) return false;
-      threadId = created.id;
-    }
-    const id = threadId;
-    // A turn still running is stopped first; its saved messages must land before this one.
-    await settleTurns([id]);
-    const thread = get().threads.find((t) => t.id === id);
-    const model = modelFor(thread);
-    const effort = thread?.effort ?? useUi.getState().lastEffort;
-    const permission = thread?.permission ?? useUi.getState().lastPermission;
-    // Show the message at once; the saved copy replaces it when the turn ends.
-    const known = get().messages[id]?.length ?? 0;
-    const pending: Message = {
-      id: `pending-${Date.now()}`,
-      role: "user",
+    const threadId = get().activeThreadId ?? (await get().createThread())?.id;
+    if (!threadId) return false;
+    const createdAt = Date.now();
+    const message: QueuedMessage = {
+      id: `pending-${createdAt}-${++messageSeq}`,
       text: text.trim(),
-      createdAt: Date.now(),
-      references: references.map(({ path, startLine, endLine, removed }) => ({ path, startLine, endLine, removed })),
-      comments: comments.map(({ number, commentId, author, forge, path, line }) => ({ number, commentId, author, forge, path, line })),
       attachments,
+      references,
+      comments,
+      createdAt,
+      sending: false,
+      held: false,
+      onSaved,
     };
-    // A thread whose last turn ran with another model shows the divider at once, as Rust will save it.
-    const lastModel = thread?.turnModel;
-    const switched: Message | null =
-      lastModel && lastModel !== model
-        ? {
-            id: `pending-model-${Date.now()}`,
-            role: "model",
-            text: useAi.getState().models.find((m) => m.id === model)?.name ?? model,
-            model,
-            createdAt: Date.now(),
-            references: [],
-            attachments: [],
-          }
-        : null;
-    const isPending = (m: Message) => m.id === pending.id || m.id === switched?.id;
-    set((s) => ({
-      sending: { ...s.sending, [id]: true },
-      finished: { ...s.finished, [id]: false },
-      messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), ...(switched ? [switched] : []), pending] },
-    }));
-    beginTurn(id);
-    // Resolves once this turn's messages are in the store, for a message that stops it.
-    let turnDone = () => {};
-    const turn = new Promise<void>((resolve) => (turnDone = resolve));
-    inflight.set(id, turn);
-    try {
-      const files = attachments.map((a) => a.id);
-      const result = await api.sendMessage(id, text, model, effort, permission, files, references, comments, (event) => {
-        markSaved();
-        pushTurnEvent(id, event);
-      });
-      markSaved();
-      useUi.getState().touchModel(model);
-      set((s) => ({
-        sending: { ...s.sending, [id]: false },
-        finished: { ...s.finished, [id]: true },
-        threads: upsertThread(s.threads, result.thread),
-        messages: {
-          ...s.messages,
-          [id]: [...(s.messages[id] ?? []).filter((m) => !isPending(m)), ...result.messages],
-        },
-      }));
-      return true;
-    } catch (e) {
-      reportError(e);
-      // The message may have been saved before the failure: the saved thread is the truth.
-      const saved = await api.getThreadMessages(id).catch(() => null);
-      set((s) => ({
-        sending: { ...s.sending, [id]: false },
-        messages: { ...s.messages, [id]: saved ?? (s.messages[id] ?? []).filter((m) => !isPending(m)) },
-      }));
-      // Saved: it stays in the chat, so the composer must not take the text back.
-      const kept = (saved?.length ?? 0) > known;
-      if (kept) markSaved();
-      return kept;
-    } finally {
-      endTurn(id);
-      if (inflight.get(id) === turn) inflight.delete(id);
-      turnDone();
+    if (settlingNow(threadId)) {
+      useToasts.getState().show("Wait for the agent to stop");
+      return false;
     }
+    if (!inflight.has(threadId)) return deliver(threadId, message);
+    setQueue(threadId, (queue) => [...queue, message]);
+    return true;
   },
+
+  sendNow: async (threadId, messageId) => {
+    const marked = settlingNow(threadId) ? null : markSending(get().queued[threadId] ?? [], messageId);
+    if (!marked) return;
+    // It stays in sight, on its way, until the turn it stops is saved.
+    setQueue(threadId, () => marked);
+    await takeTurn(threadId, async () => {
+      // No longer on its way: the thread was being cleaned or removed meanwhile, and that failed.
+      const message = get().queued[threadId]?.find((m) => m.id === messageId && m.sending);
+      if (message) await sendQueued(threadId, message);
+    });
+  },
+
+  runInParallel: async (threadId, messageId) => {
+    const message = get().queued[threadId]?.find((m) => m.id === messageId && !m.sending);
+    // Without a turn to run next to, it is an ordinary message.
+    if (!message || !inflight.has(threadId) || settlingNow(threadId)) return;
+    setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
+    if (!(await deliverRun(threadId, message))) requeue(threadId, message);
+  },
+
+  removeQueued: (threadId, messageId) => setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId)),
 }));
 
 const rootOf = (s: WorkspaceState) => s.activeWorktreeId ?? s.activeProjectId;

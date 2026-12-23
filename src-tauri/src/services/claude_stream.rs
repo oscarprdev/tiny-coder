@@ -10,13 +10,10 @@ use serde_json::Value;
 use crate::models::{ModelUsage, StepKind, StepProgress, ToolStep, TurnEvent};
 use crate::services::claude_tasks::{is_task_tool, TaskList};
 use crate::services::claude_usage::UsageCounter;
-use crate::services::step_text::{clip_at, input_target, result_text, CLIP};
+use crate::services::step_text::{clip_at, input_target, result_text, CLIP, REPORT_CLIP};
 
 /// `CLIP` for a step inside a sub-agent. They come by the hundred and are saved with the thread.
 const NESTED_CLIP: usize = 800;
-
-/// Longest sub-agent report kept: it is an answer to read, not a preview.
-const REPORT_CLIP: usize = 12_000;
 
 /// The tool some sub-agents hand their report over with.
 const HANDBACK_TOOL: &str = "SubagentHandback";

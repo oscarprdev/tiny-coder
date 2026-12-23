@@ -178,6 +178,8 @@ export interface Message {
   durationMs?: number | null;
   /** The id of the model a `model` message switched to. The older ones only have its name. */
   model?: string | null;
+  /** The parallel run it belongs to: the message the user ran in parallel, and all that run saved. */
+  run?: string | null;
 }
 
 /** A file picked for the message being written; Rust keeps it until the message is sent. */
@@ -197,6 +199,13 @@ export type AttachmentPreview =
 export interface SendMessageResult {
   thread: ThreadSummary;
   messages: Message[];
+  /** The agent ended the turn itself: it was not stopped and did not fail. */
+  completed: boolean;
+}
+
+export interface SummarizeResult {
+  thread: ThreadSummary;
+  completed: boolean;
 }
 
 /**

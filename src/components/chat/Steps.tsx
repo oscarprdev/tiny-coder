@@ -277,7 +277,9 @@ export function StepMeta({ node: { step, startedAt }, running, id }: { node: Ste
     if (step.detail) parts.push(step.detail);
     if (step.progress) {
       const { toolUses, tokens } = step.progress;
-      parts.push(`${toolUses} ${toolUses === 1 ? "tool" : "tools"}`, `${formatCount(tokens)} tokens`);
+      parts.push(`${toolUses} ${toolUses === 1 ? "tool" : "tools"}`);
+      // A parallel run doesn't tell them.
+      if (tokens > 0) parts.push(`${formatCount(tokens)} tokens`);
     }
   }
   if (!running && step.durationMs != null && step.durationMs >= SLOW_MS) parts.push(formatDuration(step.durationMs));

@@ -213,6 +213,8 @@ export function groupTurns(messages: Message[]): ChatItem[] {
   };
   for (const message of messages) {
     if (message.role === "assistant" || message.role === "step" || message.role === "activity") {
+      // What ran in parallel is a turn of its own, whatever comes right before it.
+      if (run[0] && run[0].run !== message.run) flush();
       run.push(message);
     } else {
       flush();

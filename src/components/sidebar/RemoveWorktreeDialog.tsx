@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Worktree } from "../../lib/types";
-import { useWorkspace } from "../../store/workspace";
+import { isWorking, useWorkspace } from "../../store/workspace";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 
 /**
@@ -10,7 +10,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 export function RemoveWorktreeDialog({ worktree, onClose }: { worktree: Worktree; onClose: () => void }) {
   const removeWorktree = useWorkspace((s) => s.removeWorktree);
   const threadCount = useWorkspace((s) => s.threads.filter((t) => t.worktreeId === worktree.id).length);
-  const working = useWorkspace((s) => s.threads.some((t) => t.worktreeId === worktree.id && s.sending[t.id]));
+  const working = useWorkspace((s) => s.threads.some((t) => t.worktreeId === worktree.id && isWorking(s, t.id)));
   const [needsForce, setNeedsForce] = useState(false);
   const [busy, setBusy] = useState(false);
 

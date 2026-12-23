@@ -6,6 +6,9 @@ use serde_json::Value;
 /// Longest tool output or edited text kept; the chat only needs a preview.
 pub(crate) const CLIP: usize = 4000;
 
+/// Longest report or text of a sub-agent kept: it is an answer to read, not a preview.
+pub(crate) const REPORT_CLIP: usize = 12_000;
+
 /// Longest target taken from an unknown tool's input.
 pub(crate) const TARGET_CLIP: usize = 200;
 

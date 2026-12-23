@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import { fadeClasses } from "../../lib/scrollFade";
 import { stickToBottom } from "../../lib/stickToBottom";
 import { buildWork, formatDuration, subAgents, type ChatItem, type StepNode } from "../../lib/turns";
 import { useCardFlight } from "../../lib/useCardFlight";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
+import { useScrollFades } from "../../lib/useScrollFade";
 import { useAgentWindow } from "../../store/agentWindow";
 import { useLive } from "../../store/live";
 import { IconButton } from "../ui/IconButton";
@@ -16,21 +19,27 @@ import { onSelectionEnd } from "./SelectionTooltip";
 import { agentNow, AgentThread, StepMeta } from "./Steps";
 import { Thinking } from "./Thinking";
 
+/** `.agent-window-scroll` padding. */
+const WINDOW_PADDING_TOP = 16;
+const WINDOW_PADDING_BOTTOM = 24;
+
 interface AgentDockProps {
   threadId: string;
   /** The thread's saved messages, grouped: where the sub-agents of finished turns are. */
   items: ChatItem[];
   /** A turn is running: its sub-agents show above the composer. */
   live: boolean;
+  /** The messages running in parallel, each a sub-agent too. */
+  runs: string[];
 }
 
 /**
- * The sub-agents of the running turn above the composer (once it is over they show in
- * its message, see `Turn`), and the window over the chat that any sub-agent card opens.
+ * The sub-agents of the running turn and the parallel runs above the composer (once over they
+ * show in their message, see `Turn`), and the window over the chat that any sub-agent card opens.
  */
-export function AgentDock({ threadId, items, live }: AgentDockProps) {
-  const messages = useLive((s) => (live ? s.turns[threadId]?.messages : undefined));
-  const running = useMemo(() => (messages ? subAgents(buildWork(messages)) : []), [messages]);
+export function AgentDock({ threadId, items, live, runs }: AgentDockProps) {
+  const turns = useLive(useShallow((s) => [...(live ? [threadId] : []), ...runs].map((id) => s.turns[id]?.messages)));
+  const running = useMemo(() => turns.flatMap((messages) => (messages ? subAgents(buildWork(messages)) : [])), [turns]);
   const openId = useAgentWindow((s) => s.openId);
   const close = useAgentWindow((s) => s.close);
   const open = useMemo(() => {
@@ -69,7 +78,7 @@ export function AgentDock({ threadId, items, live }: AgentDockProps) {
   );
 }
 
-/** The running turn's sub-agents: those finished as a stack, on the left of those still at it. */
+/** The sub-agents at work: those finished as a stack, on the left of those still at it. */
 function AgentRow({ agents }: { agents: StepNode[] }) {
   const row = useRef<HTMLDivElement>(null);
   useCardFlight(row);
@@ -168,8 +177,17 @@ function AgentTranscript({ node, live }: { node: StepNode; live: boolean }) {
   const [stick] = useState(stickToBottom);
   const { step, startedAt } = node;
   const running = live && step.output == null;
+  const scroller = useRef<HTMLDivElement>(null);
+  const fades = useScrollFades(scroller, WINDOW_PADDING_BOTTOM, { top: WINDOW_PADDING_TOP });
+  const attach = useCallback(
+    (el: HTMLDivElement) => {
+      scroller.current = el;
+      return stick.scroller(el);
+    },
+    [stick],
+  );
   return (
-    <div className="agent-window-scroll" ref={stick.scroller} tabIndex={0}>
+    <div className={`agent-window-scroll ${fadeClasses(fades)}`} ref={attach} tabIndex={0}>
       <div className="agent-thread" ref={stick.content} onMouseDown={(e) => onSelectionEnd(e)}>
         <AgentThread node={node} live={running} />
         {running && (

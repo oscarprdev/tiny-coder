@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { CircleCheck, Ellipsis, Pencil, Trash2 } from "lucide-react";
 import type { ThreadSummary } from "../../lib/types";
 import { useComposerDrafts } from "../../store/composerDrafts";
-import { useWorkspace } from "../../store/workspace";
+import { isWorking, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
@@ -16,7 +16,7 @@ interface ThreadRowProps {
 
 export function ThreadRow({ thread, depth }: ThreadRowProps) {
   const isActive = useWorkspace((s) => s.activeThreadId === thread.id);
-  const sending = useWorkspace((s) => s.sending[thread.id] ?? false);
+  const working = useWorkspace((s) => isWorking(s, thread.id));
   const finished = useWorkspace((s) => s.finished[thread.id] ?? false);
   // Text typed in this thread's composer and not sent, while another thread is open.
   const draft = useComposerDrafts((s) => (isActive ? "" : (s.text[thread.id] ?? "").trim()));
@@ -71,12 +71,12 @@ export function ThreadRow({ thread, depth }: ThreadRowProps) {
           </>
         )}
         {/* Where the actions appear on hover: a spinner while the agent works, a tick once it is done. */}
-        {!editing && sending && (
+        {!editing && working && (
           <span className="row-status">
             <Spinner size={13} />
           </span>
         )}
-        {!editing && !sending && finished && (
+        {!editing && !working && finished && (
           <span className="row-status is-done" role="img" aria-label="Finished">
             <CircleCheck size={16} />
           </span>

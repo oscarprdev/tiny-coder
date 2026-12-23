@@ -30,6 +30,7 @@ pub mod gitlab_pipelines;
 pub mod gitlab_pulls;
 pub mod link_info;
 pub mod model_catalog;
+pub mod parallel;
 pub mod pipeline;
 pub mod process;
 pub mod profile;
