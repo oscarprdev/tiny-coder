@@ -317,6 +317,18 @@ kbd {
   white-space: nowrap;
   min-width: 0;
 }
+/* An icon beside a title with more lines under it lines up with the title, not with the whole block:
+   it sits at the top, in a box as tall as the title's line. A mark taller than that line is pulled
+   level by its own rule, and one as tall as the whole text only starts at its top. */
+.connection-mark,
+.agent-card > .agent-icon,
+.search-row:has(.search-snippet) > svg,
+.settings-nav-item:has(.settings-nav-hint) > svg,
+.task-row > .step-icon {
+  align-self: flex-start;
+  align-items: center;
+  height: 1lh;
+}
 .text-2 {
   color: var(--text-2);
 }
@@ -1425,9 +1437,10 @@ button.status-chip:hover:not(:disabled) {
 }
 .task-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   min-height: 26px;
+  padding: 3px 0;
   color: var(--text-2);
   font-size: 14px;
 }
@@ -1935,7 +1948,8 @@ button.status-chip:hover:not(:disabled) {
   outline-offset: -2px;
 }
 .agent-card .agent-icon {
-  grid-row: 1 / 3;
+  grid-row: 1;
+  align-self: end;
 }
 .agent-card-title,
 .agent-card-status {
@@ -4018,18 +4032,21 @@ pre code.hljs {
 }
 /* A soft ring sets the main status apart from the ones in the pills. */
 .merge-box > .status-mark {
-  margin: 5px;
+  align-self: start;
+  margin: 1px 5px 5px;
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone) 18%, transparent);
 }
 .merge-box > .status-mark.is-running {
   box-shadow: none;
 }
 .merge-box > .skeleton:first-child {
-  margin: 5px;
+  align-self: start;
+  margin: 1px 5px 5px;
 }
 .merge-text {
   display: flex;
   flex-direction: column;
+  margin-top: 4px;
   min-width: 0;
   font-size: 12.5px;
   line-height: 20px;
@@ -4793,6 +4810,10 @@ button.stage-bubble:hover {
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
+}
+.stage-job > .stage-bubble {
+  align-self: flex-start;
+  margin-top: -3px;
 }
 .stage-job-text {
   display: flex;
@@ -5764,7 +5785,7 @@ button.stage-bubble:hover {
 }
 .settings-identity {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
 }
 .settings-identity-text {
@@ -6289,7 +6310,7 @@ button.stage-bubble:hover {
 }
 .usage-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
 }
 .usage-text {
@@ -6301,6 +6322,7 @@ button.stage-bubble:hover {
 }
 .usage-text.is-end {
   flex: none;
+  align-self: center;
   align-items: flex-end;
   font-variant-numeric: tabular-nums;
 }
