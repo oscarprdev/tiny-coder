@@ -19,6 +19,16 @@ export interface Worktree {
   createdAt: number;
 }
 
+/** A command of the user's own, run from the overview's Quick actions. */
+export interface CustomAction {
+  id: string;
+  title: string;
+  command: string;
+}
+
+/** How a run of a custom action ended, unless it failed. */
+export type ActionEnd = "finished" | "stopped";
+
 /** Where git, files and terminals run: a project folder or one of its worktrees. Its id works in every command. */
 export type Root = Pick<Project, "id" | "name" | "path">;
 

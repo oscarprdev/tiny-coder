@@ -323,6 +323,24 @@ impl Thread {
     }
 }
 
+/// A command of the user's own, run from the overview's Quick actions. Persisted in
+/// `custom-actions.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomAction {
+    pub id: String,
+    pub title: String,
+    pub command: String,
+}
+
+/// How a run of a custom action ended, unless it failed.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActionEnd {
+    Finished,
+    Stopped,
+}
+
 /// The local user. Persisted in `profile.json`; the GitHub token lives in the Keychain, never here.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

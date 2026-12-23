@@ -15,6 +15,7 @@ pub mod connector;
 pub mod conversation;
 pub mod cursor;
 pub mod cursor_stream;
+pub mod custom_actions;
 pub mod definition;
 pub mod device_flow;
 pub mod files;

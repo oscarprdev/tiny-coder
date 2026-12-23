@@ -2791,8 +2791,8 @@ button.status-chip:hover:not(:disabled) {
   overscroll-behavior: contain;
   scroll-behavior: smooth;
 }
-/* A subscription's header, and its rows fading in one after another and out in reverse. */
-.chat-menu .menu-item.model-heading {
+/* A subscription's header and its Models row, and its rows fading in one after another and out in reverse. */
+.chat-menu .menu-item:is(.model-heading, .model-settings) {
   color: var(--text-3);
   font-size: 12px;
 }
@@ -3957,6 +3957,13 @@ pre code.hljs {
 .sheet-overlay.is-closing > .dialog.sheet-dialog {
   animation: sheet-out 180ms ease-out forwards;
 }
+/* On its own it goes as any dialog does. `:where` leaves reduced motion able to shorten it. */
+.dialog-overlay.sheet-overlay.is-closing:where(.is-alone) {
+  animation-duration: var(--t-overlay);
+}
+.sheet-overlay.is-closing:where(.is-alone) > .dialog.sheet-dialog {
+  animation: dialog-out var(--t-overlay) ease-out forwards;
+}
 @keyframes fade-out {
   to {
     opacity: 0;
@@ -5058,14 +5065,28 @@ pre code.hljs {
   overflow: hidden;
   animation: sheet-in var(--t-move) var(--ease);
 }
-/* Over Settings it follows `.settings`, at the same size, moved the same 24px. */
-.dialog-overlay.sheet-overlay.is-over-settings {
+/* Over Settings it follows `.settings`, at the same size, moved the same 24px. On its own
+   (`.is-alone`) it keeps that size. */
+.dialog-overlay.sheet-overlay:is(.is-over-settings, .is-alone) {
   --below-w: min(max(50vw, 720px), 100vw - 48px);
   --below-h: min(max(75vh, 480px), 100vh - 48px);
 }
-.is-over-settings > .dialog.sheet-dialog {
+:is(.is-over-settings, .is-alone) > .dialog.sheet-dialog {
   width: min(var(--below-w), 100vw - var(--left) - 16px);
   height: min(var(--below-h), 100vh - 80px);
+}
+/* With no dialog under it, it is centred and comes as any dialog does. `:where`, so closing and
+   leaving, above in the file, still win. */
+.dialog-overlay.sheet-overlay:where(.is-alone) {
+  display: flex;
+  background: var(--scrim-strong);
+  animation: fade-in var(--t-overlay) ease-out;
+}
+.is-alone > .dialog.sheet-dialog {
+  position: relative;
+  top: auto;
+  left: auto;
+  animation: dialog-in var(--t-overlay) ease-out;
 }
 /* It slides off the dialog under it. */
 @keyframes sheet-in {
@@ -6851,6 +6872,16 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Custom actions: a command reads as code, in the list and in its form. */
+.custom-action-command {
+  display: block;
+  font-family: var(--mono);
+}
+.custom-action-form textarea {
+  font-family: var(--mono);
+  font-size: 12px;
 }
 
 /* Shortcuts */

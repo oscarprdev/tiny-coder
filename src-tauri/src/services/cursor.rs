@@ -23,7 +23,8 @@ use crate::services::cursor_stream::StreamParser;
 use crate::services::git;
 use crate::services::model_catalog::CatalogModel;
 use crate::services::process::{
-    command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError, INTERRUPT,
+    command, first_line, locate, plain, run_streaming, run_with_timeout, Deadline, RunError,
+    INTERRUPT,
 };
 use crate::services::provider::{
     LoginOutcome, Permission, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
@@ -658,21 +659,6 @@ fn chat_dir(chats: &Path, id: &str) -> Option<PathBuf> {
         let chat = folder.path().join(id);
         chat.join("store.db").is_file().then_some(chat)
     })
-}
-
-/// Text without the terminal's colour codes.
-fn plain(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '\u{1b}' {
-            out.push(c);
-        } else if chars.next() == Some('[') {
-            // A sequence ends at its first letter.
-            chars.find(char::is_ascii_alphabetic);
-        }
-    }
-    out
 }
 
 /// Why it ended, from what it printed.

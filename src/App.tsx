@@ -117,8 +117,11 @@ function useShortcuts() {
       const id = commandFor(combo, useShortcutStore.getState().overrides);
       if (!id) return;
       e.preventDefault();
-      // Nothing moves behind Settings: only what closes it or takes its place.
-      if (useUi.getState().settings && id !== "settings" && id !== "search") return;
+      // Nothing moves behind Settings: only what closes it or takes its place. Behind one of its
+      // dialogs on its own, only Settings opens, over it.
+      const { settings, quickSheet } = useUi.getState();
+      if (quickSheet && id !== "settings") return;
+      if (settings && id !== "settings" && id !== "search") return;
       ACTIONS[id]();
     };
     window.addEventListener("keydown", onKey);

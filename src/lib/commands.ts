@@ -2,6 +2,8 @@
 import { Channel } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import type {
+  ActionEnd,
+  CustomAction,
   AttachmentInfo,
   AttachmentPreview,
   BranchChanges,
@@ -74,6 +76,17 @@ export const renameBranch = (projectId: string, from: string, to: string) =>
 /** Rejects with kind `needsForce` for unmerged commits when `force` is off. */
 export const deleteBranch = (projectId: string, branch: string, force: boolean) =>
   call<void>("delete_branch", { projectId, branch, force });
+
+// Custom actions
+export const listCustomActions = () => call<CustomAction[]>("list_custom_actions");
+/** Creates an action when `id` is null, else changes that one. */
+export const saveCustomAction = (id: string | null, title: string, command: string) =>
+  call<CustomAction>("save_custom_action", { id, title, command });
+export const deleteCustomAction = (id: string) => call<void>("delete_custom_action", { id });
+export const runCustomAction = (projectId: string, id: string) =>
+  call<ActionEnd>("run_custom_action", { projectId, id });
+export const stopCustomAction = (projectId: string, id: string) =>
+  call<void>("stop_custom_action", { projectId, id });
 
 // Threads
 /** The thread works on whatever branch its folder or worktree has checked out. */

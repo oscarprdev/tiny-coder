@@ -10,6 +10,8 @@ const SettingsDialog = preloadable(() => import("./settings/SettingsDialog").the
 export const CreatePullRequestDialog = preloadable(() =>
   import("./git/CreatePullRequestDialog").then((m) => m.CreatePullRequestDialog),
 );
+const CustomActionSheet = preloadable(() => import("./settings/CustomActionSheet").then((m) => m.CustomActionSheet));
+const ModelsSheet = preloadable(() => import("./settings/ModelSwitches").then((m) => m.ModelsSheet));
 const PRELOAD_MS = 1500;
 
 /** The dialogs opened from anywhere. Each is asked for only while open, behind its own boundary. */
@@ -17,13 +19,17 @@ export function Dialogs() {
   const pullOpen = usePullDialog((s) => s.open !== null);
   const searchOpen = useUi((s) => s.searchOpen);
   const settingsOpen = useUi((s) => s.settings !== null);
+  const quickSheet = useUi((s) => s.quickSheet);
+  const closeQuickSheet = useUi((s) => s.closeQuickSheet);
 
   useEffect(() => {
     // A failed preload is no problem: opening the dialog tries again.
     const timer = window.setTimeout(
       () =>
         void Promise.allSettled(
-          [PullRequestDialog, SearchDialog, SettingsDialog, CreatePullRequestDialog].map((dialog) => dialog.preload()),
+          [PullRequestDialog, SearchDialog, SettingsDialog, CreatePullRequestDialog, CustomActionSheet, ModelsSheet].map(
+            (dialog) => dialog.preload(),
+          ),
         ),
       PRELOAD_MS,
     );
@@ -45,6 +51,15 @@ export function Dialogs() {
       {settingsOpen && (
         <Suspense fallback={null}>
           <SettingsDialog />
+        </Suspense>
+      )}
+      {quickSheet && (
+        <Suspense fallback={null}>
+          {quickSheet.kind === "newAction" ? (
+            <CustomActionSheet action={null} onClose={closeQuickSheet} />
+          ) : (
+            <ModelsSheet provider={quickSheet.provider} onClose={closeQuickSheet} />
+          )}
         </Suspense>
       )}
     </>

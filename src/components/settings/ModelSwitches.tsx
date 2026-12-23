@@ -9,7 +9,7 @@ import { useUi } from "../../store/ui";
 import { SearchField } from "../ui/SearchField";
 import { SettingList, SettingsPanel, SettingsSheet, SettingSwitch } from "./parts";
 
-/** The second dialog of a provider's card: its models, each switched on or off for the model picker. */
+/** A provider's models, each switched on or off for the model picker. Opened from its card or from the picker. */
 export function ModelsSheet({ provider, onClose }: { provider: Provider; onClose: () => void }) {
   const [query, setQuery] = useState("");
   // Above the sheet's own Esc only while there is something to clear.

@@ -626,11 +626,11 @@ export function useActiveWorktree() {
 
 /** The folder git, files and terminals act on: the active worktree, else the active project. */
 /** "repo · what", so a toast says where something happened. A worktree's repo is its project. */
-export function placeLabel(rootId: string, what: string): string {
+export function placeLabel(rootId: string, what: string | null): string {
   const { projects, worktrees } = useWorkspace.getState();
   const projectId = worktrees.find((w) => w.id === rootId)?.projectId ?? rootId;
   const repo = projects.find((p) => p.id === projectId)?.name;
-  return repo ? `${repo} · ${what}` : what;
+  return [repo, what].filter(Boolean).join(" · ");
 }
 
 export function useActiveRoot(): Root | null {

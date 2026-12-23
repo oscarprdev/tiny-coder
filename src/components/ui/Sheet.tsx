@@ -11,17 +11,21 @@ interface SheetProps {
   /** Names it for screen readers. */
   label: string;
   onClose: () => void;
-  /** It lies over Settings, not over the pull request's dialog. */
-  overSettings?: boolean;
+  /** The dialog it lies over; with `nothing` it is a plain dialog of its own. */
+  under?: "pullRequest" | "settings" | "nothing";
   /** Gets what closes it, with its fade. */
   children: (close: () => void) => ReactNode;
 }
 
+/** What the overlay adds for each dialog under it. */
+const UNDER_CLASS = { pullRequest: "", settings: " is-over-settings", nothing: " is-alone" };
+
 /**
- * A second dialog over another (the pull request's, or Settings), whose corner stays in sight. Esc or
- * a click outside closes only this one, and Tab stays inside it.
+ * A second dialog over another (the pull request's, or Settings), whose corner stays in sight, or
+ * the same one on its own, centred. Esc or a click outside closes only this one, and Tab stays
+ * inside it.
  */
-export function Sheet({ label, onClose, overSettings = false, children }: SheetProps) {
+export function Sheet({ label, onClose, under = "pullRequest", children }: SheetProps) {
   const [closing, setClosing] = useState(false);
   const overlay = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -46,7 +50,7 @@ export function Sheet({ label, onClose, overSettings = false, children }: SheetP
   return createPortal(
     <div
       ref={overlay}
-      className={`dialog-overlay sheet-overlay${overSettings ? " is-over-settings" : ""}${closing ? " is-closing" : ""}`}
+      className={`dialog-overlay sheet-overlay${UNDER_CLASS[under]}${closing ? " is-closing" : ""}`}
       onAnimationEnd={(e) => {
         if (closing && e.target === e.currentTarget) onClose();
       }}

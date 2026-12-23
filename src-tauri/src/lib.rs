@@ -17,6 +17,7 @@ use services::claude::ClaudeCli;
 use services::codex::CodexCli;
 use services::connector::Connectors;
 use services::cursor::CursorCli;
+use services::custom_actions::{CustomActionStore, RunningActions};
 use services::fonts::FontCatalog;
 use services::github::{self, Github};
 use services::gitlab::Gitlab;
@@ -35,8 +36,8 @@ use services::workspace::WorkspaceStore;
 use services::{claude_models, codex, cursor, git};
 use state::{ProfileState, WorkspaceState, WorktreesDir};
 
-/// How long quitting waits at most for running turns: what a stopped agent gets to end, and to be
-/// saved. It goes on as soon as all of them are.
+/// How long quitting waits at most for running turns and custom actions: what a stopped agent gets
+/// to end, and to be saved. It goes on as soon as all of them are.
 const QUIT_LIMIT: Duration = Duration::from_secs(6);
 
 /// How long the list of installed fonts is served before the folders are read again.
@@ -84,6 +85,9 @@ pub fn run() {
             app.manage(Arc::new(GitWatcher::default()));
             app.manage(Arc::new(FontCatalog::new(FONTS_MAX_AGE)));
             app.manage(TurnRegistry::default());
+            let actions = CustomActionStore::load(data_dir.join("custom-actions.json"))?;
+            app.manage(Arc::new(actions));
+            app.manage(Arc::new(RunningActions::default()));
             let claude = Arc::new(ClaudeCli);
             let openai = Arc::new(CodexCli);
             let cursor = Arc::new(CursorCli::new(data_dir.join("cursor")));
@@ -159,6 +163,11 @@ pub fn run() {
             commands::connectors::connector_sign_in_open,
             commands::connectors::connector_open_token_page,
             commands::connectors::connector_disconnect,
+            commands::custom_actions::list_custom_actions,
+            commands::custom_actions::save_custom_action,
+            commands::custom_actions::delete_custom_action,
+            commands::custom_actions::run_custom_action,
+            commands::custom_actions::stop_custom_action,
             commands::git::git_overview,
             commands::git::git_snapshot,
             commands::git::git_watch,
@@ -219,6 +228,7 @@ pub fn run() {
             // At the same time: both wait for processes that may take seconds to end.
             std::thread::scope(|scope| {
                 scope.spawn(|| handle.state::<Arc<Providers>>().end_logins());
+                scope.spawn(|| handle.state::<Arc<RunningActions>>().stop_all(QUIT_LIMIT));
                 handle.state::<TurnRegistry>().stop_all(QUIT_LIMIT);
             });
             handle.state::<TerminalManager>().close_all();

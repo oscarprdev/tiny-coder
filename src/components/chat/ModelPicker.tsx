@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ChevronDown, Plug, Search } from "lucide-react";
+import { ChevronDown, Plug, Search, SlidersHorizontal } from "lucide-react";
 import { isEnabled } from "../../lib/models";
 import { PROVIDER_IDS, providerOf, PROVIDERS } from "../../lib/providers";
 import { reveal } from "../../lib/reveal";
@@ -17,6 +17,7 @@ export function ModelPicker() {
   const models = useAi((s) => s.models);
   const touchModel = useUi((s) => s.touchModel);
   const openSettings = useUi((s) => s.openSettings);
+  const openQuickSheet = useUi((s) => s.openQuickSheet);
   const setThreadModel = useWorkspace((s) => s.setThreadModel);
   const menu = useMenuAnchor();
 
@@ -34,6 +35,11 @@ export function ModelPicker() {
     openSettings("providers");
   };
 
+  const manage = (provider: Provider) => {
+    menu.close();
+    openQuickSheet({ kind: "models", provider });
+  };
+
   return (
     <>
       <button
@@ -49,26 +55,32 @@ export function ModelPicker() {
       </button>
       {menu.anchor && (
         <Menu anchor={menu.anchor} align="end" width={268} className="chat-menu" onClose={menu.close}>
-          <ModelList current={current} onPick={pick} onConnect={connect} />
+          <ModelList current={current} onPick={pick} onManage={manage} onConnect={connect} />
         </Menu>
       )}
     </>
   );
 }
 
-/** What the arrow keys move over: a model, or a subscription's header. */
-type Row = { key: string; model: ModelInfo } | { key: string; provider: Provider };
+/** What the arrow keys move over: a model, a subscription's header, or its Models row. */
+type Row = { key: string; model: ModelInfo } | { key: string; provider: Provider } | { key: string; manage: Provider };
 
 /** Rows after this many appear together, so a long list does not trail behind its fold. */
 const STAGGER_MAX = 6;
 
+/** `--i` staggers a fold's rows on the way in, `--r` in reverse on the way out. */
+const stagger = (i: number, count: number) =>
+  ({ "--i": Math.min(i, STAGGER_MAX), "--r": Math.min(count - 1 - i, STAGGER_MAX) }) as CSSProperties;
+
 interface ModelListProps {
   current: string;
   onPick: (id: string) => void;
+  /** Opens a provider's models dialog. */
+  onManage: (provider: Provider) => void;
   onConnect: () => void;
 }
 
-function ModelList({ current, onPick, onConnect }: ModelListProps) {
+function ModelList({ current, onPick, onManage, onConnect }: ModelListProps) {
   const models = useAi((s) => s.models);
   const providers = useAi((s) => s.providers);
   const isConnected = (id: Provider) => providers[id].status?.state === "connected";
@@ -84,13 +96,15 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
   const available = models.filter((m) => isConnected(m.provider) && isEnabled(m, overrides));
   const results = available.filter((m) => m.name.toLowerCase().includes(q));
   const recent = recentModels.flatMap((id) => available.find((m) => m.id === id) ?? []);
-  const sections = PROVIDER_IDS.map((id) => ({ id, items: available.filter((m) => m.provider === id) })).filter(
-    (s) => s.items.length > 0,
-  );
+  // Also with every model switched off: its Models row is the way back.
+  const sections = PROVIDER_IDS.filter((id) => isConnected(id) && models.some((m) => m.provider === id)).map((id) => ({
+    id,
+    items: available.filter((m) => m.provider === id),
+  }));
 
   // The section holding the selected model starts open.
   const selected = models.find((m) => m.id === current)?.provider;
-  const first = sections.find((s) => s.id === selected)?.id ?? sections[0]?.id;
+  const first = (sections.find((s) => s.id === selected) ?? sections.find((s) => s.items.length > 0) ?? sections[0])?.id;
   const isOpen = (provider: Provider) => toggled[provider] ?? provider === first;
   const toggle = (provider: Provider) => setToggled((t) => ({ ...t, [provider]: !isOpen(provider) }));
 
@@ -100,7 +114,9 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
         ...recent.map((model) => ({ key: `recent:${model.id}`, model })),
         ...sections.flatMap((s) => [
           { key: s.id, provider: s.id },
-          ...(isOpen(s.id) ? s.items.map((model) => ({ key: `${s.id}:${model.id}`, model })) : []),
+          ...(isOpen(s.id)
+            ? [...s.items.map((model) => ({ key: `${s.id}:${model.id}`, model })), { key: `manage:${s.id}`, manage: s.id }]
+            : []),
         ]),
       ];
   const cursorKey = cursor === null ? null : rows[cursor]?.key;
@@ -120,6 +136,7 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
       const row = cursor === null ? rows.find((r) => "model" in r) : rows[cursor];
       if (!row) return;
       if ("model" in row) onPick(row.model.id);
+      else if ("manage" in row) onManage(row.manage);
       else toggle(row.provider);
     }
   };
@@ -162,13 +179,20 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
                 cursor={cursorKey === s.id}
                 onToggle={() => toggle(s.id)}
               >
-                {s.items.map((m, i) =>
-                  // `--i` staggers the rows on the way in, `--r` in reverse on the way out.
-                  item(m, `${s.id}:${m.id}`, {
-                    "--i": Math.min(i, STAGGER_MAX),
-                    "--r": Math.min(s.items.length - 1 - i, STAGGER_MAX),
-                  } as CSSProperties),
-                )}
+                {s.items.map((m, i) => item(m, `${s.id}:${m.id}`, stagger(i, s.items.length + 1)))}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`menu-item hover-item model-item model-settings${cursorKey === `manage:${s.id}` ? " is-cursor" : ""}`}
+                  style={stagger(s.items.length, s.items.length + 1)}
+                  aria-label={`${PROVIDERS[s.id].name} models`}
+                  onClick={() => onManage(s.id)}
+                >
+                  <span className="menu-item-icon">
+                    <SlidersHorizontal size={14} />
+                  </span>
+                  <span className="menu-item-label">Models</span>
+                </button>
               </Subscription>
             ))}
           </>

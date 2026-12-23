@@ -2,6 +2,7 @@ use crate::error::{AppError, AppResult};
 
 pub mod ai;
 pub mod connectors;
+pub mod custom_actions;
 pub mod files;
 pub mod fonts;
 pub mod git;

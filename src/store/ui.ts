@@ -7,10 +7,21 @@ export type PanelTab = "changes" | "files" | "terminal";
 export type ChangesScope = "branch" | "uncommitted";
 
 /** The pages of Settings. Each AI provider has one. */
-export type SettingsSection = "account" | "appearance" | "shortcuts" | "features" | "usage" | "providers" | "git";
+export type SettingsSection =
+  | "account"
+  | "appearance"
+  | "shortcuts"
+  | "customActions"
+  | "features"
+  | "usage"
+  | "providers"
+  | "git";
 
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";
+
+/** A dialog of Settings opened on its own, from where it is wanted. */
+export type QuickSheet = { kind: "newAction" } | { kind: "models"; provider: Provider };
 
 import { DEFAULT_EFFORT } from "../lib/effort";
 import { DEFAULT_MODEL } from "../lib/models";
@@ -19,7 +30,7 @@ import { DEFAULT_PERMISSION } from "../lib/permission";
 import { moveViews, readView } from "../lib/editorViews";
 import { NO_PLACES, type Places, rewritePlaces, step, visit } from "../lib/places";
 import { type FoldableSection, toggleFold } from "../lib/slash";
-import type { Permission } from "../lib/types";
+import type { Permission, Provider } from "../lib/types";
 
 const RECENT_MODELS_MAX = 3;
 
@@ -64,6 +75,8 @@ interface UiState {
   /** The ⌘, settings dialog; `null` when closed. */
   settings: SettingsSection | null;
   usageTab: UsageTab;
+  /** The dialog of Settings open without it; `null` when none is. */
+  quickSheet: QuickSheet | null;
   /** Model aliases, most recently used first. */
   recentModels: string[];
   /** The last model picked or used; new threads start with it. */
@@ -110,6 +123,8 @@ interface UiState {
   closeSettings: () => void;
   setSettingsSection: (section: SettingsSection) => void;
   setUsageTab: (tab: UsageTab) => void;
+  openQuickSheet: (sheet: QuickSheet) => void;
+  closeQuickSheet: () => void;
   /** Opens Settings > Usage on Current. */
   openCurrentUsage: () => void;
   touchModel: (model: string) => void;
@@ -194,6 +209,7 @@ export const useUi = create<UiState>()(
       searchOpen: false,
       settings: null,
       usageTab: "all",
+      quickSheet: null,
       recentModels: [DEFAULT_MODEL],
       lastModel: DEFAULT_MODEL,
       lastEffort: DEFAULT_EFFORT,
@@ -315,6 +331,8 @@ export const useUi = create<UiState>()(
       closeSettings: () => set({ settings: null }),
       setSettingsSection: (section) => set((s) => (s.settings === section ? {} : { settings: section, usageTab: "all" })),
       setUsageTab: (usageTab) => set({ usageTab }),
+      openQuickSheet: (quickSheet) => set({ quickSheet }),
+      closeQuickSheet: () => set({ quickSheet: null }),
       openCurrentUsage: () => set({ settings: "usage", usageTab: "current" }),
       touchModel: (model) =>
         set((s) => ({

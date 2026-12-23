@@ -31,6 +31,8 @@ interface GitState {
    * once more afterwards when one is already running.
    */
   refreshChanged: (projectId: string) => void;
+  /** Reads again after something was done to the folder: a read already running does not count. */
+  reread: (projectId: string) => Promise<void>;
   /** Reads only the branch and its state: enough for a sidebar row, and it opens no files. */
   refreshOverview: (projectId: string) => Promise<void>;
   switchBranch: (projectId: string, branch: string) => Promise<boolean>;
@@ -144,6 +146,7 @@ export const useGit = create<GitState>((set, get) => {
 
   return {
     byProject: {},
+    reread,
 
     release: (projectId) => {
       if (get().byProject[projectId]) patch(projectId, { files: [], working: [], loadedAt: 0 });

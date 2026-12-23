@@ -16,6 +16,7 @@ use crate::services::agent::{Agent, AgentRequest};
 use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
 use crate::services::builtin_skills::BuiltinSkills;
 use crate::services::comments::{self, CommentInput};
+use crate::services::custom_actions::{RunningActions, STOP_LIMIT};
 use crate::services::git;
 use crate::services::model_catalog::is_known_effort;
 use crate::services::provider::{Permission, Providers};
@@ -86,8 +87,29 @@ pub async fn open_project(
 pub async fn remove_project(
     project_id: String,
     workspace: State<'_, WorkspaceState>,
+    actions: State<'_, Arc<RunningActions>>,
 ) -> AppResult<()> {
+    let mut roots: Vec<String> = workspace
+        .lock()?
+        .snapshot()
+        .worktrees
+        .into_iter()
+        .filter(|w| w.project_id == project_id)
+        .map(|w| w.id)
+        .collect();
+    roots.push(project_id.clone());
+    stop_actions(&actions, roots).await?;
     workspace.lock()?.remove_project(&project_id)
+}
+
+/// Stops the custom actions running in folders that are going away.
+async fn stop_actions(actions: &Arc<RunningActions>, roots: Vec<String>) -> AppResult<()> {
+    let actions = actions.clone();
+    blocking(move || {
+        actions.stop_roots(&roots, STOP_LIMIT);
+        Ok(())
+    })
+    .await
 }
 
 /// The thread works on whatever branch its folder (project or worktree) has checked out.
@@ -163,6 +185,7 @@ pub async fn remove_worktree(
     worktree_id: String,
     force: bool,
     workspace: State<'_, WorkspaceState>,
+    actions: State<'_, Arc<RunningActions>>,
 ) -> AppResult<()> {
     let (root, path) = {
         let store = workspace.lock()?;
@@ -172,6 +195,8 @@ pub async fn remove_worktree(
             PathBuf::from(&worktree.path),
         )
     };
+    // One still at work would write into the folder while it goes away.
+    stop_actions(&actions, vec![worktree_id.clone()]).await?;
     blocking(move || git::remove_worktree(&root, &path, force)).await?;
     workspace.lock()?.forget_worktree(&worktree_id)
 }

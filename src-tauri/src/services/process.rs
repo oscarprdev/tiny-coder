@@ -116,6 +116,21 @@ pub(crate) fn first_line(text: &str) -> String {
         .to_string()
 }
 
+/// Text without the terminal's colour codes.
+pub(crate) fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+        } else if chars.next() == Some('[') {
+            // A sequence ends at its first letter.
+            chars.find(char::is_ascii_alphabetic);
+        }
+    }
+    out
+}
+
 /// How a streamed run ended. Its stdout is gone: each line was handed over as it came.
 pub(crate) struct Finished {
     pub stderr: String,
