@@ -4,6 +4,7 @@
 use std::cmp::Reverse;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -162,7 +163,9 @@ pub(crate) fn run_streaming(
     how: Stop,
     mut on_line: impl FnMut(&str),
 ) -> Result<Finished, RunError> {
-    cmd.stdin(Stdio::piped())
+    // In a group of its own, so stopping it reaches what it started.
+    cmd.process_group(0)
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(RunError::Spawn)?;
@@ -252,22 +255,29 @@ pub(crate) fn run_streaming(
     })
 }
 
-/// Asks the process to end and kills it when it does not. A CLI killed outright leaves the
-/// commands it was running behind, still using the machine.
+/// Asks the process and all it started to end, like Ctrl+C in a terminal, and kills what is left.
+/// A CLI killed outright leaves the commands it was running behind, still using the machine, and
+/// one installed with npm is a script that waits for the real one.
 fn stop(child: &mut Child, how: Stop) {
-    let asked = Command::new("/bin/kill")
-        .args([how.signal, &child.id().to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
+    let group = format!("-{}", child.id());
+    let send = |signal: &str| {
+        Command::new("/bin/kill")
+            .args([signal, "--", &group])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    let asked = send(how.signal);
     let since = Instant::now();
     while asked && since.elapsed() < how.grace {
-        if matches!(child.try_wait(), Ok(Some(_))) {
+        // Signal 0 only says whether any of them is still there.
+        if matches!(child.try_wait(), Ok(Some(_))) && !send("-0") {
             return;
         }
         thread::sleep(Duration::from_millis(20));
     }
+    send("-KILL");
     let _ = child.kill();
     let _ = child.wait();
 }
