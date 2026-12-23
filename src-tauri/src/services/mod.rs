@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod attachments;
+pub mod automations;
 pub mod builtin_skills;
 pub mod claude;
 pub mod claude_models;
@@ -41,6 +42,7 @@ pub mod pulls;
 pub mod pulls_router;
 pub mod references;
 pub mod remote;
+pub mod schedule;
 pub mod search;
 pub mod secrets;
 pub mod skills;
