@@ -15,7 +15,8 @@ export type SettingsSection =
   | "features"
   | "usage"
   | "providers"
-  | "git";
+  | "git"
+  | "mcp";
 
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";

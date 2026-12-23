@@ -6780,6 +6780,16 @@ button.stage-bubble:hover {
 .field input:read-only {
   color: var(--text-2);
 }
+/* What to do to connect a server, before its form. */
+.connect-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
 /* The CLI's sign-in is another way, set apart from the form. */
 .connect-cli {
   display: flex;

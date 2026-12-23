@@ -157,6 +157,19 @@ const STATUS: Record<ConnectorState, Status> = {
 };
 const CHECK_FAILED: Status = { tone: "bad", label: "Couldn't check" };
 
+/** What a connection's state is, in a pill. */
+export function ConnectionBadge({ state }: { state: ConnectorState | null }) {
+  const { label, tone, running, icon } = state ? STATUS[state] : CHECK_FAILED;
+  return (
+    <span className="connection-status" role="status">
+      <span className={`status-chip is-${tone}`}>
+        <StatusMark size={12} tone={tone} running={running} icon={icon} />
+        {label}
+      </span>
+    </span>
+  );
+}
+
 /** One line of a card. A long one is cut, and only then says it whole in a tooltip. */
 function CutText({ text, className }: { text: string; className: string }) {
   const { handlers, tooltip } = useTooltip(text);
@@ -229,7 +242,6 @@ export function ProviderConnectionCard({
   extra,
   children,
 }: ProviderConnectionCardProps) {
-  const { label, tone, running, icon: mark } = state ? STATUS[state] : CHECK_FAILED;
   const off = state === "loggedOut" || state === "notInstalled";
   const lapsed = state === "expired" || state === "signedOut";
   const who = off ? "" : account.filter(Boolean).join(" · ");
@@ -250,12 +262,7 @@ export function ProviderConnectionCard({
                 <Skeleton width={84} height={20} round />
               </Loading>
             ) : (
-              <span className="connection-status" role="status">
-                <span className={`status-chip is-${tone}`}>
-                  <StatusMark size={12} tone={tone} running={running} icon={mark} />
-                  {label}
-                </span>
-              </span>
+              <ConnectionBadge state={state} />
             )}
           </div>
           <div className="connection-sub">

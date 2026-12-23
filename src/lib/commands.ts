@@ -30,6 +30,9 @@ import type {
   GitSnapshot,
   LinkInfo,
   LoginResult,
+  McpServer,
+  McpServers,
+  McpSignInResult,
   MergeMethod,
   Message,
   ModelInfo,
@@ -77,6 +80,24 @@ export const renameBranch = (projectId: string, from: string, to: string) =>
 /** Rejects with kind `needsForce` for unmerged commits when `force` is off. */
 export const deleteBranch = (projectId: string, branch: string, force: boolean) =>
   call<void>("delete_branch", { projectId, branch, force });
+
+// MCP servers
+/** As last known: it asks none of them. */
+export const mcpServers = () => call<McpServers>("mcp_servers");
+export const mcpConnectKey = (id: string, key: string) => call<McpServer>("mcp_connect_key", { id, key });
+/** Waits for the browser. `client` is null for the OAuth client given before. */
+export const mcpConnectGoogle = (id: string, client: { id: string; secret: string } | null) =>
+  call<McpSignInResult>("mcp_connect_google", {
+    id,
+    clientId: client?.id ?? null,
+    clientSecret: client?.secret ?? null,
+  });
+export const mcpCancelGoogle = () => call<void>("mcp_cancel_google");
+/** `key` is empty for a server that takes none. */
+export const mcpAdd = (title: string, url: string, key: string) => call<McpServer>("mcp_add", { title, url, key });
+export const mcpCheck = (id: string) => call<McpServer>("mcp_check", { id });
+/** Disconnects a server; one of the user's is deleted. */
+export const mcpRemove = (id: string) => call<void>("mcp_remove", { id });
 
 // Custom actions
 export const listCustomActions = () => call<CustomAction[]>("list_custom_actions");
