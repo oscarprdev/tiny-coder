@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useId, useMemo, useState } from "react";
 import {
   Bot,
   Check,
@@ -12,7 +12,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { splitPath } from "../../lib/path";
+import { relativePath, splitPath } from "../../lib/path";
 import {
   agentBlocks,
   formatCount,
@@ -24,8 +24,12 @@ import {
   type WorkBlock,
 } from "../../lib/turns";
 import type { StepKind, ToolStep } from "../../lib/types";
+import { useUi } from "../../store/ui";
+import { useActiveRoot } from "../../store/workspace";
 import { Collapse } from "../ui/Collapse";
+import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { Spinner } from "../ui/Spinner";
+import { CopyButton } from "./CopyButton";
 import { Elapsed } from "./Elapsed";
 import { Markdown } from "./Markdown";
 
@@ -107,7 +111,8 @@ function rowText(step: ToolStep): { verb: string; target: string } {
     case "write":
       return { verb: "Write", target: pathLabel(step.target) };
     case "run":
-      return { verb: "Run Command", target: step.target };
+      // What the agent says it does; the command itself shows once the row is open.
+      return { verb: "Run Command", target: step.detail || step.target.split("\n")[0]! };
     case "search":
       return { verb: "Search", target: step.detail ? `${step.target} in ${pathLabel(step.detail)}` : step.target };
     case "web":
@@ -162,34 +167,61 @@ interface StepRowProps {
 const StepRow = memo(
   function StepRow({ node, live }: StepRowProps) {
     const [open, setOpen] = useState(false);
+    const id = useId();
     const { step } = node;
     const Icon = ICONS[step.kind];
     const { verb, target } = rowText(step);
     const expandable = hasDetails(node);
     const unfinished = step.output == null;
     const running = live && unfinished;
-    const content = (
+    /** An edit or a write names its file apart, as a chip can't go inside the row's button. */
+    const file = (step.kind === "edit" || step.kind === "write") && step.target ? step.target : null;
+    const title = (step.kind === "run" ? target : step.target) || undefined;
+    const head = (
       <>
         <span className="step-icon">{running ? <Spinner size={14} /> : <Icon size={16} />}</span>
         <span className="step-verb">{verb}</span>
-        {target && <span className="step-target">{target}</span>}
-        {step.isError && <span className="step-failed">Failed</span>}
-        {unfinished && !running && <span className="step-meta">Not finished</span>}
-        <StepMeta node={node} running={running} />
+        {!file && target && <span className="step-target">{target}</span>}
+      </>
+    );
+    const tail = (
+      <>
+        {step.isError && (
+          <span id={`${id}-failed`} className="step-failed">
+            Failed
+          </span>
+        )}
+        {unfinished && !running && (
+          <span id={`${id}-unfinished`} className="step-meta">
+            Not finished
+          </span>
+        )}
+        <StepMeta id={`${id}-meta`} node={node} running={running} />
         {expandable && <ChevronRight size={14} className="fold-chevron" />}
       </>
     );
     return (
       <div className={`step-row${step.isError ? " is-error" : ""}`}>
-        {expandable ? (
-          <button type="button" className="step-line is-button" aria-expanded={open} title={step.target || undefined} onClick={() => setOpen((v) => !v)}>
-            {content}
-          </button>
-        ) : (
-          <div className="step-line" title={step.target || undefined}>
-            {content}
-          </div>
-        )}
+        <div className={`step-line${expandable ? " is-button" : ""}`} title={title}>
+          {expandable ? (
+            // Its hit area covers the whole row (app.css).
+            <button
+              type="button"
+              className="step-toggle"
+              aria-expanded={open}
+              aria-label={file ? `${verb} ${splitPath(file).name}` : undefined}
+              // What the row says after it; an id with nothing to it is skipped.
+              aria-describedby={`${id}-failed ${id}-unfinished ${id}-meta`}
+              onClick={() => setOpen((v) => !v)}
+            >
+              {head}
+            </button>
+          ) : (
+            head
+          )}
+          {file && <StepFile path={file} />}
+          {tail}
+        </div>
         {/* What a running sub-agent is on, without having to open it. */}
         {running && step.kind === "agent" && !open && <div className="step-now">{agentNow(node)}</div>}
         {expandable && (
@@ -203,8 +235,31 @@ const StepRow = memo(
   (a, b) => a.live === b.live && sameNode(a.node, b.node),
 );
 
+/** The file an edit or a write changed: a chip that opens it, when it is inside the active folder. */
+function StepFile({ path }: { path: string }) {
+  const root = useActiveRoot();
+  const selectFile = useUi((s) => s.selectFile);
+  const openPanel = useUi((s) => s.openPanel);
+  const inside = root ? relativePath(path, root.path) : null;
+  if (!root || !inside) return <span className="step-target">{pathLabel(path)}</span>;
+  return (
+    <button
+      type="button"
+      className="ref-chip step-file"
+      title={inside}
+      onClick={() => {
+        selectFile(root.id, inside);
+        openPanel("files");
+      }}
+    >
+      <FileTypeIcon name={inside} size={12} />
+      <span className="truncate">{splitPath(inside).name}</span>
+    </button>
+  );
+}
+
 /** The muted end of a row: how much a sub-agent did and how long the step took, or is taking. */
-export function StepMeta({ node: { step, startedAt }, running }: { node: StepNode; running: boolean }) {
+export function StepMeta({ node: { step, startedAt }, running, id }: { node: StepNode; running: boolean; id?: string }) {
   // A thought already says it in its verb.
   if (step.kind === "thought") return null;
   const parts: string[] = [];
@@ -218,7 +273,7 @@ export function StepMeta({ node: { step, startedAt }, running }: { node: StepNod
   if (!running && step.durationMs != null && step.durationMs >= SLOW_MS) parts.push(formatDuration(step.durationMs));
   if (parts.length === 0 && !running) return null;
   return (
-    <span className="step-meta">
+    <span id={id} className="step-meta">
       {parts.map((part) => (
         <span key={part}>{part}</span>
       ))}
@@ -254,10 +309,12 @@ function StepDetails({ node, live }: StepRowProps) {
     return (
       <div className="step-details">
         <div className="step-card">
-          {step.detail && <div className="step-about">{step.detail}</div>}
-          <div className="step-command">
-            <span className="step-prompt">$</span>
-            <span>{step.target}</span>
+          <div className="step-command-row">
+            <div className="step-command">
+              <span className="step-prompt">$</span>
+              <span>{step.target}</span>
+            </div>
+            <CopyButton text={step.target} label="Copy command" className="step-copy" />
           </div>
           {step.output != null && (
             <div className={`step-status${step.isError ? " is-error" : ""}`}>

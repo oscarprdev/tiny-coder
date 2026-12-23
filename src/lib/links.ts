@@ -1,3 +1,5 @@
+import { relativePath } from "./path";
+
 /** What a GitHub link points at. Mirrors the shapes `services::link_info` accepts. */
 export type GithubTarget =
   | { kind: "repo"; owner: string; repo: string }
@@ -55,15 +57,8 @@ export function parseFileHref(href: string, rootPath: string): FileTarget | null
     line = Number(suffix[1] ?? suffix[2]);
     raw = raw.slice(0, suffix.index);
   }
-  let path = raw;
-  if (raw.startsWith("/")) {
-    const root = rootPath.replace(/\/+$/, "");
-    if (!raw.startsWith(`${root}/`)) return null;
-    path = raw.slice(root.length + 1);
-  } else {
-    path = raw.replace(/^(\.\/)+/, "");
-  }
-  if (!path || path.split("/").some((part) => part === ".." || part === "")) return null;
+  const path = relativePath(raw, rootPath);
+  if (!path) return null;
   return { path, line };
 }
 

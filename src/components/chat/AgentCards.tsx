@@ -15,6 +15,7 @@ export function AgentCards({ agents, live }: { agents: StepNode[]; live: boolean
         return (
           <button
             key={id}
+            data-flight={id}
             type="button"
             className={`agent-card${id === openId ? " is-active" : ""}`}
             aria-expanded={id === openId}

@@ -4,14 +4,17 @@ import { lineStarts, selectedSpans, type LineBox } from "../../lib/selectionShap
 import { textIndex } from "../../lib/textIndex";
 import { useFonts } from "../../store/fonts";
 
-/** The drawn selection of the code viewer and of a diff. The native one is transparent under it (app.css). */
+/**
+ * The drawn selection of the code viewer and of a diff; the chat's is in `TextSelectionLayer`. The
+ * native one is transparent under it (app.css).
+ */
 
 export interface SelectionFx {
   /** The pointer let go of a selection. */
   sweep: () => void;
 }
 
-interface Surface extends SelectionSurface, SelectionFx {
+export interface Surface extends SelectionSurface, SelectionFx {
   destroy: () => void;
 }
 
@@ -30,7 +33,7 @@ const OVERSCAN = 4;
 const DIFF_LEFT = 8;
 
 /** A surface's life: registered while mounted, and reachable through `ref` for the sweep. */
-function useSurface(ref: Ref<SelectionFx> | undefined, create: (svg: SVGSVGElement) => Surface | null) {
+export function useSurface(ref: Ref<SelectionFx> | undefined, create: (svg: SVGSVGElement) => Surface | null) {
   const svgRef = useRef<SVGSVGElement>(null);
   const surface = useRef<Surface | null>(null);
   useEffect(() => {
@@ -53,7 +56,7 @@ function useSurface(ref: Ref<SelectionFx> | undefined, create: (svg: SVGSVGEleme
  * What was measured stops holding when the box changes size or the code font changes.
  * The redraw waits for the next frame, with every other read.
  */
-function watchLayout(element: Element, invalidate: () => void) {
+export function watchLayout(element: Element, invalidate: () => void) {
   const changed = () => {
     invalidate();
     scheduleSelectionRead();

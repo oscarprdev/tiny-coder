@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpFromLine, FileText, GitCommitHorizontal } from "lucide-react";
 import { splitPath } from "../../lib/path";
 import type { FileDiff, Message } from "../../lib/types";
@@ -23,9 +23,10 @@ function commitMessage(messages: Message[]): string {
 
 /**
  * Under the last reply: the files changed and not committed, with Commit and Push
- * right there. Nothing shows without a repository, a branch or something to save.
+ * right there. They need a repository, a branch and something to save; `footer`, the
+ * reply's Copy and time, always shows, at the end of the buttons' row when there is one.
  */
-export function TurnActions({ messages }: { messages: Message[] }) {
+export function TurnActions({ messages, footer = null }: { messages: Message[]; footer?: ReactNode }) {
   const root = useActiveRoot();
   const rootId = root?.id ?? null;
   const git = useGitProject(rootId);
@@ -41,7 +42,7 @@ export function TurnActions({ messages }: { messages: Message[] }) {
 
   const branch = git.overview?.branch ?? null;
   const ahead = git.overview?.ahead ?? 0;
-  if (!rootId || !branch || git.error || (git.working.length === 0 && ahead === 0)) return null;
+  if (!rootId || !branch || git.error || (git.working.length === 0 && ahead === 0)) return footer;
 
   const run = async (kind: "commit" | "push") => {
     setBusy(kind);
@@ -79,6 +80,7 @@ export function TurnActions({ messages }: { messages: Message[] }) {
             Push
           </Button>
         )}
+        {footer}
       </div>
     </div>
   );

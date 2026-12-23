@@ -5,3 +5,14 @@ export function splitPath(path: string) {
   const dir = parts.length > 2 ? `…/${parts.slice(-2).join("/")}/` : parts.length ? `${parts.join("/")}/` : "";
   return { name, dir };
 }
+
+/** `path` as seen from the folder at `rootPath`; null when it is not inside it. */
+export function relativePath(path: string, rootPath: string): string | null {
+  let relative = path.replace(/^(\.\/)+/, "");
+  if (path.startsWith("/")) {
+    const root = rootPath.replace(/\/+$/, "");
+    if (!path.startsWith(`${root}/`)) return null;
+    relative = path.slice(root.length + 1);
+  }
+  return relative.split("/").some((part) => part === ".." || part === "") ? null : relative;
+}

@@ -6,12 +6,14 @@ import { create } from "zustand";
  */
 interface AgentWindowState {
   openId: string | null;
+  open: (id: string) => void;
   toggle: (id: string) => void;
   close: () => void;
 }
 
 export const useAgentWindow = create<AgentWindowState>((set) => ({
   openId: null,
+  open: (id) => set({ openId: id }),
   toggle: (id) => set((s) => ({ openId: s.openId === id ? null : id })),
   close: () => set({ openId: null }),
 }));

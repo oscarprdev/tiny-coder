@@ -1,7 +1,9 @@
-import { memo } from "react";
+import { isValidElement, memo, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { highlightTagToHtml } from "../../lib/highlight";
+import { CopyButton } from "./CopyButton";
+import { InlineCode, InLink } from "./InlineCode";
 import { Link } from "./Link";
 
 const REMARK_PLUGINS = [remarkGfm];
@@ -10,16 +12,34 @@ const REMARK_PLUGINS = [remarkGfm];
 // `Link` only opens http(s) URLs and files of the open folder.
 const keepUrl = (url: string) => url;
 
+/** A fenced block, with Copy at its top right: outside the `pre`, so it stays as long lines scroll. */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const code = isValidElement<{ children?: ReactNode }>(children) ? children.props.children : children;
+  return (
+    <div className="md-block">
+      <pre>{children}</pre>
+      <div className="md-block-copy">
+        <CopyButton text={String(code ?? "").replace(/\n$/, "")} label="Copy code" />
+      </div>
+    </div>
+  );
+}
+
 const components: Components = {
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   code({ className, children }) {
     const text = String(children);
     const tag = /language-([\w+-]+)/.exec(className ?? "")?.[1];
     // Inline code has no fence tag and no line break.
-    if (!tag && !text.includes("\n")) return <code className="md-code">{children}</code>;
+    if (!tag && !text.includes("\n")) return <InlineCode text={text}>{children}</InlineCode>;
     return <code className="hljs" dangerouslySetInnerHTML={{ __html: highlightTagToHtml(text.replace(/\n$/, ""), tag ?? "") }} />;
   },
   // A click must never navigate the app's own webview away; hovering explains where it goes.
-  a: ({ href, children }) => <Link href={href}>{children}</Link>,
+  a: ({ href, children }) => (
+    <InLink value={true}>
+      <Link href={href}>{children}</Link>
+    </InLink>
+  ),
   img: ({ alt }) => <span className="text-3">{alt}</span>,
 };
 

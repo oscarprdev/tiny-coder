@@ -1223,6 +1223,9 @@ button.status-chip:hover:not(:disabled) {
   font-size: 13px;
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
+  /* Unseen, it must not be selected with the message around it. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 .message-user:hover .user-meta,
 .message-user:has(:focus-visible) .user-meta {
@@ -1361,7 +1364,8 @@ button.status-chip:hover:not(:disabled) {
   color: var(--text-3);
   transition: transform var(--t-move) var(--ease);
 }
-[aria-expanded="true"] > .fold-chevron {
+[aria-expanded="true"] > .fold-chevron,
+.step-line:has(> [aria-expanded="true"]) > .fold-chevron {
   transform: rotate(90deg);
 }
 .step-list,
@@ -1381,11 +1385,46 @@ button.status-chip:hover:not(:disabled) {
   font-size: 14px;
   text-align: left;
 }
+/* The toggle's `::after` makes the whole row the click target; a file's chip lies over it. */
 .step-line.is-button {
+  position: relative;
   transition: color var(--t-fast) var(--ease);
 }
 .step-line.is-button:hover {
   color: var(--text);
+}
+.step-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 30px;
+  text-align: left;
+}
+.step-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+}
+.step-toggle:focus-visible {
+  outline: none;
+}
+.step-toggle:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.step-file {
+  position: relative;
+  z-index: 1;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px;
+}
+.step-file:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .step-icon {
   flex: none;
@@ -1447,11 +1486,6 @@ button.status-chip:hover:not(:disabled) {
 .agent-thread .message.is-error {
   color: var(--red-text);
 }
-.step-about {
-  margin-bottom: 6px;
-  color: var(--text-3);
-  font-family: var(--font);
-}
 /* The agent's checklist. */
 .task-rows {
   margin: 0;
@@ -1492,7 +1526,18 @@ button.status-chip:hover:not(:disabled) {
   font-size: 12.5px;
   line-height: 1.5;
 }
+/* Copy stays beside the command, at its top, so text never runs under it. */
+.step-command-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.step-copy {
+  margin: -2px -4px 0 0;
+}
 .step-command {
+  flex: 1;
+  min-width: 0;
   display: flex;
   gap: 8px;
   color: var(--text);
@@ -1571,6 +1616,10 @@ button.status-chip:hover:not(:disabled) {
   color: var(--text-3);
   font-size: 13px;
 }
+/* After Commit and Push, not at the edge of the text. */
+.turn-buttons > .turn-footer {
+  margin-left: 0;
+}
 
 /* Markdown replies: block elements carry the spacing, so no pre-wrap. */
 .message-assistant {
@@ -1589,7 +1638,7 @@ button.status-chip:hover:not(:disabled) {
 .md p,
 .md ul,
 .md ol,
-.md pre,
+.md-block,
 .md blockquote,
 .md table {
   margin: 0 0 0.75em;
@@ -1811,8 +1860,30 @@ button.status-chip:hover:not(:disabled) {
   font-family: var(--mono);
   font-size: 0.88em;
 }
+/* A click copies it (`InlineCode`). */
+.md-code.is-copyable {
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+.md-code.is-copyable:hover,
+.md-code.is-copyable:focus-visible {
+  background: var(--link-hover-bg);
+  color: var(--link);
+}
+.md-block {
+  position: relative;
+}
+.md-block-copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
 .md pre {
-  padding: 10px 12px;
+  margin: 0;
+  /* On the right, room for Copy: the code scrolls inside the padding, never under it. */
+  padding: 10px 40px 10px 12px;
   overflow-x: auto;
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -1924,9 +1995,21 @@ button.status-chip:hover:not(:disabled) {
 
 /* Sub-agents: a card each, above the composer while their turn runs and in its message once it
    ended, and the window a card opens. */
+/* Over a sub-agent's window, which the stack's fan can reach. */
 .agent-dock {
+  position: relative;
+  z-index: 11;
   grid-row: 2;
   padding: 0 40px 8px;
+}
+/* The finished stack, then the running cards. Held by the bottom, the edge that stays as rows go. */
+.agent-row {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 780px;
+  margin: 0 auto;
 }
 .chat-column.is-centered .agent-dock {
   grid-row: 4;
@@ -1937,12 +2020,22 @@ button.status-chip:hover:not(:disabled) {
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
   gap: 6px;
 }
-.agent-dock .agent-cards {
-  max-width: 780px;
+.agent-row > .agent-cards {
+  flex: 1;
+  min-width: 0;
   /* Three rows; more than that scrolls. */
   max-height: 172px;
-  margin: 0 auto;
-  overflow-y: auto;
+  overflow: hidden auto;
+}
+/* A card on the move is not cut at the edge of its list (`useCardFlight`). */
+.agent-row[data-flying] > .agent-cards {
+  overflow: visible;
+}
+.agent-row > .agent-stack {
+  flex: 0 1 230px;
+  min-width: 150px;
+  /* A card on its way in passes over the running ones. */
+  z-index: 1;
 }
 .agent-card {
   display: grid;
@@ -1992,6 +2085,90 @@ button.status-chip:hover:not(:disabled) {
   align-self: start;
   color: var(--text-3);
   font-size: 12px;
+}
+/* Finished sub-agents: one card in front, the rest tucked behind it until it fans out (`AgentStack`).
+   Its own stacking context; the open one also lies over what comes after it in the chat. */
+.agent-stack {
+  position: relative;
+  isolation: isolate;
+  align-self: flex-start;
+  width: 230px;
+  max-width: 100%;
+  /* Kept until the cards are back. */
+  transition: z-index 0s 400ms;
+}
+.agent-row > .agent-stack {
+  align-self: flex-end;
+}
+.agent-stack.is-open,
+.agent-row > .agent-stack.is-open {
+  z-index: 2;
+  transition-delay: 0s;
+}
+.agent-stack > .agent-card {
+  position: relative;
+  width: 100%;
+}
+.agent-stack-cover {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+}
+.agent-stack-cover.is-down {
+  top: 100%;
+  bottom: auto;
+}
+/* The toasts' motion (`.toast`). */
+.agent-stack-item {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 52px;
+  overflow: hidden;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  font-size: 12.5px;
+  text-align: left;
+  transform-origin: top center;
+  transition:
+    transform 400ms ease,
+    height 400ms ease,
+    opacity 400ms ease,
+    border-color var(--t-fast) var(--ease);
+}
+.agent-stack.is-open > .agent-stack-item {
+  height: 36px;
+}
+.agent-stack-item:hover,
+.agent-stack-item[aria-expanded="true"] {
+  border-color: var(--border-hover);
+}
+.agent-stack-item:focus-visible {
+  outline-offset: -2px;
+}
+.agent-stack-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  padding: 0 12px;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+.agent-stack.is-open .agent-stack-content {
+  opacity: 1;
+}
+.agent-stack-content > .truncate {
+  flex: 1;
+}
+.agent-stack-time {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 .agent-icon {
   flex: none;
@@ -2096,6 +2273,25 @@ button.status-chip:hover:not(:disabled) {
 }
 .agent-window-head .agent-card-title {
   align-self: auto;
+}
+.agent-window-pick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.agent-window-pick:hover,
+.agent-window-pick[aria-expanded="true"] {
+  background: var(--bg-hover);
+}
+.agent-window-pick > svg {
+  flex: none;
+  color: var(--text-3);
 }
 .agent-window-scroll {
   flex: 1;
@@ -6862,6 +7058,9 @@ button.stage-bubble:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .agent-stack,
+  .agent-stack-item,
+  .agent-stack-content,
   .composer,
   .tree-collapse,
   .tree-collapse > .tree-collapse-inner > .tree > .tree-item {
@@ -7096,6 +7295,15 @@ button.stage-bubble:hover {
   color: transparent;
 }
 .diff-body .diff-table .code::selection {
+  background: transparent;
+}
+/* The chat's text does too (`ui/TextSelectionLayer.tsx`). */
+.messages,
+.agent-window .agent-thread {
+  position: relative;
+}
+:is(.messages, .agent-window .agent-thread)::selection,
+:is(.messages, .agent-window .agent-thread) ::selection {
   background: transparent;
 }
 .sel-layer {

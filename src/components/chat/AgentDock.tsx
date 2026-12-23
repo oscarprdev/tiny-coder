@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { stickToBottom } from "../../lib/stickToBottom";
-import { buildWork, subAgents, type ChatItem, type StepNode } from "../../lib/turns";
+import { buildWork, formatDuration, subAgents, type ChatItem, type StepNode } from "../../lib/turns";
+import { useCardFlight } from "../../lib/useCardFlight";
+import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
 import { useAgentWindow } from "../../store/agentWindow";
 import { useLive } from "../../store/live";
 import { IconButton } from "../ui/IconButton";
+import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
+import type { SelectionFx } from "../ui/SelectionLayer";
+import { TextSelectionLayer } from "../ui/TextSelectionLayer";
 import { AgentCards, AgentIcon } from "./AgentCards";
+import { AgentStack } from "./AgentStack";
+import { onSelectionEnd } from "./SelectionTooltip";
 import { agentNow, AgentThread, StepMeta } from "./Steps";
 import { Thinking } from "./Thinking";
 
@@ -19,7 +26,7 @@ interface AgentDockProps {
 }
 
 /**
- * The sub-agents of the running turn as cards above the composer (once it is over they show in
+ * The sub-agents of the running turn above the composer (once it is over they show in
  * its message, see `Turn`), and the window over the chat that any sub-agent card opens.
  */
 export function AgentDock({ threadId, items, live }: AgentDockProps) {
@@ -29,12 +36,16 @@ export function AgentDock({ threadId, items, live }: AgentDockProps) {
   const close = useAgentWindow((s) => s.close);
   const open = useMemo(() => {
     if (!openId) return null;
-    const isOpen = (n: StepNode) => n.step.id === openId;
-    const current = running.find(isOpen);
-    if (current) return { node: current, live: true };
+    /** The open sub-agent among those of one turn, with the others. */
+    const among = (agents: StepNode[], live: boolean) => {
+      const node = agents.find((n) => n.step.id === openId);
+      return node ? { node, agents, live } : null;
+    };
+    const current = among(running, true);
+    if (current) return current;
     for (const item of items) {
-      const node = item.kind === "turn" ? subAgents(item.work).find(isOpen) : undefined;
-      if (node) return { node, live: false };
+      const found = item.kind === "turn" ? among(subAgents(item.work), false) : null;
+      if (found) return found;
     }
     return null;
   }, [openId, running, items]);
@@ -49,60 +60,132 @@ export function AgentDock({ threadId, items, live }: AgentDockProps) {
     <>
       {/* Always mounted, to fade both ways. */}
       <div ref={backdrop} className={`agent-backdrop${open ? " is-open" : ""}`} aria-hidden onClick={close} />
-      {open && <AgentWindow key={open.node.step.id} node={open.node} live={open.live} onClose={close} />}
+      {open && <AgentWindow node={open.node} agents={open.agents} live={open.live} onClose={close} />}
       {running.length > 0 && (
         <div className="agent-dock">
-          <AgentCards agents={running} live />
+          <AgentRow agents={running} />
         </div>
       )}
     </>
   );
 }
 
-/** A sub-agent's thread over the chat. It follows the end while the sub-agent works. */
-function AgentWindow({ node, live, onClose }: { node: StepNode; live: boolean; onClose: () => void }) {
-  const [stick] = useState(stickToBottom);
-  const { step, startedAt } = node;
-  const running = live && step.output == null;
+/** The running turn's sub-agents: those finished as a stack, on the left of those still at it. */
+function AgentRow({ agents }: { agents: StepNode[] }) {
+  const row = useRef<HTMLDivElement>(null);
+  useCardFlight(row);
+  // One alone keeps its card: there is nothing to stack it with.
+  const stacked = agents.length > 1 && agents.some((n) => n.step.output != null);
+  const cards = stacked ? agents.filter((n) => n.step.output == null) : agents;
+  return (
+    <div className="agent-row" ref={row}>
+      {stacked && <AgentStack agents={agents} live />}
+      {cards.length > 0 && <AgentCards agents={cards} live />}
+    </div>
+  );
+}
+
+interface AgentWindowProps {
+  node: StepNode;
+  /** The sub-agents of its turn. */
+  agents: StepNode[];
+  /** Its turn is running. */
+  live: boolean;
+  onClose: () => void;
+}
+
+/** A sub-agent's thread over the chat. Its title picks another of the turn's. */
+function AgentWindow({ node, agents, live, onClose }: AgentWindowProps) {
+  const { step } = node;
+  const openWindow = useAgentWindow((s) => s.open);
+  const menu = useMenuAnchor();
   const section = useRef<HTMLElement>(null);
   useLeave(section);
+  useEscape(onClose);
+  const choices = agents.filter((n) => n.step.output != null || n.step.id === step.id);
+  const title = step.target || "Sub-agent";
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     const onPointerDown = (e: PointerEvent) => {
       // The backdrop closes on click: closed on pointer down, the click would reach what is under it.
-      if (!(e.target as Element).closest(".agent-window, .agent-cards, .agent-backdrop")) onClose();
+      const within = ".agent-window, .agent-cards, .agent-stack, .agent-backdrop, .menu";
+      if (!(e.target as Element).closest(within)) onClose();
     };
-    window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPointerDown);
-    };
+    return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [onClose]);
 
   return (
-    <section ref={section} className="agent-window" role="dialog" aria-label={step.target || "Sub-agent"}>
+    <section ref={section} className="agent-window" role="dialog" aria-label={title}>
       <header className="agent-window-head">
         <AgentIcon node={node} live={live} />
-        <span className="agent-card-title">{step.target || "Sub-agent"}</span>
+        {choices.length > 1 ? (
+          <button
+            type="button"
+            className="agent-window-pick"
+            aria-haspopup="menu"
+            aria-expanded={menu.anchor !== null}
+            onClick={menu.openAt}
+          >
+            <span className="agent-card-title">{title}</span>
+            <ChevronDown size={14} />
+          </button>
+        ) : (
+          <span className="agent-card-title">{title}</span>
+        )}
         <StepMeta node={node} running={false} />
         <div className="flex-1" />
         <IconButton label="Close" size="sm" onClick={onClose}>
           <X size={14} />
         </IconButton>
       </header>
-      <div className="agent-window-scroll" ref={stick.scroller} tabIndex={0}>
-        <div className="agent-thread" ref={stick.content}>
-          <AgentThread node={node} live={running} />
-          {running && (
-            <div className="message message-activity" role="status">
-              <Thinking text={agentNow(node)} since={startedAt} />
-            </div>
-          )}
-          {!live && step.output == null && <div className="message message-activity">Not finished</div>}
-        </div>
-      </div>
+      {menu.anchor && (
+        <Menu anchor={menu.anchor} width={300} className="chat-menu" onClose={menu.close}>
+          {choices.map((choice) => {
+            const { id, target, durationMs } = choice.step;
+            return (
+              <MenuItem
+                key={id}
+                icon={<AgentIcon node={choice} live={live} />}
+                label={target || "Sub-agent"}
+                hint={durationMs != null ? formatDuration(durationMs) : undefined}
+                checked={id === step.id}
+                onSelect={() => {
+                  menu.close();
+                  openWindow(id);
+                }}
+              />
+            );
+          })}
+        </Menu>
+      )}
+      <AgentTranscript key={step.id} node={node} live={live} />
     </section>
+  );
+}
+
+/** What the sub-agent did. It follows the end while the sub-agent works. */
+function AgentTranscript({ node, live }: { node: StepNode; live: boolean }) {
+  const [stick] = useState(stickToBottom);
+  const selection = useRef<SelectionFx>(null);
+  const { step, startedAt } = node;
+  const running = live && step.output == null;
+  return (
+    <div className="agent-window-scroll" ref={stick.scroller} tabIndex={0}>
+      <div
+        className="agent-thread"
+        ref={stick.content}
+        onMouseDown={(e) => onSelectionEnd(e, () => selection.current?.sweep())}
+      >
+        <AgentThread node={node} live={running} />
+        {running && (
+          <div className="message message-activity" role="status">
+            <Thinking text={agentNow(node)} since={startedAt} />
+          </div>
+        )}
+        {!live && step.output == null && <div className="message message-activity">Not finished</div>}
+        <TextSelectionLayer ref={selection} />
+      </div>
+    </div>
   );
 }

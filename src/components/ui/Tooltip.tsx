@@ -12,19 +12,25 @@ interface TooltipOptions {
   over?: string;
   /** Beside the trigger, so it does not cover the next item of a menu. */
   side?: "right";
+  /** A press leaves it, for a label that then says what the press did ("Copied"). */
+  keepOnPress?: boolean;
 }
 
 /**
  * Hover and keyboard-focus tooltip for icon-only controls. Spread `handlers`
- * on the trigger and render `tooltip` next to it.
+ * on the trigger and render `tooltip` next to it. `open` shows it at once.
  */
-export function useTooltip(label: string, shortcut?: string, { over, side }: TooltipOptions = {}) {
+export function useTooltip(label: string, shortcut?: string, { over, side, keepOnPress }: TooltipOptions = {}) {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const timer = useRef(0);
 
+  const open = (el: HTMLElement) => {
+    window.clearTimeout(timer.current);
+    setAnchor((over ? el.closest(over) ?? el : el).getBoundingClientRect());
+  };
   const show = (el: HTMLElement) => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setAnchor((over ? el.closest(over) ?? el : el).getBoundingClientRect()), SHOW_DELAY);
+    timer.current = window.setTimeout(() => open(el), SHOW_DELAY);
   };
   const hide = () => {
     window.clearTimeout(timer.current);
@@ -36,7 +42,7 @@ export function useTooltip(label: string, shortcut?: string, { over, side }: Too
   const handlers = {
     onPointerEnter: (e: PointerEvent<HTMLElement>) => show(e.currentTarget),
     onPointerLeave: hide,
-    onPointerDown: hide,
+    onPointerDown: keepOnPress ? undefined : hide,
     onFocus: (e: FocusEvent<HTMLElement>) => {
       if (e.currentTarget.matches(":focus-visible")) show(e.currentTarget);
     },
@@ -46,7 +52,7 @@ export function useTooltip(label: string, shortcut?: string, { over, side }: Too
   const tooltip: ReactNode = anchor ? (
     <Tooltip anchor={anchor} label={label} shortcut={shortcut} wide={Boolean(over)} side={side} />
   ) : null;
-  return { handlers, tooltip };
+  return { handlers, tooltip, open };
 }
 
 interface TooltipProps {
@@ -82,7 +88,8 @@ function Tooltip({ anchor, label, shortcut, wide, side }: TooltipProps) {
     if (top + h > window.innerHeight - 8) top = anchor.top - h - 6;
     const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - w / 2, window.innerWidth - w - 8));
     setPos({ top, left });
-  }, [anchor, wide, side]);
+    // A label that changes while it shows changes its width.
+  }, [anchor, label, wide, side]);
 
   useLeave(ref);
 

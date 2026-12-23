@@ -10,6 +10,8 @@ import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
 import { ProviderIcon } from "../ui/ProviderIcon";
+import type { SelectionFx } from "../ui/SelectionLayer";
+import { TextSelectionLayer } from "../ui/TextSelectionLayer";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
 import { AgentDock } from "./AgentDock";
@@ -20,6 +22,7 @@ import { FreshThreadCard } from "./FreshThreadCard";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
 import { CommentChip, ReferenceChip } from "./ReferenceChip";
+import { onSelectionEnd } from "./SelectionTooltip";
 import { Turn } from "./Turn";
 import { TurnActions } from "./TurnActions";
 
@@ -55,6 +58,7 @@ export function ChatView() {
   const lastTopRef = useRef(0);
   const moreBelow = useScrollFade(scrollRef, SCROLL_PADDING_BOTTOM);
   const slotRef = useRef<HTMLDivElement>(null);
+  const selectionRef = useRef<SelectionFx>(null);
   /** Nothing said yet: the composer waits in the middle, under a question. */
   const centered = loaded && project !== null && (!thread || saved?.length === 0);
   // A thread still loading is not the same view, so opening an old empty one does not glide. Nor is
@@ -64,7 +68,7 @@ export function ChatView() {
   const lastRole = messages[messages.length - 1]?.role;
   const items = useMemo(() => groupTurns(messages), [messages]);
   const lastItem = items[items.length - 1];
-  const actions = !sending && lastRole !== "user" ? <TurnActions messages={messages} /> : null;
+  const actionable = !sending && lastRole !== "user";
 
   const followEnd = useCallback(() => {
     const el = scrollRef.current;
@@ -159,16 +163,21 @@ export function ChatView() {
             ) : !project ? (
               <EmptyState title="Pick a project" body="Describe what to build or fix." />
             ) : !thread || messages.length === 0 ? null : (
-              <div className="messages" ref={followResize}>
+              <div
+                className="messages"
+                ref={followResize}
+                onMouseDown={(e) => onSelectionEnd(e, () => selectionRef.current?.sweep())}
+              >
                 {items.map((item) =>
                   item.kind === "turn" ? (
-                    <Turn key={item.id} item={item} after={item === lastItem ? actions : null} />
+                    <Turn key={item.id} item={item} thread={actionable && item === lastItem ? messages : null} />
                   ) : (
                     <MessageItem key={item.message.id} message={item.message} />
                   ),
                 )}
-                {lastItem?.kind !== "turn" && actions}
+                {actionable && lastItem?.kind !== "turn" && <TurnActions messages={messages} />}
                 {sending && <LiveTurn threadId={thread.id} />}
+                <TextSelectionLayer ref={selectionRef} />
               </div>
             )}
           </div>
