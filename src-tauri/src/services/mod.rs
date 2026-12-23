@@ -47,3 +47,4 @@ pub mod turns;
 pub mod usage;
 pub mod watcher;
 pub mod workspace;
+pub mod zsh_suggestions;

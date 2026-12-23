@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -13,6 +13,7 @@ use std::time::Duration;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
 use crate::error::{AppError, AppResult};
+use crate::services::zsh_suggestions;
 
 /// Most output handed over at once.
 const MAX_BATCH: usize = 64 * 1024;
@@ -48,6 +49,8 @@ type Sessions = Arc<Mutex<HashMap<u32, Session>>>;
 pub struct TerminalManager {
     next_id: AtomicU32,
     sessions: Sessions,
+    /// Where zsh's startup file for the suggestions is written; none opens shells without them.
+    suggestions: Option<PathBuf>,
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
@@ -66,7 +69,28 @@ fn user_shell() -> String {
         .unwrap_or_else(|| "/bin/zsh".to_string())
 }
 
+/// The user's shell as a terminal of the app runs it.
+fn login_shell(shell: &str) -> CommandBuilder {
+    let mut cmd = CommandBuilder::new(shell);
+    cmd.arg("-l");
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    cmd.env("TERM_PROGRAM", "TinyCoder");
+    if std::env::var("LANG").is_err() {
+        cmd.env("LANG", "en_US.UTF-8");
+    }
+    cmd
+}
+
 impl TerminalManager {
+    /// Shells that suggest from their history, where the shell allows it (`zsh_suggestions`).
+    pub fn with_suggestions(folder: PathBuf) -> Self {
+        Self {
+            suggestions: Some(folder),
+            ..Self::default()
+        }
+    }
+
     fn lock(&self) -> AppResult<MutexGuard<'_, HashMap<u32, Session>>> {
         self.sessions
             .lock()
@@ -86,19 +110,36 @@ impl TerminalManager {
     where
         F: Fn(TerminalOutput) -> bool + Send + 'static,
     {
+        self.open_as(&user_shell(), |_| {}, cwd, cols, rows, input, sink)
+    }
+
+    /// [`Self::open`] with the shell and what its environment starts from chosen by the caller, so
+    /// tests can open one that reads nothing of the user's.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn open_as<F>(
+        &self,
+        shell: &str,
+        adjust: impl FnOnce(&mut CommandBuilder),
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        input: Option<String>,
+        sink: F,
+    ) -> AppResult<u32>
+    where
+        F: Fn(TerminalOutput) -> bool + Send + 'static,
+    {
+        let mut cmd = login_shell(shell);
+        cmd.cwd(cwd);
+        adjust(&mut cmd);
+        if let Some(folder) = &self.suggestions {
+            let system = Path::new(zsh_suggestions::SYSTEM_ZSHENV);
+            zsh_suggestions::install(&mut cmd, shell, folder, system);
+        }
+
         let pair = native_pty_system()
             .openpty(size(cols, rows))
             .map_err(AppError::internal)?;
-
-        let mut cmd = CommandBuilder::new(user_shell());
-        cmd.arg("-l");
-        cmd.cwd(cwd);
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-        cmd.env("TERM_PROGRAM", "TinyCoder");
-        if std::env::var("LANG").is_err() {
-            cmd.env("LANG", "en_US.UTF-8");
-        }
 
         let child = pair.slave.spawn_command(cmd).map_err(AppError::internal)?;
         drop(pair.slave);

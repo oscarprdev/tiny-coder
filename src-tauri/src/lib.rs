@@ -81,7 +81,7 @@ pub fn run() {
                 gitlab: gitlab.clone(),
             });
             app.manage(Pulls(Arc::new(RoutedPullRequests::new(gitlab))));
-            app.manage(TerminalManager::default());
+            app.manage(TerminalManager::with_suggestions(data_dir.join("zsh")));
             app.manage(Arc::new(GitWatcher::default()));
             app.manage(Arc::new(FontCatalog::new(FONTS_MAX_AGE)));
             app.manage(TurnRegistry::default());
