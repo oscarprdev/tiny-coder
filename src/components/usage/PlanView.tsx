@@ -26,8 +26,8 @@ const WITH_LIMITS = PROVIDER_IDS.filter((id) => PROVIDERS[id].planLimits);
 const EITHER = new Intl.ListFormat("en", { type: "disjunction" }).format(WITH_LIMITS.map((id) => PROVIDERS[id].name));
 
 /**
- * The limits of every connected provider, each under its name, then this week's split by model of
- * those that tell it. `compact` is only the limit bars.
+ * This week's split by model of the providers that tell it, on top, then the limits of every
+ * connected provider, each under its name. `compact` is only the limit bars.
  */
 export function PlanView({ compact = false }: { compact?: boolean }) {
   const providers = useAi((s) => s.providers);
@@ -45,6 +45,7 @@ export function PlanView({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
+      {!compact && plans.filter((id) => PROVIDERS[id].planSplit).map((id) => <Split key={id} provider={id} />)}
       {plans.map((id) => (
         <ProviderPlan key={id} provider={id} />
       ))}
@@ -64,7 +65,6 @@ export function PlanView({ compact = false }: { compact?: boolean }) {
               {PROVIDERS[id].name} reports no plan limits.
             </p>
           ))}
-      {!compact && plans.filter((id) => PROVIDERS[id].planSplit).map((id) => <Split key={id} provider={id} />)}
     </>
   );
 }
@@ -145,7 +145,7 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
   );
 }
 
-/** This week by model, a part of its own after every provider's limits. A failed read is told there. */
+/** This week by model, a part of its own above every provider's limits. A failed read is told below. */
 function Split({ provider }: { provider: Provider }) {
   const { usage, failed } = usePlan(provider);
   if (usage) return usage.models.some((m) => m.share > 0) ? <SplitChart provider={provider} usage={usage} /> : null;
