@@ -16,8 +16,8 @@ use crate::models::{
 };
 use crate::services::conversation::{self, MAX_BODY};
 use crate::services::github_api::{graphql, send, Verb};
-use crate::services::link_info::{github_get, valid_name};
-use crate::services::{git, github, pipeline};
+use crate::services::link_info::github_get;
+use crate::services::{git, github, pipeline, remote};
 
 /// Most pull requests the overview lists for one branch.
 const MAX_LISTED: usize = 5;
@@ -162,13 +162,15 @@ fn lists(pull: &NewPullRequest) -> [(PullField, &[String]); 3] {
 
 /// A username, or a label's name, which can be about anything.
 fn check_name(field: PullField, name: &str) -> AppResult<()> {
-    let user = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '[' | ']');
+    let user = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '[' | ']');
     let fits = !name.is_empty()
         && name.chars().count() <= MAX_NAME
         && match field {
             // A label goes in a URL, where dots alone would name another resource.
             PullField::Label => !matches!(name, "." | "..") && !name.contains(char::is_control),
-            PullField::Reviewer | PullField::Assignee => name.chars().all(user),
+            PullField::Reviewer | PullField::Assignee => {
+                !matches!(name, "." | "..") && name.chars().all(user)
+            }
         };
     if fits {
         Ok(())
@@ -756,6 +758,7 @@ fn mergeability(v: &Value) -> Option<Mergeability> {
         methods: merge_methods(&v["base"]["repo"]),
         base: v["base"]["ref"].as_str()?.to_string(),
         head_sha: v["head"]["sha"].as_str()?.to_string(),
+        reason: None,
     })
 }
 
@@ -800,26 +803,11 @@ fn merge_payload(method: MergeMethod, sha: &str) -> AppResult<Value> {
     Ok(json!({ "merge_method": method, "sha": sha }))
 }
 
-/// `owner/repo` of a github.com remote: `https://github.com/o/r(.git)`, `git@github.com:o/r(.git)`
-/// or `ssh://git@github.com/o/r(.git)`.
+/// `owner/repo` of a github.com remote.
 fn parse_github_remote(url: &str) -> Option<(String, String)> {
-    let url = url.trim();
-    let path = [
-        "https://github.com/",
-        "http://github.com/",
-        "git@github.com:",
-        "ssh://git@github.com/",
-    ]
-    .iter()
-    .find_map(|prefix| url.strip_prefix(prefix))?;
-    let mut parts = path.trim_end_matches('/').split('/');
-    let owner = parts.next()?;
-    let repo = parts.next()?;
-    let repo = repo.strip_suffix(".git").unwrap_or(repo);
-    if parts.next().is_some() || !valid_name(owner) || !valid_name(repo) {
-        return None;
-    }
-    Some((owner.to_string(), repo.to_string()))
+    let remote = remote::parse(url).filter(|r| r.host == "github.com")?;
+    let (owner, repo) = remote.path.split_once('/')?;
+    (!repo.contains('/')).then(|| (owner.to_string(), repo.to_string()))
 }
 
 /// Percent-encodes a query value, keeping `/` and `:` readable.
@@ -1253,6 +1241,7 @@ mod tests {
                 methods: vec![MergeMethod::Squash],
                 base: "main".to_string(),
                 head_sha: "abc".to_string(),
+                reason: None,
             })
         );
         assert_eq!(read("open", true), None);

@@ -246,6 +246,8 @@ fn overview_of(checkout: Checkout, unpushed: Unpushed) -> GitOverview {
         default_branch: checkout.default.map(|d| d.name),
         ahead: unpushed.ahead,
         has_upstream: unpushed.has_upstream,
+        // The command knows which hosts are connected.
+        forge: None,
     }
 }
 

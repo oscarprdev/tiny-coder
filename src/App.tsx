@@ -11,6 +11,8 @@ import { useAi } from "./store/ai";
 import { isNotRepo, useGit } from "./store/git";
 import { useProfile } from "./store/profile";
 import { usePullDialog } from "./store/pullDialog";
+import type { GitlabStatus } from "./lib/types";
+import { useGitlab } from "./store/gitlab";
 import { usePulls } from "./store/pulls";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
 import { type PanelTab, useUi } from "./store/ui";
@@ -27,10 +29,12 @@ export function App() {
     void load();
     void useProfile.getState().load();
     void useAi.getState().load();
+    void useGitlab.getState().load();
   }, [load]);
 
   useShortcuts();
   useRefreshOnFocus();
+  useReloadOnGitlab();
 
   return (
     <div
@@ -124,6 +128,23 @@ function togglePanelTab(tab: PanelTab) {
   const ui = useUi.getState();
   if (ui.panelOpen && ui.panelTab === tab) ui.togglePanel();
   else ui.openPanel(tab);
+}
+
+/** Connecting or disconnecting GitLab changes what its folders are and what they show. */
+function useReloadOnGitlab() {
+  useEffect(
+    () =>
+      useGitlab.subscribe((state, before) => {
+        const key = ({ state, host, login }: GitlabStatus) => `${state}:${host}:${login}`;
+        if (!state.status || !before.status || key(state.status) === key(before.status)) return;
+        const git = useGit.getState();
+        const pulls = usePulls.getState();
+        for (const id of Object.keys(git.byProject)) void git.refreshOverview(id);
+        for (const id of Object.keys(pulls.byRoot)) void pulls.reload(id);
+        for (const id of Object.keys(pulls.merged)) void pulls.checkMerged(id, true);
+      }),
+    [],
+  );
 }
 
 /** Files change outside the app; re-read git state when the window comes back. */

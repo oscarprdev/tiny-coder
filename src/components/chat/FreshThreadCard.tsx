@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { GitMerge } from "lucide-react";
+import { useForge } from "../../store/forge";
 import { useGit, useGitProject } from "../../store/git";
 import { useMergedPull } from "../../store/pulls";
 import { useToasts } from "../../store/toasts";
@@ -19,6 +20,7 @@ interface FreshThreadCardProps {
 export function FreshThreadCard({ rootId, projectId }: FreshThreadCardProps) {
   const merged = useMergedPull(rootId);
   const { overview } = useGitProject(rootId);
+  const forge = useForge(rootId);
   const [busy, setBusy] = useState(false);
   const branch = overview?.branch;
   const main = overview?.defaultBranch;
@@ -38,7 +40,7 @@ export function FreshThreadCard({ rootId, projectId }: FreshThreadCardProps) {
         </span>
         <span className="agent-card-title">Open a new thread in sync with {main}</span>
         <span className="agent-card-status" title={branch}>
-          #{merged} merged {branch}
+          {forge.ref(merged)} merged {branch}
         </span>
         <Button className="btn btn-sm btn-primary" busy={busy} onClick={() => void open()}>
           Open

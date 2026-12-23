@@ -1,13 +1,15 @@
 import { useCallback, useEffect } from "react";
 import { Ellipsis, ExternalLink, FileText, GitCommitHorizontal, GitMerge, MessageSquare, Workflow } from "lucide-react";
 import { openLink } from "../../lib/commands";
+import type { ForgeWords } from "../../lib/forge";
 import type { PullAction, PullRequest } from "../../lib/types";
 import { useWhileChecking } from "../../lib/useWhileChecking";
+import { useForge } from "../../store/forge";
 import { useGitProject } from "../../store/git";
 import { usePullDialog, type PullTab } from "../../store/pullDialog";
 import { usePulls } from "../../store/pulls";
 import { reportError } from "../../store/toasts";
-import { mergeBlocker, PULL_ACTIONS, usePullActions } from "../pulls/usePullActions";
+import { mergeBlocker, usePullActions } from "../pulls/usePullActions";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
@@ -21,16 +23,17 @@ const STATE_ACTIONS: Record<string, PullAction[]> = {
   closed: ["reopen"],
 };
 
-/** The overview's "Pull requests": the ones opened from the folder's branch. A click opens its dialog. */
+/** The overview's "Pull requests" (or "Merge requests"): the ones opened from the folder's branch. A click opens its dialog. */
 export function PullRequests({ rootId }: { rootId: string }) {
   const git = useGitProject(rootId);
+  const forge = useForge(rootId);
   const load = usePulls((s) => s.load);
   const entry = usePulls((s) => s.byRoot[rootId]);
   const branch = git.overview?.branch ?? null;
   const ahead = git.overview?.ahead ?? 0;
   const hasUpstream = git.overview?.hasUpstream ?? false;
 
-  // A new branch, or a push (which is what usually opens one), asks GitHub again.
+  // A new branch, or a push (which is what usually opens one), asks the forge again.
   useEffect(() => {
     if (branch) void load(rootId, branch, true);
   }, [rootId, branch, ahead, hasUpstream, load]);
@@ -53,11 +56,11 @@ export function PullRequests({ rootId }: { rootId: string }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="overview-section" aria-label="Pull requests">
-      <div className="overview-title">Pull requests</div>
+    <section className="overview-section" aria-label={`${forge.title}s`}>
+      <div className="overview-title">{forge.title}s</div>
       <HoverList className="overview-list">
         {items.map((pr) => (
-          <PullRequestRow key={`${rootId}:${pr.number}`} rootId={rootId} pr={pr} reload={reload} />
+          <PullRequestRow key={`${rootId}:${pr.number}`} forge={forge} rootId={rootId} pr={pr} reload={reload} />
         ))}
       </HoverList>
     </section>
@@ -65,13 +68,14 @@ export function PullRequests({ rootId }: { rootId: string }) {
 }
 
 interface PullRequestRowProps {
+  forge: ForgeWords;
   rootId: string;
   pr: PullRequest;
   /** Reads the list again. */
   reload: () => Promise<void>;
 }
 
-function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
+function PullRequestRow({ forge, rootId, pr, reload }: PullRequestRowProps) {
   const menu = useMenuAnchor();
   const showDialog = usePullDialog((s) => s.show);
   const { busy, act, dialogs } = usePullActions(rootId, pr, reload);
@@ -90,7 +94,7 @@ function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
   return (
     <>
       <div className={`pr-row hover-item${ready ? " is-ready" : ""}`} onContextMenu={(e) => menu.openAt(e, "pointer")}>
-        <button type="button" className="overview-row" title={`#${pr.number} ${pr.title}`} onClick={() => show("description")}>
+        <button type="button" className="overview-row" title={`${forge.ref(pr.number)} ${pr.title}`} onClick={() => show("description")}>
           {busy ? <Spinner size={15} /> : <PullRequestIcon state={pr.state} size={15} checks={pr.checks} ready={ready} />}
           <span className="truncate">{pr.title}</span>
         </button>
@@ -98,7 +102,7 @@ function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
           <button
             type="button"
             className="pr-merge"
-            aria-label={`Merge #${pr.number}`}
+            aria-label={`Merge ${forge.ref(pr.number)}`}
             disabled={busy !== null}
             onClick={() => act("merge")}
           >
@@ -115,7 +119,7 @@ function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
         <button
           type="button"
           className="overview-row hover-item pr-messages"
-          aria-label={`See messages of #${pr.number}`}
+          aria-label={`See messages of ${forge.ref(pr.number)}`}
           title={unresolved > 0 ? `${unresolved} unresolved` : undefined}
           onClick={() => show("messages")}
         >
@@ -133,16 +137,16 @@ function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
           <MenuItem icon={<Workflow size={14} />} label="View pipelines" onSelect={pick(() => show("pipeline"))} />
           <MenuItem
             icon={<ExternalLink size={14} />}
-            label="Open on GitHub"
+            label={forge.openLabel}
             onSelect={pick(() => void openLink(pr.url).catch(reportError))}
           />
           {actions.length > 0 && <MenuSeparator />}
           {pr.state === "open" && (
             <MenuItem
               icon={<GitMerge size={14} />}
-              label="Merge pull request"
+              label={forge.mergeItem}
               disabled={busy !== null}
-              disabledReason={mergeBlocker(pr.merge)}
+              disabledReason={mergeBlocker(pr.merge, forge)}
               onSelect={pick(() => act("merge"))}
             />
           )}
@@ -150,7 +154,7 @@ function PullRequestRow({ rootId, pr, reload }: PullRequestRowProps) {
             <MenuItem
               key={action}
               icon={<PullRequestIcon state={action === "close" ? "closed" : action === "draft" ? "draft" : "open"} />}
-              label={PULL_ACTIONS[action].label}
+              label={forge.actions[action].label}
               danger={action === "close"}
               disabled={busy !== null}
               onSelect={pick(() => act(action))}

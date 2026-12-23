@@ -3,7 +3,7 @@ import { ArrowRight, GitBranch } from "lucide-react";
 import { gitBranchChanges } from "../../lib/commands";
 import type { BranchChanges, PullRequestPlan } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
-import { useProfile } from "../../store/profile";
+import { useForge, useMe } from "../../store/forge";
 import { useDraft } from "../../store/pullDrafts";
 import { usePulls } from "../../store/pulls";
 import { BasePicker, LabelChip, peopleOptions, Person, PullField, usePullOptions } from "../pulls/PullFields";
@@ -27,7 +27,8 @@ const toggled = (names: string[], name: string, on: boolean) => (on ? [...names,
 export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: CreatePullRequestDialogProps) {
   const createPullRequest = useGit((s) => s.createPullRequest);
   const loadPulls = usePulls((s) => s.load);
-  const me = useProfile((s) => s.profile?.githubLogin ?? null);
+  const forge = useForge(rootId);
+  const me = useMe(rootId);
   const uncommitted = useGitProject(rootId).working.length;
   // Kept after closing, until the pull request is open.
   const [title, setTitle] = useDraft(`create:${rootId}:${branch}:title`, plan.title);
@@ -68,7 +69,7 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
       wide
       busy={busy}
       confirmDisabled={disabled}
-      title="Create pull request"
+      title={`Create ${forge.noun}`}
       confirmLabel={`${plan.needsPush ? "Push and create" : "Create"}${draft ? " draft" : ""}`}
       footer={
         <label className="dialog-toggle">
@@ -129,7 +130,7 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
         <PullField
           label="Reviewers"
           placeholder="Find a reviewer"
-          // GitHub takes no review from who opens it.
+          // Who opens it is not asked to review it.
           options={peopleOptions(options.data?.people, me, [me])}
           error={optionsError}
           selected={reviewers}
@@ -138,7 +139,7 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
           onToggle={(name, on) => setReviewers((names) => toggled(names, name, on))}
         >
           {reviewers.map((name) => (
-            <Person key={name} name={name} onRemove={() => setReviewers((names) => toggled(names, name, false))} />
+            <Person key={name} name={name} url={forge.avatar(name)} onRemove={() => setReviewers((names) => toggled(names, name, false))} />
           ))}
         </PullField>
         <PullField
@@ -152,7 +153,7 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
           onToggle={(name, on) => setAssignees((names) => toggled(names, name, on))}
         >
           {assignees.map((name) => (
-            <Person key={name} name={name} onRemove={() => setAssignees((names) => toggled(names, name, false))} />
+            <Person key={name} name={name} url={forge.avatar(name)} onRemove={() => setAssignees((names) => toggled(names, name, false))} />
           ))}
         </PullField>
         <PullField
@@ -191,7 +192,7 @@ function useBranchChanges(rootId: string, branch: string, base: string): Compare
   useEffect(() => {
     let current = true;
     const show = (changes: BranchChanges | null) => current && setCompared({ base, changes });
-    // A name GitHub doesn't know is refused: there is nothing to compare with.
+    // A name git doesn't know is refused: there is nothing to compare with.
     gitBranchChanges(rootId, branch, base).then(show, () => show(null));
     return () => {
       current = false;

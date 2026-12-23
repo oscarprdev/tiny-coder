@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
+import { FORGES } from "../lib/forge";
 import { sameJson } from "../lib/equal";
 import { toAppError, type AppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
@@ -99,6 +100,8 @@ export const useGit = create<GitState>((set, get) => {
       await reread(rootId);
     }
   };
+
+  const forgeOf = (rootId: string) => FORGES[get().byProject[rootId]?.overview?.forge ?? "github"];
 
   return {
     byProject: {},
@@ -212,8 +215,8 @@ export const useGit = create<GitState>((set, get) => {
         rootId,
         branch,
         () => api.gitCreatePullRequest(rootId, branch, pull),
-        "Created pull request",
-        "Create pull request failed",
+        forgeOf(rootId).created,
+        forgeOf(rootId).createFailed,
       ),
 
     discardFile: async (projectId, path) => {

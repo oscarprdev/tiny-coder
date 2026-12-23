@@ -14,7 +14,7 @@ import type {
   ReviewState,
 } from "../../lib/types";
 import type { Remote } from "../../lib/useRemote";
-import { useProfile } from "../../store/profile";
+import { useForge, useMe } from "../../store/forge";
 import type { PullTab } from "../../store/pullDialog";
 import { hasDraft, useDraft } from "../../store/pullDrafts";
 import { reportError } from "../../store/toasts";
@@ -64,10 +64,13 @@ interface DescriptionTabProps {
 
 /** Whether a pull request can be merged, what it says and who is on it. */
 export function DescriptionTab({ rootId, pull, options, checks, messages, busy, act, merge, unpushed, reload, onTab }: DescriptionTabProps) {
+  const forge = useForge(rootId);
+
   return (
     <div className="pull-description">
       <div className="pull-main fade-list">
         <MergeBox
+          forge={forge}
           pull={pull}
           checks={checks}
           messages={messages}
@@ -181,9 +184,10 @@ interface SideProps extends BodyProps {
   options: Remote<PullRequestOptions>;
 }
 
-/** Who and what is on the pull request. Each pick is sent at once and shows before GitHub confirms it. */
+/** Who and what is on the pull request. Each pick is sent at once and shows before the forge confirms it. */
 function Side({ rootId, pull, options, reload }: SideProps) {
-  const me = useProfile((s) => s.profile?.githubLogin ?? null);
+  const me = useMe(rootId);
+  const forge = useForge(rootId);
   /** Changes on their way, by `field:name`. */
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const error = options.error?.message ?? null;
@@ -194,7 +198,7 @@ function Side({ rootId, pull, options, reload }: SideProps) {
     try {
       await gitSetPullRequestField(rootId, pull.number, field, name, on);
     } catch (e) {
-      reportError(e, `Update failed · ${placeLabel(rootId, `#${pull.number}`)}`);
+      reportError(e, `Update failed · ${placeLabel(rootId, forge.ref(pull.number))}`);
     }
     await reload();
     setPending((p) => {
@@ -241,12 +245,12 @@ function Side({ rootId, pull, options, reload }: SideProps) {
       >
         {[
           ...reviewed.map((r) => (
-            <Person key={`${r.team}:${r.name}`} name={r.name} team={r.team}>
+            <Person key={`${r.team}:${r.name}`} name={r.name} url={r.team ? null : forge.avatar(r.name)}>
               <StatusMark {...REVIEW[r.state]} size={15} />
             </Person>
           )),
           ...asked.map((name) => (
-            <Person key={name} name={name} onRemove={remove("reviewer", name)}>
+            <Person key={name} name={name} url={forge.avatar(name)} onRemove={remove("reviewer", name)}>
               <StatusMark {...REVIEW.requested} size={15} />
             </Person>
           )),
@@ -275,7 +279,7 @@ function Side({ rootId, pull, options, reload }: SideProps) {
         }
       >
         {assignees.map((name) => (
-          <Person key={name} name={name} onRemove={remove("assignee", name)} />
+          <Person key={name} name={name} url={forge.avatar(name)} onRemove={remove("assignee", name)} />
         ))}
       </PullField>
       <PullField

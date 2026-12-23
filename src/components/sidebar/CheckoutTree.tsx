@@ -3,6 +3,7 @@ import { Ellipsis, FolderOpen, GitMerge, SquarePen, Trash2 } from "lucide-react"
 import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
 import { type Reorder, useReorder } from "../../lib/useReorder";
+import { useForge } from "../../store/forge";
 import { useGit } from "../../store/git";
 import { sortBy, useOrder } from "../../store/order";
 import { useMergedPull, usePulls } from "../../store/pulls";
@@ -92,6 +93,7 @@ export function MergedMark({ rootId }: { rootId: string }) {
   const head = useGit((s) => s.byProject[rootId]?.overview?.headShort);
   const checkMerged = usePulls((s) => s.checkMerged);
   const merged = useMergedPull(rootId);
+  const forge = useForge(rootId);
 
   // Another branch or a new commit asks again.
   useEffect(() => {
@@ -100,7 +102,7 @@ export function MergedMark({ rootId }: { rootId: string }) {
 
   if (merged === null) return null;
   return (
-    <span className="row-status is-merged" role="img" aria-label={`Merged in #${merged}`}>
+    <span className="row-status is-merged" role="img" aria-label={`Merged in ${forge.ref(merged)}`}>
       <GitMerge size={9} />
     </span>
   );

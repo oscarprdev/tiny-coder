@@ -424,6 +424,14 @@ pub struct LinkInfo {
     pub changed_files: Option<u64>,
 }
 
+/// Who holds the folder's `origin`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Forge {
+    Github,
+    Gitlab,
+}
+
 /// A pull request opened from a branch, as the overview lists it.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -631,6 +639,8 @@ pub struct Mergeability {
     pub base: String,
     /// The commit this was said about; merging asks for it, so nothing newer slips in.
     pub head_sha: String,
+    /// Why it is blocked, when the forge says.
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -995,6 +1005,8 @@ pub struct GitOverview {
     pub ahead: u32,
     /// Whether the checked-out branch tracks a remote branch.
     pub has_upstream: bool,
+    /// Whose pull requests `origin` has; `None` for any other remote.
+    pub forge: Option<Forge>,
 }
 
 /// Everything the app shows about a checkout, read in one go.

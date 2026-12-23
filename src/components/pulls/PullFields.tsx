@@ -2,7 +2,7 @@ import { useCallback, type ReactNode } from "react";
 import { ChevronDown, Settings, X } from "lucide-react";
 import { gitPullRequestOptions } from "../../lib/commands";
 import { useRemote } from "../../lib/useRemote";
-import { Avatar, githubAvatar } from "../ui/Avatar";
+import { Avatar } from "../ui/Avatar";
 import { IconButton } from "../ui/IconButton";
 import { useMenuAnchor } from "../ui/Menu";
 import { labelStyle, OptionPicker, type Option } from "./OptionPicker";
@@ -93,11 +93,11 @@ interface ValueProps {
   onRemove?: () => void;
 }
 
-/** A reviewer or an assignee; `children` says more about them. A team has no picture. */
-export function Person({ name, team, onRemove, children }: ValueProps & { team?: boolean; children?: ReactNode }) {
+/** A reviewer or an assignee; `children` says more about them. Initials without a picture. */
+export function Person({ name, url, onRemove, children }: ValueProps & { url: string | null; children?: ReactNode }) {
   return (
     <div className="person">
-      <Avatar name={name} url={team ? null : githubAvatar(name)} />
+      <Avatar name={name} url={url} />
       <span className="truncate" title={name}>
         {name}
       </span>

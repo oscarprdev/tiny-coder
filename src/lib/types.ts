@@ -364,6 +364,9 @@ export interface LoginResult {
 
 // ---------- Git ----------
 
+/** Who holds a folder's `origin`. */
+export type Forge = "github" | "gitlab";
+
 export interface GitOverview {
   branch: string | null;
   branches: string[];
@@ -374,6 +377,8 @@ export interface GitOverview {
   ahead: number;
   /** Whether the checked-out branch tracks a remote branch. */
   hasUpstream: boolean;
+  /** Whose pull requests `origin` has; null for any other remote. */
+  forge: Forge | null;
 }
 
 export type FileChangeStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
@@ -575,6 +580,8 @@ export interface Mergeability {
   base: string;
   /** The commit this was said about; merging asks for it, so nothing newer slips in. */
   headSha: string;
+  /** Why it is blocked, when the forge says. */
+  reason: string | null;
 }
 
 /** `unstable` can be merged, but checks that aren't required failed or still run. */

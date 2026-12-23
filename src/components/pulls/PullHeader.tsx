@@ -11,10 +11,12 @@ import {
   X,
 } from "lucide-react";
 import { openLink } from "../../lib/commands";
+import type { ForgeWords } from "../../lib/forge";
 import { timeAgo } from "../../lib/links";
 import type { PullAction, PullRequest, PullRequestDetails, PullRequestOptions } from "../../lib/types";
 import type { Remote } from "../../lib/useRemote";
 import { useEscape } from "../../lib/useEscape";
+import { useForge } from "../../store/forge";
 import { hasDraft, useDraft } from "../../store/pullDrafts";
 import { reportError } from "../../store/toasts";
 import { CopyButton } from "../chat/CopyButton";
@@ -31,7 +33,7 @@ import { StatusMark, type Status } from "../ui/StatusMark";
 import { DiffStat } from "./DiffStat";
 import { ROLE } from "./DescriptionTab";
 import { BasePicker } from "./PullFields";
-import { PULL_ACTIONS, type BusyAction } from "./usePullActions";
+import { type BusyAction } from "./usePullActions";
 import { usePullEdit } from "./usePullEdit";
 
 interface PullHeaderProps {
@@ -61,12 +63,13 @@ export function PullHeader(props: PullHeaderProps) {
   const [editing, setEditing] = useState(() => hasDraft(titleKey));
   const isEditing = editing && pull !== null && pull.canEdit;
   const pending = !pull && !failed;
+  const forge = useForge(rootId);
 
   return (
     <header className="pull-head">
       <div className="pull-top">
         {pr ? (
-          <StateButton state={pr.state} canEdit={pull?.canEdit ?? false} busy={busy} act={act} />
+          <StateButton forge={forge} state={pr.state} canEdit={pull?.canEdit ?? false} busy={busy} act={act} />
         ) : (
           pending && <Skeleton width={78} height={26} round />
         )}
@@ -75,8 +78,8 @@ export function PullHeader(props: PullHeaderProps) {
             <TitleForm rootId={rootId} pull={pull} draftKey={titleKey} reload={reload} onDone={() => setEditing(false)} />
           ) : (
             <>
-              {pr ? <h3 title={pr.title}>{pr.title}</h3> : failed ? <h3>Pull request</h3> : <Skeleton width={280} height={16} />}
-              <span className="pull-number text-3">#{number}</span>
+              {pr ? <h3 title={pr.title}>{pr.title}</h3> : failed ? <h3>{forge.title}</h3> : <Skeleton width={280} height={16} />}
+              <span className="pull-number text-3">{forge.ref(number)}</span>
               {pull?.canEdit && (
                 <IconButton label="Edit title" size="sm" onClick={() => setEditing(true)}>
                   <Pencil size={13} />
@@ -85,7 +88,7 @@ export function PullHeader(props: PullHeaderProps) {
             </>
           )}
         </div>
-        <IconButton label="Open on GitHub" disabled={!pr} onClick={() => pr && void openLink(pr.url).catch(reportError)}>
+        <IconButton label={forge.openLabel} disabled={!pr} onClick={() => pr && void openLink(pr.url).catch(reportError)}>
           <ExternalLink size={14} />
         </IconButton>
         <IconButton label="Refresh" disabled={loading} onClick={onRefresh}>
@@ -113,7 +116,7 @@ export function PullHeader(props: PullHeaderProps) {
           </>
         )}
         {pending && (
-          <Loading label="Loading pull request" className="pull-meta-loading">
+          <Loading label={`Loading ${forge.noun}`} className="pull-meta-loading">
             <Skeleton width={22} height={22} round />
             <Skeleton width={150} />
             <Skeleton width={120} height={24} />
@@ -183,6 +186,7 @@ const NEXT: Record<string, PullAction[]> = { open: ["draft", "close"], draft: ["
 const LEADS_TO: Record<PullAction, string> = { ready: "open", draft: "draft", close: "closed", reopen: "open" };
 
 interface StateButtonProps {
+  forge: ForgeWords;
   state: string;
   canEdit: boolean;
   busy: BusyAction | null;
@@ -190,7 +194,7 @@ interface StateButtonProps {
 }
 
 /** The state as a badge, which opens what it can change to. */
-function StateButton({ state, canEdit, busy, act }: StateButtonProps) {
+function StateButton({ forge, state, canEdit, busy, act }: StateButtonProps) {
   const menu = useMenuAnchor();
   const actions = canEdit ? (NEXT[state] ?? []) : [];
   const { tone, label, icon } = STATE[state] ?? { tone: "none", label: state };
@@ -221,7 +225,7 @@ function StateButton({ state, canEdit, busy, act }: StateButtonProps) {
               {i > 0 && <MenuSeparator />}
               <MenuItem
                 icon={<PullRequestIcon state={LEADS_TO[action]} />}
-                label={PULL_ACTIONS[action].label}
+                label={forge.actions[action].label}
                 danger={action === "close"}
                 onSelect={() => {
                   menu.close();
@@ -248,6 +252,7 @@ function Branches({ rootId, pull, options, reload }: BranchesProps) {
   const [next, setNext] = useState<string | null>(null);
   const { busy, save } = usePullEdit(rootId, pull.number, reload);
   const isOpen = pull.state === "open" || pull.state === "draft";
+  const forge = useForge(rootId);
 
   return (
     <span className="pull-branches">
@@ -272,7 +277,7 @@ function Branches({ rootId, pull, options, reload }: BranchesProps) {
       {next && (
         <ConfirmDialog
           title="Change base branch?"
-          body={`#${pull.number} will merge into ${next} instead of ${pull.base}. Its changes are compared with the new base.`}
+          body={`${forge.ref(pull.number)} will merge into ${next} instead of ${pull.base}. Its changes are compared with the new base.`}
           confirmLabel="Change base"
           busy={busy}
           onConfirm={() => void save({ base: next }).then(() => setNext(null))}

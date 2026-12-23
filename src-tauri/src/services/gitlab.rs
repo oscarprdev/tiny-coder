@@ -179,13 +179,11 @@ impl Gitlab {
     }
 
     /// The connected host, whether or not its sign-in still works.
-    #[allow(dead_code)] // Merge requests pick their provider by it.
     pub fn host(&self) -> Option<String> {
         self.saved().map(|saved| saved.host)
     }
 
     /// The client of `host`, only when that is the connected one. It may run `glab`, so it blocks.
-    #[allow(dead_code)] // For merge requests.
     pub fn client(&self, host: &str) -> AppResult<Client> {
         let saved = self
             .saved()
@@ -202,7 +200,7 @@ impl Gitlab {
                 oauth: false,
             },
         };
-        Ok(self.new_client(&saved.host, &saved.login, token.value))
+        Ok(self.new_client(&saved.host, token.value))
     }
 
     /// Asks the host who the sign-in in use belongs to.
@@ -245,7 +243,7 @@ impl Gitlab {
                 Err(e) => return failed(GitlabState::Unreachable, None, Some(e.to_string())),
             },
         };
-        let client = self.new_client(&saved.host, &saved.login, token.value);
+        let client = self.new_client(&saved.host, token.value);
         match client.account(token.oauth) {
             Ok(account) => {
                 let now = Saved {
@@ -303,7 +301,7 @@ impl Gitlab {
             }
         };
 
-        let client = self.new_client(&host, "", token.value.clone());
+        let client = self.new_client(&host, token.value.clone());
         let account = match client.account(token.oauth) {
             Ok(account) => account,
             Err(failure) => {
@@ -398,12 +396,11 @@ impl Gitlab {
         Ok(())
     }
 
-    fn new_client(&self, host: &str, login: &str, token: String) -> Client {
+    fn new_client(&self, host: &str, token: String) -> Client {
         Client {
             http: self.http.clone(),
             base: format!("https://{host}"),
             host: host.to_string(),
-            login: login.to_string(),
             token,
         }
     }
@@ -574,7 +571,6 @@ fn agent() -> ureq::Agent {
 }
 
 /// A path or a name as one segment of an API path, such as `group%2Fproject`.
-#[allow(dead_code)] // For merge requests.
 pub fn encode(text: &str) -> String {
     text.bytes()
         .map(|b| match b {
@@ -589,9 +585,7 @@ pub fn encode(text: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Get,
-    #[allow(dead_code)] // For merge requests.
     Post,
-    #[allow(dead_code)] // For merge requests.
     Put,
 }
 
@@ -626,20 +620,12 @@ pub struct Client {
     /// `https://<host>`.
     base: String,
     host: String,
-    login: String,
     token: String,
 }
 
 impl Client {
-    #[allow(dead_code)] // For merge requests.
     pub fn host(&self) -> &str {
         &self.host
-    }
-
-    /// The username signed in.
-    #[allow(dead_code)] // For merge requests.
-    pub fn login(&self) -> &str {
-        &self.login
     }
 
     /// `path` is under `/api/v4` and starts with `/`; put names in it through `encode`.
@@ -648,7 +634,6 @@ impl Client {
     }
 
     /// Every item of a list, up to 1000.
-    #[allow(dead_code)] // For merge requests.
     pub fn get_all(&self, path: &str, query: &[(&str, &str)]) -> AppResult<Vec<Value>> {
         let mut items = Vec::new();
         let mut page = "1".to_string();
@@ -668,18 +653,15 @@ impl Client {
         Ok(items)
     }
 
-    #[allow(dead_code)] // For merge requests.
     pub fn post(&self, path: &str, body: &Value) -> AppResult<Value> {
         Ok(self.send(Method::Post, path, &[], Some(body))?.body)
     }
 
-    #[allow(dead_code)] // For merge requests.
     pub fn put(&self, path: &str, body: &Value) -> AppResult<Value> {
         Ok(self.send(Method::Put, path, &[], Some(body))?.body)
     }
 
     /// The `data` of a GraphQL query.
-    #[allow(dead_code)] // For merge requests.
     pub fn graphql(&self, query: &str, variables: Value) -> AppResult<Value> {
         let url = format!("{}/api/graphql", self.base);
         let body = json!({ "query": query, "variables": variables });

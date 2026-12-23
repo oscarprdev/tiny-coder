@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use tauri::State;
 
 use super::blocking;
@@ -8,7 +10,9 @@ use crate::models::{
     PullRequestPlan, RunAction,
 };
 use crate::services::git;
+use crate::services::gitlab::Gitlab;
 use crate::services::pulls::{self, Pulls};
+use crate::services::remote;
 use crate::state::WorkspaceState;
 
 /// Only the branch and its state, without the changes: what a sidebar row needs.
@@ -16,9 +20,16 @@ use crate::state::WorkspaceState;
 pub async fn git_overview(
     project_id: String,
     workspace: State<'_, WorkspaceState>,
+    gitlab: State<'_, Arc<Gitlab>>,
 ) -> AppResult<GitOverview> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::overview(&root)).await
+    let gitlab = gitlab.inner().clone();
+    blocking(move || {
+        let mut overview = git::overview(&root)?;
+        overview.forge = remote::forge(&root, gitlab.host().as_deref());
+        Ok(overview)
+    })
+    .await
 }
 
 /// The overview plus every change, committed on the branch or not.
@@ -26,9 +37,16 @@ pub async fn git_overview(
 pub async fn git_snapshot(
     project_id: String,
     workspace: State<'_, WorkspaceState>,
+    gitlab: State<'_, Arc<Gitlab>>,
 ) -> AppResult<GitSnapshot> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::snapshot(&root)).await
+    let gitlab = gitlab.inner().clone();
+    blocking(move || {
+        let mut snapshot = git::snapshot(&root)?;
+        snapshot.overview.forge = remote::forge(&root, gitlab.host().as_deref());
+        Ok(snapshot)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -116,7 +134,7 @@ pub async fn git_discard_file(
     blocking(move || git::discard_file(&root, &path)).await
 }
 
-/// The pull requests opened from `branch`. Empty without a GitHub remote; an error when GitHub
+/// The pull requests opened from `branch`. Empty without a remote of a forge; an error when it
 /// can't be read, so the list keeps what it showed.
 #[tauri::command]
 pub async fn git_pull_requests(
