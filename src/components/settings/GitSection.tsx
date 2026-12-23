@@ -152,15 +152,17 @@ function Connect({ forge, close }: { forge: Forge; close: () => void }) {
             >
               <Copy size={15} />
             </IconButton>
+          </div>
+          <div className="settings-actions">
+            <Button className="btn" onClick={cancelSignIn}>
+              Cancel
+            </Button>
             <Button
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary"
               icon={<ExternalLink size={13} />}
               onClick={() => api.connectorSignInOpen(forge).catch(reportError)}
             >
               Open {words.name}
-            </Button>
-            <Button className="btn btn-sm" onClick={cancelSignIn}>
-              Cancel
             </Button>
           </div>
         </div>
@@ -228,18 +230,20 @@ function Methods({ forge, host, onHost, token, onToken, signsInHere, onConnected
         />
       </label>
       {signsInHere && (
-        <Button
-          className="btn btn-primary btn-sm"
-          busy={connecting === "browser"}
-          disabled={disconnecting}
-          onClick={() => {
-            // The field keeps the host that was tried, whatever the answer.
-            onHost(host);
-            void signIn(server).then(closeIfDone);
-          }}
-        >
-          Sign in with {words.name}
-        </Button>
+        <div className="settings-actions">
+          <Button
+            className="btn btn-primary"
+            busy={connecting === "browser"}
+            disabled={disconnecting}
+            onClick={() => {
+              // The field keeps the host that was tried, whatever the answer.
+              onHost(host);
+              void signIn(server).then(closeIfDone);
+            }}
+          >
+            Sign in with {words.name}
+          </Button>
+        </div>
       )}
       <form
         className="settings-form"
@@ -272,19 +276,21 @@ function Methods({ forge, host, onHost, token, onToken, signsInHere, onConnected
             onChange={(e) => onToken(e.target.value)}
           />
         </div>
-        <Button
-          type="submit"
-          className={`btn btn-sm${signsInHere ? "" : " btn-primary"}`}
-          busy={connecting === "token"}
-          disabled={!server || !token.trim() || disconnecting}
-        >
-          Connect
-        </Button>
+        <div className="settings-actions">
+          <Button
+            type="submit"
+            className={`btn${signsInHere ? "" : " btn-primary"}`}
+            busy={connecting === "token"}
+            disabled={!server || !token.trim() || disconnecting}
+          >
+            Connect
+          </Button>
+        </div>
       </form>
       <div className="connect-cli">
         <span>Already signed in with the {connection.cli} CLI?</span>
         <Button
-          className="btn btn-sm"
+          className="btn"
           busy={connecting === "cli"}
           disabled={!server || disconnecting}
           onClick={() => {

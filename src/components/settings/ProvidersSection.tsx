@@ -124,9 +124,11 @@ function Commands({ provider, close }: { provider: Provider; close: () => void }
           <CommandLine command={signInCommand} />
         </div>
       )}
-      <Button className="btn btn-sm" busy={checking} onClick={() => void refresh(provider)}>
-        Check again
-      </Button>
+      <div className="settings-actions">
+        <Button className="btn" busy={checking} onClick={() => void refresh(provider)}>
+          Check again
+        </Button>
+      </div>
     </>
   );
 }

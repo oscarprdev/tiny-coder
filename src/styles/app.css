@@ -5929,9 +5929,6 @@ button.stage-bubble:hover {
   flex-direction: column;
   gap: var(--settings-section-gap);
 }
-.connect-methods > .settings-form {
-  gap: 8px;
-}
 .field-head {
   display: flex;
   justify-content: space-between;
@@ -6150,8 +6147,9 @@ button.stage-bubble:hover {
 .settings-sheet-column > * {
   flex: none;
 }
+/* For a button with an icon. */
 .settings-sheet-column .btn {
-  justify-content: center;
+  gap: 6px;
 }
 .settings-sheet-group,
 .settings-sheet-column .settings-panel {
