@@ -91,8 +91,10 @@ export const useAi = create<AiState>((set, get) => {
         ({ outcome, status }) => ({ connected: outcome === "connected", status, message: ENDED[outcome] }),
         (e) => ({ connected: false, status: get().providers[provider].status, message: toAppError(e).message }),
       );
-      // Cancelled or started again meanwhile: how this one ended no longer counts.
-      if (get().providers[provider].signIn !== waiting) return;
+      const { signIn } = get().providers[provider];
+      // Cancelled or started again meanwhile: how this one ended no longer counts, unless it had
+      // signed in just before Cancel.
+      if (signIn !== waiting && !(connected && signIn === IDLE)) return;
       patch(provider, { status, signIn: connected || message === null ? IDLE : { phase: "failed", message } });
       if (message !== null && useUi.getState().settings !== provider) {
         useToasts.getState().show(message, PROVIDERS[provider].name);
