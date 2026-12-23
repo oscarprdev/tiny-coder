@@ -2410,20 +2410,23 @@ button.status-chip:hover:not(:disabled) {
   visibility: hidden;
 }
 
-/* The keyboard typing by itself over the question (`GhostKeys.tsx`). */
+/* The keyboard over the question (`GhostKeys.tsx`), seen from where one types: the far side is
+   smaller. It types by itself, and answers the pointer and the composer (`lib/useGhostKeys.ts`). */
 .ghost-keys {
+  /* How far a key goes down, less than the side that shows under it. */
+  --ghost-dip: 2px;
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
   align-items: center;
   align-self: center;
-  gap: 6px;
-  width: min(100%, 560px);
+  width: min(100%, 600px);
   min-height: 0;
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   overflow: hidden;
-  -webkit-mask-image: radial-gradient(58% 80%, black 40%, transparent);
-  mask-image: radial-gradient(58% 80%, black 40%, transparent);
+  perspective: 900px;
+  -webkit-mask-image: radial-gradient(54% 80%, black 40%, transparent);
+  mask-image: radial-gradient(54% 80%, black 40%, transparent);
   transition:
     opacity var(--t-move) ease-out,
     visibility var(--t-move);
@@ -2436,31 +2439,66 @@ button.status-chip:hover:not(:disabled) {
     visibility: hidden;
   }
 }
-.ghost-row {
+/* Only the board's: the keys don't take them, so a move of the pointer restyles one element. */
+@property --lean-x {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --lean-y {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+/* The one thing in 3D. The room it leaves above and below as it tilts is for the lean. */
+.ghost-board {
   display: flex;
   flex: none;
-  gap: 6px;
+  flex-direction: column;
+  gap: 5px;
   width: 560px;
+  /* The gaps too: a click in one would take the focus from the composer. */
+  pointer-events: auto;
+  transform: rotateX(calc(30deg + var(--lean-x))) rotateY(var(--lean-y));
+  transition: transform 0.4s ease-out;
 }
+.ghost-row {
+  display: flex;
+  gap: 6px;
+}
+/* A key stays still and takes the pointer; its cap goes down over its side. */
 .ghost-key {
   position: relative;
-  display: grid;
   flex: 1 1 0;
-  place-items: center;
   min-width: 0;
-  height: 32px;
+  height: 34px;
+}
+/* The side. It starts under the cap, so nothing shows over a cap that is down. */
+.ghost-key::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 0;
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  background: color-mix(in srgb, var(--text) 9%, var(--bg));
+}
+.ghost-cap {
+  position: absolute;
+  inset: 0 0 3px;
+  display: grid;
+  place-items: center;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text) 2%, var(--bg));
   color: color-mix(in srgb, var(--text-3) 50%, transparent);
   font-size: 11px;
   line-height: 1;
+  pointer-events: none;
+  transition: transform 0.18s ease-out;
 }
-.ghost-key.is-typed {
-  animation: ghost-press 9.5s ease-out var(--at) infinite;
-  animation-play-state: var(--ghost-play, running);
-}
-/* The lit border, over the key's own: only its opacity moves. */
-.ghost-key.is-typed::after {
+/* Two lit borders over the cap's own, of which only the opacity moves: one for the pointer passing
+   over, slow to go so it leaves a trail, and one for a key that is pressed. */
+.ghost-cap::before,
+.ghost-cap::after {
   content: "";
   position: absolute;
   inset: -1px;
@@ -2468,13 +2506,37 @@ button.status-chip:hover:not(:disabled) {
   border-radius: inherit;
   background: var(--ov-2);
   opacity: 0;
+  transition: opacity 0.9s ease-out;
+}
+.ghost-key:hover > .ghost-cap::before {
+  opacity: 0.5;
+  transition-duration: 60ms;
+}
+.ghost-key[data-down] > .ghost-cap {
+  transform: translateY(var(--ghost-dip));
+  transition-duration: 40ms;
+}
+.ghost-key[data-down] > .ghost-cap::after {
+  opacity: 1;
+  transition-duration: 40ms;
+}
+.is-typed > .ghost-cap {
+  animation: ghost-press 9.5s ease-out var(--at) infinite;
+  animation-play-state: var(--ghost-play, running);
+}
+.is-typed > .ghost-cap::after {
   animation: ghost-light 9.5s ease-out var(--at) infinite;
   animation-play-state: var(--ghost-play, running);
+}
+/* The user's turn. Without it, the animations start over. */
+:is(.ghost-keys[data-drafting], .ghost-board[data-live]) .ghost-cap,
+:is(.ghost-keys[data-drafting], .ghost-board[data-live]) .ghost-cap::after {
+  animation: none;
 }
 /* Of 9.5s: down in 0.1s and up in 0.3s; lit in 0.15s and out in 0.9s. */
 @keyframes ghost-press {
   1% {
-    transform: translateY(1px) scale(0.96);
+    transform: translateY(var(--ghost-dip));
   }
   4%,
   to {
@@ -7321,8 +7383,8 @@ button.stage-bubble:hover {
   }
   .skeleton,
   .usage-arc.is-skeleton,
-  .ghost-key.is-typed,
-  .ghost-key.is-typed::after {
+  .is-typed > .ghost-cap,
+  .is-typed > .ghost-cap::after {
     animation: none;
   }
   /* Still, and all the way round. */
