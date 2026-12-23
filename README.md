@@ -137,11 +137,11 @@ Tiny Coder supports multiple AI providers:
 - **OpenAI** – Needs the Codex CLI (`codex`) and a ChatGPT plan or an API key
 - **Grok** – Needs the `grok` CLI and a Grok subscription
 
-Each one has a page in **Settings** → **AI providers** that says what is missing: how to install its CLI, or how to sign in. The sign-in stays with each CLI; Tiny Coder never reads or stores it.
+Each one has a card in **Settings** → **AI providers** → **Providers**: **Connect** signs in, or says what to run to install its CLI or sign in. The sign-in stays with each CLI; Tiny Coder never reads or stores it.
 
 ### GitHub and GitLab
 
-Connect in **Settings** → **Connectors** → **GitHub** or **GitLab** to create, review and merge pull requests or merge requests. GitLab can be gitlab.com or your company's server (https). Without a connection, public GitHub repositories can still be read.
+Connect in **Settings** → **Connectors** → **Git**, on the GitHub or GitLab card, to create, review and merge pull requests or merge requests. GitLab can be gitlab.com or your company's server (https). Without a connection, public GitHub repositories can still be read.
 
 Both pages offer the same ways to connect. None needs anything installed except the last one:
 
@@ -203,7 +203,7 @@ Use the **+** button in the composer to:
 
 ### AI Provider Not Working
 
-- Open its page in **Settings** → **AI providers**: it checks the CLI again and says what is missing
+- Open **Settings** → **AI providers** → **Providers**: it checks every CLI again, and **Connect** says what is missing
 - Verify the CLI is installed: `claude --version`, `codex --version` or `grok --version`
 - Check your sign-in: run `claude auth status` or `codex login status`, or sign in again with `grok login`
 
