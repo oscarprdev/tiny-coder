@@ -68,7 +68,7 @@ Before building the app, ensure you have:
    - Open Tiny Coder
    - Go to **Settings** → **AI providers**
    - Sign in with Claude Code, OpenAI or Grok
-   - Authorize GitHub integration for PR management (optional)
+   - Connect GitHub or GitLab for pull and merge requests (optional)
 
 7. **Open Your First Project**
    - Click the **+** button in the sidebar
@@ -139,14 +139,25 @@ Tiny Coder supports multiple AI providers:
 
 Each one has a page in **Settings** → **AI providers** that says what is missing: how to install its CLI, or how to sign in. The sign-in stays with each CLI; Tiny Coder never reads or stores it.
 
-### GitHub Integration
+### GitHub and GitLab
 
-Connect your GitHub account to:
-- View and manage pull requests
-- Commit and push changes
-- Link issues and PRs to your work
+Connect in **Settings** → **Connectors** → **GitHub** or **GitLab** to create, review and merge pull requests or merge requests. GitLab can be gitlab.com or your company's server (https). Without a connection, public GitHub repositories can still be read.
 
-Configure in **Settings** → **Connectors** → **GitHub**.
+Both pages offer the same ways to connect. None needs anything installed except the last one:
+
+1. **Sign in with GitHub / GitLab** – in the browser. Only in builds with an app ID (below), and for GitLab only on gitlab.com.
+2. **Access token** – **Get a token** opens the page with the scopes filled in (`repo` and `read:user` on GitHub, `api` on GitLab); paste the token and connect. It is kept in the macOS Keychain.
+3. **Use gh / Use glab** – reuses the sign-in of the CLI (`brew install gh` then `gh auth login`, or `brew install glab` then `glab auth login --hostname <host>`). The token is not saved.
+
+#### Browser sign-in
+
+It needs the ID of an OAuth app with the device flow turned on, set when building (or in the environment the app runs in):
+
+```bash
+TINY_CODER_GITHUB_CLIENT_ID=<id> TINY_CODER_GITLAB_CLIENT_ID=<id> pnpm tauri build
+```
+
+The GitHub one is an OAuth App with **Enable Device Flow** checked. The GitLab one is a gitlab.com application that is not confidential, with the `api` scope. No client secret is used.
 
 ## Usage
 
