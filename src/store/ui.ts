@@ -21,8 +21,8 @@ export type SettingsSection =
 /** What fills the middle of the window. */
 export type MainView = "thread" | "automations";
 
-/** The side panel of the Automations view: all of them, or those at work. */
-export type AutomationsTab = "mine";
+/** The tabs of the Automations view's side panel. */
+export type AutomationsTab = "mine" | "upcoming" | "history";
 
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";
@@ -30,6 +30,7 @@ export type UsageTab = "all" | "current";
 /** A dialog of Settings opened on its own, from where it is wanted. */
 export type QuickSheet = { kind: "newAction" } | { kind: "models"; provider: Provider };
 
+import type { UpcomingWindow } from "../lib/automations";
 import { DEFAULT_EFFORT } from "../lib/effort";
 import { clampPanelWidth, PANEL_DEFAULT } from "../lib/layoutWidth";
 import { DEFAULT_MODEL } from "../lib/models";
@@ -65,6 +66,8 @@ interface UiState {
   automationsPanelOpen: boolean;
   automationsExpanded: boolean;
   automationsTab: AutomationsTab;
+  /** How far ahead the Upcoming tab looks. */
+  upcomingWindow: UpcomingWindow;
   search: string | null;
   /** Open terminals across projects; only the active project's are shown. */
   terminals: TerminalTab[];
@@ -117,6 +120,7 @@ interface UiState {
   /** The side panel of the view on screen. */
   togglePanel: () => void;
   openAutomationsPanel: (tab: AutomationsTab) => void;
+  setUpcomingWindow: (window: UpcomingWindow) => void;
   toggleExpanded: () => void;
   /** Gives the chat its room back from an expanded panel, which stays open. */
   shrinkPanel: () => void;
@@ -217,6 +221,7 @@ export const useUi = create<UiState>()(
       automationsPanelOpen: false,
       automationsExpanded: false,
       automationsTab: "mine",
+      upcomingWindow: "week",
       search: null,
       terminals: [],
       activeTerminal: {},
@@ -250,6 +255,7 @@ export const useUi = create<UiState>()(
       // One left expanded and shut opens beside the view, not over it.
       openAutomationsPanel: (automationsTab) =>
         set((s) => ({ automationsPanelOpen: true, automationsTab, automationsExpanded: s.automationsExpanded && s.automationsPanelOpen })),
+      setUpcomingWindow: (upcomingWindow) => set({ upcomingWindow }),
       toggleExpanded: () =>
         set((s) =>
           s.mainView === "automations" ? { automationsExpanded: !s.automationsExpanded } : { panelExpanded: !s.panelExpanded },
@@ -420,6 +426,7 @@ export const useUi = create<UiState>()(
         panelWidth: s.panelWidth,
         panelTab: s.panelTab,
         overviewOpen: s.overviewOpen,
+        upcomingWindow: s.upcomingWindow,
         recentFiles: s.recentFiles,
         filesTreeOpen: s.filesTreeOpen,
         filesTreeWidth: s.filesTreeWidth,

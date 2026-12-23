@@ -706,21 +706,6 @@ pub fn add_run_worktree(root: &Path, dir: &Path) -> AppResult<(String, PathBuf)>
     }
 }
 
-/// The default branch's name when the folder is on something else. `None` when it is on it,
-/// has none, or isn't a git repository.
-pub fn off_default_branch(root: &Path) -> AppResult<Option<String>> {
-    match ensure_repo(root) {
-        Ok(()) => {}
-        Err(AppError::NotGitRepo) => return Ok(None),
-        Err(e) => return Err(e),
-    }
-    let checkout = read_checkout(root)?;
-    Ok(checkout
-        .default
-        .map(|default| default.name)
-        .filter(|name| checkout.branch.as_ref() != Some(name)))
-}
-
 /// Removes a worktree. Without `force`, git refuses when it has uncommitted or
 /// untracked files, which comes back as `NeedsForce`.
 ///
@@ -1601,19 +1586,6 @@ pub(crate) mod tests {
         assert!(path.join("a.txt").exists());
         assert!(!path.join("work.txt").exists());
         assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "work");
-    }
-
-    #[test]
-    fn only_a_checkout_of_another_branch_is_off_the_default_one() {
-        let repo = Repo::new();
-        assert_eq!(off_default_branch(&repo.root()).expect("read"), None);
-        repo.git(&["switch", "-q", "-c", "work"]);
-        assert_eq!(
-            off_default_branch(&repo.root()).expect("read"),
-            Some("main".to_string())
-        );
-        // Without git there is no branch to be on.
-        assert_eq!(off_default_branch(&repo.dir).expect("read"), None);
     }
 
     #[test]

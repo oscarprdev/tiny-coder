@@ -103,7 +103,7 @@ impl AutomationStore {
         now: i64,
     ) -> AppResult<Automation> {
         // Every new branch is a new folder, so there is no thread to go on in.
-        input.reuse_thread &= input.branch == AutomationBranch::Main;
+        input.reuse_thread &= input.branch == AutomationBranch::Current;
         let name = clean_name(&input.name)?;
         let prompt = clean_prompt(&input.prompt)?;
         check_icon(&input.icon)?;
@@ -562,8 +562,12 @@ mod tests {
     }
 
     #[test]
-    fn one_saved_before_branches_runs_on_main() {
-        assert_eq!(input(json!({})).branch, AutomationBranch::Main);
+    fn one_saved_before_branches_or_as_main_runs_on_the_current_one() {
+        assert_eq!(input(json!({})).branch, AutomationBranch::Current);
+        assert_eq!(
+            input(json!({ "branch": "main" })).branch,
+            AutomationBranch::Current
+        );
         assert_eq!(
             input(json!({ "branch": "new" })).branch,
             AutomationBranch::New

@@ -3,9 +3,9 @@ import {
   ChevronRight,
   Ellipsis,
   FolderOpen,
-  FolderPlus,
   GitBranchPlus,
   PanelLeft,
+  Plus,
   Search,
   SquarePen,
   Trash2,
@@ -116,7 +116,7 @@ export function Sidebar() {
         <div className="sidebar-section-title">
           <span>Projects</span>
           <IconButton label="Open project" shortcut={openProjectKey} size="sm" onClick={() => void openProject()}>
-            <FolderPlus size={14} />
+            <Plus size={14} />
           </IconButton>
         </div>
 

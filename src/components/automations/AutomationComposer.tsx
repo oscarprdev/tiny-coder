@@ -254,8 +254,8 @@ function OptionsPicker({ form, update, invalid }: PickerProps) {
         return (
           <>
             <MenuLabel>Branch</MenuLabel>
-            <MenuItem label="Main" checked={branch === "main"} onSelect={pick(onBranch(form, "main"))} />
-            <MenuItem label="New branch each run" checked={branch === "new"} onSelect={pick(onBranch(form, "new"))} />
+            <MenuItem label="Current branch" checked={branch === "current"} onSelect={pick(onBranch(form, "current"))} />
+            <MenuItem label="New branch" checked={branch === "new"} onSelect={pick(onBranch(form, "new"))} />
             <MenuSeparator />
             <MenuLabel>Thread</MenuLabel>
             <MenuItem label="New thread each run" checked={!reuseThread} onSelect={pick({ reuseThread: false, ...noThreads() })} />

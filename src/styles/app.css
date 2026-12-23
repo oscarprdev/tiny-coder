@@ -799,6 +799,10 @@ body.is-resizing .sidebar-slot {
   position: relative;
   border-radius: var(--radius);
 }
+.automations-row-title {
+  flex: 1;
+  line-height: 28px;
+}
 
 .sidebar-empty {
   display: flex;
@@ -1306,6 +1310,14 @@ button.status-chip:hover:not(:disabled) {
   cursor: default;
   -webkit-user-select: none;
   user-select: none;
+}
+/* A waiting message's Copy shows while it is hovered or reached by keyboard, as a sent one's. */
+.queued-copy {
+  opacity: 0;
+}
+.message-user:hover .queued-copy,
+.message-user:has(:focus-visible) .queued-copy {
+  opacity: 1;
 }
 .queued-state {
   margin-right: 4px;
@@ -2180,6 +2192,7 @@ button.status-chip:hover:not(:disabled) {
   animation: menu-in var(--t-move) var(--ease);
 }
 .agent-card:hover,
+.agent-card-slot:hover > .agent-card,
 .agent-card.is-active {
   border-color: var(--border-hover);
 }
@@ -2207,6 +2220,29 @@ button.status-chip:hover:not(:disabled) {
   align-self: start;
   color: var(--text-3);
   font-size: 12px;
+}
+/* A card, and over its corner the Stop of a parallel run, which shows on hover and focus. */
+.agent-card-slot {
+  position: relative;
+  display: grid;
+  /* A long title is cut, not one that widens its column. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.agent-card-slot > .agent-card-stop {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+}
+.agent-card-slot:hover > .agent-card-stop,
+.agent-card-slot:has(:focus-visible) > .agent-card-stop,
+.agent-card-slot > .agent-card-stop[aria-busy="true"] {
+  opacity: 1;
+}
+/* The title gives it room. */
+.agent-card-slot.is-stoppable:is(:hover, :has(:focus-visible)) .agent-card-title {
+  padding-right: 20px;
 }
 /* Finished sub-agents: one card in front, the rest tucked behind it until it fans out (`AgentStack`).
    Its own stacking context; the open one also lies over what comes after it in the chat. */
@@ -2395,6 +2431,10 @@ button.status-chip:hover:not(:disabled) {
 }
 .agent-window-head .agent-card-title {
   align-self: auto;
+}
+.agent-window-head > .chip-btn {
+  flex: none;
+  height: 28px;
 }
 .agent-window-pick {
   display: flex;
@@ -4455,6 +4495,7 @@ pre code.hljs {
 /* At the bottom, so those of a row line up. */
 .gallery-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   width: 100%;
@@ -4463,13 +4504,27 @@ pre code.hljs {
   color: var(--text-3);
   font-size: 12px;
 }
-.gallery-foot > svg {
+.gallery-when {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.gallery-when > svg {
   flex: none;
 }
-/* At the card's end. A long one leaves the schedule its half. */
-.gallery-foot > :is(.project-chip, .skeleton + .skeleton) {
-  max-width: 55%;
+/* At the card's end, below the schedule once they don't fit beside it. */
+.gallery-places,
+.gallery-foot > .skeleton + .skeleton {
   margin-left: auto;
+}
+.gallery-places {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 /* How many more places: never cut, the name gives way. */
 .project-more,
@@ -4805,6 +4860,111 @@ pre code.hljs {
 }
 .history-detail .expandable-toggle {
   margin: 2px 0 0;
+}
+
+/* A finished run, to read: a `Sheet` on its own. */
+.run-report-head {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 14px 0 20px;
+}
+.run-report-title,
+.run-report-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.run-report-title > h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.run-report-title > :not(h2) {
+  flex: none;
+}
+.run-report-meta {
+  flex-wrap: wrap;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.run-report-status {
+  color: var(--text);
+  font-weight: 500;
+}
+/* Blocks in one column, not the form's flex children that each take the width. */
+.run-report-body > [role="status"] {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.run-report-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.dialog .run-report-section > h3 {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.run-report-body > p,
+.run-report-section > p {
+  margin: 0;
+}
+.run-report-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.run-report-prompt {
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  overflow-wrap: anywhere;
+}
+.run-report-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--list-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-report-files {
+  display: flex;
+  flex-direction: column;
+}
+.run-report-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  color: var(--text-2);
+  text-align: left;
+}
+.run-report-file > svg,
+.run-report-deleted {
+  flex: none;
+}
+.run-report-deleted {
+  font-size: 12px;
+}
+button.run-report-file {
+  transition: color var(--t-fast) var(--ease);
+}
+button.run-report-file:hover {
+  color: var(--text);
+}
+.run-report-diffs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 8px 22px;
 }
 
 /* ---------- Coming and going ----------

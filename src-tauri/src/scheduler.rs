@@ -231,20 +231,6 @@ pub fn in_folder(
     })
 }
 
-/// Why a run that works on main can't run in this folder now. A worktree that was picked runs
-/// on its own branch.
-pub fn off_main(
-    branch: AutomationBranch,
-    worktree_id: Option<&str>,
-    root: &Path,
-) -> AppResult<Option<String>> {
-    if branch != AutomationBranch::Main || worktree_id.is_some() {
-        return Ok(None);
-    }
-    let default = git::off_default_branch(root)?;
-    Ok(default.map(|name| format!("Its folder is not on {name}")))
-}
-
 /// What was made for one run, to take back if it doesn't start.
 struct Made {
     thread_id: String,
@@ -292,7 +278,7 @@ fn thread_of(
     // Made before the store is locked: it fetches.
     let new = match automation.branch {
         AutomationBranch::New => Some(run_worktree(app, workspace, project_id)?),
-        AutomationBranch::Main => None,
+        AutomationBranch::Current => None,
     };
     let worktree_id = new
         .as_ref()
@@ -370,12 +356,6 @@ fn perform(app: &AppHandle, automation: &Automation, run: &AutomationRun) -> App
     let target = automation.target_of(run);
     let worktree_id = target.worktree_id.as_deref();
     check_folder(&*workspace.lock()?, &target.project_id, worktree_id)?;
-    let root = workspace.project_root(&target.project_id)?;
-    if let Some(why) = off_main(automation.branch, worktree_id, &root)? {
-        end(app, &automation.id, &run.id, RunStatus::Skipped, Some(&why));
-        return Ok(());
-    }
-
     let (thread_id, made) = thread_of(app, &workspace, automation, &target, run)?;
     // Taken before the run has its thread: another run of the automation can tell the webview
     // of it from then on, and its Stop needs a turn to set.
@@ -436,7 +416,7 @@ fn perform(app: &AppHandle, automation: &Automation, run: &AutomationRun) -> App
         messages: started.saved.clone(),
     });
 
-    let reply = started.run(&turn.cancel, &mut |event| {
+    let reply = started.run(&turn.cancel, &turn.pause, &mut |event| {
         scheduler.send(AutomationEvent::Turn {
             thread_id: thread_id.clone(),
             event,

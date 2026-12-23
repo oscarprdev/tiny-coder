@@ -10,6 +10,10 @@ export interface LiveTurn {
   draft: string;
   /** Why nothing is coming right now ("Retrying (2 of 10)"); gone with the next event. */
   notice: string | null;
+  /** Of a parallel run: its process stands still. */
+  paused: boolean;
+  /** Of a parallel run: it was told to stop, and is not over yet. */
+  stopping: boolean;
 }
 
 /**
@@ -28,7 +32,7 @@ let seq = 0;
 
 export function beginTurn(threadId: string, startedAt = Date.now()) {
   queues.set(threadId, []);
-  const turn: LiveTurn = { startedAt, messages: [], draft: "", notice: null };
+  const turn: LiveTurn = { startedAt, messages: [], draft: "", notice: null, paused: false, stopping: false };
   useLive.setState((s) => ({ turns: { ...s.turns, [threadId]: turn } }));
 }
 
@@ -37,6 +41,14 @@ export function endTurn(threadId: string) {
   useLive.setState((s) => {
     const { [threadId]: _ended, ...turns } = s.turns;
     return { turns };
+  });
+}
+
+/** What the user asked of a running turn or run. Nothing once it is over. */
+export function markTurn(id: string, mark: Partial<Pick<LiveTurn, "paused" | "stopping">>) {
+  useLive.setState((s) => {
+    const turn = s.turns[id];
+    return turn ? { turns: { ...s.turns, [id]: { ...turn, ...mark } } } : s;
   });
 }
 

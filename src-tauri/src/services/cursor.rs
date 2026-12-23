@@ -23,8 +23,8 @@ use crate::services::cursor_stream::StreamParser;
 use crate::services::git;
 use crate::services::model_catalog::CatalogModel;
 use crate::services::process::{
-    command, first_line, locate, plain, run_streaming, run_with_timeout, Deadline, RunError,
-    INTERRUPT,
+    command, first_line, locate, plain, run_pausable, run_streaming, run_with_timeout, Deadline,
+    RunError, INTERRUPT,
 };
 use crate::services::provider::{
     LoginOutcome, Permission, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
@@ -387,9 +387,17 @@ impl ProviderCli for CursorCli {
 
         let mut parser = StreamParser::new(cwd);
         let limit = Deadline::Silence(TURN_SILENCE);
-        let run = run_streaming(cmd, Some(prompt), limit, config.cancel, INTERRUPT, |line| {
-            parser.feed(line).into_iter().for_each(&mut *on_event);
-        });
+        let run = run_pausable(
+            cmd,
+            Some(prompt),
+            limit,
+            config.cancel,
+            config.pause,
+            INTERRUPT,
+            |line| {
+                parser.feed(line).into_iter().for_each(&mut *on_event);
+            },
+        );
         let answer = match (run, parser.answer.take()) {
             (Err(e), _) => Err(e.into()),
             (Ok(_), Some(answer)) => Ok(answer),

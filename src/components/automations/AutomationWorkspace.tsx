@@ -71,7 +71,7 @@ function NewAutomation() {
   const create = async () => {
     const created = await submit();
     if (!created) return;
-    openPanel("mine");
+    openPanel("upcoming");
     const next = created.nextRunAt;
     showToast("Automation created", next === null ? undefined : `Next run ${formatWhen(next, created.timezone)}`);
   };

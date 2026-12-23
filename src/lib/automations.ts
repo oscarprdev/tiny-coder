@@ -9,6 +9,12 @@ export type AutomationFilter = "all" | "running" | "paused" | "failed";
 /** A folder, whatever thread is kept there. */
 export type Folder = Pick<AutomationTarget, "projectId" | "worktreeId">;
 
+/** How far ahead the Upcoming list looks. */
+export type UpcomingWindow = "day" | "week" | "month";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const UPCOMING_MS: Record<UpcomingWindow, number> = { day: DAY_MS, week: 7 * DAY_MS, month: 30 * DAY_MS };
+
 /** How the folders are saved, and typed in a form, which may have no project yet. */
 interface Targets {
   projectId: string | null;
@@ -48,7 +54,7 @@ export function toggleTarget(targets: AutomationTarget[], { projectId, worktreeI
  * projects rather than their worktrees, and has no thread to go on in.
  */
 export function onBranch(form: Targets, branch: AutomationBranch) {
-  if (branch === "main") return { branch };
+  if (branch === "current") return { branch };
   const projects = targetsOf(form).map(({ projectId }) => ({ projectId, worktreeId: null, threadId: null }));
   return { branch, reuseThread: false, ...withTargets(projects) };
 }
@@ -83,6 +89,29 @@ export const hasIdleTarget = (a: Automation) => {
 };
 
 const FINISHED = ["completed", "failed", "stopped"];
+
+/** Those the Executions list is for: a run going, paused, or failed last. */
+export const executionsOf = (list: Automation[]) => list.filter((a) => runningRun(a) !== null || a.paused || lastOutcome(a) === "failed");
+
+/** Those that will run within `window` of `now`, soonest first: the paused and the running wait for nothing. */
+export function upcomingAutomations(list: Automation[], window: UpcomingWindow, now: number): (Automation & { nextRunAt: number })[] {
+  const until = now + UPCOMING_MS[window];
+  return list
+    .filter((a): a is Automation & { nextRunAt: number } => !a.paused && !runningRun(a) && a.nextRunAt !== null && a.nextRunAt <= until)
+    .sort((a, b) => a.nextRunAt - b.nextRunAt);
+}
+
+export interface PastRun {
+  automation: Automation;
+  run: AutomationRun;
+}
+
+/** Every run that went to an end, newest first: a missed or skipped one never ran. */
+export function pastRuns(list: Automation[]): PastRun[] {
+  return list
+    .flatMap((automation) => automation.runs.filter((r) => FINISHED.includes(r.status)).map((run) => ({ automation, run })))
+    .sort((a, b) => b.run.startedAt - a.run.startedAt);
+}
 
 /**
  * How it last ended, over the newest run of each of its folders that went to an end: a failure in
@@ -189,7 +218,7 @@ export function newForm(defaults: FormDefaults): AutomationForm {
     icon: DEFAULT_ICON,
     schedule: DEFAULT_SCHEDULE,
     reuseThread: false,
-    branch: "main",
+    branch: "current",
     threadId: null,
     moreTargets: [],
     notify: "all",

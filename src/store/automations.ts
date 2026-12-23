@@ -4,7 +4,7 @@ import { startTab, type GalleryTab } from "../lib/automationGallery";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
-import type { Automation, AutomationEvent, AutomationInput } from "../lib/types";
+import type { Automation, AutomationEvent, AutomationInput, AutomationRun } from "../lib/types";
 import { useAutomationPrefs } from "./automationPrefs";
 import { pushTurnEvent } from "./live";
 import { reportError, useToasts } from "./toasts";
@@ -20,6 +20,8 @@ interface AutomationsState {
   error: string | null;
   /** The one whose dialog is open. */
   open: string | null;
+  /** The finished run whose report is open: as it was then, which it no longer changes. */
+  report: { automationId: string; run: AutomationRun } | null;
   /** Forms typed in and not saved, kept in memory so closing one loses nothing. */
   drafts: Record<string, AutomationForm>;
   /** The panel's list. */
@@ -36,6 +38,8 @@ interface AutomationsState {
   /** Listens to what Rust does, then reads the list, so nothing falls between. */
   load: () => Promise<void>;
   openDialog: (id: string) => void;
+  openReport: (automationId: string, run: AutomationRun) => void;
+  /** The dialog or the report, whichever is open. */
   close: () => void;
   setQuery: (query: string) => void;
   setFilter: (filter: AutomationFilter) => void;
@@ -75,6 +79,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       list: s.list && applyEvent(s.list, { kind: "removed", ids }),
       drafts: omit(s.drafts, ids),
       open: s.open && ids.includes(s.open) ? null : s.open,
+      report: s.report && ids.includes(s.report.automationId) ? null : s.report,
     }));
   };
 
@@ -137,6 +142,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     list: null,
     error: null,
     open: null,
+    report: null,
     drafts: {},
     query: "",
     filter: "all",
@@ -164,7 +170,8 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       })()),
 
     openDialog: (id) => set({ open: id }),
-    close: () => set({ open: null }),
+    openReport: (automationId, run) => set({ report: { automationId, run } }),
+    close: () => set({ open: null, report: null }),
     setQuery: (query) => set({ query }),
     setFilter: (filter) => set({ filter }),
     setGallery: (gallery) => set({ gallery, galleryQuery: "" }),

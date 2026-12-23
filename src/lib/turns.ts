@@ -1,4 +1,4 @@
-import { splitPath } from "./path";
+import { splitPath } from "./path.ts";
 import type { Message, StepKind, SubTask, ToolStep } from "./types";
 
 /** A step and, when it is a sub-agent, what it did itself: its steps and the texts between them. */

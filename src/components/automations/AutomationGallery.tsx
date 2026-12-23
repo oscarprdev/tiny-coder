@@ -19,7 +19,7 @@ import { AutomationIcon } from "./AutomationIcon";
 import { useAutomationMenu } from "./AutomationMenu";
 import { CATEGORIES, CATEGORY_IDS } from "./CategoryPicker";
 import { StateMark, usePlace } from "./parts";
-import { ProjectChip } from "./ProjectChip";
+import { ProjectChips } from "./ProjectChip";
 
 const TABS: { id: GalleryTab; label: string }[] = [
   { id: "bookmarked", label: "Bookmarked" },
@@ -194,6 +194,14 @@ function Waiting() {
   );
 }
 
+/** A card's schedule, its icon never apart from its words. */
+const When = ({ cron }: { cron: string }) => (
+  <span className="gallery-when">
+    <CalendarClock size={13} />
+    <span className="truncate">{describeSchedule(cron)}</span>
+  </span>
+);
+
 function AutomationCard({ automation }: { automation: Automation }) {
   const openDialog = useAutomations((s) => s.openDialog);
   const { bookmarked, onContextMenu, more, dialog } = useAutomationMenu(automation);
@@ -210,9 +218,10 @@ function AutomationCard({ automation }: { automation: Automation }) {
           <span className="gallery-prompt">{automation.prompt}</span>
         </span>
         <span className="gallery-foot">
-          <CalendarClock size={13} />
-          <span className="truncate">{describeSchedule(automation.cron)}</span>
-          <ProjectChip folders={targetsOf(automation)} />
+          <When cron={automation.cron} />
+          <span className="gallery-places">
+            <ProjectChips folders={targetsOf(automation)} />
+          </span>
         </span>
       </button>
       <span className="gallery-corner">
@@ -247,8 +256,7 @@ function TemplateCard({ template, onPick }: GalleryProps & { template: Automatio
         </span>
         <span className="gallery-about">{description}</span>
         <span className="gallery-foot">
-          <CalendarClock size={13} />
-          <span className="truncate">{describeSchedule(cron)}</span>
+          <When cron={cron} />
         </span>
       </button>
       <span className="gallery-corner">

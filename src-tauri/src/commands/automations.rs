@@ -6,9 +6,7 @@ use tauri::{AppHandle, Manager, State};
 use super::blocking;
 use super::workspace::check_effort;
 use crate::error::{AppError, AppResult};
-use crate::models::{
-    Automation, AutomationBranch, AutomationEvent, AutomationInput, AutomationTarget, RunStatus,
-};
+use crate::models::{Automation, AutomationEvent, AutomationInput, AutomationTarget, RunStatus};
 use crate::scheduler::{self, Scheduler};
 use crate::services::automations::{is_running, AutomationStore, Forgotten};
 use crate::services::provider::Providers;
@@ -135,7 +133,6 @@ pub async fn run_automation(
     check_effort(&automation.effort)?;
     let targets = automation.targets();
     check_any_folder(&*workspace.lock()?, &targets)?;
-    check_any_on_main(&workspace, automation.branch, &targets).await?;
     let busy: Vec<String> = targets
         .into_iter()
         .filter(|t| {
@@ -166,32 +163,6 @@ fn check_any_folder(workspace: &WorkspaceStore, targets: &[AutomationTarget]) ->
         }
     }
     Ok(())
-}
-
-/// Says why at once when a run by hand would be skipped in every folder.
-async fn check_any_on_main(
-    workspace: &WorkspaceState,
-    branch: AutomationBranch,
-    targets: &[AutomationTarget],
-) -> AppResult<()> {
-    let folders: Vec<_> = targets
-        .iter()
-        .filter_map(|t| {
-            let root = workspace.project_root(&t.project_id).ok()?;
-            Some((t.worktree_id.clone(), root))
-        })
-        .collect();
-    blocking(move || {
-        let mut why = None;
-        for (worktree_id, root) in folders {
-            match scheduler::off_main(branch, worktree_id.as_deref(), &root)? {
-                Some(reason) => why = Some(reason),
-                None => return Ok(()),
-            }
-        }
-        why.map_or(Ok(()), |why| Err(AppError::InvalidInput(why)))
-    })
-    .await
 }
 
 /// Says on `on_event` what Rust does with automations from now on, until the next watch.

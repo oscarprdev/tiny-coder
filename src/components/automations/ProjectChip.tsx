@@ -14,6 +14,10 @@ function colorOf(projects: Project[], id: string): number | undefined {
   return colors.get(id);
 }
 
+/** A chip for each place, where there is room for them. A project has one target at most. */
+export const ProjectChips = ({ folders }: { folders: Folder[] }) =>
+  folders.map((folder) => <ProjectChip key={folder.projectId} folders={[folder]} />);
+
 /**
  * Where an automation or a run is, in the first project's colour, and how many more places after
  * it. A project that is gone has no colour. `folders` is never empty.

@@ -8,7 +8,7 @@ import { Menu, MenuItem, useMenuAnchor } from "./Menu";
 export type PickItem = (action: () => void) => () => void;
 
 /** The 3 dots of a row or a card. A right-click on the whole of it opens the same menu at the pointer. */
-export function useMoreMenu(items: (pick: PickItem) => ReactNode, size: "sm" | "md" = "sm") {
+export function useMoreMenu(items: (pick: PickItem) => ReactNode, size: "sm" | "md" = "sm", className?: string) {
   const { anchor, openAt, close } = useMenuAnchor();
   const button = useRef<HTMLButtonElement>(null);
   const pick: PickItem = (action) => () => {
@@ -36,7 +36,7 @@ export function useMoreMenu(items: (pick: PickItem) => ReactNode, size: "sm" | "
           <Ellipsis size={size === "sm" ? 14 : 15} />
         </IconButton>
         {anchor && (
-          <Menu anchor={anchor} align="end" width={180} onClose={close}>
+          <Menu anchor={anchor} align="end" width={180} className={className} onClose={close}>
             {items(pick)}
           </Menu>
         )}

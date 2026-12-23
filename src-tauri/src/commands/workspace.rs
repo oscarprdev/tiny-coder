@@ -22,12 +22,16 @@ use crate::services::git;
 use crate::services::mcp::{self, Mcp};
 use crate::services::model_catalog::is_known_effort;
 use crate::services::parallel::{self, RunLog};
+use crate::services::process::Pause;
 use crate::services::provider::{Permission, Providers};
 use crate::services::references::{self, ReferenceInput};
 use crate::services::skills;
 use crate::services::turns::{run_key, Turn, TurnRegistry};
 use crate::services::workspace::{new_message, MAX_PROMPT_LEN};
 use crate::state::{WorkspaceState, WorktreesDir};
+
+/// How long a pause is waited for, before it is given up.
+const PAUSE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// What the user sends: the text, how the agent should run it, the files attached and
 /// the code selected.
@@ -128,15 +132,39 @@ async fn stop_actions(actions: &Arc<RunningActions>, roots: Vec<String>) -> AppR
 }
 
 /// The thread works on whatever branch its folder (project or worktree) has checked out.
+/// What a new thread starts with when it takes over a message queued in another.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Takeover {
+    pub from_thread_id: String,
+    pub model: String,
+    pub effort: String,
+    pub permission: Permission,
+}
+
 #[tauri::command]
 pub async fn create_thread(
     project_id: String,
     worktree_id: Option<String>,
+    takeover: Option<Takeover>,
     workspace: State<'_, WorkspaceState>,
+    providers: State<'_, Arc<Providers>>,
 ) -> AppResult<ThreadSummary> {
-    workspace
-        .lock()?
-        .create_thread(&project_id, worktree_id.as_deref())
+    let mut store = workspace.lock()?;
+    let worktree_id = worktree_id.as_deref();
+    let Some(from) = takeover else {
+        return store.create_thread(&project_id, worktree_id);
+    };
+    // Only what the other thread could send: a model that left the list is still its own.
+    check_model(&providers, &from.model, store.thread(&from.from_thread_id)?)?;
+    check_effort(&from.effort)?;
+    store.create_thread_as(
+        &project_id,
+        worktree_id,
+        &from.model,
+        &from.effort,
+        from.permission,
+    )
 }
 
 /// Renames a branch. Returns the new name.
@@ -356,6 +384,7 @@ impl Work {
     fn run(
         &self,
         cancel: &AtomicBool,
+        pause: &Pause,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> AppResult<AgentReply> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -386,6 +415,7 @@ impl Work {
                 skills: &requested,
                 mcp: &targets,
                 cancel,
+                pause,
             },
             on_event,
         )
@@ -496,9 +526,10 @@ impl StartedTurn {
     pub(crate) fn run(
         &self,
         cancel: &AtomicBool,
+        pause: &Pause,
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> AppResult<AgentReply> {
-        self.work.run(cancel, on_event)
+        self.work.run(cancel, pause, on_event)
     }
 
     /// Saves what the agent did.
@@ -624,10 +655,10 @@ pub async fn send_message(
         &mcp,
         |thread_id| turns.begin(thread_id),
     )?;
-    let cancel = turn.cancel.clone();
+    let (cancel, pause) = (turn.cancel.clone(), turn.pause.clone());
     let (started, reply) = blocking(move || {
         // A closed channel only means nobody is watching; the turn still finishes.
-        let reply = started.run(&cancel, &mut |event| {
+        let reply = started.run(&cancel, &pause, &mut |event| {
             let _ = on_event.send(event);
         })?;
         Ok((started, reply))
@@ -683,14 +714,14 @@ pub async fn run_parallel(
         store.start_run(&thread_id, user_message.clone())?;
         turn
     };
-    let cancel = turn.cancel.clone();
+    let (cancel, pause) = (turn.cancel.clone(), turn.pause.clone());
     let run = run_id.clone();
     let (reply, completed) = blocking(move || {
         let mut send = |event| {
             let _ = on_event.send(event);
         };
         let mut log = RunLog::start(&run, &work.text, &mut send);
-        let reply = work.run(&cancel, &mut |event| log.event(event, &mut send))?;
+        let reply = work.run(&cancel, &pause, &mut |event| log.event(event, &mut send))?;
         let completed = reply.completed;
         let stopped = cancel.load(Ordering::SeqCst);
         Ok((log.finish(reply, stopped, &mut send), completed))
@@ -791,6 +822,7 @@ pub async fn summarize_thread(
     let agent = agent.0.clone();
     let (turn_model, turn_effort) = (model.clone(), effort.clone());
     let turn_cancel = turn.cancel.clone();
+    let turn_pause = turn.pause.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
         agent.respond(
             AgentRequest {
@@ -806,6 +838,7 @@ pub async fn summarize_thread(
                 skills: &[],
                 mcp: &[],
                 cancel: &turn_cancel,
+                pause: &turn_pause,
             },
             &mut |event| {
                 let _ = on_event.send(event);
@@ -865,4 +898,19 @@ pub fn stop_turn(thread_id: String, run_id: Option<String>, turns: State<'_, Tur
         Some(run) => turns.stop(&run_key(&thread_id, &run)),
         None => turns.stop(&thread_id),
     }
+}
+
+/// Freezes the parallel run `run_id` of a thread, with all it started, or lets it go on. Returns
+/// whether it is paused: false for one that is over, or that could not be frozen.
+#[tauri::command]
+pub async fn pause_run(
+    thread_id: String,
+    run_id: String,
+    paused: bool,
+    turns: State<'_, TurnRegistry>,
+) -> AppResult<bool> {
+    let Some(pause) = turns.pause_of(&run_key(&thread_id, &run_id)) else {
+        return Ok(false);
+    };
+    blocking(move || Ok(pause.set(paused, PAUSE_WAIT))).await
 }

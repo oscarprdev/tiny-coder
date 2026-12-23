@@ -1,9 +1,10 @@
 import { useMemo } from "react";
-import { ArrowUp, Split, X } from "lucide-react";
+import { ArrowUp, Pencil, Split, SquarePen, Trash2 } from "lucide-react";
 import { shownMessage, type QueuedMessage } from "../../lib/messageQueue";
 import { isSettling, useWorkspace } from "../../store/workspace";
 import { Button } from "../ui/Button";
-import { IconButton } from "../ui/IconButton";
+import { MenuItem } from "../ui/Menu";
+import { useMoreMenu } from "../ui/MoreMenu";
 import { UserMessage } from "./UserMessage";
 
 interface QueuedMessagesProps {
@@ -36,15 +37,36 @@ function QueuedItem({ threadId, message, running, sending, settling }: QueuedIte
   const sendNow = useWorkspace((s) => s.sendNow);
   const runInParallel = useWorkspace((s) => s.runInParallel);
   const removeQueued = useWorkspace((s) => s.removeQueued);
+  const updateQueued = useWorkspace((s) => s.updateQueued);
+  const queuedToNewThread = useWorkspace((s) => s.queuedToNewThread);
+  // One on its way can't be taken back, and a thread being cleaned or removed keeps what it has.
+  const fixed = message.sending || settling;
+  const { more } = useMoreMenu(
+    (pick) => (
+      <>
+        <MenuItem
+          icon={<SquarePen size={14} />}
+          label="New thread"
+          disabled={sending || settling}
+          onSelect={pick(() => void queuedToNewThread(threadId, message.id))}
+        />
+        <MenuItem icon={<Pencil size={14} />} label="Update" disabled={fixed} onSelect={pick(() => updateQueued(threadId, message.id))} />
+        <MenuItem icon={<Trash2 size={14} />} label="Remove" disabled={fixed} onSelect={pick(() => removeQueued(threadId, message.id))} />
+      </>
+    ),
+    "sm",
+    "chat-menu",
+  );
   // Waiting needs no word: the dashed bubble says it. A held one never goes by itself, whatever runs.
   const state = message.sending ? "Sending" : message.held ? "Not sent" : null;
   const shown = useMemo(() => shownMessage(message), [message]);
   return (
     <UserMessage
       message={shown}
-      pending={
+      pending={(copy) => (
         <div className="queued-actions" role="group" aria-label="Pending message">
           {state && <span className="queued-state">{state}</span>}
+          {copy}
           {running && (
             <Button
               className="chip-btn"
@@ -64,11 +86,9 @@ function QueuedItem({ threadId, message, running, sending, settling }: QueuedIte
           >
             Send now
           </Button>
-          <IconButton label="Remove" size="sm" disabled={message.sending || settling} onClick={() => removeQueued(threadId, message.id)}>
-            <X size={14} />
-          </IconButton>
+          {more}
         </div>
-      }
+      )}
     />
   );
 }

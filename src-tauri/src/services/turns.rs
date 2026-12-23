@@ -1,9 +1,11 @@
-//! The agent turns that are running, so the user can stop one. Plain Rust, no Tauri types.
+//! The agent turns that are running, so the user can stop or pause one. Plain Rust, no Tauri types.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
+
+use crate::services::process::Pause;
 
 /// What a parallel run of a thread is registered under, so it and the thread's own turn never
 /// stop each other.
@@ -11,10 +13,17 @@ pub fn run_key(thread_id: &str, run_id: &str) -> String {
     format!("{thread_id}/{run_id}")
 }
 
-/// One stop flag per thread with a turn running; the turn checks it while it works.
+/// What the user can ask of a running turn, which checks it while it works.
+#[derive(Clone, Default)]
+struct Controls {
+    cancel: Arc<AtomicBool>,
+    pause: Arc<Pause>,
+}
+
+/// The controls of each turn and parallel run that is running.
 #[derive(Default)]
 pub struct TurnRegistry {
-    running: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    running: Mutex<HashMap<String, Controls>>,
     ended: Condvar,
     /// The app is quitting: nothing that runs by itself may start.
     closing: AtomicBool,
@@ -25,15 +34,17 @@ pub struct Turn<'a> {
     registry: &'a TurnRegistry,
     thread_id: String,
     pub cancel: Arc<AtomicBool>,
+    pub pause: Arc<Pause>,
 }
 
 impl Drop for Turn<'_> {
     /// Forgets the turn, unless a newer one has taken its place.
     fn drop(&mut self) {
         let mut running = self.registry.lock();
+        self.pause.close();
         if running
             .get(&self.thread_id)
-            .is_some_and(|f| Arc::ptr_eq(f, &self.cancel))
+            .is_some_and(|c| Arc::ptr_eq(&c.cancel, &self.cancel))
         {
             running.remove(&self.thread_id);
         }
@@ -42,7 +53,16 @@ impl Drop for Turn<'_> {
 }
 
 impl TurnRegistry {
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, Arc<AtomicBool>>> {
+    fn turn(&self, thread_id: &str, controls: Controls) -> Turn<'_> {
+        Turn {
+            registry: self,
+            thread_id: thread_id.to_string(),
+            cancel: controls.cancel,
+            pause: controls.pause,
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Controls>> {
         // A flag map has no invariant a panic could break, so a poisoned lock is still usable.
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -50,15 +70,11 @@ impl TurnRegistry {
     /// Registers a turn for the thread. A turn the thread still had running is told to
     /// stop: one thread never works on two at once.
     pub fn begin(&self, thread_id: &str) -> Turn<'_> {
-        let cancel = Arc::new(AtomicBool::new(false));
-        if let Some(old) = self.lock().insert(thread_id.to_string(), cancel.clone()) {
-            old.store(true, Ordering::SeqCst);
+        let controls = Controls::default();
+        if let Some(old) = self.lock().insert(thread_id.to_string(), controls.clone()) {
+            old.cancel.store(true, Ordering::SeqCst);
         }
-        Turn {
-            registry: self,
-            thread_id: thread_id.to_string(),
-            cancel,
-        }
+        self.turn(thread_id, controls)
     }
 
     /// Registers a turn only when the thread has none, and not while quitting: a turn nobody
@@ -68,13 +84,9 @@ impl TurnRegistry {
         if self.is_closing() || running.contains_key(thread_id) {
             return None;
         }
-        let cancel = Arc::new(AtomicBool::new(false));
-        running.insert(thread_id.to_string(), cancel.clone());
-        Some(Turn {
-            registry: self,
-            thread_id: thread_id.to_string(),
-            cancel,
-        })
+        let controls = Controls::default();
+        running.insert(thread_id.to_string(), controls.clone());
+        Some(self.turn(thread_id, controls))
     }
 
     pub fn is_closing(&self) -> bool {
@@ -83,17 +95,24 @@ impl TurnRegistry {
 
     /// Tells the thread's running turn to stop. Nothing happens when none is running.
     pub fn stop(&self, thread_id: &str) {
-        if let Some(flag) = self.lock().get(thread_id) {
-            flag.store(true, Ordering::SeqCst);
+        if let Some(controls) = self.lock().get(thread_id) {
+            controls.cancel.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// What pauses the turn under `key`. `None` once it is over or told to stop.
+    pub fn pause_of(&self, key: &str) -> Option<Arc<Pause>> {
+        let running = self.lock();
+        let controls = running.get(key)?;
+        (!controls.cancel.load(Ordering::SeqCst)).then(|| controls.pause.clone())
     }
 
     /// Tells the thread's turn and all its parallel runs to stop.
     pub fn stop_thread(&self, thread_id: &str) {
         let runs = run_key(thread_id, "");
-        for (key, flag) in self.lock().iter() {
+        for (key, controls) in self.lock().iter() {
             if key == thread_id || key.starts_with(&runs) {
-                flag.store(true, Ordering::SeqCst);
+                controls.cancel.store(true, Ordering::SeqCst);
             }
         }
     }
@@ -108,8 +127,8 @@ impl TurnRegistry {
         let running = self.lock();
         // Set under the lock, so `try_begin` either is stopped here or sees it.
         self.closing.store(true, Ordering::SeqCst);
-        for flag in running.values() {
-            flag.store(true, Ordering::SeqCst);
+        for controls in running.values() {
+            controls.cancel.store(true, Ordering::SeqCst);
         }
         // Quitting goes on either way: there is nothing to do about a turn that did not end.
         let _ = self
@@ -120,7 +139,11 @@ impl TurnRegistry {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Instant;
+
     use super::*;
+    use crate::services::process::{run_pausable, Deadline, RunError, TERMINATE};
 
     #[test]
     fn stop_and_replace_set_the_flag() {
@@ -171,5 +194,112 @@ mod tests {
             turns.stop_all(Duration::from_secs(10));
             assert!(saved.load(Ordering::SeqCst));
         });
+    }
+
+    #[test]
+    fn only_a_turn_that_goes_on_can_be_paused() {
+        let turns = TurnRegistry::default();
+        assert!(turns.pause_of("t").is_none());
+        let turn = turns.begin("t");
+        let pause = turns.pause_of("t").expect("running");
+        turns.stop("t");
+        assert!(turns.pause_of("t").is_none());
+        drop(turn);
+        // Over: asking does nothing, at once.
+        assert!(!pause.set(true, Duration::from_secs(5)));
+    }
+
+    /// A process that ticks, and one it starts in a group of its own, as the agents' commands are.
+    /// It ends the second when asked to end, as they do.
+    const TICKING: &str = r#"
+        /usr/bin/perl -e 'setpgrp(0, 0); exec "/bin/sh", "-c", "while :; do echo x >> \"\$OUT\"; sleep 0.05; done"' &
+        inner=$!
+        echo "$inner"
+        trap 'kill -KILL "$inner"; echo bye >> "$OUT.bye"; exit' TERM
+        while :; do echo tick; sleep 0.05; done
+    "#;
+
+    /// Stops the run if a test fails, so it can't hang on a paused process.
+    struct StopOnDrop<'a>(&'a TurnRegistry);
+
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.stop("t");
+        }
+    }
+
+    #[test]
+    fn a_run_is_paused_resumed_and_stopped_with_all_it_started() {
+        let out = std::env::temp_dir().join(format!("tiny-coder-pause-{}", uuid::Uuid::new_v4()));
+        let bye = out.with_file_name(format!(
+            "{}.bye",
+            out.file_name().unwrap().to_string_lossy()
+        ));
+        let turns = TurnRegistry::default();
+        let ticks = AtomicUsize::new(0);
+        let inner = AtomicUsize::new(0);
+        let written = || std::fs::metadata(&out).map_or(0, |m| m.len());
+        let wait = |until: &dyn Fn() -> bool| {
+            let since = Instant::now();
+            while !until() {
+                assert!(since.elapsed() < Duration::from_secs(10), "never happened");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let alive = |pid: usize| {
+            std::process::Command::new("/bin/kill")
+                .args(["-0", &pid.to_string()])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        std::thread::scope(|scope| {
+            let turn = turns.begin("t");
+            let run = scope.spawn(|| {
+                let turn = turn;
+                let mut cmd = std::process::Command::new("/bin/sh");
+                cmd.args(["-c", TICKING]).env("OUT", &out);
+                let limit = Deadline::Silence(Duration::from_secs(1));
+                run_pausable(
+                    cmd,
+                    None,
+                    limit,
+                    &turn.cancel,
+                    &turn.pause,
+                    TERMINATE,
+                    |l| match l.trim().parse() {
+                        Ok(pid) => inner.store(pid, Ordering::SeqCst),
+                        Err(_) => {
+                            ticks.fetch_add(1, Ordering::SeqCst);
+                        }
+                    },
+                )
+            });
+            let _stop = StopOnDrop(&turns);
+            let pause = turns.pause_of("t").expect("running");
+            wait(&|| ticks.load(Ordering::SeqCst) > 0 && written() > 0);
+
+            assert!(pause.set(true, Duration::from_secs(5)));
+            // What it wrote before standing still may still be on its way.
+            std::thread::sleep(Duration::from_millis(200));
+            let still = (ticks.load(Ordering::SeqCst), written());
+            // Longer than the silence it is allowed, which does not count while paused.
+            std::thread::sleep(Duration::from_millis(1500));
+            assert_eq!((ticks.load(Ordering::SeqCst), written()), still);
+            assert!(!run.is_finished());
+
+            assert!(!pause.set(false, Duration::from_secs(5)));
+            wait(&|| ticks.load(Ordering::SeqCst) > still.0 && written() > still.1);
+
+            assert!(pause.set(true, Duration::from_secs(5)));
+            turns.stop("t");
+            let end = run.join().expect("no panic");
+            assert!(matches!(end, Err(RunError::Cancelled)));
+            // It was let go on to hear the stop, and ended what it started.
+            assert!(bye.exists());
+            wait(&|| !alive(inner.load(Ordering::SeqCst)));
+        });
+        let _ = std::fs::remove_file(out);
+        let _ = std::fs::remove_file(bye);
     }
 }

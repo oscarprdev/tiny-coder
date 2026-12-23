@@ -1,11 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { useUi } from "../../store/ui";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useUi, type AutomationsTab } from "../../store/ui";
 import { SHOW_PANEL_ID } from "../chat/OverviewParts";
 import { PanelButtons, PanelResize } from "../panel/PanelParts";
 import { AutomationList } from "./AutomationList";
 import { AutomationTabs } from "./AutomationTabs";
+import { HistoryList } from "./HistoryList";
+import { UpcomingList } from "./UpcomingList";
 
 const HIDE_PANEL_ID = "hide-automations-panel";
+
+const VIEWS: Record<AutomationsTab, () => ReactNode> = { mine: AutomationList, upcoming: UpcomingList, history: HistoryList };
 
 /** The Automations view's side panel. It slides, expands and is as wide as the thread's. */
 export function AutomationsPanel() {
@@ -13,6 +17,7 @@ export function AutomationsPanel() {
   const expanded = useUi((s) => s.automationsExpanded);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   const width = useUi((s) => s.panelWidth);
+  const View = VIEWS[useUi((s) => s.automationsTab)];
   const panel = useRef<HTMLElement>(null);
   useFocusAcross(panel, open);
   // What it holds mounts the first time it opens, and stays while it slides shut.
@@ -39,7 +44,7 @@ export function AutomationsPanel() {
         <div className="panel-body">
           {seen && (
             <div className="panel-view automations-card">
-              <AutomationList />
+              <View />
             </div>
           )}
         </div>

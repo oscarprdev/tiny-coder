@@ -115,8 +115,15 @@ export const stopCustomAction = (projectId: string, id: string) =>
 
 // Threads
 /** The thread works on whatever branch its folder or worktree has checked out. */
-export const createThread = (projectId: string, worktreeId: string | null) =>
-  call<ThreadSummary>("create_thread", { projectId, worktreeId });
+/** What a new thread starts with when it takes over a message queued in another. */
+export interface Takeover {
+  fromThreadId: string;
+  model: string;
+  effort: string;
+  permission: Permission;
+}
+export const createThread = (projectId: string, worktreeId: string | null, takeover?: Takeover) =>
+  call<ThreadSummary>("create_thread", { projectId, worktreeId, takeover });
 export const renameThread = (threadId: string, title: string) =>
   call<ThreadSummary>("rename_thread", { threadId, title });
 export const deleteThread = (threadId: string) => call<void>("delete_thread", { threadId });
@@ -131,6 +138,9 @@ export const setThreadPermission = (threadId: string, permission: Permission) =>
   call<ThreadSummary>("set_thread_permission", { threadId, permission });
 /** Stops the thread's running turn, or only its parallel run `runId`; the reply so far is saved with a "Stopped" line. */
 export const stopTurn = (threadId: string, runId: string | null = null) => call<void>("stop_turn", { threadId, runId });
+
+/** Freezes a parallel run, or lets it go on. Resolves to whether it is paused: false for one that is over. */
+export const pauseRun = (threadId: string, runId: string, paused: boolean) => call<boolean>("pause_run", { threadId, runId, paused });
 /** The `clean` command: drops the thread's messages and agent session. */
 export const cleanThread = (threadId: string) => call<ThreadSummary>("clean_thread", { threadId });
 /** The `summarize` command: runs `/compact` in the thread's session; `onEvent` gets the text as it is written. */

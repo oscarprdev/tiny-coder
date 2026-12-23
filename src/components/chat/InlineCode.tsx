@@ -16,6 +16,9 @@ export const InLink = createContext(false);
 /** Set around the chat: elsewhere the Files tab is behind a dialog, so code only copies. */
 export const CanOpenFiles = createContext(false);
 
+/** Set where a dialog covers the Files tab and the folder may not be the link's: a file link is plain text. */
+export const NoFileLinks = createContext(false);
+
 interface CodeProps {
   text: string;
   children?: ReactNode;

@@ -1,5 +1,6 @@
+import type { ReactNode } from "react";
 import { CalendarClock } from "lucide-react";
-import { automationState, runningRun, shownAutomations, targetsOf, type AutomationFilter } from "../../lib/automations";
+import { automationState, executionsOf, runningRun, shownAutomations, targetsOf, type AutomationFilter } from "../../lib/automations";
 import { describeSchedule } from "../../lib/schedule";
 import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
@@ -14,7 +15,7 @@ import { Loading, Skeleton } from "../ui/Skeleton";
 import { AutomationIcon } from "./AutomationIcon";
 import { useAutomationMenu } from "./AutomationMenu";
 import { AutomationSetup, StateMark, usePlace } from "./parts";
-import { ProjectChip } from "./ProjectChip";
+import { ProjectChip, ProjectChips } from "./ProjectChip";
 import { RunProgress } from "./RunHistory";
 import { RunButton, StopButton } from "./RowActions";
 
@@ -25,23 +26,38 @@ const FILTERS: { id: AutomationFilter; label: string }[] = [
   { id: "failed", label: "Failed" },
 ];
 
-/** The automations, with their search and filter, and what shows while there are none. */
-export function AutomationList() {
+/** What stands for a list of the panel while there are no automations to make it from, else null. */
+export function usePendingList(): ReactNode {
   const list = useAutomations((s) => s.list);
   const error = useAutomations((s) => s.error);
   const load = useAutomations((s) => s.load);
+  const loaded = useWorkspace((s) => s.loaded);
+  if (list === null) return error ? <ReadError message={error} onRetry={() => void load()} /> : <ListSkeleton />;
+  if (!loaded) return <ListSkeleton />;
+  return list.length === 0 ? <NoAutomations /> : null;
+}
+
+/** The running, paused and failed automations, with their search and filter, and what shows while there are none. */
+export function AutomationList() {
+  const list = useAutomations((s) => s.list);
+  const pending = usePendingList();
   const query = useAutomations((s) => s.query);
   const setQuery = useAutomations((s) => s.setQuery);
   const filter = useAutomations((s) => s.filter);
   const setFilter = useAutomations((s) => s.setFilter);
-  const loaded = useWorkspace((s) => s.loaded);
   const place = usePlace();
-  const shown = shownAutomations(list ?? [], filter, query, place);
+  const executions = executionsOf(list ?? []);
+  const shown = shownAutomations(executions, filter, query, place);
 
   const content = () => {
-    if (list === null) return error ? <ReadError message={error} onRetry={() => void load()} /> : <ListSkeleton />;
-    if (!loaded) return <ListSkeleton />;
-    if (list.length === 0) return <NoAutomations />;
+    if (pending) return pending;
+    if (executions.length === 0) {
+      return (
+        <div className="panel-empty">
+          <p>Nothing running, paused or failed</p>
+        </div>
+      );
+    }
     if (shown.length === 0) {
       return (
         <div className="panel-empty">
@@ -70,7 +86,7 @@ export function AutomationList() {
 
   return (
     <>
-      {!!list?.length && (
+      {executions.length > 0 && (
         <div className="automations-toolbar">
           <SearchField
             label="Search automations"
@@ -89,8 +105,11 @@ export function AutomationList() {
   );
 }
 
-/** What it is on its line; when it runs, or what it is on, and what with on a second one, which shows only while the panel is expanded. */
-function AutomationRow({ automation }: { automation: Automation }) {
+/**
+ * What it is on its line; when it runs, or what it is on, and what with on a second one, which shows only while the panel is expanded.
+ * `next`: when it will run, on a line that always shows.
+ */
+export function AutomationRow({ automation, next }: { automation: Automation; next?: string }) {
   const { id, name, icon, cron } = automation;
   const state = automationState(automation);
   const run = runningRun(automation);
@@ -99,6 +118,7 @@ function AutomationRow({ automation }: { automation: Automation }) {
   const selected = useAutomations((s) => s.open === id);
   const openDialog = useAutomations((s) => s.openDialog);
   const menu = useAutomationMenu(automation);
+  const folders = targetsOf(automation);
 
   return (
     <li className={`automation-row hover-item${selected ? " is-selected" : ""}`} onContextMenu={menu.onContextMenu}>
@@ -110,8 +130,14 @@ function AutomationRow({ automation }: { automation: Automation }) {
           <span className="automation-title">
             <span className="automation-name truncate">{name}</span>
             {menu.bookmarked && <BookmarkMark />}
-            <ProjectChip folders={targetsOf(automation)} />
+            {/* Expanded, there is room for a chip each. */}
+            {expanded ? <ProjectChips folders={folders} /> : <ProjectChip folders={folders} />}
           </span>
+          {next && (
+            <span className="automation-details">
+              <span className="automation-meta truncate">{next}</span>
+            </span>
+          )}
           <span className="automation-more">
             <span className="automation-details">
               {run ? (

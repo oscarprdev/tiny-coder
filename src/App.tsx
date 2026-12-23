@@ -132,7 +132,8 @@ function useShortcuts() {
       const { settings, quickSheet, mainView } = useUi.getState();
       // The rest would act on what is out of sight.
       if (mainView === "automations" && !ANYWHERE.includes(id)) return;
-      if ((quickSheet || useAutomations.getState().open) && id !== "settings") return;
+      const { open, report } = useAutomations.getState();
+      if ((quickSheet || open || report) && id !== "settings") return;
       if (settings && id !== "settings" && id !== "search") return;
       ACTIONS[id]();
     };
@@ -142,7 +143,15 @@ function useShortcuts() {
 }
 
 /** The commands that also run outside the thread view. */
-const ANYWHERE: CommandId[] = ["search", "settings", "openProject", "newThread", "toggleSidebar", "togglePanel"];
+const ANYWHERE: CommandId[] = [
+  "search",
+  "settings",
+  "openProject",
+  "newThread",
+  "toggleSidebar",
+  "togglePanel",
+  "openAutomations",
+];
 
 /** What each command does. Read from the stores when it runs, so the handler never goes stale. */
 const ACTIONS: Record<CommandId, () => void> = {
@@ -156,6 +165,7 @@ const ACTIONS: Record<CommandId, () => void> = {
     else ui.openSettings();
   },
   openProject: () => void useWorkspace.getState().openProject(),
+  openAutomations: () => useUi.getState().showAutomations(),
   newThread: () => void useWorkspace.getState().createThread(),
   toggleSidebar: () => useUi.getState().toggleSidebar(),
   togglePanel: () => useUi.getState().togglePanel(),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Plug, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
+import { MAX_ATTACHMENTS } from "../../lib/messageQueue";
 import { providerOf, PROVIDERS } from "../../lib/providers";
 import type { AttachmentInfo } from "../../lib/types";
 import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
@@ -40,8 +41,6 @@ import { SkillPreview } from "./SkillPreview";
 import { UsagePopover } from "./UsagePopover";
 import { useTooltip } from "../ui/Tooltip";
 
-/** Files per message; Rust enforces the same limit. */
-const MAX_ATTACHMENTS = 10;
 const NO_ATTACHMENTS: AttachmentInfo[] = [];
 /** Gap between the controls (see `.composer-bar` in app.css). */
 const ROW_GAP = 8;

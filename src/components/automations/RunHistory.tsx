@@ -11,7 +11,7 @@ import { HoverList } from "../ui/HoverList";
 import { StatusMark, type Status } from "../ui/StatusMark";
 import { ProjectChip } from "./ProjectChip";
 
-const RUNS: Record<RunStatus, Status & { label: string }> = {
+export const RUNS: Record<RunStatus, Status & { label: string }> = {
   running: { tone: "none", label: "Running", running: true },
   completed: { tone: "good", label: "Completed" },
   failed: { tone: "bad", label: "Failed" },
@@ -89,10 +89,16 @@ interface RunProps {
   onOpenThread: (threadId: string) => void;
 }
 
+/** How long a run that went to an end took; null for one going, or that never ran. */
+export function runTook({ status, startedAt, endedAt }: AutomationRun): string | null {
+  const ran = status === "completed" || status === "failed" || status === "stopped";
+  return ran && endedAt !== null ? formatDuration(endedAt - startedAt) : null;
+}
+
 function Run({ run, folder, timezone, onOpenThread }: RunProps) {
-  const { status, trigger, startedAt, endedAt, threadId, detail } = run;
+  const { status, trigger, startedAt, threadId, detail } = run;
   const exists = useWorkspace((s) => s.threads.some((t) => t.id === threadId));
-  const took = endedAt !== null && (status === "completed" || status === "failed" || status === "stopped");
+  const took = runTook(run);
 
   const head = (
     <>
@@ -102,7 +108,7 @@ function Run({ run, folder, timezone, onOpenThread }: RunProps) {
       <span className="history-when truncate">{formatWhen(startedAt, timezone)}</span>
       <span className="history-meta">
         {trigger === "manual" && <span>Manual</span>}
-        {took && <span>{formatDuration(endedAt - startedAt)}</span>}
+        {took && <span>{took}</span>}
       </span>
     </>
   );

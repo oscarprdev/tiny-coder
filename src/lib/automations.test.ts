@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { automationState, deleteNotice, errorField, formOf, hasIdleTarget, inputOf, keepThreads, lastOutcome, nameFrom, newForm, placesLabel, runFolder, runTitle, shownAutomations, targetsOf, toggleTarget, withPrompt, withTargets, onBranch, tellsFolders, withRunFolders } from "./automations.ts";
+import { automationState, deleteNotice, errorField, formOf, hasIdleTarget, inputOf, keepThreads, lastOutcome, nameFrom, newForm, placesLabel, runFolder, runTitle, shownAutomations, targetsOf, toggleTarget, withPrompt, withTargets, onBranch, tellsFolders, withRunFolders, pastRuns, upcomingAutomations, executionsOf } from "./automations.ts";
 import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
 import { fromCron, toCron } from "./schedule.ts";
 import type { Automation } from "./types";
@@ -198,13 +198,13 @@ test("a search finds any of its places", () => {
 
 test("a new branch takes projects, with no thread kept", () => {
   const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: "w", model: "sonnet", effort: "high", permission: "edit" });
-  assert.equal(form.branch, "main");
+  assert.equal(form.branch, "current");
   const several = { ...form, reuseThread: true, ...withTargets([at("p", "w", "tp"), at("q", null, "tq")]) };
   const changed = { ...several, ...onBranch(several, "new") };
   assert.equal(changed.branch, "new");
   assert.equal(changed.reuseThread, false);
   assert.deepEqual(targetsOf(changed), [at("p"), at("q")]);
-  assert.equal({ ...changed, ...onBranch(changed, "main") }.branch, "main");
+  assert.equal({ ...changed, ...onBranch(changed, "current") }.branch, "current");
 });
 
 test("a run saved without a folder takes the one Rust stamped on it, and keeps its state", () => {
@@ -221,4 +221,51 @@ test("runs are told where they were once any of them was somewhere else", () => 
   const one = { projectId: "p", worktreeId: null, threadId: null, runs: [{ id: "a", projectId: "p" }, { id: "b" }] } as unknown as Automation;
   assert.equal(tellsFolders(one), false);
   assert.equal(tellsFolders({ ...one, projectId: "q" }), true);
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = 1_000 * DAY;
+const due = (id: string, nextRunAt: number | null, more: Partial<Automation> = {}) =>
+  ({ id, nextRunAt, paused: false, runs: [], ...more }) as unknown as Automation;
+
+test("upcoming are those due within the window, soonest first", () => {
+  const list = [due("month", NOW + 20 * DAY), due("week", NOW + 3 * DAY), due("day", NOW + DAY), due("far", NOW + 31 * DAY)];
+  const ids = (window: "day" | "week" | "month") => upcomingAutomations(list, window, NOW).map((a) => a.id);
+  assert.deepEqual(ids("day"), ["day"]);
+  assert.deepEqual(ids("week"), ["day", "week"]);
+  assert.deepEqual(ids("month"), ["day", "week", "month"]);
+});
+
+test("what is paused, running or has no next run is not upcoming, and one just due still is", () => {
+  const list = [
+    due("paused", NOW + 1, { paused: true }),
+    due("running", NOW + 1, { runs: [{ status: "running" }] as Automation["runs"] }),
+    due("never", null),
+    due("late", NOW - 1000),
+  ];
+  assert.deepEqual(upcomingAutomations(list, "day", NOW).map((a) => a.id), ["late"]);
+});
+
+test("history is every run that went to an end, newest first", () => {
+  const run = (id: string, status: string, startedAt: number) => ({ id, status, startedAt });
+  const list = [
+    due("a", null, { runs: [run("a3", "running", 9), run("a2", "missed", 8), run("a1", "completed", 2)] as Automation["runs"] }),
+    due("b", null, { paused: true, runs: [run("b3", "skipped", 7), run("b2", "failed", 5), run("b1", "stopped", 1)] as Automation["runs"] }),
+  ];
+  assert.deepEqual(
+    pastRuns(list).map(({ automation, run }) => `${automation.id}:${run.id}`),
+    ["b:b2", "a:a1", "b:b1"],
+  );
+});
+
+test("executions are those running, paused or failed", () => {
+  const list = [
+    { id: "going", runs: [{ status: "running" }] },
+    { id: "paused", paused: true, runs: [] },
+    { id: "failed", runs: [{ status: "failed" }] },
+    { id: "done", runs: [{ status: "completed" }] },
+    { id: "stopped", runs: [{ status: "stopped" }] },
+    { id: "new", runs: [] },
+  ].map((a) => ({ paused: false, projectId: "p", worktreeId: null, threadId: null, ...a }) as unknown as Automation);
+  assert.deepEqual(executionsOf(list).map((a) => a.id), ["going", "paused", "failed"]);
 });

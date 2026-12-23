@@ -261,7 +261,7 @@ export interface AutomationTarget {
 }
 
 /** What the user sets of an automation. */
-export type AutomationBranch = "main" | "new";
+export type AutomationBranch = "current" | "new";
 
 export interface AutomationInput {
   name: string;

@@ -196,6 +196,25 @@ impl WorkspaceStore {
         self.push_thread(project_id, worktree_id, DEFAULT_THREAD_TITLE.to_string(), None)
     }
 
+    /// A thread with its pickers already set, for a message that comes from another one.
+    pub fn create_thread_as(
+        &mut self,
+        project_id: &str,
+        worktree_id: Option<&str>,
+        model: &str,
+        effort: &str,
+        permission: Permission,
+    ) -> AppResult<ThreadSummary> {
+        let id = self.create_thread(project_id, worktree_id)?.id;
+        let thread = self.thread_mut(&id)?;
+        thread.model = Some(model.to_string());
+        thread.effort = Some(effort.to_string());
+        thread.permission = Some(permission);
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
     /// The thread an automation makes for its runs.
     pub fn create_automation_thread(
         &mut self,
@@ -542,6 +561,30 @@ mod tests {
         let store = WorkspaceStore::load(file).expect("store");
         let left: Vec<_> = store.snapshot().threads.into_iter().map(|t| t.id).collect();
         assert_eq!(left, [own, other]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_thread_taking_over_a_message_starts_with_its_settings() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("workspace.json");
+        let mut store = WorkspaceStore::load(file.clone()).expect("store");
+        let project = store.add_project(&dir).expect("project");
+
+        let made = store
+            .create_thread_as(&project.id, None, "claude-gone", "max", Permission::Full)
+            .expect("thread");
+        assert_eq!(made.model.as_deref(), Some("claude-gone"));
+
+        // As saved, and with no turn yet: no divider, no session.
+        let mut store = WorkspaceStore::load(file).expect("store");
+        let thread = store.thread(&made.id).expect("thread");
+        assert_eq!(thread.model.as_deref(), Some("claude-gone"));
+        assert_eq!(thread.effort.as_deref(), Some("max"));
+        assert_eq!(thread.permission, Some(Permission::Full));
+        assert_eq!(thread.turn_model, None);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

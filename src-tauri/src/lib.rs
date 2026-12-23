@@ -156,6 +156,7 @@ pub fn run() {
             commands::workspace::preview_attachment,
             commands::workspace::pick_attachments,
             commands::workspace::stop_turn,
+            commands::workspace::pause_run,
             commands::workspace::send_message,
             commands::workspace::run_parallel,
             commands::automations::list_automations,

@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, useRef, useState } from "react";
+import { memo, useContext, useId, useMemo, useRef, useState } from "react";
 import {
   Bot,
   Check,
@@ -34,6 +34,7 @@ import { Spinner } from "../ui/Spinner";
 import { CopyButton } from "./CopyButton";
 import { Elapsed } from "./Elapsed";
 import { Markdown } from "./Markdown";
+import { RunPaused } from "./runPaused";
 
 /** Shorter steps show no time: it would only be noise. */
 const SLOW_MS = 2000;
@@ -74,7 +75,7 @@ function StepGroup({ steps, live }: { steps: StepNode[]; live: boolean }) {
   );
 }
 
-function StepList({ steps, live }: { steps: StepNode[]; live: boolean }) {
+export function StepList({ steps, live }: { steps: StepNode[]; live: boolean }) {
   return (
     <div className="step-list">
       {steps.map((node) => (
@@ -188,11 +189,13 @@ const StepRow = memo(
     const expandable = hasDetails(node);
     const unfinished = step.output == null;
     const running = live && unfinished;
+    const paused = useContext(RunPaused);
+    const moving = running && !paused;
     const file = stepFile(step);
     const title = (step.kind === "run" ? target : step.target) || undefined;
     const head = (
       <>
-        <span className="step-icon">{running ? <Spinner size={14} /> : <Icon size={16} />}</span>
+        <span className="step-icon">{moving ? <Spinner size={14} /> : <Icon size={16} />}</span>
         <span className="step-verb">{verb}</span>
         {!file && target && <span className="step-target">{target}</span>}
       </>
@@ -209,7 +212,7 @@ const StepRow = memo(
             Not finished
           </span>
         )}
-        <StepMeta id={`${id}-meta`} node={node} running={running} />
+        <StepMeta id={`${id}-meta`} node={node} running={moving} />
         {expandable && <ChevronRight size={14} className="fold-chevron" />}
       </>
     );
@@ -236,7 +239,7 @@ const StepRow = memo(
           {tail}
         </div>
         {/* What a running sub-agent is on, without having to open it. */}
-        {running && step.kind === "agent" && !open && <div className="step-now">{agentNow(node)}</div>}
+        {running && step.kind === "agent" && !open && <div className="step-now">{paused ? "Paused" : agentNow(node)}</div>}
         {expandable && (
           <Collapse open={open}>
             <StepDetails node={node} live={running} />
@@ -366,7 +369,7 @@ function StepDetails({ node, live }: StepRowProps) {
 }
 
 /** The removed lines, then the added ones. */
-function StepDiff({ oldText, newText }: { oldText: string; newText: string }) {
+export function StepDiff({ oldText, newText }: { oldText: string; newText: string }) {
   const removed = oldText ? oldText.split("\n") : [];
   const added = newText ? newText.split("\n") : [];
   return (

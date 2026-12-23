@@ -1,7 +1,19 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
-import { hold, holdAll, markSending, putBack, shownMessage, whenOver, type QueuedMessage } from "../lib/messageQueue";
+import {
+  hold,
+  holdAll,
+  markSending,
+  MAX_ATTACHMENTS,
+  MAX_REFERENCES,
+  mergeDraft,
+  putBack,
+  shownMessage,
+  stillQueued,
+  whenOver,
+  type QueuedMessage,
+} from "../lib/messageQueue";
 import { once } from "../lib/once";
 import { omit } from "../lib/omit";
 import { hasProvider, providerOf, PROVIDERS } from "../lib/providers";
@@ -18,14 +30,16 @@ import type {
   Worktree,
 } from "../lib/types";
 import { useAi } from "./ai";
+import { useComposerDrafts } from "./composerDrafts";
 import { useGit } from "./git";
-import { beginTurn, endTurn, pushTurnEvent } from "./live";
+import { beginTurn, endTurn, markTurn, pushTurnEvent, useLive } from "./live";
 import { modelFor } from "./models";
 import { reportError, useToasts } from "./toasts";
 import { useOrder } from "./order";
 import { forgetDrafts } from "./pullDrafts";
 import { usePulls } from "./pulls";
 import { useSkills } from "./skills";
+import { useReferences } from "./references";
 import { useUi } from "./ui";
 
 /** Where a new thread goes: a project folder, or one of its worktrees. */
@@ -68,7 +82,7 @@ interface WorkspaceState {
   createWorktree: (projectId: string, name: string) => Promise<Worktree | null>;
   removeWorktree: (worktreeId: string, force: boolean) => Promise<"removed" | "needsForce" | "failed">;
   renameBranch: (projectId: string, from: string, to: string) => Promise<boolean>;
-  createThread: (target?: ThreadTarget) => Promise<ThreadSummary | null>;
+  createThread: (target?: ThreadTarget, takeover?: api.Takeover) => Promise<ThreadSummary | null>;
   /** Opens a thread. Its folder keeps the branch it has checked out. */
   selectThread: (threadId: string) => Promise<void>;
   renameThread: (threadId: string, title: string) => Promise<void>;
@@ -82,6 +96,8 @@ interface WorkspaceState {
   stopTurn: (threadId: string) => Promise<void>;
   /** Stops one parallel run of the thread. */
   stopRun: (threadId: string, run: string) => Promise<void>;
+  /** Freezes a parallel run, or lets it go on. */
+  pauseRun: (threadId: string, run: string, paused: boolean) => Promise<void>;
   /** Sends to the open thread. While its turn runs the message is queued, and that counts as sent. */
   sendMessage: (
     text: string,
@@ -96,6 +112,10 @@ interface WorkspaceState {
   /** Gives a queued message to a second agent, which works next to the thread's turn like a sub-agent. */
   runInParallel: (threadId: string, messageId: string) => Promise<void>;
   removeQueued: (threadId: string, messageId: string) => void;
+  /** Takes a queued message back to the thread's composer, ahead of what is there, to change it. */
+  updateQueued: (threadId: string, messageId: string) => void;
+  /** Moves a queued message to a new thread in the same folder, and sends it there as it would have gone here. */
+  queuedToNewThread: (threadId: string, messageId: string) => Promise<void>;
   /** The `clean` command: stops the turn, then empties the thread and forgets its session. */
   cleanThread: (threadId: string) => Promise<void>;
   /** The `summarize` command: runs `/compact` in the thread's session. */
@@ -145,6 +165,8 @@ const settlingNow = (threadId: string) => isSettling(useWorkspace.getState(), th
 async function stopAndWait(threadId: string, run: string | null = null) {
   const turn = inflight.get(run ?? threadId);
   if (!turn) return;
+  // Stopping lets a paused run go on, to end.
+  if (run) markTurn(run, { paused: false, stopping: true });
   let over = false;
   void turn.then(() => (over = true));
   while (!over) {
@@ -825,14 +847,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  createThread: async (target) => {
+  createThread: async (target, takeover) => {
     const state = get();
     const projectId = target?.projectId ?? state.activeProjectId;
     if (!projectId) return null;
     const worktreeId = target ? (target.worktreeId ?? null) : state.activeWorktreeId;
     const rootId = worktreeId ?? projectId;
     try {
-      const thread = await api.createThread(projectId, worktreeId);
+      const thread = await api.createThread(projectId, worktreeId, takeover);
       set((s) => ({
         threads: [...s.threads, thread],
         messages: { ...s.messages, [thread.id]: [] },
@@ -928,6 +950,19 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await stopAndWait(threadId, run);
   },
 
+  pauseRun: async (threadId, run, paused) => {
+    try {
+      const is = await api.pauseRun(threadId, run, paused);
+      const live = useLive.getState().turns[run];
+      // Over or told to stop meanwhile: whatever it answered, there is nothing to say.
+      if (!live || live.stopping) return;
+      markTurn(run, { paused: is });
+      if (paused && !is) useToasts.getState().show("Couldn't pause the run");
+    } catch (e) {
+      reportError(e);
+    }
+  },
+
   cleanThread: async (threadId) => {
     try {
       // The stopped turn saves its messages first; clearing before that would let them land after.
@@ -1001,14 +1036,60 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   runInParallel: async (threadId, messageId) => {
-    const message = get().queued[threadId]?.find((m) => m.id === messageId && !m.sending);
+    const message = stillQueued(get().queued[threadId] ?? [], messageId);
     // Without a turn to run next to, it is an ordinary message.
     if (!message || !inflight.has(threadId) || settlingNow(threadId)) return;
     setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
     if (!(await deliverRun(threadId, message))) requeue(threadId, message);
   },
 
-  removeQueued: (threadId, messageId) => setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId)),
+  removeQueued: (threadId, messageId) => {
+    if (stillQueued(get().queued[threadId] ?? [], messageId)) {
+      setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
+    }
+  },
+
+  updateQueued: (threadId, messageId) => {
+    const message = settlingNow(threadId) ? null : stillQueued(get().queued[threadId] ?? [], messageId);
+    if (!message) return;
+    const drafts = useComposerDrafts.getState();
+    const references = useReferences.getState();
+    const merged = mergeDraft(message, {
+      text: drafts.text[threadId] ?? "",
+      attachments: drafts.attachments[threadId] ?? [],
+      references: references.byThread[threadId] ?? [],
+      comments: references.comments[threadId] ?? [],
+    });
+    if ("over" in merged) {
+      const max = merged.over === "files" ? MAX_ATTACHMENTS : MAX_REFERENCES;
+      useToasts.getState().show(`Up to ${max} ${merged.over} per message. Remove some from the composer first`);
+      return;
+    }
+    setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
+    drafts.set(threadId, merged.draft.text);
+    drafts.setAttachments(threadId, () => merged.draft.attachments);
+    references.set(threadId, merged.draft.references);
+    references.setComments(threadId, merged.draft.comments);
+    references.focusComposer();
+  },
+
+  queuedToNewThread: async (threadId, messageId) => {
+    const source = get().threads.find((t) => t.id === threadId);
+    const marked = settlingNow(threadId) ? null : markSending(get().queued[threadId] ?? [], messageId);
+    if (!source || !marked) return;
+    // It stays here, on its way, until there is a thread to take it.
+    setQueue(threadId, () => marked);
+    const { model, effort, permission } = turnSettings(threadId);
+    const target = { projectId: source.projectId, worktreeId: source.worktreeId };
+    // Set by Rust: only the source thread's own says its model may run when it has left the list.
+    const created = await get().createThread(target, { fromThreadId: threadId, model, effort, permission });
+    // No longer on its way: this thread was being cleaned or removed meanwhile.
+    const message = get().queued[threadId]?.find((m) => m.id === messageId && m.sending);
+    if (!message) return;
+    if (!created) return setQueue(threadId, (queue) => putBack(queue, message));
+    setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
+    await sendQueued(created.id, message);
+  },
 }));
 
 const rootOf = (s: WorkspaceState) => s.activeWorktreeId ?? s.activeProjectId;

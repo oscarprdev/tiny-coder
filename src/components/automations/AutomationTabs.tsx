@@ -1,13 +1,16 @@
-import { CalendarClock, type LucideIcon } from "lucide-react";
-import { runningRun } from "../../lib/automations";
+import { CalendarClock, Clock, History, type LucideIcon } from "lucide-react";
+import { executionsOf, pastRuns, runningRun, upcomingAutomations } from "../../lib/automations";
 import { useAutomations } from "../../store/automations";
 import { useUi, type AutomationsTab } from "../../store/ui";
 import { OverviewRow } from "../chat/OverviewParts";
 import { PanelTabButton } from "../panel/PanelParts";
 import { HoverList } from "../ui/HoverList";
+import { useMinute } from "./parts";
 
 const TABS: { id: AutomationsTab; label: string; Icon: LucideIcon }[] = [
   { id: "mine", label: "Executions", Icon: CalendarClock },
+  { id: "upcoming", label: "Upcoming", Icon: Clock },
+  { id: "history", label: "History", Icon: History },
 ];
 
 /** The panel's tabs. */
@@ -38,11 +41,17 @@ export function AutomationsOverview() {
   const panelOpen = useUi((s) => s.automationsPanelOpen);
   const tab = useUi((s) => s.automationsTab);
   const openPanel = useUi((s) => s.openAutomationsPanel);
-  const total = useAutomations((s) => s.list?.length ?? 0);
+  const executions = useAutomations((s) => (s.list ? executionsOf(s.list).length : 0));
   const running = useAutomations((s) => s.list?.filter((a) => runningRun(a) !== null).length ?? 0);
-  /** What each row says of its tab: what runs, else how many there are. */
+  const within = useUi((s) => s.upcomingWindow);
+  const now = useMinute();
+  const upcoming = useAutomations((s) => (s.list ? upcomingAutomations(s.list, within, now).length : 0));
+  const past = useAutomations((s) => (s.list ? pastRuns(s.list).length : 0));
+  /** What each row says of its tab: what runs, else how many it lists. */
   const stats: Record<AutomationsTab, string | number> = {
-    mine: running > 0 ? `${running} running` : total,
+    mine: running > 0 ? `${running} running` : executions,
+    upcoming,
+    history: past,
   };
 
   return (

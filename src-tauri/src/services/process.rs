@@ -1,14 +1,15 @@
 //! Runs the command line tools the app talks to: the agents' CLIs and `gh`. Finds them, gives them a
-//! deadline and a way to be stopped, and hands over what they print line by line.
+//! deadline and a way to be stopped or paused, and hands over what they print line by line.
 
 use std::cmp::Reverse;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -31,7 +32,70 @@ pub(crate) const INTERRUPT: Stop = Stop {
     grace: Duration::from_secs(5),
 };
 
-/// How often a run looks at its deadline and whether it was stopped.
+/// How many times a freeze looks for what was started while it was at it.
+const FREEZE_ROUNDS: usize = 5;
+
+/// What the user asks of a running process: to stand still, or to go on. The run that has the
+/// process does it, and says so here.
+#[derive(Debug, Default)]
+pub struct Pause {
+    state: Mutex<PauseState>,
+    changed: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct PauseState {
+    wanted: bool,
+    /// The process and all it started are standing still.
+    frozen: bool,
+    /// The run ended: there is nothing left to pause.
+    over: bool,
+}
+
+impl Pause {
+    fn lock(&self) -> MutexGuard<'_, PauseState> {
+        // Three flags have no invariant a panic could break.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Asks for the process to be frozen, or to go on, and waits `limit` at most for it. Returns
+    /// whether it is paused. A freeze that did not happen is taken back, so it can't come later.
+    pub fn set(&self, paused: bool, limit: Duration) -> bool {
+        let mut state = self.lock();
+        if state.over {
+            return false;
+        }
+        state.wanted = paused;
+        self.changed.notify_all();
+        let (mut state, _) = self
+            .changed
+            .wait_timeout_while(state, limit, |s| {
+                !s.over && s.wanted == paused && s.frozen != paused
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        if paused && !state.frozen {
+            state.wanted = false;
+        }
+        !state.over && state.wanted && state.frozen
+    }
+
+    /// The run is over: nothing is paused, and nobody is left waiting.
+    pub fn close(&self) {
+        self.lock().over = true;
+        self.changed.notify_all();
+    }
+
+    fn wanted(&self) -> bool {
+        self.lock().wanted
+    }
+
+    fn report(&self, frozen: bool) {
+        self.lock().frozen = frozen;
+        self.changed.notify_all();
+    }
+}
+
+/// How often a run looks at its deadline and whether it was stopped or paused.
 const TICK: Duration = Duration::from_millis(100);
 
 /// Folders of the home folder where node's managers put commands, besides nvm's.
@@ -186,7 +250,30 @@ pub(crate) fn run_streaming(
     how: Stop,
     on_line: impl FnMut(&str),
 ) -> Result<Finished, RunError> {
-    run(cmd, input, false, deadline, cancel, how, on_line)
+    run(cmd, input, false, deadline, cancel, None, how, on_line)
+}
+
+/// `run_streaming` for a run the user can also pause: `pause` freezes the process and all it
+/// started until it lets them go on. The time they stand still doesn't count towards `deadline`.
+pub(crate) fn run_pausable(
+    cmd: Command,
+    input: Option<&str>,
+    deadline: Deadline,
+    cancel: &AtomicBool,
+    pause: &Pause,
+    how: Stop,
+    on_line: impl FnMut(&str),
+) -> Result<Finished, RunError> {
+    run(
+        cmd,
+        input,
+        false,
+        deadline,
+        cancel,
+        Some(pause),
+        how,
+        on_line,
+    )
 }
 
 /// Sends `cmd` a request and returns the first answer `parse` reads in its lines, ending the
@@ -214,18 +301,21 @@ pub(crate) fn ask<T>(
         keep_open,
         limit,
         &read,
+        None,
         TERMINATE,
         on_line,
     );
     answer
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     mut cmd: Command,
     input: Option<&str>,
     keep_open: bool,
     deadline: Deadline,
     cancel: &AtomicBool,
+    pause: Option<&Pause>,
     how: Stop,
     mut on_line: impl FnMut(&str),
 ) -> Result<Finished, RunError> {
@@ -284,14 +374,28 @@ fn run(
     };
     let mut open = true;
     let mut exited = None;
+    // Set while paused. However the run ends, dropping it lets the processes go on.
+    let mut frozen: Option<Frozen> = None;
     // The deadline is checked between lines, so a silent process still times out.
     let status = loop {
         if cancel.load(Ordering::SeqCst) {
-            stop(&mut child, how);
+            stop(&mut child, how, frozen);
             return Err(RunError::Cancelled);
         }
-        if since.elapsed() > limit {
-            stop(&mut child, how);
+        if let Some(pause) = pause {
+            if !pause.wanted() {
+                if let Some(held) = frozen.take() {
+                    since = Instant::now()
+                        .checked_sub(held.silent)
+                        .unwrap_or_else(Instant::now);
+                }
+            } else if frozen.is_none() && matches!(child.try_wait(), Ok(None)) {
+                // One that just exited is left alone.
+                frozen = Frozen::new(child.id(), since.elapsed(), pause);
+            }
+        }
+        if frozen.is_none() && since.elapsed() > limit {
+            stop(&mut child, how, None);
             return Err(RunError::TimedOut);
         }
         if open {
@@ -324,20 +428,192 @@ fn run(
     })
 }
 
-/// Asks the process and all it started to end, like Ctrl+C in a terminal, and kills what is left.
-/// A CLI killed outright leaves the commands it was running behind, still using the machine, and
-/// one installed with npm is a script that waits for the real one.
-fn stop(child: &mut Child, how: Stop) {
-    let group = format!("-{}", child.id());
-    let send = |signal: &str| {
-        Command::new("/bin/kill")
-            .args([signal, "--", &group])
+/// `/bin/kill`, as the standard library only sends SIGKILL. A negative target is a group. False
+/// when any of them could not be told.
+fn signal(signal: &str, targets: &[String]) -> bool {
+    Command::new("/bin/kill")
+        .args([signal, "--"])
+        .args(targets)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// The processes of `ps -o pid=,ppid=,pgid=` that come from `leader`, itself included: its
+/// children, theirs, and those in a group one of them made, as the agents start their commands in
+/// groups of their own. Never `me`, the app, nor what is only in its group.
+fn family(table: &str, leader: u32, me: u32) -> Vec<u32> {
+    let rows: Vec<[u32; 3]> = table
+        .lines()
+        .filter_map(|line| {
+            let mut columns = line.split_whitespace().map(|c| c.parse().ok());
+            Some([columns.next()??, columns.next()??, columns.next()??])
+        })
+        .collect();
+    let mine = rows.iter().find(|row| row[0] == me).map(|row| row[2]);
+    let mut found = vec![leader];
+    loop {
+        let before = found.len();
+        for [pid, parent, group] in &rows {
+            let other = *pid <= 1 || *pid == me || Some(*group) == mine;
+            if !other && !found.contains(pid) && (found.contains(parent) || found.contains(group)) {
+                found.push(*pid);
+            }
+        }
+        if found.len() == before {
+            return found;
+        }
+    }
+}
+
+fn process_table() -> Option<String> {
+    let out = Command::new("/bin/ps")
+        .args(["-A", "-o", "pid=,ppid=,pgid="])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// What a guard runs: it takes note of what gets frozen until it reads `done`, which ends it
+/// without a signal. Its input closing first means the app is gone, and it lets them all go on.
+const GUARD: &str = r#"
+    trap '' HUP INT TERM
+    all=
+    while read -r line; do
+        [ "$line" = done ] && exit 0
+        all="$all $line"
+    done
+    [ -z "$all" ] || kill -CONT -- $all
+"#;
+
+/// Lets frozen processes go on when the app can't: killed or crashed, it runs no code of its own,
+/// and one in a session of its own would stay stopped for good. A small shell in a group of its
+/// own, there only while something is frozen, fed through a pipe only the app holds.
+struct Guard {
+    child: Child,
+    pipe: Option<ChildStdin>,
+}
+
+impl Guard {
+    fn new() -> Option<Self> {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", GUARD])
+            .process_group(0)
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    };
+            .spawn()
+            .ok()?;
+        let pipe = child.stdin.take();
+        Some(Guard { child, pipe })
+    }
+
+    fn say(&mut self, line: &str) -> bool {
+        let pipe = self.pipe.as_mut();
+        pipe.is_some_and(|pipe| writeln!(pipe, "{line}").is_ok())
+    }
+
+    /// Told before they are frozen, so none ever is without it knowing. False when it can't be.
+    fn watch(&mut self, targets: &[String]) -> bool {
+        self.say(&targets.join(" "))
+    }
+
+    /// Ends it, once what it watched goes on again.
+    fn release(mut self) {
+        self.say("done");
+    }
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        // Closed first: it ends at the end of its input.
+        self.pipe = None;
+        let _ = self.child.wait();
+    }
+}
+
+/// A process and all it started, standing still. Dropping it lets them go on.
+struct Frozen<'a> {
+    leader: u32,
+    /// What was frozen one by one, in the order it was found.
+    family: Vec<u32>,
+    /// How long it had said nothing when it was frozen.
+    silent: Duration,
+    pause: &'a Pause,
+    /// Taken when it is dropped.
+    guard: Option<Guard>,
+}
+
+impl<'a> Frozen<'a> {
+    /// `None` when not all of it could be found, and then none of it stays frozen.
+    fn new(leader: u32, silent: Duration, pause: &'a Pause) -> Option<Self> {
+        let mut guard = Guard::new()?;
+        let group = [format!("-{leader}")];
+        // Its group first, at once, so it starts nothing more while the rest is looked for.
+        if !guard.watch(&group) || !signal("-STOP", &group) {
+            guard.release();
+            return None;
+        }
+        let mut frozen = Frozen {
+            leader,
+            family: Vec::new(),
+            silent,
+            pause,
+            guard: Some(guard),
+        };
+        for _ in 0..FREEZE_ROUNDS {
+            let found: Vec<u32> = family(&process_table()?, leader, std::process::id())
+                .into_iter()
+                .filter(|pid| !frozen.family.contains(pid))
+                .collect();
+            if found.is_empty() {
+                break;
+            }
+            let more = targets(&found);
+            if !frozen.guard.as_mut()?.watch(&more) {
+                return None;
+            }
+            // One that ended meanwhile makes this fail, which changes nothing for the others.
+            signal("-STOP", &more);
+            frozen.family.extend(found);
+        }
+        pause.report(true);
+        Some(frozen)
+    }
+}
+
+impl Drop for Frozen<'_> {
+    fn drop(&mut self) {
+        // What was started goes on before what started it.
+        let mut all = targets(&self.family);
+        all.reverse();
+        all.push(format!("-{}", self.leader));
+        signal("-CONT", &all);
+        // Only now: should the app die right here, the guard says it again, to no harm.
+        if let Some(guard) = self.guard.take() {
+            guard.release();
+        }
+        self.pause.report(false);
+    }
+}
+
+fn targets(pids: &[u32]) -> Vec<String> {
+    pids.iter().map(u32::to_string).collect()
+}
+
+/// Asks the process and all it started to end, like Ctrl+C in a terminal, and kills what is left.
+/// A CLI killed outright leaves the commands it was running behind, still using the machine, and
+/// one installed with npm is a script that waits for the real one. A frozen one is told first and
+/// then let go on, so the next thing it does is to end.
+fn stop(child: &mut Child, how: Stop, frozen: Option<Frozen>) {
+    let group = [format!("-{}", child.id())];
+    let send = |name: &str| signal(name, &group);
     let asked = send(how.signal);
+    drop(frozen);
     let since = Instant::now();
     while asked && since.elapsed() < how.grace {
         // Signal 0 only says whether any of them is still there.
@@ -410,5 +686,165 @@ mod tests {
         assert!(matches!(run, Err(RunError::Cancelled)));
         assert_eq!(std::fs::read_to_string(&note).unwrap_or_default(), "bye\n");
         let _ = std::fs::remove_file(note);
+    }
+
+    #[test]
+    fn the_family_of_a_process_has_what_it_started_in_any_group() {
+        // pid, ppid, pgid. 10 is the run's, 1 and 5 the app's.
+        let table = "
+            1 0 1
+            5 1 5
+            10 5 10
+            11 10 10
+            12 10 12
+            13 12 12
+            14 1 12
+            15 1 10
+            16 14 16
+            20 5 20
+        ";
+        let mut family = family(table, 10, 5);
+        family.sort_unstable();
+        // 14 lost its parent but is in 12's group; 20 is another run's.
+        assert_eq!(family, [10, 11, 12, 13, 14, 15, 16]);
+    }
+
+    #[test]
+    fn the_family_never_reaches_the_app() {
+        // 11 moved into the app's group, which must not bring the app's others along.
+        let table = "5 1 5\n10 5 10\n11 10 5\n30 1 5";
+        let mut family = family(table, 10, 5);
+        family.sort_unstable();
+        assert_eq!(family, [10]);
+    }
+
+    #[test]
+    fn a_pause_nothing_takes_is_taken_back() {
+        let pause = Pause::default();
+        assert!(!pause.set(true, Duration::from_millis(20)));
+        assert!(!pause.wanted());
+        pause.close();
+        let started = Instant::now();
+        assert!(!pause.set(true, Duration::from_secs(5)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    /// The state `ps` gives the process, empty once it is gone. `T` is stopped.
+    fn state(pid: u32) -> String {
+        let mut ps = Command::new("/bin/ps");
+        ps.args(["-o", "stat=", "-p", &pid.to_string()]);
+        let out = ps.output().expect("ps runs").stdout;
+        String::from_utf8_lossy(&out).trim().to_string()
+    }
+
+    fn wait_until(until: impl Fn() -> bool) {
+        let since = Instant::now();
+        while !until() {
+            assert!(since.elapsed() < Duration::from_secs(10), "never happened");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Kills what a test started, also when it fails.
+    struct KillOnDrop(Vec<u32>);
+
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            signal("-KILL", &targets(&self.0));
+        }
+    }
+
+    #[test]
+    fn a_guard_signals_only_when_it_was_not_released() {
+        let mut sleeper = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .expect("sleep starts");
+        let pid = sleeper.id();
+        let _sleeper = KillOnDrop(vec![pid]);
+        let frozen = || {
+            let mut guard = Guard::new().expect("a shell");
+            assert!(guard.watch(&targets(&[pid])));
+            assert!(signal("-STOP", &targets(&[pid])));
+            guard
+        };
+        // Released, it is over once this returns, and said nothing.
+        frozen().release();
+        assert!(state(pid).starts_with('T'));
+        // Its input closing by itself, as when the app dies.
+        drop(frozen());
+        wait_until(|| !state(pid).starts_with('T'));
+        let _ = sleeper.kill();
+        let _ = sleeper.wait();
+    }
+
+    const STAND_IN: &str = "TINY_CODER_STAND_IN";
+
+    /// A CLI with a command in a session of its own, as Claude Code starts them. Each says its pid.
+    const WITH_A_SESSION: &str = r#"
+        /usr/bin/perl -MPOSIX -e '$| = 1; POSIX::setsid(); print "$$\n"; sleep 30' &
+        echo $$
+        wait
+    "#;
+
+    /// What the test below runs as the app: pauses a run, says which processes are frozen and
+    /// waits to be killed.
+    fn stand_in(note: &Path) {
+        let (cancel, pause) = (AtomicBool::new(false), Pause::default());
+        let (pids, started) = mpsc::channel::<u32>();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut cmd = Command::new("/bin/sh");
+                cmd.args(["-c", WITH_A_SESSION]);
+                let limit = Deadline::Total(Duration::from_secs(30));
+                let _ = run_pausable(cmd, None, limit, &cancel, &pause, TERMINATE, |line| {
+                    pids.send(line.trim().parse().expect("a pid"))
+                        .expect("read");
+                });
+            });
+            let both: Vec<String> = targets(&[started.recv().unwrap(), started.recv().unwrap()]);
+            assert!(pause.set(true, Duration::from_secs(5)));
+            let part = note.with_extension("part");
+            fs::write(&part, both.join(" ")).expect("written");
+            fs::rename(part, note).expect("renamed");
+            // Only reached if nobody kills it.
+            thread::sleep(Duration::from_secs(20));
+            cancel.store(true, Ordering::SeqCst);
+        });
+    }
+
+    #[test]
+    fn a_killed_app_leaves_nothing_frozen() {
+        if let Some(note) = std::env::var_os(STAND_IN) {
+            return stand_in(Path::new(&note));
+        }
+        let note = std::env::temp_dir().join(format!("tiny-coder-app-{}", uuid::Uuid::new_v4()));
+        let (_, module) = module_path!().split_once("::").expect("in a crate");
+        let mut app = Command::new(std::env::current_exe().expect("the tests"))
+            .args([
+                "--exact",
+                &format!("{module}::a_killed_app_leaves_nothing_frozen"),
+            ])
+            .env(STAND_IN, &note)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the stand-in starts");
+        let _app = KillOnDrop(vec![app.id()]);
+        wait_until(|| note.exists());
+        let frozen: Vec<u32> = fs::read_to_string(&note)
+            .expect("pids")
+            .split_whitespace()
+            .map(|pid| pid.parse().expect("a pid"))
+            .collect();
+        let _frozen = KillOnDrop(frozen.clone());
+        assert_eq!(frozen.len(), 2);
+        assert!(frozen.iter().all(|&pid| state(pid).starts_with('T')));
+
+        app.kill().expect("killed");
+        app.wait().expect("reaped");
+        wait_until(|| frozen.iter().all(|&pid| !state(pid).starts_with('T')));
+        let _ = fs::remove_file(note);
     }
 }

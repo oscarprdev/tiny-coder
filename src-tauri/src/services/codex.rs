@@ -21,8 +21,8 @@ use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkillSource};
 use crate::services::codex_stream::StreamParser;
 use crate::services::model_catalog::{description_of, is_known_effort, CatalogModel};
 use crate::services::process::{
-    ask, command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError,
-    INTERRUPT, TERMINATE,
+    ask, command, first_line, locate, run_pausable, run_streaming, run_with_timeout, Deadline,
+    RunError, INTERRUPT, TERMINATE,
 };
 use crate::services::provider::{
     LoginOutcome, McpTarget, Permission, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
@@ -296,9 +296,17 @@ fn run_once(
 
     let mut parser = StreamParser::new(cwd);
     let limit = Deadline::Silence(TURN_SILENCE);
-    let run = run_streaming(cmd, Some(prompt), limit, config.cancel, INTERRUPT, |line| {
-        parser.feed(line).into_iter().for_each(&mut *on_event);
-    });
+    let run = run_pausable(
+        cmd,
+        Some(prompt),
+        limit,
+        config.cancel,
+        config.pause,
+        INTERRUPT,
+        |line| {
+            parser.feed(line).into_iter().for_each(&mut *on_event);
+        },
+    );
     let StreamParser {
         session_id,
         answer,

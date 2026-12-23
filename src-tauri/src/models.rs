@@ -395,10 +395,10 @@ pub struct Automation {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AutomationBranch {
-    /// In the project's folder, only while it is on the default branch. A worktree that was
-    /// picked runs on its own.
+    /// In the picked folder, on whatever it has checked out.
     #[default]
-    Main,
+    #[serde(alias = "main")]
+    Current,
     /// Each run makes a `feat/<number>` branch in a worktree of its own.
     New,
 }
