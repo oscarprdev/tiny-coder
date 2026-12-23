@@ -75,6 +75,7 @@ struct Account {
     login: String,
     name: Option<String>,
     can_write: Option<bool>,
+    expires_at: Option<String>,
 }
 
 enum AccountError {
@@ -128,7 +129,7 @@ impl Github {
     }
 
     fn token(&self) -> Option<String> {
-        let method = self.saved()?.method;
+        let method = self.current()?.method;
         match method {
             ConnectionMethod::Cli => github_cli::session_token(),
             ConnectionMethod::Token | ConnectionMethod::Browser => {
@@ -171,6 +172,27 @@ impl Github {
 
     fn saved(&self) -> Option<Saved> {
         self.saved.lock().ok()?.clone()
+    }
+
+    /// The saved connection. Without a `github.json`, an earlier build's was taken for a browser
+    /// sign-in, but with no token kept for one it was `gh`'s.
+    fn current(&self) -> Option<Saved> {
+        let saved = self.saved()?;
+        if saved.method != ConnectionMethod::Browser
+            || self.file.exists()
+            || !matches!(self.kept_token(saved.method), Ok(None))
+        {
+            return Some(saved);
+        }
+        let mut current = self.saved.lock().ok()?;
+        if current.as_ref() == Some(&saved) {
+            github_cli::connect(None);
+            *current = Some(Saved {
+                method: ConnectionMethod::Cli,
+                ..saved
+            });
+        }
+        current.clone()
     }
 
     fn lock(&self) -> AppResult<MutexGuard<'_, Option<Saved>>> {
@@ -226,6 +248,7 @@ impl Github {
         }
         let status = ConnectionStatus {
             can_write: account.can_write,
+            expires_at: account.expires_at,
             ..self.of(ConnectionState::Connected, &saved)
         };
         *current = Some(saved);
@@ -249,7 +272,7 @@ impl Github {
 
 impl Connector for Github {
     fn status(&self) -> ConnectionStatus {
-        let Some(saved) = self.saved() else {
+        let Some(saved) = self.current() else {
             return self.blank(ConnectionState::Disconnected);
         };
         let failed = |state, needs, detail: Option<String>| ConnectionStatus {
@@ -294,6 +317,7 @@ impl Connector for Github {
                 }
                 ConnectionStatus {
                     can_write: account.can_write,
+                    expires_at: account.expires_at,
                     ..self.of(ConnectionState::Connected, &now)
                 }
             }
@@ -439,12 +463,18 @@ fn account(token: &str) -> Result<Account, AccountError> {
             "Can't reach GitHub",
         )));
     }
+    github_api::accept(token);
     // A fine-grained token lists no scopes, so nothing can be told of it.
     let can_write = response
         .headers()
         .get("x-oauth-scopes")
         .and_then(|scopes| scopes.to_str().ok())
         .map(|scopes| github_api::can_write(Some(scopes)));
+    let expires_at = response
+        .headers()
+        .get("github-authentication-token-expiration")
+        .and_then(|value| value.to_str().ok())
+        .and_then(expiry_day);
     let user: serde_json::Value = response.body_mut().read_json().map_err(unreachable)?;
     let text = |key: &str| {
         user[key]
@@ -461,7 +491,18 @@ fn account(token: &str) -> Result<Account, AccountError> {
         login,
         name: text("name"),
         can_write,
+        expires_at,
     })
+}
+
+/// The day of GitHub's expiry header, such as `2027-01-31 12:00:00 UTC`.
+fn expiry_day(value: &str) -> Option<String> {
+    let day = value.get(..10)?;
+    let shaped = day.bytes().enumerate().all(|(i, b)| match i {
+        4 | 7 => b == b'-',
+        _ => b.is_ascii_digit(),
+    });
+    shaped.then(|| day.to_string())
 }
 
 /// What `gh` is missing, by how asking for its token failed.

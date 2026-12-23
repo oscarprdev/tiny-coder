@@ -29,7 +29,7 @@ const HOW: Record<ConnectionMethod, (cli: string) => string> = {
 export function ForgeSection({ forge }: { forge: Forge }) {
   const words = FORGES[forge];
   const { connection } = words;
-  const { status, checking, code, disconnecting, notReady, error, load, cancelSignIn, disconnect } =
+  const { status, checking, connecting, code, disconnecting, notReady, error, load, cancelSignIn, disconnect } =
     CONNECTIONS[forge]();
   const Icon = ICONS[forge];
 
@@ -93,7 +93,12 @@ export function ForgeSection({ forge }: { forge: Forge }) {
                   Try again
                 </Button>
               )}
-              <Button className="btn btn-sm" busy={disconnecting} onClick={() => void disconnect()}>
+              <Button
+                className="btn btn-sm"
+                busy={disconnecting}
+                disabled={connecting !== null}
+                onClick={() => void disconnect()}
+              >
                 Disconnect
               </Button>
             </>
@@ -164,7 +169,7 @@ interface MethodsProps {
 function Methods({ forge, initialHost, browser }: MethodsProps) {
   const words = FORGES[forge];
   const { connection } = words;
-  const { connecting, signIn, connectToken, connectCli } = CONNECTIONS[forge]();
+  const { connecting, disconnecting, signIn, connectToken, connectCli } = CONNECTIONS[forge]();
   const [host, setHost] = useState(initialHost);
   const [token, setToken] = useState("");
   const server = host.trim();
@@ -189,6 +194,7 @@ function Methods({ forge, initialHost, browser }: MethodsProps) {
         <Button
           className="btn btn-primary btn-sm connect-method"
           busy={connecting === "browser"}
+          disabled={disconnecting}
           onClick={() => void signIn(server)}
         >
           Sign in with {words.name}
@@ -198,7 +204,7 @@ function Methods({ forge, initialHost, browser }: MethodsProps) {
         className="settings-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!token.trim() || !server) return;
+          if (!token.trim() || !server || disconnecting) return;
           // Once sent, the field keeps no token.
           setToken("");
           void connectToken(server, token.trim());
@@ -221,7 +227,7 @@ function Methods({ forge, initialHost, browser }: MethodsProps) {
             type="submit"
             className={`btn btn-sm${signsInHere ? "" : " btn-primary"}`}
             busy={connecting === "token"}
-            disabled={!server || !token.trim()}
+            disabled={!server || !token.trim() || disconnecting}
           >
             Connect
           </Button>
@@ -230,7 +236,7 @@ function Methods({ forge, initialHost, browser }: MethodsProps) {
       <Button
         className="btn btn-sm connect-method"
         busy={connecting === "cli"}
-        disabled={!server}
+        disabled={!server || disconnecting}
         onClick={() => void connectCli(server)}
       >
         Use {connection.cli}

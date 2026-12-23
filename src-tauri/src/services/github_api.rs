@@ -25,6 +25,13 @@ pub fn refuse(token: &str) {
     }
 }
 
+/// Forgets that `token` was refused: GitHub takes it again.
+pub fn accept(token: &str) {
+    if let Ok(mut refused) = REFUSED.lock() {
+        refused.take_if(|refused| refused == token);
+    }
+}
+
 fn is_refused(token: &str) -> bool {
     REFUSED
         .lock()

@@ -39,7 +39,7 @@ const connectionStore = (forge: Forge) =>
     let latest = 0;
 
     const connect = async (method: ConnectionMethod, ask: () => Promise<ConnectionStatus>) => {
-      if (get().connecting) return;
+      if (get().connecting || get().disconnecting) return;
       const mine = ++latest;
       set({ connecting: method, checking: false, notReady: null, error: null });
       try {
@@ -79,7 +79,7 @@ const connectionStore = (forge: Forge) =>
       connectCli: (host) => connect("cli", () => api.connectorConnectCli(forge, host)),
 
       signIn: async (host) => {
-        if (get().connecting) return;
+        if (get().connecting || get().disconnecting) return;
         const mine = ++latest;
         set({ connecting: "browser", code: null, checking: false, notReady: null, error: null });
         try {
@@ -106,10 +106,18 @@ const connectionStore = (forge: Forge) =>
         if (get().connecting !== "browser") return;
         latest++;
         set({ connecting: null, code: null });
-        api.connectorSignInCancel(forge).catch(reportError);
+        api
+          .connectorSignInCancel(forge)
+          .then(() => {
+            // Rust may have been saving it already, which a check started before this can't tell.
+            set({ checking: false });
+            return get().load();
+          })
+          .catch(reportError);
       },
 
       disconnect: async () => {
+        if (get().connecting) return;
         const mine = ++latest;
         set({ disconnecting: true, checking: false, notReady: null, error: null });
         try {
