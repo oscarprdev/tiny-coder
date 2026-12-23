@@ -4,7 +4,7 @@ import type { Provider } from "../../lib/types";
 import { planLabel, useAi } from "../../store/ai";
 import { Button } from "../ui/Button";
 import { ProviderIcon } from "../ui/ProviderIcon";
-import { ModelSwitches } from "./ModelSwitches";
+import { ModelsSheet } from "./ModelSwitches";
 import { CommandLine, ProviderConnectionCard, SettingsPage, SettingsSheet } from "./parts";
 
 /** The AI providers: whether each CLI can be used, what to do when it can't, and its models. */
@@ -90,11 +90,7 @@ function ProviderCard({ provider }: { provider: Provider }) {
           {(close) => <Commands provider={provider} close={close} />}
         </SettingsSheet>
       )}
-      {sheet === "models" && (
-        <SettingsSheet title={`${name} models`} onClose={closeSheet}>
-          {() => <ModelSwitches provider={provider} />}
-        </SettingsSheet>
-      )}
+      {sheet === "models" && <ModelsSheet provider={provider} onClose={closeSheet} />}
     </>
   );
 }

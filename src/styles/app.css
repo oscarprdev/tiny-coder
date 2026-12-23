@@ -5748,7 +5748,7 @@ button.stage-bubble:hover {
 .settings-section > :not(h2, .settings-lead) + .settings-panel {
   margin-top: calc(var(--settings-section-gap) - var(--settings-gap));
 }
-.settings-section h3 {
+:is(.settings-section, .settings-sheet-body) h3 {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
@@ -6074,6 +6074,14 @@ button.stage-bubble:hover {
 }
 .settings-sheet-body > .btn {
   width: auto;
+}
+.settings-sheet-body > .settings-panel + .settings-panel {
+  margin-top: calc(var(--settings-section-gap) - 10px);
+}
+/* In line with the body under it. */
+.settings-search.is-sheet {
+  width: min(100% - 40px, 560px);
+  margin: 0 20px;
 }
 
 /* Shortcuts */

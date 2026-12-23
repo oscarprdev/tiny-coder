@@ -310,12 +310,14 @@ export function ProviderConnectionCard({
 interface SettingsSheetProps {
   title: string;
   onClose: () => void;
+  /** Stays under the title while the rest scrolls, such as a search field. */
+  top?: ReactNode;
   /** Gets what closes it, with its fade. */
   children: (close: () => void) => ReactNode;
 }
 
 /** A second dialog over Settings. */
-export function SettingsSheet({ title, onClose, children }: SettingsSheetProps) {
+export function SettingsSheet({ title, onClose, top, children }: SettingsSheetProps) {
   return (
     <Sheet label={title} onClose={onClose} overSettings>
       {(close) => (
@@ -329,6 +331,7 @@ export function SettingsSheet({ title, onClose, children }: SettingsSheetProps) 
               </IconButton>
             </div>
           </header>
+          {top}
           <SheetBody>{children(close)}</SheetBody>
         </>
       )}
