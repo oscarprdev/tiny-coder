@@ -1953,6 +1953,8 @@ button.status-chip:hover:not(:disabled) {
 }
 .agent-card-title,
 .agent-card-status {
+  /* The icon only takes the first row: without this the status would fill the cell under it. */
+  grid-column: 2;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
