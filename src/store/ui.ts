@@ -85,6 +85,8 @@ interface UiState {
   setSidebarWidth: (width: number) => void;
   togglePanel: () => void;
   toggleExpanded: () => void;
+  /** Gives the chat its room back from an expanded panel, which stays open. */
+  shrinkPanel: () => void;
   setPanelWidth: (width: number) => void;
   openPanel: (tab: PanelTab) => void;
   setChangesScope: (scope: ChangesScope) => void;
@@ -205,6 +207,7 @@ export const useUi = create<UiState>()(
       setSidebarWidth: (width) => set({ sidebarWidth: Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width))) }),
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
       toggleExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded, panelOpen: true })),
+      shrinkPanel: () => set({ panelExpanded: false }),
       setPanelWidth: (width) => set({ panelWidth: Math.min(PANEL_MAX, Math.max(PANEL_MIN, width)) }),
       // Arriving on Changes from somewhere else starts on the whole branch again.
       openPanel: (tab) =>

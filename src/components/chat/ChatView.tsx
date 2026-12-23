@@ -6,6 +6,7 @@ import type { Message } from "../../lib/types";
 import { useComposerGlide } from "../../lib/useComposerGlide";
 import { useScrollFades } from "../../lib/useScrollFade";
 import { useAi } from "../../store/ai";
+import { NO_THREAD } from "../../store/composerDrafts";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
@@ -18,6 +19,7 @@ import { Composer } from "./Composer";
 import { CopyButton } from "./CopyButton";
 import { ExpandableText } from "./ExpandableText";
 import { FreshThreadCard } from "./FreshThreadCard";
+import { GhostKeys } from "./GhostKeys";
 import { CanOpenFiles } from "./InlineCode";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
@@ -197,7 +199,8 @@ export function ChatView() {
             <div className="composer-slot" ref={slotRef}>
               {/* By thread, so it only fades where the first message was sent, not when another thread opens. */}
               <h2 key={thread?.id} className={`composer-greeting${centered ? "" : " is-gone"}`}>
-                What should we build in {root?.name ?? project.name}?
+                <GhostKeys draftKey={thread?.id ?? NO_THREAD} />
+                <span>What should we build in {root?.name ?? project.name}?</span>
               </h2>
               <Composer />
             </div>
