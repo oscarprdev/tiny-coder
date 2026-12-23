@@ -2439,18 +2439,7 @@ button.status-chip:hover:not(:disabled) {
     visibility: hidden;
   }
 }
-/* Only the board's: the keys don't take them, so a move of the pointer restyles one element. */
-@property --lean-x {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-@property --lean-y {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-/* The one thing in 3D. The room it leaves above and below as it tilts is for the lean. */
+/* The one thing in 3D. */
 .ghost-board {
   display: flex;
   flex: none;
@@ -2459,8 +2448,7 @@ button.status-chip:hover:not(:disabled) {
   width: 560px;
   /* The gaps too: a click in one would take the focus from the composer. */
   pointer-events: auto;
-  transform: rotateX(calc(30deg + var(--lean-x))) rotateY(var(--lean-y));
-  transition: transform 0.4s ease-out;
+  transform: rotateX(30deg);
 }
 .ghost-row {
   display: flex;

@@ -9,7 +9,7 @@ export function FeatureFlagsSection() {
     <SettingsPage title="Feature flags" lead="Turn features on or off.">
       <SettingList>
         {FEATURES.map(({ id, label, hint }) => (
-          <SettingSwitch key={id} label={label} hint={hint} checked={isFeatureOn(id, overrides)} onChange={(on) => set(id, on)} />
+          <SettingSwitch key={id} label={label} hint={hint} inline checked={isFeatureOn(id, overrides)} onChange={(on) => set(id, on)} />
         ))}
       </SettingList>
     </SettingsPage>

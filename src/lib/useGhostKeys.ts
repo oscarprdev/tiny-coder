@@ -1,9 +1,6 @@
 import { type RefObject, useEffect } from "react";
 import { codeOf } from "./ghostKeys";
 
-/** How far the board leans towards the pointer at the edges of the chat, in degrees. */
-const LEAN_X = 4;
-const LEAN_Y = 5;
 /** The least a key stays down: a tap on the trackpad is over before it could be seen. */
 const TAP_MS = 90;
 /** After the last press, how long until the keyboard types by itself again. */
@@ -17,29 +14,24 @@ interface Hold {
   timer?: number;
 }
 
-const clamp = (value: number) => Math.min(Math.max(value, -1), 1);
-
 /**
- * Has the keyboard of `GhostKeys` answer the user: it leans towards the pointer, a click presses
- * the key under it, and so does typing in the composer below. All by hand on the elements, with no
- * React render: `data-down` on a key, `data-live` on the board while it is the user's, and the two
- * angles of the lean. The rest is CSS.
+ * Has the keyboard of `GhostKeys` answer the user: a click presses the key under the pointer, and so
+ * does typing in the composer below. All by hand on the elements, with no React render: `data-down`
+ * on a key and `data-live` on the board while it is the user's. The rest, hover included, is CSS.
  */
 export function useGhostKeys(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const board = ref.current;
     const greeting = board?.closest(".composer-greeting");
     const slot = board?.closest(".composer-slot");
-    const chat = board?.closest<HTMLElement>(".chat");
-    if (!board || !greeting || !slot || !chat) return;
+    if (!board || !greeting || !slot) return;
 
     const keys = new Map<string, HTMLElement>();
     for (const el of board.querySelectorAll<HTMLElement>("[data-code]")) keys.set(el.dataset.code ?? "", el);
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     const held = new Map<string, Hold>();
     let rest = 0;
 
-    // The class first: it is all a thread with messages has to ask while the pointer moves.
+    // The class first: it is all a thread with messages has to ask on every key.
     const showing = () => !greeting.classList.contains("is-gone") && getComputedStyle(board).visibility === "visible";
 
     const lift = (by: string) => {
@@ -96,20 +88,6 @@ export function useGhostKeys(ref: RefObject<HTMLElement | null>) {
     // The composer keeps its focus and caret.
     const onMouseDown = (e: MouseEvent) => e.preventDefault();
 
-    const onMove = (e: PointerEvent) => {
-      if (still.matches || !showing()) return;
-      const { left, top, width, height } = chat.getBoundingClientRect();
-      if (!width || !height) return;
-      const x = clamp(((e.clientX - left) / width) * 2 - 1);
-      const y = clamp(((e.clientY - top) / height) * 2 - 1);
-      board.style.setProperty("--lean-x", `${(-y * LEAN_X).toFixed(2)}deg`);
-      board.style.setProperty("--lean-y", `${(x * LEAN_Y).toFixed(2)}deg`);
-    };
-    const onLeave = () => {
-      board.style.removeProperty("--lean-x");
-      board.style.removeProperty("--lean-y");
-    };
-
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("pointerup", onPointerUp);
@@ -117,8 +95,6 @@ export function useGhostKeys(ref: RefObject<HTMLElement | null>) {
     window.addEventListener("blur", releaseAll);
     board.addEventListener("pointerdown", onPointerDown);
     board.addEventListener("mousedown", onMouseDown);
-    chat.addEventListener("pointermove", onMove, { passive: true });
-    chat.addEventListener("pointerleave", onLeave);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp, true);
@@ -127,8 +103,6 @@ export function useGhostKeys(ref: RefObject<HTMLElement | null>) {
       window.removeEventListener("blur", releaseAll);
       board.removeEventListener("pointerdown", onPointerDown);
       board.removeEventListener("mousedown", onMouseDown);
-      chat.removeEventListener("pointermove", onMove);
-      chat.removeEventListener("pointerleave", onLeave);
       [...held.keys()].forEach(lift);
       window.clearTimeout(rest);
       delete board.dataset.live;
