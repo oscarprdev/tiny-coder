@@ -4,10 +4,12 @@ import { perProvider, PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
 import { COMMANDS } from "../../lib/shortcuts";
 import type { SettingsSection } from "../../store/ui";
 import { GithubIcon } from "../ui/GithubIcon";
+import { GitLabIcon } from "../ui/GitLabIcon";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { AccountSection } from "./AccountSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { GithubSection } from "./GithubSection";
+import { GitlabSection } from "./GitlabSection";
 import { ProviderSection } from "./ProviderSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { UsageSection } from "./UsageSection";
@@ -63,6 +65,12 @@ export const PAGES: Record<SettingsSection, NavPage> = {
     keywords: ["Connector", "Pull requests", "CLI", "Login", "Sign in", "Disconnect"],
     page: GithubSection,
   },
+  gitlab: {
+    label: "GitLab",
+    icon: <GitLabIcon size={15} />,
+    keywords: ["Connector", "Merge requests", "glab", "Token", "Login", "Sign in", "Disconnect"],
+    page: GitlabSection,
+  },
 };
 
 interface NavGroup {
@@ -75,7 +83,7 @@ interface NavGroup {
 export const NAV: NavGroup[] = [
   { label: "Preferences", untitled: true, pages: ["account", "appearance", "shortcuts"] },
   { label: "AI providers", pages: [...PROVIDER_IDS, "usage"] },
-  { label: "Connectors", pages: ["github"] },
+  { label: "Connectors", pages: ["github", "gitlab"] },
 ];
 
 /** What the search goes through, in the order of the nav. */

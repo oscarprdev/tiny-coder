@@ -1,6 +1,6 @@
 // What the pages of Settings are made of.
 import { Fragment, type ReactNode, useId, useState } from "react";
-import { Copy, RefreshCw, SquareTerminal } from "lucide-react";
+import { Copy, RefreshCw, SquareTerminal, TriangleAlert } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
 import type { ProviderState } from "../../lib/types";
 import { reportError, useToasts } from "../../store/toasts";
@@ -138,7 +138,7 @@ export function CommandLine({ command }: { command: string }) {
 }
 
 /** What is known of a connection. While `waiting`, its sign-in goes on in the browser. */
-export type ConnectorState = ProviderState | "waiting";
+export type ConnectorState = ProviderState | "waiting" | "expired" | "signedOut" | "unreachable";
 
 /** `again` names the button that checks again, shown when the card has nothing else to do. */
 type CardStatus = Status & { again?: string };
@@ -149,6 +149,9 @@ const STATUS: Record<ConnectorState, CardStatus> = {
   // Without an action of the card, these two are fixed in a terminal.
   loggedOut: { tone: "none", label: "Not connected", again: "Check again" },
   notInstalled: { tone: "none", label: "Not installed", again: "Check again" },
+  expired: { tone: "wait", label: "Sign-in expired", icon: TriangleAlert, again: "Check again" },
+  signedOut: { tone: "wait", label: "Signed out", icon: TriangleAlert, again: "Check again" },
+  unreachable: { tone: "wait", label: "Can't reach it", icon: TriangleAlert, again: "Try again" },
 };
 const CHECKING: CardStatus = { tone: "none", label: "Checking…", running: true };
 const CHECK_FAILED: CardStatus = { tone: "bad", label: "Couldn't check", again: "Try again" };

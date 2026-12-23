@@ -121,6 +121,8 @@ pub(crate) struct Finished {
     pub stderr: String,
     /// The process exited with status 0.
     pub success: bool,
+    /// `None` when a signal ended it.
+    pub code: Option<i32>,
 }
 
 /// When a run has taken too long.
@@ -303,6 +305,7 @@ fn run(
     Ok(Finished {
         stderr: stderr.recv_timeout(TICK).unwrap_or_default(),
         success: status.success(),
+        code: status.code(),
     })
 }
 

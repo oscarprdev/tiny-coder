@@ -7,7 +7,7 @@ export type PanelTab = "changes" | "files" | "terminal";
 export type ChangesScope = "branch" | "uncommitted";
 
 /** The pages of Settings. Each AI provider has one. */
-export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "usage" | Provider;
+export type SettingsSection = "account" | "appearance" | "shortcuts" | "github" | "gitlab" | "usage" | Provider;
 
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";

@@ -253,6 +253,28 @@ export interface GithubResult {
   profile: Profile | null;
 }
 
+// ---------- GitLab ----------
+
+export type GitlabMethod = "glab" | "token";
+
+export interface GitlabStatus {
+  /** `expired`: the sign-in no longer works, or `glab` has none any more. */
+  state: "connected" | "expired" | "unreachable" | "disconnected";
+  method: GitlabMethod | null;
+  /** What `glab` is missing. */
+  needs: "install" | "login" | null;
+  /** The connected host, else the one last asked about. */
+  host: string;
+  login: string | null;
+  name: string | null;
+  /** Null when the sign-in doesn't say. */
+  canWrite: boolean | null;
+  /** The day a pasted token stops working, `YYYY-MM-DD`. */
+  expiresAt: string | null;
+  /** Why it is not connected. */
+  detail: string | null;
+}
+
 // ---------- AI ----------
 
 /** The agent CLI that runs a model. */

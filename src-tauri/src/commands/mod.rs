@@ -5,6 +5,7 @@ pub mod files;
 pub mod fonts;
 pub mod git;
 pub mod github;
+pub mod gitlab;
 pub mod profile;
 pub mod search;
 pub mod skills;

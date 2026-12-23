@@ -25,6 +25,7 @@ import type {
   GitOverview,
   GitSnapshot,
   GithubResult,
+  GitlabStatus,
   LinkInfo,
   LoginResult,
   MergeMethod,
@@ -148,6 +149,13 @@ export const githubWait = () => call<GithubResult>("github_wait");
 export const githubConnectCli = () => call<Profile>("github_connect_cli");
 export const githubCancel = () => call<void>("github_cancel");
 export const githubDisconnect = () => call<Profile>("github_disconnect");
+
+// GitLab
+export const gitlabStatus = () => call<GitlabStatus>("gitlab_status");
+/** Without a token, connects with the sign-in `glab` has for the host. */
+export const gitlabConnect = (host: string, token?: string) => call<GitlabStatus>("gitlab_connect", { host, token });
+export const gitlabDisconnect = () => call<GitlabStatus>("gitlab_disconnect");
+export const gitlabOpenTokenPage = (host: string) => call<void>("gitlab_open_token_page", { host });
 
 // Fonts
 /** The families installed on this machine, cached for a minute in Rust. */

@@ -5940,6 +5940,21 @@ button.stage-bubble:hover {
   /* A CLI's own words may have a path or a token with nowhere to break. */
   overflow-wrap: anywhere;
 }
+/* Something to know about a connection that works. */
+.connector-note {
+  display: flex;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.connector-note > .status-mark {
+  flex: none;
+  margin-top: 2px;
+}
+/* Nothing to say under the head leaves no room for it. */
+.connector-body:empty {
+  display: none;
+}
 .device-row {
   display: flex;
   align-items: center;

@@ -17,12 +17,14 @@ use services::claude::ClaudeCli;
 use services::codex::CodexCli;
 use services::fonts::FontCatalog;
 use services::github::GithubAuth;
+use services::gitlab::Gitlab;
 use services::grok::GrokCli;
 use services::link_info::{GithubLinkInfo, Links};
 use services::model_catalog::ModelCatalog;
 use services::profile::ProfileStore;
 use services::provider::{ProviderEntry, Providers};
 use services::pulls::{GithubPullRequests, Pulls};
+use services::secrets::Keychain;
 use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
 use services::usage::UsageStore;
@@ -69,6 +71,8 @@ pub fn run() {
             app.manage(Arc::new(FontCatalog::new(FONTS_MAX_AGE)));
             app.manage(TurnRegistry::default());
             app.manage(Arc::new(GithubAuth::default()));
+            let secrets = Arc::new(Keychain::default());
+            app.manage(Arc::new(Gitlab::load(data_dir.join("gitlab.json"), secrets)));
             let claude = Arc::new(ClaudeCli);
             let openai = Arc::new(CodexCli);
             let grok = Arc::new(GrokCli);
@@ -141,6 +145,10 @@ pub fn run() {
             commands::github::github_connect_cli,
             commands::github::github_cancel,
             commands::github::github_disconnect,
+            commands::gitlab::gitlab_status,
+            commands::gitlab::gitlab_connect,
+            commands::gitlab::gitlab_disconnect,
+            commands::gitlab::gitlab_open_token_page,
             commands::git::git_overview,
             commands::git::git_snapshot,
             commands::git::git_pull_requests,
