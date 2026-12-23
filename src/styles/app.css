@@ -2380,12 +2380,21 @@ button.status-chip:hover:not(:disabled) {
   grid-row: 3;
   min-width: 0;
 }
+/* As tall as the room over the composer: half of what the topbar and the composer (`100%`) leave.
+   So the keys over the text know when they fit, however tall the composer gets. */
 .composer-greeting {
+  container-type: size;
   position: absolute;
   right: 40px;
-  bottom: calc(100% + 20px);
+  bottom: 100%;
   left: 40px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: max(0px, calc((100vh - var(--topbar-h) - 100%) / 2));
   margin: 0;
+  padding-bottom: 20px;
+  pointer-events: none;
   font-size: 20px;
   font-weight: 500;
   text-align: center;
@@ -2396,8 +2405,90 @@ button.status-chip:hover:not(:disabled) {
     visibility var(--t-overlay);
 }
 .composer-greeting.is-gone {
+  --ghost-play: paused;
   opacity: 0;
   visibility: hidden;
+}
+
+/* The keyboard typing by itself over the question (`GhostKeys.tsx`). */
+.ghost-keys {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  width: min(100%, 560px);
+  min-height: 0;
+  margin-bottom: 18px;
+  overflow: hidden;
+  -webkit-mask-image: radial-gradient(58% 80%, black 40%, transparent);
+  mask-image: radial-gradient(58% 80%, black 40%, transparent);
+  transition:
+    opacity var(--t-move) ease-out,
+    visibility var(--t-move);
+}
+/* No room for the four rows and a question of two lines. */
+@container (max-height: 222px) {
+  .ghost-keys {
+    --ghost-play: paused;
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+.ghost-row {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  width: 560px;
+}
+.ghost-key {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: 0;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: color-mix(in srgb, var(--text-3) 50%, transparent);
+  font-size: 11px;
+  line-height: 1;
+}
+.ghost-key.is-typed {
+  animation: ghost-press 9.5s ease-out var(--at) infinite;
+  animation-play-state: var(--ghost-play, running);
+}
+/* The lit border, over the key's own: only its opacity moves. */
+.ghost-key.is-typed::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid color-mix(in srgb, var(--text) 55%, transparent);
+  border-radius: inherit;
+  background: var(--ov-2);
+  opacity: 0;
+  animation: ghost-light 9.5s ease-out var(--at) infinite;
+  animation-play-state: var(--ghost-play, running);
+}
+/* Of 9.5s: down in 0.1s and up in 0.3s; lit in 0.15s and out in 0.9s. */
+@keyframes ghost-press {
+  1% {
+    transform: translateY(1px) scale(0.96);
+  }
+  4%,
+  to {
+    transform: none;
+  }
+}
+@keyframes ghost-light {
+  1.6% {
+    opacity: 1;
+  }
+  11%,
+  to {
+    opacity: 0;
+  }
 }
 .composer-wrap {
   padding: 0 40px 16px;
@@ -7229,7 +7320,9 @@ button.stage-bubble:hover {
     opacity: 0.6;
   }
   .skeleton,
-  .usage-arc.is-skeleton {
+  .usage-arc.is-skeleton,
+  .ghost-key.is-typed,
+  .ghost-key.is-typed::after {
     animation: none;
   }
   /* Still, and all the way round. */
