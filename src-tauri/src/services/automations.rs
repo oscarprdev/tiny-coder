@@ -150,6 +150,13 @@ impl AutomationStore {
         saved.ok_or_else(unknown)
     }
 
+    /// Gives `template` to the automation that has its `prompt` and says none, as one saved by
+    /// an earlier build. Returns it; nothing else of it changes.
+    pub fn link_template(&self, template: &str, prompt: &str) -> AppResult<Option<Automation>> {
+        check_template(template)?;
+        self.change(|list| Ok(link(list, template, prompt)))
+    }
+
     /// Makes a built-in template an automation, once ever: `None` when it was before, whatever
     /// became of that one. With Full access it starts paused, for the user to resume.
     pub fn register_template(
@@ -174,6 +181,9 @@ impl AutomationStore {
         let name = clean_name(&input.name)?;
         let prompt = clean_prompt(&input.prompt)?;
         check_icon(&input.icon)?;
+        if let Some(template) = &input.template {
+            check_template(template)?;
+        }
         let mut targets = input.targets();
         check_targets(&targets)?;
         if input.branch == AutomationBranch::New && targets.iter().any(|t| t.worktree_id.is_some()) {
@@ -191,6 +201,11 @@ impl AutomationStore {
                 };
                 let held = list.iter().any(|a| a.template.as_deref() == Some(template));
                 if held || known.contains(template) {
+                    return Ok(None);
+                }
+                // One of the user's does its work already.
+                if list.iter().any(|a| a.prompt.trim() == prompt) {
+                    link(list, template, &prompt);
                     return Ok(None);
                 }
             }
@@ -216,7 +231,7 @@ impl AutomationStore {
             let mut automation = Automation {
                 id: old.map_or_else(new_id, |a| a.id.clone()),
                 name,
-                prompt,
+                prompt: prompt.clone(),
                 category: input.category,
                 icon: input.icon,
                 next_run_at: match paused {
@@ -241,7 +256,7 @@ impl AutomationStore {
                 runs: old.map_or_else(Vec::new, stamped_runs),
                 template: match old {
                     Some(a) => a.template.clone(),
-                    None => template.map(str::to_string),
+                    None => template.map(str::to_string).or(input.template),
                 },
             };
             automation.set_targets(targets);
@@ -449,6 +464,14 @@ impl AutomationStore {
             Ok(forgotten)
         })
     }
+}
+
+/// Writes `template` on the first automation with that prompt and no template, and returns it.
+fn link(list: &mut [Automation], template: &str, prompt: &str) -> Option<Automation> {
+    let mut all = list.iter_mut();
+    let same = all.find(|a| a.template.is_none() && a.prompt.trim() == prompt.trim())?;
+    same.template = Some(template.to_string());
+    Some(same.clone())
 }
 
 /// `None` when there is a file that can't be read as the list of templates.
@@ -681,7 +704,8 @@ mod tests {
     }
 
     fn register(store: &AutomationStore, template: &str, more: Value) -> Option<Automation> {
-        store.register_template(template, input(more), 0).unwrap()
+        let own = with(json!({ "prompt": template }), more);
+        store.register_template(template, input(own), 0).unwrap()
     }
 
     #[test]
@@ -757,6 +781,54 @@ mod tests {
             .save(Some(&saved.id), input(json!({ "name": "Mine" })), 1)
             .unwrap();
         assert_eq!(edited.template.as_deref(), Some("standup"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn one_made_by_hand_from_a_template_registers_it_and_starts_as_any() {
+        let (dir, store) = temp();
+        let made = input(json!({ "template": "standup", "permission": "full" }));
+        let saved = store.save(None, made, 0).unwrap();
+        assert_eq!(saved.template.as_deref(), Some("standup"));
+        assert!(!saved.paused);
+        assert_eq!(store.registered_templates(), ["standup"]);
+
+        store.delete(&saved.id).unwrap();
+        assert_eq!(register(&store, "standup", json!({})), None);
+        let odd = input(json!({ "template": "not an id" }));
+        assert!(store.save(None, odd, 0).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn one_from_an_earlier_build_with_a_templates_prompt_is_linked_as_it_is() {
+        let (dir, store) = temp();
+        let old = input(json!({ "prompt": "Write the notes" }));
+        let old = store.save(None, old, 0).unwrap();
+        let old = store.set_paused(&old.id, true, 1).unwrap();
+        assert_eq!(store.link_template("standup", "Another").unwrap(), None);
+
+        let linked = store.link_template("standup", " Write the notes\n").unwrap();
+        let expected = Automation {
+            template: Some("standup".into()),
+            ..old.clone()
+        };
+        assert_eq!(linked, Some(expected.clone()));
+        assert_eq!(store.list(), [expected]);
+        store.delete(&old.id).unwrap();
+        assert_eq!(register(&store, "standup", json!({})), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn registering_never_makes_a_second_one_of_a_prompt() {
+        let (dir, store) = temp();
+        let own = input(json!({ "prompt": "standup" }));
+        let own = store.save(None, own, 0).unwrap();
+        assert_eq!(register(&store, "standup", json!({})), None);
+        assert_eq!(store.list().len(), 1);
+        assert_eq!(store.get(&own.id).unwrap().template.as_deref(), Some("standup"));
+        assert_eq!(store.registered_templates(), ["standup"]);
         fs::remove_dir_all(dir).unwrap();
     }
 

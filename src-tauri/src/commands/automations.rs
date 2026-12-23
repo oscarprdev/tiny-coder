@@ -76,6 +76,17 @@ pub async fn list_registered_templates(
     Ok(store.registered_templates())
 }
 
+/// Records that the automation with a template's prompt is that template's, and returns it.
+#[tauri::command]
+pub async fn link_automation_template(
+    template: String,
+    prompt: String,
+    store: State<'_, Arc<AutomationStore>>,
+) -> AppResult<Option<Automation>> {
+    let store = store.inner().clone();
+    blocking(move || store.link_template(&template, &prompt)).await
+}
+
 /// Makes a built-in template an automation unless it was one before, which answers `None`.
 #[tauri::command]
 pub async fn register_automation_template(

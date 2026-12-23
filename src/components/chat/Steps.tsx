@@ -132,10 +132,15 @@ function rowText(step: ToolStep): { verb: string; target: string } {
 }
 
 /** What a running sub-agent is on. */
-export function agentNow({ children }: StepNode): string {
+export function agentNow(node: StepNode): string {
+  return agentDoing(node) ?? "Thinking";
+}
+
+/** The same, or null when there is nothing to tell. */
+export function agentDoing({ children }: StepNode): string | null {
   const last = children[children.length - 1]?.step;
-  if (!last) return "Thinking";
-  if (last.text) return saidLine(last.text) ?? "Thinking";
+  if (!last) return null;
+  if (last.text) return saidLine(last.text);
   if (last.kind === "run" && last.detail) return last.detail;
   const { verb, target } = rowText(last);
   return `${verb} ${target}`;

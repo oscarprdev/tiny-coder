@@ -163,6 +163,7 @@ pub fn run() {
             commands::automations::save_automation,
             commands::automations::list_registered_templates,
             commands::automations::register_automation_template,
+            commands::automations::link_automation_template,
             commands::automations::delete_automation,
             commands::automations::set_automation_paused,
             commands::automations::run_automation,

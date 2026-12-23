@@ -29,7 +29,7 @@ export function UserMessage({ message, pending }: UserMessageProps) {
     />
   );
   return (
-    <div className={`message message-user${pending ? " is-pending" : ""}`}>
+    <div className={`message message-user${pending ? " is-pending" : ""}`} data-message-id={message.id}>
       <div className="bubble" ref={bubble}>
         {(message.references.length > 0 || comments.length > 0 || files.length > 0) && (
           <div className="bubble-refs">

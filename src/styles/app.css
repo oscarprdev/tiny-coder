@@ -1460,6 +1460,36 @@ button.status-chip:hover:not(:disabled) {
   gap: 14px;
   min-width: 0;
 }
+/* Over an answer shown away from its message: a quiet line that names it (`chat/ReplyTo.tsx`). */
+.reply-to {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease);
+}
+.reply-to:hover {
+  color: var(--text-2);
+}
+.reply-to > svg {
+  flex: none;
+}
+/* Closer to what it names than the gap between messages, or between a turn's parts. */
+.messages > .reply-to {
+  margin-bottom: -14px;
+}
+.turn > .reply-to {
+  margin-bottom: -6px;
+}
 .work-blocks {
   display: flex;
   flex-direction: column;

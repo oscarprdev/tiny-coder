@@ -552,6 +552,9 @@ pub struct AutomationInput {
     pub effort: String,
     pub permission: Permission,
     pub notify: AutomationNotify,
+    /// The built-in template a new one was made from.
+    #[serde(default)]
+    pub template: Option<String>,
 }
 
 impl AutomationInput {

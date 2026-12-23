@@ -1,5 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen } from "lucide-react";
+import { layoutChat } from "../../lib/chatLayout";
 import { markOf } from "../../lib/providers";
 import { groupTurns } from "../../lib/turns";
 import type { QueuedMessage } from "../../lib/messageQueue";
@@ -21,10 +22,12 @@ import { FreshThreadCard } from "./FreshThreadCard";
 import { GhostKeys } from "./GhostKeys";
 import { CanOpenFiles } from "./InlineCode";
 import { LiveRun } from "./LiveRun";
+import { LiveTail } from "./LiveTail";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
 import { OverviewButtons, OverviewSlot } from "./OverviewParts";
 import { QueuedMessages } from "./QueuedMessages";
+import { ReplyTo } from "./ReplyTo";
 import { onSelectionEnd } from "./SelectionTooltip";
 import { Turn } from "./Turn";
 import { TurnActions } from "./TurnActions";
@@ -58,6 +61,12 @@ export function ChatView() {
   /** Follow the end only while the user is at the bottom, so reading back up is not interrupted. */
   const stickRef = useRef(true);
   const lastTopRef = useRef(0);
+  /** A caption's message is being scrolled to: it starts near the end, which must not take hold again. */
+  const jumpingRef = useRef(false);
+  const letGo = useCallback(() => {
+    stickRef.current = false;
+    jumpingRef.current = true;
+  }, []);
   const more = useScrollFades(scrollRef, SCROLL_PADDING_BOTTOM, { top: SCROLL_PADDING_TOP });
   const slotRef = useRef<HTMLDivElement>(null);
   /** Nothing said yet: the composer waits in the middle, under a question. */
@@ -70,12 +79,19 @@ export function ChatView() {
   /** The message sent last, if nothing came after it. It keeps its id when it leaves the queue. */
   const lastSent = queue[queue.length - 1]?.id ?? (last?.role === "user" ? last.id : null);
   const items = useMemo(() => groupTurns(messages), [messages]);
-  const lastItem = items[items.length - 1];
-  const actionable = !working && last?.role !== "user";
+  // Answers show in the order they ended, which is not always the order they are saved in.
+  const rows = useMemo(() => layoutChat(items, runs), [items, runs]);
+  const lastRow = rows[rows.length - 1];
+  const actionable = !working && !(lastRow?.kind === "message" && lastRow.message.role === "user");
   // The running turn goes under its own message: one run in parallel may have come after it.
   const asked = sending
-    ? items.reduce((at, item, i) => (item.kind === "message" && item.message.role === "user" && !item.message.run ? i : at), -1)
-    : -1;
+    ? items.reduce<Message | null>(
+        (found, item) => (item.kind === "message" && item.message.role === "user" && !item.message.run ? item.message : found),
+        null,
+      )
+    : null;
+  // Answers below the running turn would leave the end of the chat looking done.
+  const tail = sending && lastRow?.kind !== "live" && !(lastRow?.kind === "message" && lastRow.message === asked);
 
   const followEnd = useCallback(() => {
     const el = scrollRef.current;
@@ -129,9 +145,13 @@ export function ChatView() {
             ref={attachScroll}
             onScroll={(e) => {
               const el = e.currentTarget;
+              const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              const up = el.scrollTop < lastTopRef.current;
+              if (!near || !up) jumpingRef.current = false;
               // Only scrolling up lets go: content can grow again before this event arrives.
-              if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stickRef.current = true;
-              else if (el.scrollTop < lastTopRef.current) stickRef.current = false;
+              if (near) {
+                if (!jumpingRef.current) stickRef.current = true;
+              } else if (up) stickRef.current = false;
               lastTopRef.current = el.scrollTop;
             }}
           >
@@ -152,20 +172,28 @@ export function ChatView() {
                   ref={followResize}
                   onMouseDown={(e) => onSelectionEnd(e)}
                 >
-                  {items.map((item, i) => {
-                    if (item.kind === "turn") {
-                      return <Turn key={item.id} item={item} thread={actionable && item === lastItem ? messages : null} />;
+                  {rows.map((row) => {
+                    if (row.kind === "turn") {
+                      const { item, answers } = row;
+                      return (
+                        <Fragment key={item.id}>
+                          {answers && <ReplyTo message={answers} onJump={letGo} />}
+                          <Turn item={item} thread={actionable && row === lastRow ? messages : null} />
+                        </Fragment>
+                      );
                     }
-                    const { id, run } = item.message;
+                    if (row.kind === "live") {
+                      return <LiveRun key={`live-${row.run}`} run={row.run} answers={row.answers} onJump={letGo} />;
+                    }
                     return (
-                      <Fragment key={id}>
-                        <MessageItem message={item.message} />
-                        {i === asked && <LiveTurn threadId={thread.id} />}
-                        {run && runs.includes(run) && <LiveRun run={run} />}
+                      <Fragment key={row.message.id}>
+                        <MessageItem message={row.message} />
+                        {row.message === asked && <LiveTurn threadId={thread.id} />}
                       </Fragment>
                     );
                   })}
-                  {actionable && lastItem?.kind !== "turn" && <TurnActions messages={messages} />}
+                  {actionable && lastRow?.kind !== "turn" && <TurnActions messages={messages} />}
+                  {tail && <LiveTail threadId={thread.id} asked={asked} onJump={letGo} />}
                   <QueuedMessages threadId={thread.id} queue={queue} running={sending} />
                   <TextSelectionLayer />
                 </div>
