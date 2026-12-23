@@ -1,5 +1,6 @@
 import { EFFORTS, effortName } from "../../lib/effort";
 import { effortFor } from "../../lib/models";
+import type { ModelInfo } from "../../lib/types";
 import { useAi } from "../../store/ai";
 import { useModelFor } from "../../store/models";
 import { useUi } from "../../store/ui";
@@ -30,6 +31,28 @@ function EffortIcon({ level }: { level: string }) {
   );
 }
 
+/**
+ * The levels a model takes. Unknown (`null`) offers every level but the one few models take; an
+ * empty list (Cursor's, some Claude models) offers none.
+ */
+export function effortLevels(model: ModelInfo | undefined) {
+  const taken = model?.efforts;
+  return EFFORTS.filter((e) => (taken ? taken.includes(e.id) : e.id !== "ultra"));
+}
+
+interface EffortItemsProps {
+  model: ModelInfo | undefined;
+  current: string;
+  onPick: (id: string) => void;
+}
+
+/** The rows of an effort menu, whoever holds the choice. */
+export function EffortItems({ model, current, onPick }: EffortItemsProps) {
+  return effortLevels(model).map((e) => (
+    <MenuItem key={e.id} icon={<EffortIcon level={e.id} />} label={e.name} checked={e.id === current} onSelect={() => onPick(e.id)} />
+  ));
+}
+
 /** The composer's effort button and its dropdown. Per thread, like the model. */
 export function EffortPicker() {
   const thread = useActiveThread();
@@ -42,10 +65,6 @@ export function EffortPicker() {
   const model = useAi((s) => s.models.find((m) => m.id === modelId));
   // What the turn will run with, which for some models is not what was picked elsewhere.
   const current = effortFor(thread?.effort ?? lastEffort, model);
-  // Unknown (`null`) offers every level but the one few models take; an empty list (Cursor's, some
-  // Claude models) offers none.
-  const taken = model?.efforts;
-  const levels = EFFORTS.filter((e) => (taken ? taken.includes(e.id) : e.id !== "ultra"));
 
   const pick = (id: string) => {
     menu.close();
@@ -53,7 +72,7 @@ export function EffortPicker() {
     if (thread) void setThreadEffort(thread.id, id);
   };
 
-  if (levels.length === 0) return null;
+  if (effortLevels(model).length === 0) return null;
 
   return (
     <>
@@ -68,15 +87,7 @@ export function EffortPicker() {
       </button>
       {menu.anchor && (
         <Menu anchor={menu.anchor} align="end" width={188} className="chat-menu" onClose={menu.close}>
-          {levels.map((e) => (
-            <MenuItem
-              key={e.id}
-              icon={<EffortIcon level={e.id} />}
-              label={e.name}
-              checked={e.id === current}
-              onSelect={() => pick(e.id)}
-            />
-          ))}
+          <EffortItems model={model} current={current} onPick={pick} />
         </Menu>
       )}
     </>

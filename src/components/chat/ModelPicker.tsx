@@ -80,7 +80,8 @@ interface ModelListProps {
   onConnect: () => void;
 }
 
-function ModelList({ current, onPick, onManage, onConnect }: ModelListProps) {
+/** The models to pick from, whoever holds the choice. */
+export function ModelList({ current, onPick, onManage, onConnect }: ModelListProps) {
   const models = useAi((s) => s.models);
   const providers = useAi((s) => s.providers);
   const isConnected = (id: Provider) => providers[id].status?.state === "connected";
