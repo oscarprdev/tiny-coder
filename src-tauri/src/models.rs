@@ -342,6 +342,126 @@ pub struct CustomAction {
     pub command: String,
 }
 
+/// A prompt that runs by itself on a schedule, in a thread of a project's folder or of one of its
+/// worktrees. Persisted in `automations.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Automation {
+    pub id: String,
+    pub name: String,
+    pub prompt: String,
+    /// Five fields: minute, hour, day of month, month, day of week.
+    pub cron: String,
+    /// The IANA name of the zone the schedule is read in.
+    pub timezone: String,
+    pub project_id: String,
+    pub worktree_id: Option<String>,
+    /// Every run goes on in the same thread instead of starting one.
+    pub reuse_thread: bool,
+    /// The thread the runs go on in; `None` until the first run makes it.
+    pub thread_id: Option<String>,
+    pub model: String,
+    pub effort: String,
+    pub permission: Permission,
+    pub notify: AutomationNotify,
+    pub paused: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// `None` while paused.
+    pub next_run_at: Option<i64>,
+    /// Newest first.
+    pub runs: Vec<AutomationRun>,
+}
+
+/// Which ended runs the user is notified of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutomationNotify {
+    All,
+    Failures,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunTrigger {
+    Schedule,
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunStatus {
+    Running,
+    Completed,
+    Failed,
+    Stopped,
+    /// Its time passed while nothing could run it.
+    Missed,
+    Skipped,
+}
+
+/// One run of an automation, or one that did not happen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRun {
+    pub id: String,
+    pub trigger: RunTrigger,
+    pub status: RunStatus,
+    pub scheduled_at: Option<i64>,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub thread_id: Option<String>,
+    /// What the agent answered (clipped), or why it failed or did not run.
+    pub detail: Option<String>,
+}
+
+/// What the user sets of an automation.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationInput {
+    pub name: String,
+    pub prompt: String,
+    pub cron: String,
+    pub timezone: String,
+    pub project_id: String,
+    pub worktree_id: Option<String>,
+    pub reuse_thread: bool,
+    pub thread_id: Option<String>,
+    pub model: String,
+    pub effort: String,
+    pub permission: Permission,
+    pub notify: AutomationNotify,
+}
+
+/// What Rust does with automations on its own, which no request of the webview is behind.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AutomationEvent {
+    /// A run started, ended or did not happen, or a removal paused it.
+    Changed { automation: Box<Automation> },
+    /// Removed with their project.
+    Removed { ids: Vec<String> },
+    /// A run's thread exists and has its user message saved.
+    #[serde(rename_all = "camelCase")]
+    TurnStarted {
+        automation_id: String,
+        thread: ThreadSummary,
+        messages: Vec<Message>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Turn { thread_id: String, event: TurnEvent },
+    /// `thread` is `None` and `messages` empty when the turn could not be saved.
+    #[serde(rename_all = "camelCase")]
+    TurnEnded {
+        automation_id: String,
+        thread: Option<ThreadSummary>,
+        thread_id: String,
+        messages: Vec<Message>,
+        completed: bool,
+    },
+}
+
 /// How an MCP server knows the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

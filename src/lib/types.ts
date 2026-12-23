@@ -223,6 +223,77 @@ export type TurnEvent =
   | { kind: "tasks"; tasks: SubTask[] }
   | { kind: "notice"; text: string };
 
+/** Which ended runs the user is notified of. */
+export type AutomationNotify = "all" | "failures" | "none";
+
+export type RunTrigger = "schedule" | "manual";
+
+/** `missed`: its time passed while nothing could run it. */
+export type RunStatus = "running" | "completed" | "failed" | "stopped" | "missed" | "skipped";
+
+/** One run of an automation, or one that did not happen. */
+export interface AutomationRun {
+  id: string;
+  trigger: RunTrigger;
+  status: RunStatus;
+  scheduledAt: number | null;
+  startedAt: number;
+  endedAt: number | null;
+  threadId: string | null;
+  /** What the agent answered (clipped), or why it failed or did not run. */
+  detail: string | null;
+}
+
+/** What the user sets of an automation. */
+export interface AutomationInput {
+  name: string;
+  prompt: string;
+  /** Five fields: minute, hour, day of month, month, day of week. */
+  cron: string;
+  /** The IANA name of the zone the schedule is read in. */
+  timezone: string;
+  projectId: string;
+  worktreeId: string | null;
+  /** Every run goes on in the same thread instead of starting one. */
+  reuseThread: boolean;
+  /** The thread the runs go on in; null until the first run makes it. */
+  threadId: string | null;
+  model: string;
+  effort: string;
+  permission: Permission;
+  notify: AutomationNotify;
+}
+
+/** A prompt that runs by itself on a schedule. */
+export interface Automation extends AutomationInput {
+  id: string;
+  paused: boolean;
+  createdAt: number;
+  updatedAt: number;
+  /** Null while paused. */
+  nextRunAt: number | null;
+  /** Newest first. */
+  runs: AutomationRun[];
+}
+
+/**
+ * What Rust does with automations on its own. A run sends `changed`, `turnStarted`, its `turn`s,
+ * `turnEnded` and `changed` again; `turnEnded` has no `thread` when the turn could not be saved.
+ */
+export type AutomationEvent =
+  | { kind: "changed"; automation: Automation }
+  | { kind: "removed"; ids: string[] }
+  | { kind: "turnStarted"; automationId: string; thread: ThreadSummary; messages: Message[] }
+  | { kind: "turn"; threadId: string; event: TurnEvent }
+  | {
+      kind: "turnEnded";
+      automationId: string;
+      thread: ThreadSummary | null;
+      threadId: string;
+      messages: Message[];
+      completed: boolean;
+    };
+
 // ---------- Links ----------
 
 export type LinkKind = "pull" | "issue" | "commit" | "repo";
