@@ -11,13 +11,14 @@ use std::time::Duration;
 use crate::error::{AppError, AppResult};
 use crate::services::process::{run_streaming, Deadline, Finished, TERMINATE};
 
-const SECURITY: &str = "/usr/bin/security";
-const SERVICE: &str = "dev.oscarperez.tinycoder";
+pub const SECURITY: &str = "/usr/bin/security";
+pub const SERVICE: &str = "dev.oscarperez.tinycoder";
 /// A locked Keychain asks for the user's password, which takes a while to type.
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// `security` exits with this when there is no such item.
 const NOT_FOUND: i32 = 44;
-const MAX_KEY: usize = 500;
+/// Google's tokens may be 2048 characters long. `security -i` reads lines of 4096.
+const MAX_KEY: usize = 3500;
 
 /// Where keys are kept, by the caller's name for each one, such as `gitlab:gitlab.com`.
 pub trait Secrets: Send + Sync {

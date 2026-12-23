@@ -6,6 +6,7 @@ pub mod custom_actions;
 pub mod files;
 pub mod fonts;
 pub mod git;
+pub mod mcp;
 pub mod profile;
 pub mod search;
 pub mod skills;

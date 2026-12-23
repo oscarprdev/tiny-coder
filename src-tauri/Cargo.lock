@@ -4129,6 +4129,7 @@ dependencies = [
  "time",
  "ttf-parser",
  "ureq",
+ "url",
  "uuid",
 ]
 

@@ -29,6 +29,7 @@ pub mod gitlab_conversation;
 pub mod gitlab_pipelines;
 pub mod gitlab_pulls;
 pub mod link_info;
+pub mod mcp;
 pub mod model_catalog;
 pub mod parallel;
 pub mod pipeline;

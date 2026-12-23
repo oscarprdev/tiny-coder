@@ -750,7 +750,8 @@ fn not_gitlab(host: &str) -> AppError {
     AppError::Network(format!("{host} isn't a GitLab server"))
 }
 
-fn agent() -> ureq::Agent {
+/// For requests that carry a key of the user's: also those of the MCP servers.
+pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
         // The token goes to its own host only: a redirect is answered, not followed.

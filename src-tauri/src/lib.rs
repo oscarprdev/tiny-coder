@@ -22,6 +22,7 @@ use services::fonts::FontCatalog;
 use services::github::{self, Github};
 use services::gitlab::Gitlab;
 use services::link_info::{GithubLinkInfo, Links};
+use services::mcp::Mcp;
 use services::model_catalog::ModelCatalog;
 use services::profile::ProfileStore;
 use services::provider::{ProviderEntry, Providers};
@@ -74,8 +75,12 @@ pub fn run() {
                 legacy_github,
             ));
             github::install(github.clone());
-            let gitlab = Arc::new(Gitlab::load(data_dir.join("gitlab.json"), secrets));
+            let gitlab = Arc::new(Gitlab::load(
+                data_dir.join("gitlab.json"),
+                secrets.clone(),
+            ));
             app.manage(gitlab.clone());
+            app.manage(Arc::new(Mcp::load(data_dir.join("mcp.json"), secrets)));
             app.manage(Connectors {
                 github,
                 gitlab: gitlab.clone(),
@@ -164,6 +169,11 @@ pub fn run() {
             commands::connectors::connector_sign_in_open,
             commands::connectors::connector_open_token_page,
             commands::connectors::connector_disconnect,
+            commands::mcp::mcp_servers,
+            commands::mcp::mcp_connect_key,
+            commands::mcp::mcp_add,
+            commands::mcp::mcp_check,
+            commands::mcp::mcp_remove,
             commands::custom_actions::list_custom_actions,
             commands::custom_actions::save_custom_action,
             commands::custom_actions::delete_custom_action,
