@@ -6109,11 +6109,14 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 440px;
-  margin: 12px auto 0;
+  margin-top: 12px;
 }
+/* Rows and bars take the page's column; the ring is not drawn larger than this. */
 .usage-chart {
   position: relative;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
 }
 .usage-chart > svg {
   display: block;
@@ -6263,10 +6266,9 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 440px;
-  margin: 12px auto 0;
+  margin-top: 12px;
 }
-.settings-section > .plan + .plan {
+.settings-section > :is(.plan, .usage-note) + .plan {
   margin-top: 24px;
 }
 .plan-head {
@@ -6366,10 +6368,6 @@ button.stage-bubble:hover {
 }
 .usage-popover-head > .btn:hover {
   background: var(--bg-active);
-}
-.usage-popover > .plan,
-.usage.is-compact {
-  max-width: none;
 }
 .usage.is-compact .limit-list {
   margin-top: 0;

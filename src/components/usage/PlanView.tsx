@@ -26,8 +26,8 @@ const WITH_LIMITS = PROVIDER_IDS.filter((id) => PROVIDERS[id].planLimits);
 const EITHER = new Intl.ListFormat("en", { type: "disjunction" }).format(WITH_LIMITS.map((id) => PROVIDERS[id].name));
 
 /**
- * The limits of every connected provider, each under its name. `compact` is only the limit bars:
- * no chart, per model rows or notes about them.
+ * The limits of every connected provider, each under its name, then this week's split by model of
+ * those that tell it. `compact` is only the limit bars.
  */
 export function PlanView({ compact = false }: { compact?: boolean }) {
   const providers = useAi((s) => s.providers);
@@ -64,6 +64,7 @@ export function PlanView({ compact = false }: { compact?: boolean }) {
               {PROVIDERS[id].name} reports no plan limits.
             </p>
           ))}
+      {!compact && plans.filter((id) => PROVIDERS[id].planSplit).map((id) => <Split key={id} provider={id} />)}
     </>
   );
 }
@@ -82,7 +83,7 @@ function CompactPlan({ provider }: { provider: Provider }) {
   return (
     <PlanSection provider={provider} usage={usage}>
       {usage ? (
-        <Plan provider={provider} usage={usage} compact />
+        <Plan usage={usage} compact />
       ) : failed ? (
         <p className="usage-note">Usage unavailable</p>
       ) : (
@@ -104,7 +105,7 @@ function FullPlan({ provider }: { provider: Provider }) {
           onRetry={() => void load(provider)}
         />
       )}
-      {usage ? <Plan provider={provider} usage={usage} /> : !failed && <PlanSkeleton provider={provider} />}
+      {usage ? <Plan usage={usage} /> : !failed && <PlanSkeleton />}
     </PlanSection>
   );
 }
@@ -131,44 +132,60 @@ const LoadingNote = () => (
 );
 
 /** Mounts once there is something to show, which is when the reveal plays. */
-function Plan({ provider, usage, compact = false }: { provider: Provider; usage: PlanUsage; compact?: boolean }) {
+function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean }) {
   const reveal = useReveal();
-  const weekly = usage.limits.find((l) => l.kind === "weekly");
+  return (
+    <div className={`usage${compact ? " is-compact" : ""}${reveal}`}>
+      {usage.limits.length > 0 ? (
+        <Limits limits={usage.limits} />
+      ) : (
+        <p className="usage-note">No plan limits on this account.</p>
+      )}
+    </div>
+  );
+}
+
+/** This week by model, a part of its own after every provider's limits. A failed read is told there. */
+function Split({ provider }: { provider: Provider }) {
+  const { usage, failed } = usePlan(provider);
+  if (usage) return usage.models.some((m) => m.share > 0) ? <SplitChart provider={provider} usage={usage} /> : null;
+  if (failed) return null;
+  return (
+    <section className="plan">
+      <Loading label="Loading this week by model" className="usage">
+        <p className="usage-note">{splitNote(provider)}</p>
+        <RingSkeleton />
+      </Loading>
+    </section>
+  );
+}
+
+function SplitChart({ provider, usage }: { provider: Provider; usage: PlanUsage }) {
+  const reveal = useReveal();
   const models = [...usage.models]
     .sort((a, b) => b.share - a.share)
     .map((m, rank) => ({ ...m, name: modelLabel(m.model), color: modelColor(provider, rank) }));
   const total = models.reduce((n, m) => n + m.share, 0);
 
   return (
-    <div className={`usage${compact ? " is-compact" : ""}${reveal}`}>
-      {!compact && weekly && total > 0 && (
-        <>
-          <div className="usage-chart">
-            <HalfRing
-              parts={models.map((m) => ({
-                name: m.name,
-                value: formatPercent(m.share),
-                share: m.share / total,
-                color: m.color,
-                provider,
-              }))}
-            />
-            <div className="usage-total">
-              <strong>{formatPercent(weekly.percent)}</strong>
-              <span className="text-2">of this week</span>
-            </div>
+    <section className="plan">
+      <div className={`usage${reveal}`}>
+        <p className="usage-note">{splitNote(provider)}</p>
+        <div className="usage-chart">
+          <HalfRing
+            parts={models.map((m) => ({
+              name: m.name,
+              value: formatPercent(m.share),
+              share: m.share / total,
+              color: m.color,
+              provider,
+            }))}
+          />
+          <div className="usage-total">
+            <strong>{formatPercent(models[0]!.share)}</strong>
+            <span className="text-2">{models[0]!.name}</span>
           </div>
-          <p className="usage-note">{splitNote(provider)}</p>
-        </>
-      )}
-
-      {usage.limits.length > 0 ? (
-        <Limits limits={usage.limits} />
-      ) : (
-        <p className="usage-note">No plan limits on this account.</p>
-      )}
-
-      {!compact && models.length > 0 && (
+        </div>
         <ul className="usage-list">
           {models.map((m, i) => (
             <li key={m.model} data-provider={provider} style={partStyle(m.color)}>
@@ -177,18 +194,18 @@ function Plan({ provider, usage, compact = false }: { provider: Provider; usage:
                   <ProviderIcon provider={provider} size={18} />
                 </span>
               </Row>
-              <ShareBar share={m.share / 100} index={usage.limits.length + i} />
+              <ShareBar share={m.share / 100} index={i} />
             </li>
           ))}
         </ul>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }
 
 const SESSION = "Current session";
 const WEEK = "This week";
-const splitNote = (provider: Provider) => `Model split: ${PROVIDERS[provider].name} on this Mac.`;
+const splitNote = (provider: Provider) => `This week by model · ${PROVIDERS[provider].name} on this Mac.`;
 
 function limitLabel({ kind, model }: PlanLimit): string {
   if (kind === "session") return SESSION;
@@ -196,16 +213,10 @@ function limitLabel({ kind, model }: PlanLimit): string {
   return model ? `${WEEK} · ${model}` : WEEK;
 }
 
-/** The two limits plans usually have, under the ring if the provider has one. */
-function PlanSkeleton({ provider }: { provider?: Provider }) {
+/** The two limits plans usually have. */
+function PlanSkeleton() {
   return (
     <Loading label="Loading usage" className="usage">
-      {provider && PROVIDERS[provider].planSplit && (
-        <>
-          <RingSkeleton />
-          <p className="usage-note">{splitNote(provider)}</p>
-        </>
-      )}
       <div className="limit-list">
         {[SESSION, WEEK].map((label) => (
           <div key={label}>
