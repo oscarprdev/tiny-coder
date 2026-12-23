@@ -96,7 +96,7 @@ export function MergeBox({ forge, pull, checks, messages, busy, act, merge, unpu
 
   return (
     <section className="pull-card merge-box" aria-label="Merge">
-      <StatusMark tone={tone} icon={icon} running={running} size={26} />
+      <StatusMark tone={tone} icon={icon} running={running} size={30} />
       <div className="merge-text">
         <b>{title}</b>
         <span className="text-2">{detail}</span>
@@ -187,7 +187,7 @@ function Chip({ status: { label, ...mark }, opens, onOpen }: ChipProps) {
 export function MergeBoxSkeleton() {
   return (
     <Loading label="Loading merge status" className="pull-card merge-box">
-      <Skeleton width={26} height={26} round />
+      <Skeleton width={30} height={30} round />
       <div className="merge-text">
         <span className="skeleton-line">
           <Skeleton width={120} />
