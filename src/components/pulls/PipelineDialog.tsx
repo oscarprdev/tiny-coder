@@ -164,7 +164,7 @@ export function PipelineDialog({ rootId, number, run, onChanged, onClose }: Pipe
         ) : (
           <div className="pipeline-graph">
             {group.stages.map((stage, i) => (
-              <div key={i} className="pipeline-column fade-list">
+              <div key={i} className={`pipeline-column fade-list is-${JOB_STATUS[overall(stage)].tone}`}>
                 {stage.map((j) => {
                   const rerunId = j.rerunId;
                   return (

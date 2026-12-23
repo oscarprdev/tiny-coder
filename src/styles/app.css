@@ -1050,31 +1050,36 @@ body.is-reordering .hover-pill {
 .status-mark,
 .status-chip,
 .stage-bubble,
-.stage-job-status {
+.stage-job-status,
+.pipeline-column {
   --tone: var(--text-3);
 }
 .status-mark.is-good,
 .status-chip.is-good,
 .stage-bubble.is-good,
-.stage-job-status.is-good {
+.stage-job-status.is-good,
+.pipeline-column.is-good {
   --tone: var(--green);
 }
 .status-mark.is-bad,
 .status-chip.is-bad,
 .stage-bubble.is-bad,
-.stage-job-status.is-bad {
+.stage-job-status.is-bad,
+.pipeline-column.is-bad {
   --tone: var(--red);
 }
 .status-mark.is-wait,
 .status-chip.is-wait,
 .stage-bubble.is-wait,
-.stage-job-status.is-wait {
+.stage-job-status.is-wait,
+.pipeline-column.is-wait {
   --tone: var(--wait);
 }
 .status-mark.is-merged,
 .status-chip.is-merged,
 .stage-bubble.is-merged,
-.stage-job-status.is-merged {
+.stage-job-status.is-merged,
+.pipeline-column.is-merged {
   --tone: var(--merged);
 }
 .status-mark {
@@ -4968,6 +4973,10 @@ pre code.hljs {
 .pull-message > .pull-card-body {
   padding: 4px 14px 14px 44px;
 }
+/* With nothing said, as in an approval, the head is all there is and closes the card itself. */
+.pull-message > .pull-message-head:last-child {
+  padding-bottom: 12px;
+}
 .pull-text blockquote {
   padding: 8px 12px;
   background: var(--ov-2);
@@ -5626,7 +5635,7 @@ button.stage-bubble:hover {
   flex-direction: column;
   gap: 18px;
   flex: 1 1 auto;
-  min-height: 80px;
+  min-height: 150px;
   overflow-y: auto;
 }
 .pipeline-group {
@@ -5649,6 +5658,11 @@ button.stage-bubble:hover {
   flex: none;
   gap: 8px;
   width: 210px;
+  /* The colour of its jobs' borders, for the line that joins them. */
+  --ink: color-mix(in srgb, var(--tone) 80%, var(--text));
+}
+.pipeline-column.is-none {
+  --ink: var(--text-2);
 }
 .pipeline-job {
   position: relative;
@@ -5680,7 +5694,8 @@ button.stage-bubble:hover {
   border-radius: 50%;
   background: var(--ov-3);
 }
-/* Each side of a gap draws half: a stub per job and one line joining the column's stubs. */
+/* Each side of a gap draws half: a stub per job and one line joining the column's stubs, each in the
+   colour of the border it comes from. */
 .pipeline-column:not(:first-child) > .pipeline-job::before,
 .pipeline-column:not(:last-child) > .pipeline-job::after {
   content: "";
@@ -5688,7 +5703,7 @@ button.stage-bubble:hover {
   top: 50%;
   width: 14px;
   height: 1px;
-  background: var(--border-strong);
+  background: var(--ink);
 }
 .pipeline-column:not(:first-child) > .pipeline-job::before {
   right: calc(100% + 1px);
@@ -5703,7 +5718,7 @@ button.stage-bubble:hover {
   top: 16px;
   bottom: 16px;
   width: 1px;
-  background: var(--border-strong);
+  background: var(--ink);
 }
 /* Both halves land on the same pixel of the 28px gap. */
 .pipeline-column:not(:first-child)::before {
