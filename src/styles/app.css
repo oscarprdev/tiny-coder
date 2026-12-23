@@ -334,6 +334,7 @@ kbd {
 .search-row:has(.search-snippet) > svg,
 .settings-nav-item:has(.settings-nav-hint) > svg,
 .task-row > .step-icon,
+.automation-open > .automation-mark,
 .menu-item:has(.file-choice) > .menu-item-icon {
   align-self: flex-start;
   align-items: center;
@@ -759,8 +760,21 @@ body.is-resizing .sidebar-slot {
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
-.sidebar-section-title:hover .icon-btn {
+.sidebar-section-title:hover .icon-btn,
+.sidebar-section-title .icon-btn:focus-visible {
   opacity: 1;
+}
+/* A section title that is also a button: it opens its view. */
+.automations-row {
+  position: relative;
+  border-radius: var(--radius);
+}
+/* In the place of the button at its end, which takes over under the pointer. */
+.automations-row > .row-status {
+  right: 4px;
+}
+.automations-row:is(:hover, :has(.icon-btn:focus-visible)) > .row-status {
+  display: none;
 }
 
 .sidebar-empty {
@@ -792,7 +806,8 @@ body.is-resizing .sidebar-slot {
   font-size: 13.5px;
   transition: background-color var(--t-fast) var(--ease);
 }
-.sidebar-row.is-selected {
+.sidebar-row.is-selected,
+.automations-row.is-selected {
   background: var(--bg-selected);
   color: var(--text-selected);
 }
@@ -1126,8 +1141,10 @@ button.status-chip:hover:not(:disabled) {
   background: color-mix(in srgb, var(--tone) 18%, transparent);
 }
 
-/* ---------- Chat ---------- */
-.chat {
+/* ---------- Chat ----------
+   The Automations view has the same frame: topbar, body and overview column. */
+.chat,
+.automations {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
@@ -1144,7 +1161,8 @@ button.status-chip:hover:not(:disabled) {
 .app.overview-hidden {
   --chat-min-w: var(--composer-min-w, 360px);
 }
-.chat > * {
+.chat > *,
+.automations > * {
   min-width: var(--chat-min-w);
 }
 
@@ -1322,6 +1340,10 @@ button.status-chip:hover:not(:disabled) {
 }
 .scroll-fade.has-above {
   --fade-top: 1.6em;
+}
+/* Sideways: its top is the left end, and its bottom the right one. */
+.scroll-fade.fade-top.fade-x {
+  mask-image: linear-gradient(to right, transparent, black var(--fade-top), black calc(100% - var(--fade)), transparent);
 }
 /* A long message folds to 5 lines, the last one fading out until it is opened. */
 .expandable {
@@ -3279,6 +3301,29 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
   background: var(--bg-hover);
   border-radius: 999px;
 }
+/* Around one that may scroll: the track keeps its background while what is in it fades. */
+.scope-track {
+  display: flex;
+  min-width: 0;
+  background: var(--bg-hover);
+  border-radius: 999px;
+}
+.scope-track > .scope-toggle {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: none;
+}
+.scope-track > .scope-toggle::-webkit-scrollbar {
+  display: none;
+}
+.scope-track .scope-btn {
+  flex: none;
+}
+/* Inside, as the track clips what is out of it. */
+.scope-track .scope-btn:has(:focus-visible) {
+  outline-offset: -2px;
+}
 /* A pill slides to the chosen button, like the panel's tabs. */
 .scope-toggle {
   position: relative;
@@ -3992,54 +4037,419 @@ pre code.hljs {
 }
 
 /* ---------- Automations ---------- */
-.automations {
-  flex: 1 1 0;
+.automations-scroll {
+  flex: 1;
   min-width: 0;
+  overflow-y: auto;
+  padding: 0 20px 32px;
+}
+/* What its gallery is measured against. */
+.automations-column {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding-top: clamp(16px, 7vh, 72px);
 }
-/* What the pane beside the list is measured against. */
-.automations-body {
-  container-type: inline-size;
-  position: relative;
+.automations-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  /* As tall with its button as without. */
+  min-height: 48px;
+  margin-bottom: 14px;
+}
+.automations-head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.automations-head p {
+  margin: 2px 0 0;
+  color: var(--text-2);
+  line-height: 20px;
+}
+.automations-head .btn {
+  flex: none;
+}
+
+/* The chat's stacked composer, always stacked and with more to pick, so its bar may take two rows. */
+.composer.automation-composer {
+  width: 100%;
+  margin: 0;
+}
+.composer textarea.automation-prompt {
+  min-height: 82px;
+  max-height: 240px;
+  padding: 2px 8px 2px 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  resize: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.automation-prompt::placeholder {
+  color: var(--text-3);
+}
+.automation-composer > :is(.field-error, .automation-note) {
+  margin: 0;
+}
+.automation-note {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.composer.automation-composer .composer-bar {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.composer.automation-composer .composer-bar > .automation-when {
+  flex: 0 1 auto;
+  gap: 4px;
+  min-width: 0;
+  margin-left: 0;
+}
+.automation-when > .model-trigger {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 220px;
+}
+.automation-when > .automation-where {
+  max-width: 180px;
+}
+.automation-composer .is-invalid {
+  color: var(--red-text);
+}
+.automation-send {
+  display: inline-flex;
+}
+.picker-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.picker-value > svg {
+  flex: none;
+}
+/* Only there for the keys: its rows are the menu's own. */
+.picker-rows {
+  display: contents;
+}
+.menu-nested {
+  padding-left: 16px;
+}
+.menu-item-hint > .folder-branch {
+  display: block;
+  max-width: 110px;
+}
+.menu-scroll.option-threads {
+  max-height: 170px;
+}
+.menu-note {
+  margin: 0;
+  padding: 4px 10px 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+/* One height for every choice in it: its popover is placed only once. */
+.schedule-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: min(276px, 60vh);
+  padding: 4px;
+  overflow-y: auto;
+  outline: none;
+}
+.schedule-form > * {
+  flex: none;
+}
+.schedule-form > .scope-toggle {
+  align-self: flex-start;
+}
+.schedule-form .field {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.schedule-form .field input {
+  width: 150px;
+}
+.schedule-form .field input.mono {
+  font-family: var(--mono);
+}
+.day-toggles {
+  display: flex;
+  gap: 3px;
+}
+.day-btn {
+  flex: 1;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12px;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.day-btn:hover {
+  color: var(--text);
+}
+.day-btn[aria-pressed="true"] {
+  background: var(--bg-active);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.schedule-zone {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 0 -4px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  text-align: left;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.schedule-zone:hover {
+  background: var(--bg-hover);
+}
+.schedule-zone > .truncate {
+  flex: 1;
+  color: var(--text);
+  text-align: right;
+}
+.schedule-zone > svg {
+  flex: none;
+}
+.next-runs {
+  display: flex;
+  flex-direction: column;
+  min-height: 72px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+.next-runs > span:first-child,
+.schedule-note {
+  color: var(--text-3);
+}
+.schedule-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+.menu-input.zone-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+.schedule-form > .zone-list {
   flex: 1;
   min-height: 0;
-  display: flex;
+  max-height: none;
 }
-.automations-main {
+.zone-list > .menu-item.is-cursor {
+  background: var(--bg-active);
+}
+
+/* The templates, the bookmarks and what a search finds. */
+.automation-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 28px;
+}
+/* One row at any width: the search gives way first, then the tabs scroll inside their own track. */
+.gallery-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gallery-bar > .search-field {
+  flex: 0 1000 180px;
+  min-width: 130px;
+  margin-left: auto;
+}
+.gallery-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gallery-group > h2 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@container (max-width: 520px) {
+  .gallery-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.gallery-card {
+  position: relative;
+  display: flex;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  transition: border-color var(--t-fast) var(--ease);
+}
+.gallery-card:hover {
+  border-color: var(--border-hover);
+}
+/* All of the card but its corner, which lies over it. */
+.gallery-open {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: inherit;
+  line-height: 18px;
+  text-align: left;
 }
-/* The toolbar and the list share one centred column. */
-.automations-toolbar,
-.automations-column {
-  width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
+.gallery-open > svg {
+  flex: none;
+}
+.gallery-name {
+  max-width: 100%;
+  margin-top: 10px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.gallery-about {
+  margin: 2px 0 12px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-wrap: pretty;
+}
+.gallery-prompt {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* At the bottom, so those of a row line up. */
+.gallery-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-top: auto;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.gallery-foot > :is(svg, .gallery-outcome) {
+  flex: none;
+}
+/* Level with the icon at the card's top. */
+.gallery-corner {
+  position: absolute;
+  top: 11px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.gallery-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 28px 16px;
+  text-align: center;
+}
+.gallery-empty > p {
+  margin: 0;
+}
+.gallery-empty > .btn {
+  margin-top: 4px;
+}
+.gallery-removed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.bookmark-mark {
+  flex: none;
+  color: var(--text-3);
+}
+/* The 3 dots that are always there keep quiet until pointed at. */
+:is(.gallery-corner, .automation-slot) > .icon-btn:not(:hover, [aria-expanded="true"]) {
+  color: var(--text-3);
+}
+
+/* The panel's lists. */
+.panel-tab-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+/* The panel's inset card, as the file tree's. */
+.automations-card {
+  margin: 0 var(--panel-gap) var(--panel-gap);
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
 }
 .automations-toolbar {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px 8px;
+  padding: 8px 8px 4px;
 }
 .automations-toolbar .search-field {
   flex: 1;
-  min-width: 160px;
+  min-width: 140px;
   margin: 0;
 }
-.automations-scroll {
+.automations-list {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 4px 12px;
   overflow-y: auto;
-  padding: 4px 16px 16px;
   --hover-radius: var(--radius);
 }
-.automation-list {
+.automations-card .panel-empty p {
+  margin: 0;
+}
+.automations-list > .read-error {
+  padding: 4px 8px;
+}
+.automation-rows {
+  flex: none;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -4071,16 +4481,28 @@ pre code.hljs {
   display: flex;
   flex: none;
 }
-.automation-open > .automation-mark {
-  align-self: flex-start;
-  align-items: center;
-  height: 1lh;
-}
 .automation-text {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+.automation-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.automation-title > .bookmark-mark {
+  align-self: center;
+}
+/* The place gives way first. */
+.automation-title > .automation-name {
+  flex: 0 1 auto;
+}
+.automation-title > .automation-place {
+  flex: 0 1000 auto;
+  color: var(--text-3);
+  font-size: 12px;
 }
 .automation-meta,
 .automation-next {
@@ -4090,111 +4512,90 @@ pre code.hljs {
 .automation-next {
   flex: none;
 }
-/* The row's one slot: the 3 dots, under the pointer or with the keyboard in the row. */
+/* The row's one slot: its action. */
 .automation-slot {
   display: grid;
   place-items: center;
   width: 22px;
   flex: none;
-  opacity: 0;
-  transition: opacity var(--t-fast) var(--ease);
 }
-.automation-row:hover .automation-slot,
-.automation-row:focus-within .automation-slot {
-  opacity: 1;
-}
-.automation-starters {
+
+/* One automation's dialog: a `Sheet` on its own. */
+.automation-dialog-head {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 8px;
-}
-/* The pane slides by its slot's width; inside it keeps its own, so nothing reflows mid-motion. */
-.automation-pane-slot {
-  --pane-w: min(560px, 56cqw);
   flex: none;
-  width: 0;
-  overflow: hidden;
-  transition: width var(--t-move) var(--ease);
-}
-.automation-pane-slot.is-open {
-  width: var(--pane-w);
-}
-.automation-pane {
-  display: flex;
-  flex-direction: column;
-  width: calc(var(--pane-w) - 6px);
-  height: calc(100% - 6px);
-  margin-right: 6px;
-  background: var(--bg-sidebar);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-.pane-head {
-  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 10px 0 16px;
+  gap: 6px;
+  padding: 0 14px 0 20px;
 }
-.pane-head h2 {
+.automation-dialog-head > :not(input) {
+  flex: none;
+}
+.dialog input.automation-name-field {
   flex: 1;
-  margin: 0;
+  min-width: 0;
+  background: none;
+  border-color: transparent;
+  color: var(--text);
   font-size: 15px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  transition: border-color var(--t-fast) var(--ease);
 }
-.icon-btn.pane-back {
-  display: none;
+.dialog input.automation-name-field:hover {
+  border-color: var(--border);
 }
-.pane-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
+.dialog input.automation-name-field:focus {
+  border-color: var(--text-2);
 }
-.pane-scroll {
+.dialog input.automation-name-field[aria-invalid="true"] {
+  border-color: var(--del-bar);
+}
+.automation-dialog-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 0 16px 16px;
+  gap: 20px;
+  padding: 0 20px 20px;
+  overflow-y: auto;
 }
-.pane-scroll > * {
+.automation-dialog-body > * {
   flex: none;
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
 }
-.pane-state {
+.automation-edit-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
 }
-.pane-state p {
+.automation-edit-actions > .text-3 {
+  margin-right: auto;
+}
+.automation-state {
   display: flex;
-  flex: 1;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 8px;
-  min-width: 0;
+  gap: 8px;
+  margin-block: 0;
+  color: var(--text-2);
+}
+.run-history > p {
   margin: 0;
 }
-.pane-status {
-  max-width: 100%;
-}
-.pane-section h3 {
+.dialog .run-history > h3 {
   margin: 0 0 6px;
   color: var(--text-2);
   font-size: 12px;
   font-weight: 500;
 }
-.pane-section > p {
-  margin: 0;
-}
-.run-list {
+.history-list {
   --hover-radius: var(--radius-sm);
 }
-.run-head {
+.history-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4204,15 +4605,15 @@ pre code.hljs {
   border-radius: var(--radius-sm);
   text-align: left;
 }
-.run-status {
+.history-status {
   font-weight: 500;
 }
-.run-when {
+.history-when {
   flex: 1;
   color: var(--text-2);
   font-size: 12.5px;
 }
-.run-meta {
+.history-meta {
   display: flex;
   flex: none;
   gap: 8px;
@@ -4220,187 +4621,22 @@ pre code.hljs {
   font-size: 12px;
 }
 /* Lined up with the status word, past the mark and its gap. */
-.run-detail {
+.history-detail {
   padding: 0 6px 4px 30px;
   color: var(--text-2);
   font-size: 12.5px;
   -webkit-user-select: text;
   user-select: text;
 }
-.run-detail p {
+.history-detail p {
   margin: 0;
 }
-.run-detail p.is-open {
+.history-detail p.is-open {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.run-detail .expandable-toggle {
+.history-detail .expandable-toggle {
   margin: 2px 0 0;
-}
-.automation-prompt {
-  line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  -webkit-user-select: text;
-  user-select: text;
-}
-.pane-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 6px 16px;
-  margin: 0;
-}
-.pane-facts dt {
-  color: var(--text-2);
-}
-.pane-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.pane-model {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.pane-form {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.pane-form .pane-scroll {
-  padding-top: 10px;
-}
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.form-group legend {
-  margin: 0 0 8px;
-  padding: 0;
-  font-weight: 600;
-}
-.form-group .scope-toggle {
-  align-self: flex-start;
-}
-.form-hint {
-  margin: 0;
-  color: var(--text-3);
-  font-size: 12px;
-}
-.field input.mono {
-  font-family: var(--mono);
-}
-.select-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 32px;
-  padding: 0 10px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: 13px;
-  text-align: left;
-}
-.select-btn:focus-visible {
-  outline: none;
-  border-color: var(--text-2);
-}
-.select-btn[aria-invalid="true"] {
-  border-color: var(--del-bar);
-}
-.select-value {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-/* Only there for the keys: its rows are the menu's own. */
-.select-menu {
-  display: contents;
-}
-.day-toggles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.day-btn {
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-2);
-  font-size: 12px;
-  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
-}
-.day-btn[aria-pressed="true"] {
-  background: var(--bg-active);
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-.next-runs {
-  display: flex;
-  flex-direction: column;
-  min-height: 72px;
-  color: var(--text-2);
-  font-size: 12px;
-  line-height: 18px;
-}
-.next-runs > span:first-child {
-  color: var(--text-3);
-}
-.pane-footer {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 16px 12px;
-}
-.pane-footer .form-error {
-  flex-basis: 100%;
-}
-.pane-footer .btn:disabled {
-  opacity: 0.5;
-}
-/* No room beside the list: the pane covers it, and its way out is back. */
-@container (max-width: 820px) {
-  .automation-pane-slot {
-    --pane-w: 100cqw;
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-  }
-  .automation-pane {
-    margin-left: 6px;
-    width: calc(var(--pane-w) - 12px);
-  }
-  .automation-pane-slot.is-open {
-    background: var(--bg);
-  }
-  /* Covered, it takes no focus either; hidden once the pane is over it. */
-  .automations-main:has(~ .automation-pane-slot.is-open) {
-    visibility: hidden;
-    transition: visibility 0s var(--t-move);
-  }
-  .icon-btn.pane-back {
-    display: inline-flex;
-  }
-  .icon-btn.pane-close {
-    display: none;
-  }
 }
 
 /* ---------- Coming and going ----------
@@ -7056,8 +7292,7 @@ button.stage-bubble:hover {
   color: var(--text-2);
   font-size: 12px;
 }
-.field input,
-.field textarea {
+.field input {
   height: 32px;
   padding: 0 10px;
   background: var(--bg-input);
@@ -7070,19 +7305,10 @@ button.stage-bubble:hover {
   user-select: text;
   transition: border-color var(--t-fast) var(--ease);
 }
-.field textarea {
-  height: auto;
-  min-height: 72px;
-  padding: 7px 10px;
-  line-height: 1.45;
-  resize: vertical;
-}
-.field input:focus,
-.field textarea:focus {
+.field input:focus {
   border-color: var(--text-2);
 }
-.field input[aria-invalid="true"],
-.field textarea[aria-invalid="true"] {
+.field input[aria-invalid="true"] {
   border-color: var(--del-bar);
 }
 .field-error {

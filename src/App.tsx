@@ -1,5 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
+import { AutomationsPanel } from "./components/automations/AutomationsPanel";
 import { AutomationWorkspace } from "./components/automations/AutomationWorkspace";
 import { ChatView } from "./components/chat/ChatView";
 import { Dialogs } from "./components/Dialogs";
@@ -8,6 +9,7 @@ import { Sidebar } from "./components/sidebar/Sidebar";
 import { SidebarResize } from "./components/sidebar/SidebarResize";
 import { Toasts } from "./components/ui/Toasts";
 import { gitUnwatch, gitWatch } from "./lib/commands";
+import { WORKSPACE_MIN } from "./lib/layoutWidth";
 import { type CommandId, commandFor, comboFromEvent } from "./lib/shortcuts";
 import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
@@ -25,10 +27,13 @@ import { useWorkspace } from "./store/workspace";
 export function App() {
   const load = useWorkspace((s) => s.load);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
-  const mainView = useUi((s) => s.mainView);
-  const panelExpanded = useUi((s) => s.panelExpanded && s.panelOpen && s.mainView === "thread");
+  const automations = useUi((s) => s.mainView === "automations");
+  const panelExpanded = useUi((s) =>
+    s.mainView === "automations" ? s.automationsExpanded && s.automationsPanelOpen : s.panelExpanded && s.panelOpen,
+  );
+  // What the panel leaves the middle: the chat or the Automations view, and the overview column.
   const overviewOpen = useUi((s) => s.overviewOpen);
-  const composerMinWidth = useUi((s) => s.composerMinWidth);
+  const middleMinWidth = useUi((s) => (s.mainView === "automations" ? WORKSPACE_MIN : s.composerMinWidth));
 
   useEffect(() => {
     void load();
@@ -46,15 +51,16 @@ export function App() {
   return (
     <div
       className={`app${sidebarOpen ? "" : " sidebar-hidden"}${overviewOpen ? "" : " overview-hidden"}${panelExpanded ? " panel-expanded" : ""}`}
-      style={composerMinWidth === null ? undefined : ({ "--composer-min-w": `${composerMinWidth}px` } as CSSProperties)}
+      style={middleMinWidth === null ? undefined : ({ "--composer-min-w": `${middleMinWidth}px` } as CSSProperties)}
     >
       {/* Stays mounted so it can slide in and out. */}
       <div className="sidebar-slot" inert={!sidebarOpen}>
         <Sidebar />
         <SidebarResize />
       </div>
-      {mainView === "automations" ? <AutomationWorkspace /> : <ChatView />}
+      {automations ? <AutomationWorkspace /> : <ChatView />}
       <RightPanel />
+      <AutomationsPanel />
       <Dialogs />
       <Toasts />
       <SidebarWidth />
@@ -126,7 +132,7 @@ function useShortcuts() {
       const { settings, quickSheet, mainView } = useUi.getState();
       // The rest would act on what is out of sight.
       if (mainView === "automations" && !ANYWHERE.includes(id)) return;
-      if (quickSheet && id !== "settings") return;
+      if ((quickSheet || useAutomations.getState().open) && id !== "settings") return;
       if (settings && id !== "settings" && id !== "search") return;
       ACTIONS[id]();
     };
@@ -136,7 +142,7 @@ function useShortcuts() {
 }
 
 /** The commands that also run outside the thread view. */
-const ANYWHERE: CommandId[] = ["search", "settings", "openProject", "newThread", "toggleSidebar"];
+const ANYWHERE: CommandId[] = ["search", "settings", "openProject", "newThread", "toggleSidebar", "togglePanel"];
 
 /** What each command does. Read from the stores when it runs, so the handler never goes stale. */
 const ACTIONS: Record<CommandId, () => void> = {

@@ -3,7 +3,7 @@ export const PANEL_MIN = 430;
 export const PANEL_MAX = 1100;
 export const PANEL_DEFAULT = 560;
 
-/** What the Automations view keeps beside the sidebar. */
+/** What the Automations view keeps between the sidebar and its panel. */
 export const WORKSPACE_MIN = 480;
 
 /** Used while there is no composer to measure. Keep in step with `minWidth` in tauri.conf.json. */

@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef } from "react";
-import { Check, FolderOpen, List, PanelRight } from "lucide-react";
+import { Check, FolderOpen } from "lucide-react";
 import { markOf } from "../../lib/providers";
 import { groupTurns } from "../../lib/turns";
 import type { QueuedMessage } from "../../lib/messageQueue";
@@ -14,7 +14,6 @@ import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "
 import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { TextSelectionLayer } from "../ui/TextSelectionLayer";
-import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
 import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
@@ -24,6 +23,7 @@ import { CanOpenFiles } from "./InlineCode";
 import { LiveRun } from "./LiveRun";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
+import { OverviewButtons, OverviewSlot } from "./OverviewParts";
 import { QueuedMessages } from "./QueuedMessages";
 import { onSelectionEnd } from "./SelectionTooltip";
 import { Turn } from "./Turn";
@@ -53,11 +53,7 @@ export function ChatView() {
   const working = sending || runs.length > 0;
   const openProject = useWorkspace((s) => s.openProject);
   const panelOpen = useUi((s) => s.panelOpen);
-  const togglePanel = useUi((s) => s.togglePanel);
   const openProjectKey = useShortcutLabel("openProject");
-  const panelKey = useShortcutLabel("togglePanel");
-  const overviewOpen = useUi((s) => s.overviewOpen);
-  const toggleOverview = useUi((s) => s.toggleOverview);
   const scrollRef = useRef<HTMLDivElement>(null);
   /** Follow the end only while the user is at the bottom, so reading back up is not interrupted. */
   const stickRef = useRef(true);
@@ -123,18 +119,7 @@ export function ChatView() {
           </div>
         )}
         <div className="flex-1" data-tauri-drag-region />
-        {project && (
-          <div className="pill-group">
-            <IconButton label="Overview" active={overviewOpen} onClick={toggleOverview}>
-              <List size={16} />
-            </IconButton>
-            {!panelOpen && (
-              <IconButton label="Show panel" shortcut={panelKey} onClick={togglePanel}>
-                <PanelRight size={16} />
-              </IconButton>
-            )}
-          </div>
-        )}
+        {project && <OverviewButtons panelOpen={panelOpen} />}
       </header>
 
       <div className="chat-body">
@@ -208,9 +193,9 @@ export function ChatView() {
           )}
         </div>
         {project && (
-          <div className={`overview-slot${overviewOpen ? "" : " is-collapsed"}`} inert={!overviewOpen}>
+          <OverviewSlot>
             <Overview />
-          </div>
+          </OverviewSlot>
         )}
       </div>
     </main>

@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { runningRun } from "../../lib/automations";
 import type { Automation } from "../../lib/types";
+import { useAutomationPrefs } from "../../store/automationPrefs";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 
-/** What can be done with an automation, for its row and its detail. `dialog` is what deleting asks. */
+/** What can be done with an automation, for its menu and its dialog. `dialog` is what deleting asks. */
 export function useAutomationActions(automation: Automation) {
   const { id, name, paused } = automation;
   const run = runningRun(automation);
@@ -13,8 +14,9 @@ export function useAutomationActions(automation: Automation) {
   const runNow = useAutomations((s) => s.runNow);
   const setPaused = useAutomations((s) => s.setPaused);
   const remove = useAutomations((s) => s.remove);
-  const openForm = useAutomations((s) => s.openForm);
   const stopTurn = useWorkspace((s) => s.stopTurn);
+  const bookmarked = useAutomationPrefs((s) => s.bookmarkedAutomations.includes(id));
+  const toggleBookmark = useAutomationPrefs((s) => s.toggleAutomation);
   const [confirming, setConfirming] = useState(false);
 
   return {
@@ -28,7 +30,8 @@ export function useAutomationActions(automation: Automation) {
       if (run?.threadId) void stopTurn(run.threadId);
     },
     togglePaused: () => void setPaused(id, !paused),
-    edit: () => openForm(id),
+    bookmarked,
+    toggleBookmark: () => toggleBookmark(id),
     askDelete: () => setConfirming(true),
     dialog: confirming && (
       <ConfirmDialog

@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
+import { focusBeside } from "./focusBeside";
 import { comboFromEvent } from "./shortcuts";
 
 const STOPS = "a[href], button, input, select, textarea, [tabindex]";
@@ -11,7 +12,7 @@ function tabStops(root: HTMLElement): HTMLElement[] {
 }
 
 /** A menu is on the body, not inside the dialog it opened from. */
-const inMenu = (el: Element | null) => Boolean(el?.closest('[role="menu"]'));
+const inMenu = (el: Element | null) => Boolean(el?.closest(".menu"));
 
 /**
  * The control focused or pressed last, so the one that opens a dialog: WebKit does not focus a
@@ -32,7 +33,8 @@ window.addEventListener("keydown", (e) => layers[layers.length - 1]?.(e));
 /**
  * The keyboard focus of a modal dialog. It starts on the dialog's `autoFocus`, else on `first`, a
  * selector, else on the dialog itself. While no other dialog is over it, Tab goes round inside and
- * ⌘F goes to the `find` field. Closing gives the focus back to the control that opened it.
+ * ⌘F goes to the `find` field. Closing gives the focus back to the control that opened it, or to what
+ * is beside it when it is gone (`focusBeside`).
  * The dialog needs `tabIndex={-1}`, so pressing its background does not lose the focus.
  */
 export function useDialogFocus(
@@ -41,6 +43,7 @@ export function useDialogFocus(
   find?: RefObject<HTMLInputElement | null>,
 ) {
   const [opener] = useState(() => used);
+  const [toBeside] = useState(() => focusBeside(used));
 
   useEffect(() => {
     const el = dialog.current;
@@ -80,6 +83,7 @@ export function useDialogFocus(
       layers.splice(layers.indexOf(onKey), 1);
       // Unless what closed the dialog took the focus, as the search does.
       if (document.activeElement === document.body) opener?.focus();
+      toBeside();
     };
-  }, [dialog, first, find, opener]);
+  }, [dialog, first, find, opener, toBeside]);
 }

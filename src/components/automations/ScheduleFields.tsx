@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { previewSchedule } from "../../lib/commands";
 import { toAppError } from "../../lib/ipc";
 import { clockOf, DAY_NAMES, formatWhen, localZone, toCron, WEEK, type Frequency, type Schedule } from "../../lib/schedule";
-import { MenuItem } from "../ui/Menu";
+import { useDialogFocus } from "../../lib/useDialogFocus";
+import { useEscape } from "../../lib/useEscape";
+import { IconButton } from "../ui/IconButton";
 import { Segmented } from "../ui/Segmented";
-import { SelectField } from "./SelectField";
 
 const FREQUENCIES: { id: Frequency; label: string }[] = [
   { id: "hourly", label: "Hourly" },
@@ -19,14 +20,19 @@ const PREVIEW_MS = 300;
 interface ScheduleFieldsProps {
   schedule: Schedule;
   timezone: string;
-  /** Why saving refused the schedule. */
-  error: string | null;
   onSchedule: (schedule: Schedule) => void;
   onTimezone: (timezone: string) => void;
 }
 
-/** When it runs: how often, the zone it is read in and the next times that gives. */
-export function ScheduleFields({ schedule, timezone, error, onSchedule, onTimezone }: ScheduleFieldsProps) {
+/**
+ * When it runs: how often, the zone it is read in and the next times that gives. It fills a popover
+ * of a fixed height, as that is placed once, and the zones take its place rather than open over it.
+ */
+export function ScheduleFields({ schedule, timezone, onSchedule, onTimezone }: ScheduleFieldsProps) {
+  const box = useRef<HTMLDivElement>(null);
+  /** Null until the zones have been open, then whether they are. */
+  const [zones, setZones] = useState<boolean | null>(null);
+  useDialogFocus(box, '[type="radio"]:checked');
   const { frequency, minute, hour, days, cron } = schedule;
   const patch = (change: Partial<Schedule>) => onSchedule({ ...schedule, ...change });
 
@@ -41,9 +47,23 @@ export function ScheduleFields({ schedule, timezone, error, onSchedule, onTimezo
     if (next.length > 0) patch({ days: next });
   };
 
+  if (zones) {
+    return (
+      <div ref={box} className="schedule-form" tabIndex={-1}>
+        <ZoneList
+          current={timezone}
+          onBack={() => setZones(false)}
+          onPick={(zone) => {
+            onTimezone(zone);
+            setZones(false);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
-    <fieldset className="form-group" data-field="schedule">
-      <legend>Schedule</legend>
+    <div ref={box} className="schedule-form" tabIndex={-1}>
       <Segmented label="How often" options={FREQUENCIES} value={frequency} onChange={pickFrequency} />
 
       {frequency === "weekly" && (
@@ -83,49 +103,34 @@ export function ScheduleFields({ schedule, timezone, error, onSchedule, onTimezo
       )}
       {frequency === "custom" && (
         <label className="field">
-          Cron expression
+          Cron
           <input
             className="mono"
             value={cron}
             placeholder="0 9 * * 1-5"
             spellCheck={false}
             autoComplete="off"
-            aria-invalid={error !== null || undefined}
             onChange={(e) => patch({ cron: e.target.value })}
           />
         </label>
       )}
 
-      <ZoneField timezone={timezone} onPick={onTimezone} />
+      {/* Coming back from the zones, the focus is on it again. */}
+      <button type="button" className="schedule-zone" autoFocus={zones === false} onClick={() => setZones(true)}>
+        Time zone
+        <span className="truncate">{timezone}</span>
+        <ChevronRight size={13} />
+      </button>
       <NextRuns cron={toCron(schedule)} timezone={timezone} />
-      {error && (
-        <span className="field-error" role="alert">
-          {error}
-        </span>
-      )}
-      <p className="form-hint">Runs while Tiny Coder is open.</p>
-    </fieldset>
-  );
-}
-
-function ZoneField({ timezone, onPick }: { timezone: string; onPick: (timezone: string) => void }) {
-  return (
-    <SelectField label="Time zone" value={timezone}>
-      {(close) => (
-        <ZoneList
-          current={timezone}
-          onPick={(zone) => {
-            onPick(zone);
-            close();
-          }}
-        />
-      )}
-    </SelectField>
+      <p className="schedule-note">Runs while Tiny Coder is open.</p>
+    </div>
   );
 }
 
 /** The zones this system knows, searched by name. */
-function ZoneList({ current, onPick }: { current: string; onPick: (zone: string) => void }) {
+function ZoneList({ current, onPick, onBack }: { current: string; onPick: (zone: string) => void; onBack: () => void }) {
+  // Back to the schedule first, then the popover closes.
+  useEscape(onBack);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   // The Mac's and the chosen one first, which the system's list may not even name.
@@ -135,8 +140,10 @@ function ZoneList({ current, onPick }: { current: string; onPick: (zone: string)
 
   return (
     <>
-      <div className="menu-input">
-        <Search size={13} className="text-3" />
+      <div className="menu-input zone-search">
+        <IconButton label="Back" size="sm" onClick={onBack}>
+          <ArrowLeft size={14} />
+        </IconButton>
         <input
           autoFocus
           value={query}
@@ -160,12 +167,12 @@ function ZoneList({ current, onPick }: { current: string; onPick: (zone: string)
           }}
         />
       </div>
-      <div className="menu-scroll">
+      <div className="menu-scroll zone-list">
         {shown.map((zone, i) => (
           <button
             key={zone}
             type="button"
-            role="menuitem"
+            aria-pressed={zone === current}
             ref={i === cursor ? (node) => node?.scrollIntoView({ block: "nearest" }) : undefined}
             className={`menu-item hover-item${zone === current ? " is-checked" : ""}${i === cursor && query ? " is-cursor" : ""}`}
             onClick={() => onPick(zone)}
@@ -173,7 +180,7 @@ function ZoneList({ current, onPick }: { current: string; onPick: (zone: string)
             <span className="menu-item-label">{zone}</span>
           </button>
         ))}
-        {shown.length === 0 && <MenuItem label="No time zones" disabled onSelect={() => {}} />}
+        {shown.length === 0 && <div className="menu-empty">No time zones</div>}
       </div>
     </>
   );

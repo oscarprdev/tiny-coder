@@ -18,7 +18,7 @@ const sidebarSlotWidth = () => cssPx("--sidebar-w") + cssPx("--sidebar-inset");
  * Keeps the window from getting narrower than the open sidebar, the open overview column
  * (it shares the chat's width with the composer), the stacked composer, whose text sits
  * on the top row once there is no room beside the controls, and the side panel while it shows.
- * The Automations view has none of the last three: a fixed width of its own instead.
+ * The Automations view has the same column, a fixed width instead of the composer's, and its own panel.
  */
 export function useWindowMinWidth() {
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -27,15 +27,17 @@ export function useWindowMinWidth() {
   const composerMinWidth = useUi((s) => s.composerMinWidth);
   const panelOpen = useUi((s) => s.panelOpen);
   const automations = useUi((s) => s.mainView === "automations");
-  // The panel only shows with a folder to work on, beside a thread (see `RightPanel`).
-  const panelShown = useActiveRoot() !== null && panelOpen && !automations;
+  const automationsPanelOpen = useUi((s) => s.automationsPanelOpen);
+  // The thread's panel only shows with a folder to work on (see `RightPanel`).
+  const hasRoot = useActiveRoot() !== null;
+  const panelShown = automations ? automationsPanelOpen : hasRoot && panelOpen;
 
   useEffect(() => {
     // Once the drag of an edge settles, not for every pixel of it.
     const timer = window.setTimeout(() => {
       const width = windowMinWidth({
         sidebar: sidebarOpen ? sidebarSlotWidth() : 0,
-        overview: overviewOpen && !automations ? cssPx("--overview-w") : 0,
+        overview: overviewOpen ? cssPx("--overview-w") : 0,
         composer: automations ? WORKSPACE_MIN : composerMinWidth,
         panelShown,
         screen: window.screen.availWidth,

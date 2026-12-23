@@ -1,22 +1,30 @@
 import { useCallback, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
 import { Menu, useMenuAnchor } from "../ui/Menu";
+import { useTooltip } from "../ui/Tooltip";
 
-interface SelectFieldProps {
+interface PickerProps {
+  /** What it picks, read before the value. */
   label: string;
   /** What is chosen, on the button. */
   value: ReactNode;
-  width?: number;
+  className: string;
+  /** Shown on hover, for a value that is an icon or may be cut. */
+  tip?: string;
+  align?: "start" | "end";
+  width: number;
   invalid?: boolean;
-  /** The menu's rows. `close` shuts it and gives the button the focus back. */
+  /** It opens a form, which looks after its own keyboard, rather than rows. */
+  form?: boolean;
+  /** `close` shuts it and gives the button the focus back. */
   children: (close: () => void) => ReactNode;
 }
 
-/** A field whose choices are a menu. The keyboard goes into it, and arrows move among its rows. */
-export function SelectField({ label, value, width = 260, invalid, children }: SelectFieldProps) {
+/** A button of the automation composer and its dropdown. The keyboard goes in, and arrows move among its rows. */
+export function Picker({ label, value, className, tip, align, width, invalid, form, children }: PickerProps) {
   const id = useId();
   const menu = useMenuAnchor();
   const button = useRef<HTMLButtonElement>(null);
+  const { handlers, tooltip } = useTooltip(tip ?? "");
   const close = () => {
     menu.close();
     button.current?.focus();
@@ -31,7 +39,7 @@ export function SelectField({ label, value, width = 260, invalid, children }: Se
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Tab") {
-      // The menu is at the end of the page: Tab from it would leave the form.
+      // The menu is at the end of the page: Tab from it would lead away.
       e.preventDefault();
       return close();
     }
@@ -43,30 +51,35 @@ export function SelectField({ label, value, width = 260, invalid, children }: Se
   };
 
   return (
-    <div className="field">
-      <span id={`${id}-label`}>{label}</span>
+    <>
       <button
         ref={button}
+        id={id}
         type="button"
-        className="select-btn"
-        aria-haspopup="menu"
+        className={`${className}${menu.anchor ? " is-open" : ""}${invalid ? " is-invalid" : ""}`}
+        aria-label={label}
+        aria-labelledby={`${id} ${id}-value`}
+        aria-haspopup={form ? "dialog" : "menu"}
         aria-expanded={menu.anchor !== null}
-        aria-labelledby={`${id}-label ${id}-value`}
-        aria-invalid={invalid || undefined}
+        {...(tip ? handlers : {})}
         onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
       >
-        <span id={`${id}-value`} className="select-value">
+        <span id={`${id}-value`} className="picker-value">
           {value}
         </span>
-        <ChevronDown size={12} className="text-3" />
       </button>
+      {tip && tooltip}
       {menu.anchor && (
-        <Menu anchor={menu.anchor} width={width} className="chat-menu" onClose={close}>
-          <div className="select-menu" ref={enter} onKeyDown={onKeyDown}>
-            {children(close)}
-          </div>
+        <Menu anchor={menu.anchor} align={align} width={width} className="chat-menu" formLabel={form ? label : undefined} onClose={close}>
+          {form ? (
+            children(close)
+          ) : (
+            <div className="picker-rows" ref={enter} onKeyDown={onKeyDown}>
+              {children(close)}
+            </div>
+          )}
         </Menu>
       )}
-    </div>
+    </>
   );
 }

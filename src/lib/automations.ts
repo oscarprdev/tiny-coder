@@ -17,6 +17,12 @@ export function automationState(a: Automation): AutomationState {
   return lastFinished(a)?.status === "failed" ? "failed" : "scheduled";
 }
 
+/** Whether `text` has every word of `query`, in any order. */
+export function hasWords(text: string, query: string): boolean {
+  const within = text.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => within.includes(word));
+}
+
 /** Those of a filter that have every word of `query` in their name, prompt or `place`. */
 export function shownAutomations(
   list: Automation[],
@@ -24,13 +30,11 @@ export function shownAutomations(
   query: string,
   place: (a: Automation) => string,
 ): Automation[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return list.filter((a) => {
     if (filter === "active" && a.paused) return false;
     if (filter === "paused" && !a.paused) return false;
     if (filter === "failed" && lastFinished(a)?.status !== "failed") return false;
-    const text = `${a.name}\n${a.prompt}\n${place(a)}`.toLowerCase();
-    return words.every((word) => text.includes(word));
+    return hasWords(`${a.name}\n${a.prompt}\n${place(a)}`, query);
   });
 }
 
@@ -67,7 +71,7 @@ export interface AutomationForm extends Omit<AutomationInput, "cron" | "projectI
   projectId: string | null;
 }
 
-export type FormDefaults = Pick<AutomationForm, "timezone" | "projectId" | "worktreeId" | "model" | "effort" | "permission">;
+type FormDefaults = Pick<AutomationForm, "timezone" | "projectId" | "worktreeId" | "model" | "effort" | "permission">;
 
 export function newForm(defaults: FormDefaults): AutomationForm {
   return { name: "", prompt: "", schedule: DEFAULT_SCHEDULE, reuseThread: false, threadId: null, notify: "all", ...defaults };
@@ -88,7 +92,7 @@ export type FormField = "name" | "prompt" | "schedule" | "folder" | "thread" | "
 /** The field Rust's refusal is about, told by its words; `null` when it can't be told. */
 export function errorField(message: string): FormField | null {
   const about: [FormField, RegExp][] = [
-    ["schedule", /schedule|time zone|cron/i],
+    ["schedule", /schedule|time zone|cron|five fields|never comes/i],
     ["name", /\bname\b/i],
     ["prompt", /prompt/i],
     ["thread", /thread/i],
@@ -98,9 +102,19 @@ export function errorField(message: string): FormField | null {
   return about.find(([, words]) => words.test(message))?.[0] ?? null;
 }
 
-/** What the empty view offers to start from. */
-export const STARTERS = [
-  { name: "Review yesterday's commits", prompt: "Review the commits made since yesterday. Report bugs, risks and missing tests." },
-  { name: "Update dependencies", prompt: "Update outdated dependencies, run the checks and fix what breaks." },
-  { name: "Fix failing tests", prompt: "Run the tests. Fix the ones that fail and explain what was wrong." },
-];
+const NAME_MAX = 60;
+
+/** A name out of a prompt: its first line with words, without markdown's marks, cut at a word. */
+export function nameFrom(prompt: string): string {
+  const lines = prompt.split("\n").map((line) => line.replace(/^\s*(?:#+|[-*>]|\d+\.)\s+/, "").replace(/[\s\p{Cc}]+/gu, " ").trim());
+  const line = [...(lines.find(Boolean) ?? "")];
+  if (line.length <= NAME_MAX) return line.join("").replace(/[.:;,]+$/, "");
+  const cut = line.slice(0, NAME_MAX - 1).join("");
+  const word = cut.lastIndexOf(" ");
+  return `${(word > 0 ? cut.slice(0, word) : cut).replace(/[.:;,]+$/, "")}…`;
+}
+
+/** The prompt as edited. The name a template gave goes once its start is another's. */
+export function withPrompt(form: AutomationForm, prompt: string): Pick<AutomationForm, "name" | "prompt"> {
+  return { prompt, name: nameFrom(prompt) === nameFrom(form.prompt) ? form.name : "" };
+}

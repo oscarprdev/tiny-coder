@@ -1,60 +1,48 @@
 import { create } from "zustand";
-import { applyEvent, endedRuns, newForm, runningRun, runNotice, type AutomationFilter, type AutomationForm } from "../lib/automations";
+import { applyEvent, endedRuns, runningRun, runNotice, type AutomationFilter, type AutomationForm } from "../lib/automations";
+import { startTab, type GalleryTab } from "../lib/automationGallery";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
-import { localZone } from "../lib/schedule";
 import type { Automation, AutomationEvent, AutomationInput } from "../lib/types";
+import { useAutomationPrefs } from "./automationPrefs";
 import { pushTurnEvent } from "./live";
-import { modelFor } from "./models";
 import { reportError, useToasts } from "./toasts";
 import { useUi } from "./ui";
 import { endFollowedTurn, followRunning, followTurn, releaseFollowed, useWorkspace } from "./workspace";
 
-/** What the pane beside the list shows. A form without an `id` is a new automation's. */
-export type AutomationOpen = { kind: "detail"; id: string } | { kind: "form"; id: string | null } | null;
-
 /** The key a form's draft is kept under. */
 export const draftKey = (id: string | null) => id ?? "new";
-
-/** A new automation's form: the folder on screen, and what a new thread would run with. */
-export function defaultForm(): AutomationForm {
-  const { activeProjectId, activeWorktreeId } = useWorkspace.getState();
-  const { lastEffort, lastPermission } = useUi.getState();
-  return newForm({
-    timezone: localZone(),
-    projectId: activeProjectId,
-    worktreeId: activeWorktreeId,
-    model: modelFor(undefined),
-    effort: lastEffort,
-    permission: lastPermission,
-  });
-}
 
 interface AutomationsState {
   /** Null until read. */
   list: Automation[] | null;
   error: string | null;
-  open: AutomationOpen;
+  /** The one whose dialog is open. */
+  open: string | null;
   /** Forms typed in and not saved, kept in memory so closing one loses nothing. */
   drafts: Record<string, AutomationForm>;
+  /** The panel's list. */
   query: string;
   filter: AutomationFilter;
+  /** The gallery's, which has a search of its own. A search is over all of it, whatever the tab. */
+  gallery: GalleryTab;
+  galleryQuery: string;
   /** What each is waiting on. */
   busy: Record<string, "run" | "pause" | "delete">;
 
   /** Listens to what Rust does, then reads the list, so nothing falls between. */
   load: () => Promise<void>;
-  openDetail: (id: string) => void;
-  openForm: (id: string | null) => void;
-  /** A new automation's form with a name and a prompt already written. */
-  startFrom: (starter: Pick<AutomationForm, "name" | "prompt">) => void;
+  openDialog: (id: string) => void;
   close: () => void;
   setQuery: (query: string) => void;
   setFilter: (filter: AutomationFilter) => void;
+  /** Ends a search. */
+  setGallery: (tab: GalleryTab) => void;
+  setGalleryQuery: (query: string) => void;
   setDraft: (key: string, form: AutomationForm | null) => void;
   /** Throws what Rust refuses, for the form to show. */
-  save: (id: string | null, input: AutomationInput) => Promise<void>;
+  save: (id: string | null, input: AutomationInput) => Promise<Automation>;
   runNow: (id: string) => Promise<void>;
   setPaused: (id: string, paused: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
@@ -77,10 +65,11 @@ export const useAutomations = create<AutomationsState>((set, get) => {
   };
 
   const forget = (ids: string[]) => {
+    useAutomationPrefs.getState().forget(ids);
     set((s) => ({
       list: s.list && applyEvent(s.list, { kind: "removed", ids }),
       drafts: omit(s.drafts, ids),
-      open: s.open?.id && ids.includes(s.open.id) ? null : s.open,
+      open: s.open && ids.includes(s.open) ? null : s.open,
     }));
   };
 
@@ -91,10 +80,9 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       if (run.threadId && run.status !== "skipped") releaseFollowed(run.threadId);
       const notice = runNotice(run, after.notify);
       if (!notice || !document.hasFocus()) continue;
-      const { open } = get();
       const onScreen =
         useUi.getState().mainView === "automations"
-          ? open?.kind === "detail" && open.id === after.id
+          ? get().open === after.id
           : run.threadId !== null && useWorkspace.getState().activeThreadId === run.threadId;
       if (!onScreen) useToasts.getState().show(after.name, notice);
     }
@@ -143,6 +131,8 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     drafts: {},
     query: "",
     filter: "all",
+    gallery: startTab(useAutomationPrefs.getState()),
+    galleryQuery: "",
     busy: {},
 
     load: () =>
@@ -164,23 +154,19 @@ export const useAutomations = create<AutomationsState>((set, get) => {
         }
       })()),
 
-    openDetail: (id) => set({ open: { kind: "detail", id } }),
-    openForm: (id) => set({ open: { kind: "form", id } }),
-    startFrom: (starter) =>
-      set((s) => ({ drafts: { ...s.drafts, new: { ...defaultForm(), ...starter } }, open: { kind: "form", id: null } })),
+    openDialog: (id) => set({ open: id }),
     close: () => set({ open: null }),
     setQuery: (query) => set({ query }),
     setFilter: (filter) => set({ filter }),
+    setGallery: (gallery) => set({ gallery, galleryQuery: "" }),
+    setGalleryQuery: (galleryQuery) => set({ galleryQuery }),
     setDraft: (key, form) => set((s) => ({ drafts: form ? { ...s.drafts, [key]: form } : omit(s.drafts, [key]) })),
 
     save: async (id, input) => {
       const saved = await api.saveAutomation(id, input);
       adopt(saved);
-      set((s) => ({
-        drafts: omit(s.drafts, [draftKey(id)]),
-        // Only if the user is still on that form.
-        open: s.open?.kind === "form" && s.open.id === id ? { kind: "detail", id: saved.id } : s.open,
-      }));
+      set((s) => ({ drafts: omit(s.drafts, [draftKey(id)]) }));
+      return saved;
     },
 
     // Its events tell what it does.

@@ -1,5 +1,6 @@
 import { Suspense, useEffect } from "react";
 import { preloadable } from "../lib/preloadable";
+import { useAutomations } from "../store/automations";
 import { usePullDialog } from "../store/pullDialog";
 import { useUi } from "../store/ui";
 
@@ -10,6 +11,7 @@ const SettingsDialog = preloadable(() => import("./settings/SettingsDialog").the
 export const CreatePullRequestDialog = preloadable(() =>
   import("./git/CreatePullRequestDialog").then((m) => m.CreatePullRequestDialog),
 );
+const AutomationDialog = preloadable(() => import("./automations/AutomationDialog").then((m) => m.AutomationDialog));
 const CustomActionSheet = preloadable(() => import("./settings/CustomActionSheet").then((m) => m.CustomActionSheet));
 const ModelsSheet = preloadable(() => import("./settings/ModelSwitches").then((m) => m.ModelsSheet));
 const PRELOAD_MS = 1500;
@@ -17,6 +19,7 @@ const PRELOAD_MS = 1500;
 /** The dialogs opened from anywhere. Each is asked for only while open, behind its own boundary. */
 export function Dialogs() {
   const pullOpen = usePullDialog((s) => s.open !== null);
+  const automationOpen = useAutomations((s) => s.open !== null);
   const searchOpen = useUi((s) => s.searchOpen);
   const settingsOpen = useUi((s) => s.settings !== null);
   const quickSheet = useUi((s) => s.quickSheet);
@@ -27,7 +30,7 @@ export function Dialogs() {
     const timer = window.setTimeout(
       () =>
         void Promise.allSettled(
-          [PullRequestDialog, SearchDialog, SettingsDialog, CreatePullRequestDialog, CustomActionSheet, ModelsSheet].map(
+          [PullRequestDialog, SearchDialog, SettingsDialog, CreatePullRequestDialog, AutomationDialog, CustomActionSheet, ModelsSheet].map(
             (dialog) => dialog.preload(),
           ),
         ),
@@ -41,6 +44,11 @@ export function Dialogs() {
       {pullOpen && (
         <Suspense fallback={null}>
           <PullRequestDialog />
+        </Suspense>
+      )}
+      {automationOpen && (
+        <Suspense fallback={null}>
+          <AutomationDialog />
         </Suspense>
       )}
       {searchOpen && (

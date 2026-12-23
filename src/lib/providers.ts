@@ -15,6 +15,8 @@ interface ProviderInfo {
   signInCommand: string | null;
   /** The levels it can be held to. None: it has rules of its own. */
   permissions: readonly Permission[];
+  /** The lowest of them at which it can run git to read the history. */
+  gitFrom: Permission;
   /** It takes the composer's commands that run in the thread, such as `/summarize`. */
   commands: boolean;
   /** Its CLI can use the MCP servers connected in Settings. Mirrors `supported` in `services/mcp.rs`. */
@@ -35,6 +37,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     install: "curl -fsSL https://claude.ai/install.sh | bash",
     signInCommand: "claude auth login",
     permissions: ["readOnly", "edit", "editShell", "full"],
+    gitFrom: "editShell",
     commands: true,
     mcp: true,
     planLimits: true,
@@ -49,6 +52,8 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     signInCommand: null,
     // It has no list of safe commands: with "Edit + safe shell" it would do the same as with "Edit".
     permissions: ["readOnly", "edit", "full"],
+    // Its commands always run, in a sandbox.
+    gitFrom: "readOnly",
     commands: false,
     mcp: true,
     planLimits: true,
@@ -63,6 +68,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     signInCommand: null,
     // Below Full access it runs no command.
     permissions: ["readOnly", "edit", "full"],
+    gitFrom: "full",
     commands: false,
     mcp: false,
     planLimits: false,

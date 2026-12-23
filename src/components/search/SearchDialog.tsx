@@ -4,6 +4,7 @@ import { searchFiles, searchText } from "../../lib/commands";
 import type { FileMatch, Project, TextMatch, ThreadSummary } from "../../lib/types";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
+import { useAutomations } from "../../store/automations";
 import { usePullDialog } from "../../store/pullDialog";
 import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
@@ -159,8 +160,9 @@ function Dialog() {
         ui.openPanel("files");
       }
       close(false);
-      // It would cover what was just opened. What is typed in it is kept.
+      // They would cover what was just opened. What is typed in them is kept.
       usePullDialog.getState().close();
+      useAutomations.getState().close();
     },
     [close],
   );

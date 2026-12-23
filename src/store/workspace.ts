@@ -58,7 +58,8 @@ interface WorkspaceState {
   finished: Record<string, boolean>;
 
   load: () => Promise<void>;
-  openProject: () => Promise<void>;
+  /** Asks for a folder and makes it the active project, null when none was picked. Shows its threads unless told not to. */
+  openProject: (options?: { show?: boolean }) => Promise<Project | null>;
   removeProject: (projectId: string) => Promise<void>;
   selectProject: (projectId: string) => void;
   toggleProject: (projectId: string) => void;
@@ -665,10 +666,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  openProject: async () => {
+  openProject: async ({ show = true } = {}) => {
     try {
       const project = await api.openProject();
-      if (!project) return;
+      if (!project) return null;
       const isNew = !get().projects.some((p) => p.id === project.id);
       set((s) => ({
         projects: isNew ? [...s.projects, project] : s.projects,
@@ -678,10 +679,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         expanded: { ...s.expanded, [project.id]: true },
       }));
       rememberSelection(project.id, null, null);
-      showThread();
+      if (show) showThread();
       if (isNew) void warnIfNotRepo(project.id);
+      return project;
     } catch (e) {
       reportError(e);
+      return null;
     }
   },
 

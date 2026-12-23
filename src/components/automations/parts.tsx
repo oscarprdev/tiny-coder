@@ -1,11 +1,9 @@
-// What the list and the detail of an automation share.
+// What the views of an automation share.
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Clock, Pause, X } from "lucide-react";
+import { Clock, Pause } from "lucide-react";
 import type { AutomationState } from "../../lib/automations";
-import type { Automation, AutomationNotify } from "../../lib/types";
-import { useAutomations } from "../../store/automations";
+import type { Automation } from "../../lib/types";
 import { useWorkspace } from "../../store/workspace";
-import { IconButton } from "../ui/IconButton";
 import { StatusMark, type Status } from "../ui/StatusMark";
 
 const STATES: Record<AutomationState, Status> = {
@@ -15,30 +13,8 @@ const STATES: Record<AutomationState, Status> = {
   scheduled: { tone: "none", label: "Scheduled", icon: Clock },
 };
 
-export const NOTIFY: { id: AutomationNotify; label: string }[] = [
-  { id: "all", label: "Every run" },
-  { id: "failures", label: "Failures" },
-  { id: "none", label: "Never" },
-];
-
 export function StateMark({ state }: { state: AutomationState }) {
   return <StatusMark {...STATES[state]} />;
-}
-
-/** The pane's title and its way out: a cross, or an arrow back once the pane covers the list. */
-export function PaneHead({ title }: { title: string }) {
-  const close = useAutomations((s) => s.close);
-  return (
-    <header className="pane-head">
-      <IconButton label="Back" className="pane-back" onClick={close}>
-        <ArrowLeft size={16} />
-      </IconButton>
-      <h2 className="truncate">{title}</h2>
-      <IconButton label="Close" className="pane-close" onClick={close}>
-        <X size={16} />
-      </IconButton>
-    </header>
-  );
 }
 
 /** Where an automation runs: "project", or "project / worktree". */
