@@ -6,7 +6,7 @@ import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 
-/** How many dashes the ring has per level; `max` is a full ring. */
+/** How many dashes the ring has per level; `max` is a full ring and `ultra` has a core too. */
 const DASHES: Record<string, number> = { low: 4, medium: 6, high: 8, xhigh: 12 };
 const RADIUS = 6.5;
 
@@ -25,6 +25,7 @@ function EffortIcon({ level }: { level: string }) {
         strokeDasharray={dashes ? `${segment * 0.55} ${segment * 0.45}` : undefined}
         transform="rotate(-90 8 8)"
       />
+      {level === "ultra" && <circle cx={8} cy={8} r={3} fill="currentColor" />}
     </svg>
   );
 }
@@ -41,9 +42,10 @@ export function EffortPicker() {
   const model = useAi((s) => s.models.find((m) => m.id === modelId));
   // What the turn will run with, which for some models is not what was picked elsewhere.
   const current = effortFor(thread?.effort ?? lastEffort, model);
-  // Unknown (`null`) offers every level; an empty list (Grok, some Claude models) offers none.
+  // Unknown (`null`) offers every level but the one few models take; an empty list (Grok, some
+  // Claude models) offers none.
   const taken = model?.efforts;
-  const levels: readonly (typeof EFFORTS)[number][] = taken ? EFFORTS.filter((e) => taken.includes(e.id)) : EFFORTS;
+  const levels = EFFORTS.filter((e) => (taken ? taken.includes(e.id) : e.id !== "ultra"));
 
   const pick = (id: string) => {
     menu.close();

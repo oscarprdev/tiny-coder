@@ -86,17 +86,27 @@ impl BuiltinSkillCatalog {
 /// Every provider's catalog, picked by the thread's model.
 pub struct BuiltinSkills {
     claude: BuiltinSkillCatalog,
+    openai: BuiltinSkillCatalog,
     grok: BuiltinSkillCatalog,
 }
 
 impl BuiltinSkills {
-    pub fn new(claude: BuiltinSkillCatalog, grok: BuiltinSkillCatalog) -> Self {
-        Self { claude, grok }
+    pub fn new(
+        claude: BuiltinSkillCatalog,
+        openai: BuiltinSkillCatalog,
+        grok: BuiltinSkillCatalog,
+    ) -> Self {
+        Self {
+            claude,
+            openai,
+            grok,
+        }
     }
 
     pub fn of(&self, provider: Provider) -> &BuiltinSkillCatalog {
         match provider {
             Provider::Claude => &self.claude,
+            Provider::OpenAi => &self.openai,
             Provider::Grok => &self.grok,
         }
     }
@@ -174,6 +184,7 @@ mod tests {
     fn each_provider_has_its_own_source() {
         let skills = BuiltinSkills::new(
             BuiltinSkillCatalog::load(fake(Some(&["verify"])), cache()),
+            BuiltinSkillCatalog::load(Arc::new(crate::services::codex::CodexCli), cache()),
             BuiltinSkillCatalog::load(Arc::new(crate::services::grok::GrokCli), cache()),
         );
         skills.of(Provider::Claude).refresh();

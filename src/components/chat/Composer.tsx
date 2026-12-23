@@ -35,8 +35,6 @@ import { SkillPreview } from "./SkillPreview";
 import { UsagePopover } from "./UsagePopover";
 import { useTooltip } from "../ui/Tooltip";
 
-/** Any Claude model: skill cards are Claude's, whichever model the composer is on. */
-const CARD_SKILL_MODEL = "sonnet";
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
 /** Gap between the controls (see `.composer-bar` in app.css). */
@@ -362,9 +360,9 @@ export function Composer() {
         {usageOpen && <UsagePopover onClose={closeUsage} />}
         {previewShown && root && (
           <SkillPreview
-            key={`${previewShown.from}:${previewShown.name}`}
+            key={`${previewShown.from}:${previewShown.model}:${previewShown.name}`}
             rootId={root.id}
-            model={previewShown.from === "card" ? CARD_SKILL_MODEL : model}
+            model={previewShown.model}
             name={previewShown.name}
             onClose={closePreview}
           />
@@ -404,7 +402,7 @@ export function Composer() {
           onCaret={setCaret}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          onToggleSkill={(name) => togglePreview(name, "chip")}
+          onToggleSkill={(name) => togglePreview(name, model, "chip")}
           onRemoveSkill={dropSkill}
           onOutgrow={() => setTextStacked(true)}
           onKeyDown={(e) => {

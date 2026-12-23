@@ -193,19 +193,6 @@ function ModelList({ current, onPick, onConnect }: ModelListProps) {
               <span className="menu-item-label">Connect {PROVIDERS[id].name}</span>
             </button>
           ))}
-
-        {!q && (
-          <>
-            <MenuLabel>Local Subscriptions</MenuLabel>
-            <button type="button" role="menuitem" className="menu-item model-item" disabled>
-              <span className="menu-item-icon">
-                <Plug size={14} />
-              </span>
-              <span className="menu-item-label">Connect ChatGPT</span>
-              <span className="menu-item-hint">Soon</span>
-            </button>
-          </>
-        )}
       </div>
 
       <div className="menu-input model-search">

@@ -87,6 +87,8 @@ export interface ToolStep {
   tasks?: SubTask[] | null;
   /** The skill the agent loaded, on the step that loads one. */
   skill?: string | null;
+  /** The model it was loaded for, which tells whose skill it is. Unset for one of Claude's. */
+  skillModel?: string | null;
 }
 
 /** How much a sub-agent has done so far. */
@@ -254,7 +256,7 @@ export interface GithubResult {
 // ---------- AI ----------
 
 /** The agent CLI that runs a model. */
-export type Provider = "claude" | "grok";
+export type Provider = "claude" | "openai" | "grok";
 
 /** A font family installed on this machine, as CSS names it. */
 export interface FontFamily {
@@ -288,8 +290,8 @@ export interface UsageStats {
   models: ModelUsage[];
 }
 
-/** The current five hour session, the week, or the week for one model. */
-export type PlanLimitKind = "session" | "weekly" | "weeklyModel";
+/** The current session of a few hours, the week, the week for one model, or another number of days. */
+export type PlanLimitKind = "session" | "weekly" | "weeklyModel" | { days: number };
 
 export interface PlanLimit {
   kind: PlanLimitKind;
@@ -297,17 +299,17 @@ export interface PlanLimit {
   model: string | null;
   /** Used, 0 to 100. */
   percent: number;
-  /** When it starts over, as the CLI wrote it. */
+  /** When it starts over, in ISO 8601. */
   resetsAt: string | null;
 }
 
-/** A model's part of this week's Claude Code use on this machine, 0 to 100. */
+/** A model's part of this week's use on this machine, 0 to 100. */
 export interface ModelShare {
   model: string;
   share: number;
 }
 
-/** What Claude Code says about the subscription's limits. */
+/** What a provider's CLI says about the subscription's limits. */
 export interface PlanUsage {
   plan: string | null;
   /** Empty for an account without plan limits, such as an API key. */
@@ -320,6 +322,8 @@ export type ProviderState = "connected" | "loggedOut" | "notInstalled";
 /** Whether a provider's CLI can be used, and as whom. What its CLI doesn't say is null. */
 export interface ProviderStatus {
   state: ProviderState;
+  /** There is a sign-in to end. Not so when it works without one, like the user's own model provider. */
+  signedIn: boolean;
   /** Who is signed in, e.g. an email. */
   account: string | null;
   /** Subscription plan as the CLI reports it, e.g. "pro". */
@@ -328,7 +332,7 @@ export interface ProviderStatus {
   detail: string | null;
 }
 
-/** How the browser sign-in ended; a cancel or denial in the browser is `denied`. */
+/** How the browser sign-in ended. */
 export type LoginOutcome = "connected" | "denied" | "expired" | "cancelled";
 
 export interface LoginResult {

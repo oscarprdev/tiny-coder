@@ -8,7 +8,6 @@ use tauri_plugin_opener::OpenerExt;
 use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::models::{LinkInfo, ModelInfo, PlanUsage, Provider, ProviderStatus, UsageStats};
-use crate::services::claude::ClaudeCli;
 use crate::services::link_info::{is_openable_url, Links};
 use crate::services::provider::{LoginOutcome, Providers};
 use crate::services::usage::UsageStore;
@@ -40,14 +39,18 @@ pub async fn get_usage(usage: State<'_, Arc<UsageStore>>) -> AppResult<UsageStat
     Ok(usage.get())
 }
 
-/// The subscription's limits as Claude Code reports them; `None` when it can't say.
+/// The subscription's limits as the provider's CLI reports them; `None` when it can't say.
 #[tauri::command]
 pub async fn get_plan_usage(
-    cli: State<'_, Arc<ClaudeCli>>,
+    provider: Provider,
     providers: State<'_, Arc<Providers>>,
 ) -> AppResult<Option<PlanUsage>> {
-    let (cli, providers) = (cli.inner().clone(), providers.inner().clone());
-    blocking(move || Ok(cli.plan_usage(providers.claude.catalog.dir()))).await
+    let providers = providers.inner().clone();
+    blocking(move || {
+        let entry = providers.of(provider);
+        Ok(entry.cli.plan_usage(entry.catalog.dir()))
+    })
+    .await
 }
 
 /// Details for a link in the chat (a GitHub pull request, issue, commit or repo). `None`
@@ -90,7 +93,7 @@ pub struct LoginResult {
 }
 
 /// Opens the browser sign-in and waits for it to end, then answers with how it ended and the
-/// new status. A cancel or denial in the browser comes back as `denied`; nothing polls.
+/// new status. Nothing polls.
 #[tauri::command]
 pub async fn provider_login(
     provider: Provider,

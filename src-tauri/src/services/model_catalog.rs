@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::models::{ModelInfo, Provider};
 
 /// The effort levels of the app, lowest first.
-pub(crate) const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+pub(crate) const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max", "ultra"];
 
 const REFRESH_EVERY: Duration = Duration::from_secs(10 * 60);
 
@@ -135,11 +135,13 @@ impl ModelCatalog {
             .map_or_else(|| id.to_string(), |m| m.name)
     }
 
-    /// The `--effort` value for a turn: `level`, or the closest one below it that the model
-    /// takes, else its lowest. `None` when it takes none. The thread keeps what was asked.
+    /// The effort a turn runs with: `level`, or the closest one below it that the model takes, else
+    /// its lowest. `None` when it takes none. The thread keeps what was asked.
     pub fn effort<'a>(&self, id: &str, level: &'a str) -> Option<&'a str> {
         match self.find(id).and_then(|m| m.efforts) {
             Some(taken) if !taken.iter().any(|l| l == level) => closest(&taken, level),
+            // Few models take this one, so it needs a list that says so.
+            None if level == "ultra" => Some("max"),
             _ => Some(level),
         }
     }

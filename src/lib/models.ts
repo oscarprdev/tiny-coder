@@ -30,12 +30,14 @@ export function startingModel(
 
 /**
  * The effort a turn runs with, for the picker to show: the chosen one, else the closest one
- * below it that the model takes. Rust applies the same rule to `--effort` only, so the
+ * below it that the model takes. Rust applies the same rule to what its CLI gets only, so the
  * chosen level is what gets sent and saved.
  */
 export function effortFor(chosen: string, model: ModelInfo | undefined): string {
   const taken = model?.efforts;
-  if (!taken?.length || taken.includes(chosen)) return chosen;
+  // Few models take this one, so it needs a list that says so.
+  if (!taken) return chosen === "ultra" ? "max" : chosen;
+  if (taken.length === 0 || taken.includes(chosen)) return chosen;
   const rank = (id: string) => EFFORTS.findIndex((e) => e.id === id);
   const lower = taken.filter((id) => rank(id) < rank(chosen));
   return lower[lower.length - 1] ?? taken[0] ?? chosen;

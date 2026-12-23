@@ -248,6 +248,13 @@ fn check_model(providers: &Providers, model: &str, thread: &Thread) -> AppResult
     )
 }
 
+/// Whether another provider ran the thread's last turn. Its session is of no use to `provider`:
+/// only the one that made it has it.
+fn ran_elsewhere(thread: &Thread, provider: Provider) -> bool {
+    let last = thread.turn_model.as_deref();
+    last.is_some_and(|last| Provider::of_model(last) != Some(provider))
+}
+
 /// Shows the native file picker in Rust and copies the picks into the attachments
 /// folder, so the webview only ever sees ids. At most `limit` files; empty when cancelled.
 #[tauri::command]
@@ -326,13 +333,8 @@ pub async fn send_message(
     let (thread, project, cwd) = {
         let store = workspace.lock()?;
         let mut thread = store.thread(&thread_id)?.without_messages();
-        // A session belongs to the agent that made it; another agent starts fresh.
-        if thread
-            .turn_model
-            .as_deref()
-            .is_some_and(|last| Provider::of_model(last) != Some(provider))
-        {
-            thread.session_id = None;
+        if ran_elsewhere(&thread, provider) {
+            thread.set_session(None);
         }
         let project = store.project(&thread.project_id)?.clone();
         let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
@@ -396,7 +398,9 @@ pub async fn send_message(
         // Only the user's own text asks for skills, never the code or comments sent with it.
         // Grok only streams text, so there would be nothing to show of what it loads.
         let requested = match provider {
-            Provider::Claude => skills::requested(&text, provider, &cwd, home.as_deref(), &shipped),
+            Provider::Claude | Provider::OpenAi => {
+                skills::requested(&text, provider, &cwd, home.as_deref(), &shipped)
+            }
             Provider::Grok => Vec::new(),
         };
         agent.respond(
@@ -428,7 +432,7 @@ pub async fn send_message(
         &model,
         &effort,
         permission,
-        reply.session_id,
+        reply.session,
     )?;
     let mut messages = saved;
     messages.extend(reply.messages);
@@ -480,12 +484,8 @@ pub async fn summarize_thread(
         if thread.session_id.is_none() {
             return Err(AppError::InvalidInput("Nothing to summarize yet".into()));
         }
-        // The model picked since may be Claude's, but only the agent that made a session has it.
-        if thread
-            .turn_model
-            .as_deref()
-            .is_some_and(|last| Provider::of_model(last) != Some(provider))
-        {
+        // The model picked since may be Claude's.
+        if ran_elsewhere(&thread, provider) {
             return Err(AppError::InvalidInput(
                 "Only a conversation with Claude Code can be summarized".into(),
             ));
@@ -558,7 +558,7 @@ pub async fn summarize_thread(
         SUMMARIZED,
         reply.messages,
         // A stopped or failed run has a session too, but no summary.
-        reply.session_id.filter(|_| reply.completed),
+        reply.session.filter(|_| reply.completed),
     )
 }
 

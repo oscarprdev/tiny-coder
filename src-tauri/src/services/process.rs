@@ -25,6 +25,12 @@ pub(crate) const TERMINATE: Stop = Stop {
     grace: Duration::from_secs(2),
 };
 
+/// What Ctrl+C sends.
+pub(crate) const INTERRUPT: Stop = Stop {
+    signal: "-INT",
+    grace: Duration::from_secs(5),
+};
+
 /// How often a run looks at its deadline and whether it was stopped.
 const TICK: Duration = Duration::from_millis(100);
 
@@ -156,8 +162,51 @@ pub(crate) fn run_with_timeout(
 /// Hands each stdout line (newline included) to `on_line` as soon as the process writes it,
 /// keeping none of them. Setting `cancel` stops the process, as `how` says.
 pub(crate) fn run_streaming(
+    cmd: Command,
+    input: Option<&str>,
+    deadline: Deadline,
+    cancel: &AtomicBool,
+    how: Stop,
+    on_line: impl FnMut(&str),
+) -> Result<Finished, RunError> {
+    run(cmd, input, false, deadline, cancel, how, on_line)
+}
+
+/// Sends `cmd` a request and returns the first answer `parse` reads in its lines, ending the
+/// process as soon as it is read. `keep_open`: its stdin doesn't close after the request.
+pub(crate) fn ask<T>(
+    cmd: Command,
+    request: &str,
+    keep_open: bool,
+    timeout: Duration,
+    mut parse: impl FnMut(&str) -> Option<T>,
+) -> Option<T> {
+    let read = AtomicBool::new(false);
+    let mut answer = None;
+    let limit = Deadline::Total(timeout);
+    let on_line = |line: &str| {
+        if answer.is_none() {
+            answer = parse(line);
+            read.store(answer.is_some(), Ordering::SeqCst);
+        }
+    };
+    // Stopping a run is how it is ended early, so its result is not an error here.
+    let _ = run(
+        cmd,
+        Some(request),
+        keep_open,
+        limit,
+        &read,
+        TERMINATE,
+        on_line,
+    );
+    answer
+}
+
+fn run(
     mut cmd: Command,
     input: Option<&str>,
+    keep_open: bool,
     deadline: Deadline,
     cancel: &AtomicBool,
     how: Stop,
@@ -171,12 +220,14 @@ pub(crate) fn run_streaming(
     let mut child = cmd.spawn().map_err(RunError::Spawn)?;
 
     // Every pipe is serviced on its own thread so a full pipe never blocks the child.
-    if let Some(mut stdin) = child.stdin.take() {
+    let _stdin = child.stdin.take().map(|mut stdin| {
         let input = input.unwrap_or_default().to_string();
         thread::spawn(move || {
             let _ = stdin.write_all(input.as_bytes());
-        });
-    }
+            // Dropping it closes it: one to keep open stays in the thread's result until the end.
+            keep_open.then_some(stdin)
+        })
+    });
     let (lines, incoming) = mpsc::channel::<String>();
     let stdout_pipe = child.stdout.take();
     thread::spawn(move || {

@@ -6,8 +6,21 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::AppResult;
-use crate::models::{ModelUsage, UsageStats};
+use crate::models::{ModelUsage, Provider, UsageStats};
+
+/// The counts as they are saved. A build that doesn't know a provider's name takes the file for a
+/// corrupt one and starts over, so the providers added after the first two have a field of their
+/// own, which older builds ignore.
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    #[serde(flatten)]
+    stats: UsageStats,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    newer: Vec<ModelUsage>,
+}
 
 pub struct UsageStore {
     file: PathBuf,
@@ -17,14 +30,15 @@ pub struct UsageStore {
 impl UsageStore {
     /// Loads the counts from `file`, starting from nothing when it does not exist yet.
     pub fn load(file: PathBuf) -> AppResult<Self> {
-        let stats = match fs::read_to_string(&file) {
+        let Saved { mut stats, newer } = match fs::read_to_string(&file) {
             Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|e| {
                 log::error!("usage file is corrupt, starting over: {e}");
-                UsageStats::default()
+                Saved::default()
             }),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => UsageStats::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Saved::default(),
             Err(e) => return Err(e.into()),
         };
+        stats.models.extend(newer);
         Ok(Self {
             file,
             stats: Mutex::new(stats),
@@ -71,8 +85,16 @@ fn save(file: &Path, stats: &UsageStats) -> AppResult<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
+    let first = |m: &ModelUsage| matches!(m.provider, Provider::Claude | Provider::Grok);
+    let (models, newer) = stats.models.iter().cloned().partition(first);
+    let (since, until) = (stats.since, stats.until);
+    let stats = UsageStats {
+        since,
+        until,
+        models,
+    };
     let tmp = file.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(stats)?)?;
+    fs::write(&tmp, serde_json::to_vec_pretty(&Saved { stats, newer })?)?;
     fs::rename(&tmp, file)?;
     Ok(())
 }

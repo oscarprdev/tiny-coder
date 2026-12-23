@@ -159,8 +159,8 @@ export const listModels = () => call<ModelInfo[]>("list_models");
 export const refreshModels = (provider?: Provider) => call<ModelInfo[]>("refresh_models", { provider });
 /** The tokens every turn of the app used, per model. */
 export const getUsage = () => call<UsageStats>("get_usage");
-/** The subscription's limits from Claude Code; null when it can't say. */
-export const getPlanUsage = () => call<PlanUsage | null>("get_plan_usage");
+/** The subscription's limits from a provider's CLI; null when it can't say. */
+export const getPlanUsage = (provider: Provider) => call<PlanUsage | null>("get_plan_usage", { provider });
 export const providerStatus = (provider: Provider) => call<ProviderStatus>("provider_status", { provider });
 /** Opens the browser sign-in and resolves when it ends. */
 export const providerLogin = (provider: Provider) => call<LoginResult>("provider_login", { provider });

@@ -10,7 +10,7 @@ use std::{mem, thread};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{ModelInfo, ModelUsage, Provider, ProviderStatus, TurnEvent};
+use crate::models::{ModelInfo, ModelUsage, PlanUsage, Provider, ProviderStatus, TurnEvent};
 use crate::services::model_catalog::{CatalogModel, ModelCatalog};
 use crate::services::process::RunError;
 
@@ -29,6 +29,11 @@ pub trait ProviderCli: Send + Sync {
     /// The models it offers, asked in `dir` without sending a prompt. `None` when it can't say.
     fn models(&self, dir: &Path) -> Option<Vec<CatalogModel>>;
 
+    /// The subscription's limits, asked in `dir` without sending a prompt. `None` when it can't say.
+    fn plan_usage(&self, _dir: &Path) -> Option<PlanUsage> {
+        None
+    }
+
     /// Runs one prompt in `cwd` and returns the final answer, reporting what the agent does to
     /// `on_event` as it happens.
     fn run_turn(
@@ -40,7 +45,8 @@ pub trait ProviderCli: Send + Sync {
     ) -> TurnEnd;
 }
 
-/// What the agent may do on a turn. Grok ignores it: it has its own flags.
+/// What the agent may do on a turn. Codex runs commands at every level, in a sandbox that keeps
+/// them within it. Grok ignores it: it has its own flags.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
@@ -55,6 +61,20 @@ pub enum Permission {
     Full,
 }
 
+/// An agent's conversation, to go on with it next turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub id: String,
+    /// The tokens used in it so far, for a CLI that only says the running total.
+    pub tokens: Option<u64>,
+}
+
+impl From<String> for Session {
+    fn from(id: String) -> Self {
+        Session { id, tokens: None }
+    }
+}
+
 /// How one turn runs, besides the prompt.
 #[derive(Debug, Clone, Copy)]
 pub struct TurnConfig<'a> {
@@ -66,7 +86,7 @@ pub struct TurnConfig<'a> {
     /// Folders outside the working one the agent may read.
     pub extra_dirs: &'a [PathBuf],
     /// The conversation to resume.
-    pub session_id: Option<&'a str>,
+    pub session: Option<&'a Session>,
     /// Set by the user to stop the turn: the process is killed.
     pub cancel: &'a AtomicBool,
 }
@@ -77,7 +97,7 @@ pub struct TurnEnd {
     /// The answer, or why there is none.
     pub answer: Result<String, TurnError>,
     /// The conversation to resume next turn, when the agent got as far as opening one.
-    pub session_id: Option<String>,
+    pub session: Option<Session>,
     /// The tokens it used, per model. A stopped or failed turn used some too.
     pub usage: Vec<ModelUsage>,
 }
@@ -86,7 +106,7 @@ impl TurnEnd {
     pub fn failed(error: TurnError) -> Self {
         TurnEnd {
             answer: Err(error),
-            session_id: None,
+            session: None,
             usage: Vec::new(),
         }
     }
@@ -209,6 +229,7 @@ impl ProviderEntry {
 /// Every provider of the app. A field each, so a new `Provider` does not compile without its own.
 pub struct Providers {
     pub claude: ProviderEntry,
+    pub openai: ProviderEntry,
     pub grok: ProviderEntry,
 }
 
@@ -216,14 +237,19 @@ impl Providers {
     pub fn of(&self, provider: Provider) -> &ProviderEntry {
         match provider {
             Provider::Claude => &self.claude,
+            Provider::OpenAi => &self.openai,
             Provider::Grok => &self.grok,
         }
     }
 
     /// In the order the app shows them.
-    fn all(&self) -> [&ProviderEntry; 2] {
-        let Self { claude, grok } = self;
-        [claude, grok]
+    fn all(&self) -> [&ProviderEntry; 3] {
+        let Self {
+            claude,
+            openai,
+            grok,
+        } = self;
+        [claude, openai, grok]
     }
 
     /// The models known now: each provider's synced or cached list, or a static one before that.

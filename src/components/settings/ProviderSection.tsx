@@ -9,7 +9,7 @@ import { CommandLine, ConnectorCard, SettingsPage } from "./parts";
 
 /** An AI provider's page: whether its CLI can be used, what to do when it can't, and its models. */
 export function ProviderSection({ provider }: { provider: Provider }) {
-  const { name, lead, install, signIn: signInCommand } = PROVIDERS[provider];
+  const { name, lead, install, signInCommand } = PROVIDERS[provider];
   const { status, checking, signIn: flow } = useAi((s) => s.providers[provider]);
   const refresh = useAi((s) => s.refresh);
   const signIn = useAi((s) => s.signIn);
@@ -35,6 +35,7 @@ export function ProviderSection({ provider }: { provider: Provider }) {
   const connected = state === "connected";
   const waiting = state === "loggedOut" && flow.phase === "waiting";
   const plan = planLabel(status?.plan ?? null);
+  const error = !connected && flow.phase === "failed" ? flow.message : null;
   // What to run in a terminal, when that is the next step.
   const step =
     state === "notInstalled"
@@ -51,13 +52,15 @@ export function ProviderSection({ provider }: { provider: Provider }) {
         state={waiting ? "waiting" : state}
         checking={checking}
         detail={connected ? [status?.account, plan && `${plan} plan`].filter(Boolean).join(" · ") : null}
-        error={!connected && flow.phase === "failed" ? flow.message : null}
+        error={error}
         onRefresh={waiting ? undefined : () => void refresh(provider)}
         action={
           signInCommand !== null ? null : connected ? (
-            <Button className="btn btn-sm" busy={disconnecting} onClick={() => void disconnect()}>
-              Disconnect
-            </Button>
+            status?.signedIn && (
+              <Button className="btn btn-sm" busy={disconnecting} onClick={() => void disconnect()}>
+                Disconnect
+              </Button>
+            )
           ) : waiting ? (
             <Button className="btn btn-sm" onClick={() => cancelSignIn(provider)}>
               Cancel
@@ -73,7 +76,7 @@ export function ProviderSection({ provider }: { provider: Provider }) {
       >
         {(status?.detail || step) && (
           <>
-            {status?.detail && <span>{status.detail}</span>}
+            {status?.detail && status.detail !== error && <span>{status.detail}</span>}
             {step && (
               <>
                 <span>{`Run this in a terminal to ${step.what}, then refresh.`}</span>

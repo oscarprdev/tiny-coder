@@ -20,9 +20,11 @@ export function PermissionPicker() {
   const menu = useMenuAnchor();
   const [confirming, setConfirming] = useState(false);
 
-  const current = thread?.permission ?? lastPermission;
+  const chosen = thread?.permission ?? lastPermission;
   const { name, permissions } = PROVIDERS[providerOf(useModelFor(thread))];
   const disabled = permissions.length === 0;
+  // A level picked for another provider that this one doesn't have works as Edit.
+  const current = disabled || permissions.includes(chosen) ? chosen : "edit";
   const tip = useTooltip(`${name} ignores permissions`);
 
   const apply = (id: Permission) => {

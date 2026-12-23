@@ -14,6 +14,7 @@ use services::agent::{Agent, CliAgent, MeteredAgent};
 use services::attachments::AttachmentStore;
 use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
+use services::codex::CodexCli;
 use services::fonts::FontCatalog;
 use services::github::GithubAuth;
 use services::grok::GrokCli;
@@ -26,11 +27,12 @@ use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
 use services::usage::UsageStore;
 use services::workspace::WorkspaceStore;
-use services::{claude_models, git, grok};
+use services::{claude_models, codex, git, grok};
 use state::{ProfileState, WorkspaceState, WorktreesDir};
 
-/// How long quitting waits for running turns: what a stopped agent gets to end, and to be saved.
-const QUIT_LIMIT: Duration = Duration::from_secs(3);
+/// How long quitting waits at most for running turns: what a stopped agent gets to end, and to be
+/// saved. It goes on as soon as all of them are.
+const QUIT_LIMIT: Duration = Duration::from_secs(6);
 
 /// How long the list of installed fonts is served before the folders are read again.
 const FONTS_MAX_AGE: Duration = Duration::from_secs(60);
@@ -68,10 +70,11 @@ pub fn run() {
             app.manage(TurnRegistry::default());
             app.manage(Arc::new(GithubAuth::default()));
             let claude = Arc::new(ClaudeCli);
-            app.manage(claude.clone());
+            let openai = Arc::new(CodexCli);
             let grok = Arc::new(GrokCli);
             app.manage(Arc::new(BuiltinSkills::new(
                 BuiltinSkillCatalog::load(claude.clone(), data_dir.join("claude-skills.json")),
+                BuiltinSkillCatalog::load(openai.clone(), data_dir.join("openai-skills.json")),
                 BuiltinSkillCatalog::load(grok.clone(), data_dir.join("grok-skills.json")),
             )));
             let models = |provider, file, fallback| {
@@ -81,6 +84,10 @@ pub fn run() {
                 claude: ProviderEntry::new(
                     claude,
                     models(Provider::Claude, "models.json", claude_models::fallback()),
+                ),
+                openai: ProviderEntry::new(
+                    openai,
+                    models(Provider::OpenAi, "openai-models.json", codex::fallback()),
                 ),
                 grok: ProviderEntry::new(
                     grok,

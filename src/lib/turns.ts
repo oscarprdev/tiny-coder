@@ -89,6 +89,8 @@ export function subAgents({ blocks }: TurnWork): StepNode[] {
 /** A skill a turn used. `loading` with the turn over means it was cut off. */
 export interface SkillUse {
   name: string;
+  /** The model it was loaded for, which tells whose skill it is; unset for one of Claude's. */
+  model?: string | null;
   state: "loading" | "loaded" | "failed";
 }
 
@@ -97,17 +99,19 @@ const SKILL_RANK: Record<SkillUse["state"], number> = { failed: 0, loading: 1, l
 
 /** The skills a turn loaded, its sub-agents' included, each once in the order it first came up. */
 export function skillsUsed({ blocks }: TurnWork): SkillUse[] {
-  const used = new Map<string, SkillUse["state"]>();
+  const used = new Map<string, SkillUse>();
   const visit = ({ step, children }: StepNode) => {
     if (step.skill) {
       const state = step.output == null ? "loading" : step.isError ? "failed" : "loaded";
       const known = used.get(step.skill);
-      if (!known || SKILL_RANK[state] > SKILL_RANK[known]) used.set(step.skill, state);
+      if (!known || SKILL_RANK[state] > SKILL_RANK[known.state]) {
+        used.set(step.skill, { name: step.skill, model: step.skillModel, state });
+      }
     }
     children.forEach(visit);
   };
   for (const block of blocks) if (block.kind === "steps") block.steps.forEach(visit);
-  return [...used].map(([name, state]) => ({ name, state }));
+  return [...used.values()];
 }
 
 /**

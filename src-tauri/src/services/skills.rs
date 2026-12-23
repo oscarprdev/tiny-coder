@@ -10,11 +10,13 @@ use crate::error::{AppError, AppResult};
 use crate::models::{Provider, Skill, SkillScope};
 use crate::services::builtin_skills::BuiltinSkill;
 
-/// The folder of a provider's config that holds its skills, project and home alike. The one place to change it.
-pub fn config_dir(provider: Provider) -> &'static str {
+/// The folders of a provider's config that hold its skills, project and home alike; of two skills
+/// with one name, the first folder's is used. The one place to change them.
+pub fn config_dirs(provider: Provider) -> &'static [&'static str] {
     match provider {
-        Provider::Claude => ".claude",
-        Provider::Grok => ".cursor",
+        Provider::Claude => &[".claude"],
+        Provider::OpenAi => &[".agents", ".codex"],
+        Provider::Grok => &[".cursor"],
     }
 }
 
@@ -62,7 +64,8 @@ pub struct Requested {
     pub id: String,
     /// `None` for a built-in skill.
     pub dir: Option<PathBuf>,
-    /// Its body, when it goes in the prompt instead of being loaded (see `needs_inlining`).
+    /// Its body, when it goes in the prompt instead of being loaded (see `needs_inlining`). With Codex
+    /// it always does: nothing in its output says that it loaded one.
     pub inline: Option<String>,
 }
 
@@ -101,8 +104,10 @@ fn find_all<'a>(
         .chain(std::iter::once((project_root, SkillScope::Project)))
     {
         let mut found: BTreeMap<String, Found> = BTreeMap::new();
-        for one in read_dir(&root.join(config_dir(provider)).join("skills"), scope) {
-            found.entry(one.skill.name.clone()).or_insert(one);
+        for dir in config_dirs(provider) {
+            for one in read_dir(&root.join(dir).join("skills"), scope) {
+                found.entry(one.skill.name.clone()).or_insert(one);
+            }
         }
         let mut scoped: Vec<Found> = found.into_values().collect();
         scoped.sort_by_key(|f| f.skill.name.to_lowercase());
@@ -212,6 +217,7 @@ pub fn requested(
                 });
             };
             let (body, inline) = read_file(dir)?;
+            let inline = inline || provider == Provider::OpenAi;
             Some(Requested {
                 name: name.to_string(),
                 id: dir.file_name()?.to_string_lossy().into_owned(),
@@ -247,7 +253,7 @@ pub fn read_body(
 /// The prompt that gets the skills a message mentions to the agent, leaving to the message what
 /// is done with them. It never starts with `/`: the CLI would expand that silently, with no sign
 /// of the skill in its output.
-pub fn with_skills(prompt: &str, skills: &[Requested]) -> String {
+pub fn with_skills(prompt: &str, skills: &[Requested], provider: Provider) -> String {
     if skills.is_empty() {
         return prompt.to_string();
     }
@@ -280,12 +286,16 @@ pub fn with_skills(prompt: &str, skills: &[Requested]) -> String {
             built_in.join(", ")
         ));
     }
+    let load_it = match provider {
+        Provider::OpenAi => "read its SKILL.md",
+        Provider::Claude | Provider::Grok => "call the Skill tool for it",
+    };
     for skill in skills {
         let (Some(body), Some(dir)) = (&skill.inline, &skill.dir) else {
             continue;
         };
         out.push_str(&format!(
-            "The instructions of `{name}` are already here, so do not call the Skill tool for it. \
+            "The instructions of `{name}` are already here, so do not {load_it}. \
              Its base directory is {dir}\n<skill name=\"{name}\">\n{body}\n</skill>\n\n",
             name = skill.name,
             dir = dir.display(),
@@ -440,8 +450,8 @@ mod tests {
 
     #[test]
     fn provider_maps_to_its_config_folder() {
-        assert_eq!(config_dir(Provider::Claude), ".claude");
-        assert_eq!(config_dir(Provider::Grok), ".cursor");
+        assert_eq!(config_dirs(Provider::Claude), [".claude"]);
+        assert_eq!(config_dirs(Provider::Grok), [".cursor"]);
     }
 
     #[test]
@@ -668,7 +678,7 @@ mod tests {
     #[test]
     fn the_prompt_asks_to_load_skills_and_never_starts_with_a_slash() {
         let loadable = [asked("ship", "/s/ship", None), asked("test", "/s/test", None)];
-        let out = with_skills("/ship it", &loadable);
+        let out = with_skills("/ship it", &loadable, Provider::Claude);
         assert!(!out.starts_with('/'));
         assert!(out.contains(
             "Before doing anything else, load each of these with the Skill tool: `ship`, `test`."
@@ -676,7 +686,7 @@ mod tests {
         assert!(out.ends_with("/ship it"));
 
         let manual = [asked("plan", "/s/plan", Some("Plan body"))];
-        let inlined = with_skills("/plan this", &manual);
+        let inlined = with_skills("/plan this", &manual, Provider::Claude);
         assert!(!inlined.starts_with('/'));
         assert!(inlined.contains("Plan body"));
         assert!(inlined.contains("/s/plan"));
@@ -684,12 +694,12 @@ mod tests {
         assert!(inlined.ends_with("/plan this"));
 
         // Naming a skill is not asking to run it.
-        for told in [with_skills("Don't run /ship yet", &loadable), inlined] {
+        for told in [with_skills("Don't run /ship yet", &loadable, Provider::Claude), inlined] {
             assert!(told.starts_with("The user's message mentions"), "{told}");
             assert!(told.contains("The user's message decides what to do with them"), "{told}");
         }
 
-        assert_eq!(with_skills("/compact", &[]), "/compact");
+        assert_eq!(with_skills("/compact", &[], Provider::Claude), "/compact");
     }
 
     #[test]
@@ -780,13 +790,14 @@ mod tests {
             inline: None,
         };
         // Some run as soon as they are loaded, so naming one must not load it.
-        let alone = with_skills("is /code-review any good?", std::slice::from_ref(&built_in));
+        let alone = with_skills("is /code-review any good?", std::slice::from_ref(&built_in), Provider::Claude);
         assert!(alone.starts_with("The user's message mentions"));
         assert!(!alone.contains("load each of these"));
         assert!(alone.contains("only when the message asks for what it does: `code-review`."));
         assert!(alone.ends_with("is /code-review any good?"));
 
-        let mixed = with_skills("/ship, /code-review", &[asked("ship", "/s/ship", None), built_in]);
+        let both = [asked("ship", "/s/ship", None), built_in];
+        let mixed = with_skills("/ship, /code-review", &both, Provider::Claude);
         assert!(mixed.contains("load each of these with the Skill tool: `ship`."));
         assert!(mixed.contains("asks for what it does: `code-review`."));
     }

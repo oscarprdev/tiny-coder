@@ -12,13 +12,15 @@ interface ProviderInfo {
   /** Installs its CLI, in a terminal. */
   install: string;
   /** Signs in, in a terminal. `null` when the app has a button for it. */
-  signIn: string | null;
+  signInCommand: string | null;
   /** The levels it can be held to. None: it has rules of its own. */
   permissions: readonly Permission[];
   /** It takes the composer's commands that run in the thread, such as `/summarize`. */
   commands: boolean;
   /** Its CLI tells how much of the plan's limits is used. */
   planLimits: boolean;
+  /** And how this week's use splits by model. */
+  planSplit: boolean;
 }
 
 /** In the order the app lists them. */
@@ -29,10 +31,24 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     lead: "Chats run through Claude Code on this Mac, with your own subscription.",
     keywords: ["Anthropic"],
     install: "curl -fsSL https://claude.ai/install.sh | bash",
-    signIn: "claude auth login",
+    signInCommand: "claude auth login",
     permissions: ["readOnly", "edit", "editShell", "full"],
     commands: true,
     planLimits: true,
+    planSplit: true,
+  },
+  openai: {
+    name: "OpenAI",
+    subscription: "ChatGPT subscription",
+    lead: "Chats run through the Codex CLI on this Mac, with your ChatGPT plan or API key. Its commands run in a sandbox, with no network and no commits, unless the thread has Full access.",
+    keywords: ["Codex", "ChatGPT", "GPT", "Disconnect"],
+    install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+    signInCommand: null,
+    // It has no list of safe commands: with "Edit + safe shell" it would do the same as with "Edit".
+    permissions: ["readOnly", "edit", "full"],
+    commands: false,
+    planLimits: true,
+    planSplit: false,
   },
   grok: {
     name: "Grok",
@@ -40,10 +56,11 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     lead: "Chats run through the Grok CLI on this Mac. Grok can edit files in the thread's folder; shell commands are denied.",
     keywords: ["xAI", "Disconnect"],
     install: "curl -fsSL https://x.ai/cli/install.sh | bash",
-    signIn: null,
+    signInCommand: null,
     permissions: [],
     commands: false,
     planLimits: false,
+    planSplit: false,
   },
 };
 

@@ -1,9 +1,9 @@
-// The subscription's current usage: the Current tab of Settings > Usage and, compact, /usage.
-import { useEffect, useState } from "react";
+// The subscriptions' current usage: the Current tab of Settings > Usage and, compact, /usage.
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import { PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
-import type { PlanLimit, PlanUsage } from "../../lib/types";
+import type { PlanLimit, PlanUsage, Provider } from "../../lib/types";
 import { formatPercent, formatReset, modelLabel } from "../../lib/usage";
-import { useAi } from "../../store/ai";
+import { planLabel, useAi } from "../../store/ai";
 import { usePlanUsage } from "../../store/planUsage";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { ReadError } from "../ui/ReadError";
@@ -21,77 +21,122 @@ import {
   useReveal,
 } from "./UsageChart";
 
-/** Whose limits these are: only one provider tells them. */
-const PROVIDER = PROVIDER_IDS.find((id) => PROVIDERS[id].planLimits)!;
+/** The providers whose CLI tells the plan's limits. */
+const WITH_LIMITS = PROVIDER_IDS.filter((id) => PROVIDERS[id].planLimits);
+const EITHER = new Intl.ListFormat("en", { type: "disjunction" }).format(WITH_LIMITS.map((id) => PROVIDERS[id].name));
 
-/** `compact` is only the limit bars: no chart, per model rows or notes about them. */
+/**
+ * The limits of every connected provider, each under its name. `compact` is only the limit bars:
+ * no chart, per model rows or notes about them.
+ */
 export function PlanView({ compact = false }: { compact?: boolean }) {
-  const load = usePlanUsage((s) => s.load);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  return compact ? <CompactPlan /> : <FullPlan />;
-}
-
-function CompactPlan() {
-  const usage = usePlanUsage((s) => s.usage);
-  const failed = usePlanUsage((s) => s.failed);
-
-  if (usage) {
-    return (
-      <>
-        <Plan usage={usage} compact />
-        {failed && <p className="usage-note">Couldn't refresh</p>}
-      </>
-    );
-  }
-  return (
-    <p className="usage-note">
-      {failed ? (
-        "Usage unavailable"
-      ) : (
-        <>
-          <Spinner /> Loading usage
-        </>
-      )}
-    </p>
-  );
-}
-
-function FullPlan() {
-  const usage = usePlanUsage((s) => s.usage);
-  const failed = usePlanUsage((s) => s.failed);
-  const load = usePlanUsage((s) => s.load);
   const providers = useAi((s) => s.providers);
-  const without = PROVIDER_IDS.filter((id) => !PROVIDERS[id].planLimits && providers[id].status?.state === "connected");
+  const refresh = useAi((s) => s.refresh);
+  // One may have signed in since it was looked at. Before the first paint, which would say that none has.
+  useLayoutEffect(() => {
+    const { providers } = useAi.getState();
+    for (const id of WITH_LIMITS) if (providers[id].status?.state !== "connected") void refresh(id);
+  }, [refresh]);
+
+  const connected = PROVIDER_IDS.filter((id) => providers[id].status?.state === "connected");
+  const plans = connected.filter((id) => PROVIDERS[id].planLimits);
+  const asking = WITH_LIMITS.some((id) => providers[id].checking);
+  const ProviderPlan = compact ? CompactPlan : FullPlan;
 
   return (
     <>
-      {failed && (
-        <ReadError
-          message={usage ? "Couldn't refresh your plan's usage" : "Couldn't read your plan's usage"}
-          onRetry={() => void load()}
-        />
-      )}
-      {usage ? <Plan usage={usage} /> : !failed && <PlanSkeleton />}
-      {without.map((id) => (
-        <p key={id} className="usage-note">
-          {PROVIDERS[id].name} reports no plan limits.
-        </p>
+      {plans.map((id) => (
+        <ProviderPlan key={id} provider={id} />
       ))}
+      {plans.length === 0 &&
+        (!asking ? (
+          <p className="usage-note">{`Connect ${EITHER} to see your plan's limits.`}</p>
+        ) : compact ? (
+          <LoadingNote />
+        ) : (
+          <PlanSkeleton />
+        ))}
+      {!compact &&
+        connected
+          .filter((id) => !PROVIDERS[id].planLimits)
+          .map((id) => (
+            <p key={id} className="usage-note">
+              {PROVIDERS[id].name} reports no plan limits.
+            </p>
+          ))}
     </>
   );
 }
 
+/** What is known of a provider's limits, read again if that is old. */
+function usePlan(provider: Provider) {
+  const load = usePlanUsage((s) => s.load);
+  useEffect(() => {
+    void load(provider);
+  }, [load, provider]);
+  return usePlanUsage((s) => s.plans[provider]);
+}
+
+function CompactPlan({ provider }: { provider: Provider }) {
+  const { usage, failed } = usePlan(provider);
+  return (
+    <PlanSection provider={provider} usage={usage}>
+      {usage ? (
+        <Plan provider={provider} usage={usage} compact />
+      ) : failed ? (
+        <p className="usage-note">Usage unavailable</p>
+      ) : (
+        <LoadingNote />
+      )}
+      {usage && failed && <p className="usage-note">Couldn't refresh</p>}
+    </PlanSection>
+  );
+}
+
+function FullPlan({ provider }: { provider: Provider }) {
+  const { usage, failed } = usePlan(provider);
+  const load = usePlanUsage((s) => s.load);
+  return (
+    <PlanSection provider={provider} usage={usage}>
+      {failed && (
+        <ReadError
+          message={usage ? "Couldn't refresh your plan's usage" : "Couldn't read your plan's usage"}
+          onRetry={() => void load(provider)}
+        />
+      )}
+      {usage ? <Plan provider={provider} usage={usage} /> : !failed && <PlanSkeleton provider={provider} />}
+    </PlanSection>
+  );
+}
+
+/** Whose limits these are, and with which plan. */
+function PlanSection({ provider, usage, children }: { provider: Provider; usage: PlanUsage | null; children: ReactNode }) {
+  const plan = planLabel(usage?.plan ?? null);
+  return (
+    <section className="plan" style={{ "--plan-color": providerColor(provider) } as CSSProperties}>
+      <h3 className="plan-head">
+        <ProviderIcon provider={provider} size={14} />
+        {PROVIDERS[provider].name}
+        {plan && <span className="plan-name">{plan} plan</span>}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+const LoadingNote = () => (
+  <p className="usage-note">
+    <Spinner /> Loading usage
+  </p>
+);
+
 /** Mounts once there is something to show, which is when the reveal plays. */
-function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean }) {
+function Plan({ provider, usage, compact = false }: { provider: Provider; usage: PlanUsage; compact?: boolean }) {
   const reveal = useReveal();
   const weekly = usage.limits.find((l) => l.kind === "weekly");
   const models = [...usage.models]
     .sort((a, b) => b.share - a.share)
-    .map((m, rank) => ({ ...m, name: modelLabel(m.model), color: modelColor(PROVIDER, rank) }));
+    .map((m, rank) => ({ ...m, name: modelLabel(m.model), color: modelColor(provider, rank) }));
   const total = models.reduce((n, m) => n + m.share, 0);
 
   return (
@@ -105,7 +150,7 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
                 value: formatPercent(m.share),
                 share: m.share / total,
                 color: m.color,
-                provider: PROVIDER,
+                provider,
               }))}
             />
             <div className="usage-total">
@@ -113,7 +158,7 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
               <span className="text-2">of this week</span>
             </div>
           </div>
-          <p className="usage-note">{SPLIT_NOTE}</p>
+          <p className="usage-note">{splitNote(provider)}</p>
         </>
       )}
 
@@ -126,10 +171,10 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
       {!compact && models.length > 0 && (
         <ul className="usage-list">
           {models.map((m, i) => (
-            <li key={m.model} data-provider={PROVIDER} style={partStyle(m.color)}>
-              <Row name={m.name} detail={PROVIDERS[PROVIDER].name} value={formatPercent(m.share)}>
-                <span className="usage-icon" style={partStyle(providerColor(PROVIDER))}>
-                  <ProviderIcon provider={PROVIDER} size={18} />
+            <li key={m.model} data-provider={provider} style={partStyle(m.color)}>
+              <Row name={m.name} detail={PROVIDERS[provider].name} value={formatPercent(m.share)}>
+                <span className="usage-icon" style={partStyle(providerColor(provider))}>
+                  <ProviderIcon provider={provider} size={18} />
                 </span>
               </Row>
               <ShareBar share={m.share / 100} index={usage.limits.length + i} />
@@ -143,19 +188,24 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
 
 const SESSION = "Current session";
 const WEEK = "This week";
-const SPLIT_NOTE = `Model split: ${PROVIDERS[PROVIDER].name} on this Mac.`;
+const splitNote = (provider: Provider) => `Model split: ${PROVIDERS[provider].name} on this Mac.`;
 
 function limitLabel({ kind, model }: PlanLimit): string {
   if (kind === "session") return SESSION;
+  if (typeof kind === "object") return `${kind.days}-day limit`;
   return model ? `${WEEK} · ${model}` : WEEK;
 }
 
-/** The ring, and the two limits a plan always has. */
-function PlanSkeleton() {
+/** The two limits plans usually have, under the ring if the provider has one. */
+function PlanSkeleton({ provider }: { provider?: Provider }) {
   return (
     <Loading label="Loading usage" className="usage">
-      <RingSkeleton />
-      <p className="usage-note">{SPLIT_NOTE}</p>
+      {provider && PROVIDERS[provider].planSplit && (
+        <>
+          <RingSkeleton />
+          <p className="usage-note">{splitNote(provider)}</p>
+        </>
+      )}
       <div className="limit-list">
         {[SESSION, WEEK].map((label) => (
           <div key={label}>
@@ -191,7 +241,7 @@ function Limits({ limits }: { limits: PlanLimit[] }) {
       {limits.map((limit, i) => {
         const reset = formatReset(limit.resetsAt, now);
         return (
-          <li key={`${limit.kind}:${limit.model}`}>
+          <li key={i}>
             <div className="limit-head">
               <span className="truncate">{limitLabel(limit)}</span>
               {reset && <span className="limit-reset">{reset}</span>}

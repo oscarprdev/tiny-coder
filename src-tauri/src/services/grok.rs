@@ -13,7 +13,9 @@ use crate::services::model_catalog::CatalogModel;
 use crate::services::process::{
     command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError, TERMINATE,
 };
-use crate::services::provider::{LoginOutcome, ProviderCli, TurnConfig, TurnEnd, TurnError};
+use crate::services::provider::{
+    LoginOutcome, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
+};
 
 /// The only model for now: it runs without `--model`, so the CLI picks its default.
 const DEFAULT_MODEL: &str = "default";
@@ -118,12 +120,12 @@ impl ProviderCli for GrokCli {
         // A session that cannot be resumed fails before anything is written; start a fresh one.
         // This is Grok's alone, as its error for a missing session is not known: a CLI that had
         // already run tools would do the work twice.
-        if config.session_id.is_some()
+        if config.session.is_some()
             && !streamed
             && matches!(first.answer, Err(TurnError::Failed(_)))
         {
             let fresh = TurnConfig {
-                session_id: None,
+                session: None,
                 ..config
             };
             return run_once(&bin, cwd, fresh, prompt, on_event);
@@ -162,8 +164,8 @@ fn run_once(
     if config.model != DEFAULT_MODEL {
         cmd.args(["--model", config.model]);
     }
-    if let Some(id) = config.session_id {
-        cmd.args(["--resume", id]);
+    if let Some(session) = config.session {
+        cmd.args(["--resume", &session.id]);
     }
     // No `--add-dir`: attached files are readable through a rule instead.
     for dir in config.extra_dirs {
@@ -196,7 +198,7 @@ fn run_once(
     };
     TurnEnd {
         answer,
-        session_id,
+        session: session_id.map(Session::from),
         usage,
     }
 }

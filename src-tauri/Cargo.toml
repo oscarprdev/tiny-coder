@@ -30,6 +30,8 @@ keyring = { version = "3", features = ["apple-native"] }
 serde_yaml_ng = "0.10.0"
 fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs", "memmap"] }
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
+shell-words = "1"
+time = { version = "0.3", features = ["formatting"] }
 
 [profile.release]
 panic = "abort"

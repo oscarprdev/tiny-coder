@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::error::{AppError, AppResult};
@@ -15,10 +15,10 @@ use crate::services::claude_skills::parse_skills;
 use crate::services::claude_stream::StreamParser;
 use crate::services::model_catalog::CatalogModel;
 use crate::services::process::{
-    command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError, TERMINATE,
+    ask, command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError, TERMINATE,
 };
 use crate::services::provider::{
-    LoginOutcome, Permission, ProviderCli, TurnConfig, TurnEnd, TurnError,
+    LoginOutcome, Permission, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
 };
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
@@ -42,43 +42,16 @@ const GET_USAGE: &str =
 const RELOAD_SKILLS: &str =
     "{\"type\":\"control_request\",\"request_id\":\"1\",\"request\":{\"subtype\":\"reload_skills\"}}\n";
 
-/// Runs `cmd`, sends it `request` and returns the first answer `parse` reads in its lines,
-/// ending the process as soon as it is read.
-fn control_request<T>(
-    cmd: Command,
-    request: &str,
-    timeout: Duration,
-    parse: impl Fn(&str) -> Option<T>,
-) -> Option<T> {
-    let read = AtomicBool::new(false);
-    let mut answer = None;
-    // Stopping a run is how it is ended early, so its result is not an error here.
-    let _ = run_streaming(
-        cmd,
-        Some(request),
-        Deadline::Total(timeout),
-        &read,
-        TERMINATE,
-        |line| {
-            if answer.is_none() {
-                answer = parse(line);
-                read.store(answer.is_some(), Ordering::SeqCst);
-            }
-        },
-    );
-    answer
-}
-
 fn read_models(cmd: Command, timeout: Duration) -> Option<Vec<CatalogModel>> {
-    control_request(cmd, INITIALIZE, timeout, parse_models)
+    ask(cmd, INITIALIZE, false, timeout, parse_models)
 }
 
 fn read_plan(cmd: Command, timeout: Duration) -> Option<PlanUsage> {
-    control_request(cmd, GET_USAGE, timeout, parse_plan_usage).flatten()
+    ask(cmd, GET_USAGE, false, timeout, parse_plan_usage).flatten()
 }
 
 fn read_skills(cmd: Command, timeout: Duration) -> Option<Vec<BuiltinSkill>> {
-    control_request(cmd, RELOAD_SKILLS, timeout, parse_skills).flatten()
+    ask(cmd, RELOAD_SKILLS, false, timeout, parse_skills).flatten()
 }
 
 /// Safe mode leaves out the user's, project's and plugins' skills and keeps every built-in one.
@@ -128,11 +101,6 @@ impl ClaudeCli {
         locate("claude", &[".local/bin", ".claude/local"])
     }
 
-    /// The subscription's limits, or `None` when the CLI can't say.
-    pub fn plan_usage(&self, cwd: &Path) -> Option<PlanUsage> {
-        read_plan(self.control_command(cwd)?, CONTROL_TIMEOUT)
-    }
-
     /// `claude` set up to answer a control request. Safe mode keeps the user's hooks,
     /// plugins and MCP servers out of a run that only asks a question.
     fn control_command(&self, cwd: &Path) -> Option<Command> {
@@ -176,8 +144,8 @@ impl ClaudeCli {
             cmd.args(["--effort", effort]);
         }
         cmd.args(config.permission.args());
-        if let Some(id) = config.session_id {
-            cmd.args(["--resume", id]);
+        if let Some(session) = config.session {
+            cmd.args(["--resume", &session.id]);
         }
         // Variadic: keep it last, the prompt travels on stdin.
         if !config.extra_dirs.is_empty() {
@@ -198,7 +166,7 @@ impl ClaudeCli {
         };
         TurnEnd {
             answer,
-            session_id: parser.session_id(),
+            session: parser.session_id().map(Session::from),
             usage: parser.usage(),
         }
     }
@@ -236,6 +204,10 @@ impl ProviderCli for ClaudeCli {
         read_models(self.control_command(dir)?, CONTROL_TIMEOUT)
     }
 
+    fn plan_usage(&self, dir: &Path) -> Option<PlanUsage> {
+        read_plan(self.control_command(dir)?, CONTROL_TIMEOUT)
+    }
+
     /// What Claude may do follows the thread's `Permission`; by default it edits files and the
     /// shell is denied.
     fn run_turn(
@@ -250,10 +222,10 @@ impl ProviderCli for ClaudeCli {
         };
         let first = self.run_once(&bin, cwd, config, prompt, &mut *on_event);
         // A deleted or unknown session cannot be resumed; start a fresh one instead.
-        if let (Some(_), Err(TurnError::Failed(msg))) = (config.session_id, &first.answer) {
+        if let (Some(_), Err(TurnError::Failed(msg))) = (config.session, &first.answer) {
             if msg.to_lowercase().contains("no conversation found") {
                 let fresh = TurnConfig {
-                    session_id: None,
+                    session: None,
                     ..config
                 };
                 return self.run_once(&bin, cwd, fresh, prompt, on_event);

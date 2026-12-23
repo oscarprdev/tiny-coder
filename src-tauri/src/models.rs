@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::services::provider::Permission;
+use crate::services::provider::{Permission, Session};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,6 +105,9 @@ pub struct ToolStep {
     /// The skill the agent loaded, on the step that loads one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<String>,
+    /// The model it was loaded for, which tells whose skill it is. `None` is one of Claude's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_model: Option<String>,
 }
 
 impl ToolStep {
@@ -127,6 +130,7 @@ impl ToolStep {
             text: None,
             tasks: None,
             skill: None,
+            skill_model: None,
         }
     }
 }
@@ -273,6 +277,9 @@ pub struct Thread {
     /// The agent's conversation id, used to resume the thread's context.
     #[serde(default)]
     pub session_id: Option<String>,
+    /// The tokens used in that conversation so far; see `Session`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_tokens: Option<u64>,
     /// The model the last turn ran with. `model` also follows the picker, so only this
     /// tells whether the next message switches models.
     #[serde(default)]
@@ -280,6 +287,18 @@ pub struct Thread {
 }
 
 impl Thread {
+    pub fn session(&self) -> Option<Session> {
+        self.session_id.clone().map(|id| Session {
+            id,
+            tokens: self.session_tokens,
+        })
+    }
+
+    pub fn set_session(&mut self, session: Option<Session>) {
+        self.session_tokens = session.as_ref().and_then(|s| s.tokens);
+        self.session_id = session.map(|s| s.id);
+    }
+
     /// A copy for running a turn: the agent keeps the conversation itself, and a long history
     /// is not worth holding twice for as long as the turn lasts.
     pub fn without_messages(&self) -> Self {
@@ -295,6 +314,7 @@ impl Thread {
             effort: self.effort.clone(),
             permission: self.permission,
             session_id: self.session_id.clone(),
+            session_tokens: self.session_tokens,
             turn_model: self.turn_model.clone(),
         }
     }
@@ -781,6 +801,8 @@ pub struct PipelineRun {
 #[serde(rename_all = "camelCase")]
 pub enum Provider {
     Claude,
+    #[serde(rename = "openai")]
+    OpenAi,
     Grok,
 }
 
@@ -790,6 +812,7 @@ impl Provider {
     pub fn prefix(self) -> &'static str {
         match self {
             Self::Claude => "",
+            Self::OpenAi => "openai:",
             Self::Grok => "grok:",
         }
     }
@@ -830,12 +853,14 @@ pub struct UsageStats {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PlanLimitKind {
-    /// The current five hour session.
+    /// The current session, of a few hours.
     Session,
     /// The week, all models.
     Weekly,
     /// The week for one model, named by `PlanLimit.model`.
     WeeklyModel,
+    /// Another number of days, all models.
+    Days(u64),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -846,11 +871,11 @@ pub struct PlanLimit {
     pub model: Option<String>,
     /// Used, 0 to 100.
     pub percent: f64,
-    /// When it starts over, as the CLI wrote it.
+    /// When it starts over, in ISO 8601.
     pub resets_at: Option<String>,
 }
 
-/// A model's part of this week's Claude Code use on this machine.
+/// A model's part of this week's use on this machine.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelShare {
@@ -859,7 +884,7 @@ pub struct ModelShare {
     pub share: f64,
 }
 
-/// What Claude Code says about the subscription's limits.
+/// What a provider's CLI says about the subscription's limits.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanUsage {
@@ -925,6 +950,8 @@ pub enum ProviderState {
 #[serde(rename_all = "camelCase")]
 pub struct ProviderStatus {
     pub state: ProviderState,
+    /// There is a sign-in to end. Not so when it works without one, like the user's own model provider.
+    pub signed_in: bool,
     /// Who is signed in, e.g. an email.
     pub account: Option<String>,
     /// Subscription plan as the CLI reports it, e.g. "pro".
@@ -937,6 +964,7 @@ impl From<ProviderState> for ProviderStatus {
     fn from(state: ProviderState) -> Self {
         Self {
             state,
+            signed_in: state == ProviderState::Connected,
             account: None,
             plan: None,
             detail: None,

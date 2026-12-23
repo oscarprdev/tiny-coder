@@ -31,7 +31,7 @@ const TABS: { id: UsageTab; label: string }[] = [
 
 const LEAD: Record<UsageTab, string> = {
   all: "Tokens used across all projects, cached ones included.",
-  current: "How much of your Claude plan's session and weekly limits is used.",
+  current: "How much of each plan's limits is used.",
 };
 
 export function UsageSection() {

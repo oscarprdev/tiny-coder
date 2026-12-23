@@ -14,7 +14,7 @@ use crate::models::{
     TurnEvent,
 };
 use crate::services::provider::{
-    Permission, ProviderEntry, Providers, TurnConfig, TurnEnd, TurnError,
+    Permission, ProviderEntry, Providers, Session, TurnConfig, TurnEnd, TurnError,
 };
 use crate::services::skills::{with_skills, Requested};
 use crate::services::usage::UsageStore;
@@ -47,9 +47,9 @@ pub struct AgentRequest<'a> {
 /// What a turn produced.
 pub struct AgentReply {
     pub messages: Vec<Message>,
-    /// The agent's conversation id, to resume the thread's context next turn. Set for a turn
+    /// The agent's conversation, to resume the thread's context next turn. Set for a turn
     /// that was stopped or failed too, when the agent got that far.
-    pub session_id: Option<String>,
+    pub session: Option<Session>,
     /// The agent ended the turn itself: it was not stopped and did not fail.
     pub completed: bool,
     /// The tokens it used, per model.
@@ -108,10 +108,11 @@ fn tasks_step(tasks: Vec<SubTask>) -> ToolStep {
 }
 
 /// The step of a skill that went in with the prompt: no tool call will say it was used.
-fn loaded_skill(name: &str) -> TurnEvent {
+fn loaded_skill(name: &str, model: &str) -> TurnEvent {
     let step = ToolStep {
         output: Some(String::new()),
         skill: Some(name.to_string()),
+        skill_model: Some(model.to_string()),
         ..ToolStep::new(new_id(), StepKind::Other, "Skill".into(), name.to_string())
     };
     TurnEvent::Step { step: step.into() }
@@ -203,7 +204,7 @@ impl AgentProvider for OfflineAgent {
         on_event(TurnEvent::Delta { text: text.clone() });
         Ok(AgentReply {
             messages: vec![assistant_message(text)],
-            session_id: None,
+            session: None,
             completed: true,
             usage: Vec::new(),
         })
@@ -234,8 +235,9 @@ impl AgentProvider for CliAgent {
             .skills
             .iter()
             .filter(|s| s.inline.is_some())
-            .map(|s| loaded_skill(&s.name))
+            .map(|s| loaded_skill(&s.name, request.model))
             .collect();
+        let session = request.thread.session();
         let end = cli.run_turn(
             request.cwd,
             TurnConfig {
@@ -243,10 +245,10 @@ impl AgentProvider for CliAgent {
                 effort: catalog.effort(request.model, request.effort),
                 permission: request.permission,
                 extra_dirs: request.extra_dirs,
-                session_id: request.thread.session_id.as_deref(),
+                session: session.as_ref(),
                 cancel: request.cancel,
             },
-            &with_skills(request.prompt, request.skills),
+            &with_skills(request.prompt, request.skills, request.provider),
             &mut |event| {
                 release(&mut inlined, event, &mut |event| {
                     log.record(&event);
@@ -340,7 +342,7 @@ fn reply_from(end: TurnEnd, log: TurnLog, started: Instant, provider: Provider) 
     }
     AgentReply {
         messages,
-        session_id: end.session_id,
+        session: end.session,
         completed,
         usage: end.usage,
     }
@@ -364,6 +366,17 @@ fn wording(provider: Provider) -> Wording {
             install: "Install it, then run `claude auth login` in a terminal.",
             sign_in: "Run `claude auth login` in a terminal, then try again.",
             signed_out: &["login", "not logged in", "authenticat", "oauth"],
+        },
+        Provider::OpenAi => Wording {
+            name: "Codex",
+            install: "See Settings > OpenAI.",
+            sign_in: "Connect it in Settings > OpenAI, then try again.",
+            signed_out: &[
+                "not logged in",
+                "401 unauthorized",
+                "log in again",
+                "sign in again",
+            ],
         },
         Provider::Grok => Wording {
             name: "Grok",
@@ -431,7 +444,7 @@ mod tests {
     fn end(answer: Result<String, TurnError>, log: TurnLog) -> AgentReply {
         let end = TurnEnd {
             answer,
-            session_id: Some("s1".into()),
+            session: Some(String::from("s1").into()),
             usage: Vec::new(),
         };
         reply_from(end, log, Instant::now(), Provider::Claude)
@@ -453,7 +466,7 @@ mod tests {
             let reply = end(Err(error), log);
             let texts: Vec<&str> = reply.messages.iter().map(|m| m.text.as_str()).collect();
             assert_eq!(texts, ["Half", note]);
-            assert_eq!(reply.session_id.as_deref(), Some("s1"));
+            assert_eq!(reply.session.map(|s| s.id).as_deref(), Some("s1"));
             assert!(!reply.completed);
         }
     }
@@ -504,7 +517,7 @@ mod tests {
     #[test]
     fn a_skill_sent_with_the_prompt_is_saved_as_a_loaded_step() {
         let mut log = TurnLog::default();
-        log.record(&loaded_skill("ship"));
+        log.record(&loaded_skill("ship", "sonnet"));
         let reply = end(Ok("Done.".into()), log);
         let step = reply.messages[0].step.as_ref().expect("a step");
         assert_eq!(step.skill.as_deref(), Some("ship"));
@@ -515,7 +528,7 @@ mod tests {
 
     #[test]
     fn an_inlined_skill_shows_only_once_the_model_has_started() {
-        let mut waiting = vec![loaded_skill("ship")];
+        let mut waiting = vec![loaded_skill("ship", "sonnet")];
         let mut seen = Vec::new();
         // A retry, or a failure the CLI words as a message, is not a turn that started.
         let before = [
