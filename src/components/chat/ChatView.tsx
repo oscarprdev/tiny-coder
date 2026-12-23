@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef } from "react";
-import { Check, FolderOpen, List, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { Check, FolderOpen, List, PanelRight } from "lucide-react";
 import { markOf } from "../../lib/providers";
 import { groupTurns } from "../../lib/turns";
 import type { QueuedMessage } from "../../lib/messageQueue";
@@ -10,7 +10,8 @@ import { useAi } from "../../store/ai";
 import { NO_THREAD } from "../../store/composerDrafts";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
-import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace, isWorking } from "../../store/workspace";
+import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
+import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { TextSelectionLayer } from "../ui/TextSelectionLayer";
 import { IconButton } from "../ui/IconButton";
@@ -51,18 +52,12 @@ export function ChatView() {
   /** An agent is at work here: on the thread's turn, or on a message run in parallel. */
   const working = sending || runs.length > 0;
   const openProject = useWorkspace((s) => s.openProject);
-  const createThread = useWorkspace((s) => s.createThread);
-  const sidebarOpen = useUi((s) => s.sidebarOpen);
-  const toggleSidebar = useUi((s) => s.toggleSidebar);
   const panelOpen = useUi((s) => s.panelOpen);
   const togglePanel = useUi((s) => s.togglePanel);
-  const sidebarKey = useShortcutLabel("toggleSidebar");
-  const newThreadKey = useShortcutLabel("newThread");
   const openProjectKey = useShortcutLabel("openProject");
   const panelKey = useShortcutLabel("togglePanel");
   const overviewOpen = useUi((s) => s.overviewOpen);
   const toggleOverview = useUi((s) => s.toggleOverview);
-  const anyWorking = useWorkspace((s) => s.threads.some((t) => isWorking(s, t.id)));
   const scrollRef = useRef<HTMLDivElement>(null);
   /** Follow the end only while the user is at the bottom, so reading back up is not interrupted. */
   const stickRef = useRef(true);
@@ -120,20 +115,7 @@ export function ChatView() {
   return (
     <main className="chat">
       <header className="chat-topbar" data-tauri-drag-region>
-        {!sidebarOpen && (
-          <>
-            <div className="traffic-light-space" data-tauri-drag-region />
-            <div className="round-group">
-              <IconButton label="Show sidebar" shortcut={sidebarKey} className="icon-btn-round" onClick={toggleSidebar}>
-                <PanelLeft size={16} />
-                {anyWorking && <span className="activity-dot" aria-label="A thread is working" />}
-              </IconButton>
-              <IconButton label="New thread" shortcut={newThreadKey} className="icon-btn-round" disabled={!project} onClick={() => void createThread()}>
-                <SquarePen size={16} />
-              </IconButton>
-            </div>
-          </>
-        )}
+        <HiddenSidebarButtons />
         {project && (
           <div className="chat-title" data-tauri-drag-region>
             <span data-tauri-drag-region>{thread ? thread.title : project.name}</span>

@@ -42,6 +42,7 @@ import { useTooltip } from "../ui/Tooltip";
 
 /** Files per message; Rust enforces the same limit. */
 const MAX_ATTACHMENTS = 10;
+const NO_ATTACHMENTS: AttachmentInfo[] = [];
 /** Gap between the controls (see `.composer-bar` in app.css). */
 const ROW_GAP = 8;
 /** The composer's padding and border in one row, and stacked (see `.composer` and `.is-stacked` in app.css). */
@@ -83,7 +84,10 @@ export function Composer() {
   const text = useComposerDrafts((s) => s.text[draftKey] ?? "");
   const setDraft = useComposerDrafts((s) => s.set);
   const setText = (value: string) => setDraft(draftKey, value);
-  const [attachments, setAttachments] = useState<AttachmentInfo[]>([]);
+  // In the store, like the text: the composer is not always mounted.
+  const attachments = useComposerDrafts((s) => s.attachments[draftKey]) ?? NO_ATTACHMENTS;
+  const changeAttachments = useComposerDrafts((s) => s.setAttachments);
+  const setAttachments = (change: (list: AttachmentInfo[]) => AttachmentInfo[]) => changeAttachments(draftKey, change);
   const references = useThreadReferences(thread?.id);
   const setReferences = useReferences((s) => s.set);
   const removeReference = useReferences((s) => s.remove);
@@ -358,7 +362,7 @@ export function Composer() {
     const threadId = thread?.id;
     setTyping(null);
     setText("");
-    setAttachments([]);
+    setAttachments(() => []);
     if (threadId) {
       setReferences(threadId, []);
       setComments(threadId, []);
@@ -371,7 +375,7 @@ export function Composer() {
     });
     if (!ok) {
       setText(value);
-      setAttachments(files);
+      setAttachments(() => files);
       if (threadId) {
         setReferences(threadId, refs);
         setComments(threadId, linked);

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { CircleCheck, Ellipsis, Pencil, Trash2 } from "lucide-react";
 import type { ThreadSummary } from "../../lib/types";
 import { useComposerDrafts } from "../../store/composerDrafts";
+import { useUi } from "../../store/ui";
 import { isWorking, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
@@ -15,7 +16,8 @@ interface ThreadRowProps {
 }
 
 export function ThreadRow({ thread, depth }: ThreadRowProps) {
-  const isActive = useWorkspace((s) => s.activeThreadId === thread.id);
+  const inThreadView = useUi((s) => s.mainView === "thread");
+  const isActive = useWorkspace((s) => s.activeThreadId === thread.id) && inThreadView;
   const working = useWorkspace((s) => isWorking(s, thread.id));
   const finished = useWorkspace((s) => s.finished[thread.id] ?? false);
   // Text typed in this thread's composer and not sent, while another thread is open.

@@ -31,6 +31,8 @@ export function RightPanel() {
   const git = useGitProject(project?.id);
   const noGit = isNotRepo(git);
   const panelOpen = useUi((s) => s.panelOpen);
+  // Shut beside another view, with `panelOpen` left as it is so coming back restores it.
+  const beside = useUi((s) => s.mainView === "thread");
   const expanded = useUi((s) => s.panelExpanded);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   const width = useUi((s) => s.panelWidth);
@@ -76,7 +78,7 @@ export function RightPanel() {
     }
   }, [tab]);
 
-  const visible = panelOpen && project !== null;
+  const visible = panelOpen && beside && project !== null;
   // The diffs mount the first time they are asked for.
   const showsChanges = visible && tab === "changes";
   const [changesSeen, setChangesSeen] = useState(showsChanges);

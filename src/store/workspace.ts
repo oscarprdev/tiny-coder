@@ -470,6 +470,36 @@ function withoutThreads(s: WorkspaceState, gone: Set<string>) {
   };
 }
 
+/** A folder or a thread was opened: the view showing it comes back. */
+const showThread = () => useUi.getState().showThread();
+
+/** Makes a thread the open one and reads its messages, leaving the view as it is. */
+async function openThread(threadId: string) {
+  const { setState: set, getState: get } = useWorkspace;
+  const thread = get().threads.find((t) => t.id === threadId);
+  if (!thread) return;
+  set((s) => ({
+    activeThreadId: threadId,
+    activeProjectId: thread.projectId,
+    activeWorktreeId: thread.worktreeId,
+    finished: { ...s.finished, [threadId]: false },
+    messages: trimMessages(s, threadId),
+  }));
+  rememberSelection(thread.projectId, thread.worktreeId, threadId);
+  if (get().messages[threadId]) return;
+  try {
+    const saved = await api.getThreadMessages(threadId);
+    set((s) => {
+      // A message sent while this loaded is there already: what was saved before it goes above.
+      const sent = s.messages[threadId] ?? [];
+      const before = saved.filter((m) => !sent[0] || m.createdAt < sent[0].createdAt);
+      return { messages: { ...s.messages, [threadId]: [...before, ...sent] } };
+    });
+  } catch (e) {
+    reportError(e);
+  }
+}
+
 /** Re-reads git for a project's folder and its worktrees, which share their branches. Only the open one shows its changes. */
 function refreshProjectGit(projectId: string) {
   const { worktrees, activeProjectId, activeWorktreeId } = useWorkspace.getState();
@@ -528,7 +558,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         activeWorktreeId: worktreeId,
         expanded: projectId ? { [projectId]: true } : {},
       });
-      if (threadId) await get().selectThread(threadId);
+      // Not `selectThread`: the view the user is on by now stays.
+      if (threadId) await openThread(threadId);
     } catch (e) {
       set({ loaded: true });
       reportError(e);
@@ -548,6 +579,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         expanded: { ...s.expanded, [project.id]: true },
       }));
       rememberSelection(project.id, null, null);
+      showThread();
       if (isNew) void warnIfNotRepo(project.id);
     } catch (e) {
       reportError(e);
@@ -586,6 +618,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   selectProject: (projectId) => {
+    showThread();
     set((s) => {
       const thread = s.threads.find((t) => t.id === s.activeThreadId);
       const keep = thread?.projectId === projectId && thread.worktreeId === null;
@@ -609,6 +642,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   selectWorktree: (worktreeId) => {
     const worktree = get().worktrees.find((w) => w.id === worktreeId);
     if (!worktree) return;
+    showThread();
     set((s) => {
       const thread = s.threads.find((t) => t.id === s.activeThreadId);
       const keep = thread?.worktreeId === worktreeId;
@@ -632,6 +666,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         expanded: { ...s.expanded, [projectId]: true, [worktree.id]: true },
       }));
       rememberSelection(projectId, worktree.id, null);
+      showThread();
       void useGit.getState().refresh(worktree.id);
       return worktree;
     } catch (e) {
@@ -694,6 +729,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         expanded: { ...s.expanded, [projectId]: true, [rootId]: true },
       }));
       rememberSelection(projectId, worktreeId, thread.id);
+      showThread();
       return thread;
     } catch (e) {
       reportError(e);
@@ -702,28 +738,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   selectThread: async (threadId) => {
-    const thread = get().threads.find((t) => t.id === threadId);
-    if (!thread) return;
-    set((s) => ({
-      activeThreadId: threadId,
-      activeProjectId: thread.projectId,
-      activeWorktreeId: thread.worktreeId,
-      finished: { ...s.finished, [threadId]: false },
-      messages: trimMessages(s, threadId),
-    }));
-    rememberSelection(thread.projectId, thread.worktreeId, threadId);
-    if (get().messages[threadId]) return;
-    try {
-      const saved = await api.getThreadMessages(threadId);
-      set((s) => {
-        // A message sent while this loaded is there already: what was saved before it goes above.
-        const sent = s.messages[threadId] ?? [];
-        const before = saved.filter((m) => !sent[0] || m.createdAt < sent[0].createdAt);
-        return { messages: { ...s.messages, [threadId]: [...before, ...sent] } };
-      });
-    } catch (e) {
-      reportError(e);
-    }
+    // Also for the open one, which another view may be covering.
+    if (get().threads.some((t) => t.id === threadId)) showThread();
+    await openThread(threadId);
   },
 
   renameThread: async (threadId, title) => {

@@ -3,7 +3,7 @@ import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useUi } from "../store/ui";
 import { useActiveRoot } from "../store/workspace";
-import { windowMinWidth } from "./layoutWidth";
+import { windowMinWidth, WORKSPACE_MIN } from "./layoutWidth";
 
 /** Keep in step with `minHeight` in tauri.conf.json. */
 const MIN_HEIGHT = 600;
@@ -18,6 +18,7 @@ const sidebarSlotWidth = () => cssPx("--sidebar-w") + cssPx("--sidebar-inset");
  * Keeps the window from getting narrower than the open sidebar, the open overview column
  * (it shares the chat's width with the composer), the stacked composer, whose text sits
  * on the top row once there is no room beside the controls, and the side panel while it shows.
+ * The Automations view has none of the last three: a fixed width of its own instead.
  */
 export function useWindowMinWidth() {
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -25,16 +26,17 @@ export function useWindowMinWidth() {
   const overviewOpen = useUi((s) => s.overviewOpen);
   const composerMinWidth = useUi((s) => s.composerMinWidth);
   const panelOpen = useUi((s) => s.panelOpen);
-  // The panel only shows with a folder to work on (see `RightPanel`).
-  const panelShown = useActiveRoot() !== null && panelOpen;
+  const automations = useUi((s) => s.mainView === "automations");
+  // The panel only shows with a folder to work on, beside a thread (see `RightPanel`).
+  const panelShown = useActiveRoot() !== null && panelOpen && !automations;
 
   useEffect(() => {
     // Once the drag of an edge settles, not for every pixel of it.
     const timer = window.setTimeout(() => {
       const width = windowMinWidth({
         sidebar: sidebarOpen ? sidebarSlotWidth() : 0,
-        overview: overviewOpen ? cssPx("--overview-w") : 0,
-        composer: composerMinWidth,
+        overview: overviewOpen && !automations ? cssPx("--overview-w") : 0,
+        composer: automations ? WORKSPACE_MIN : composerMinWidth,
         panelShown,
         screen: window.screen.availWidth,
       });
@@ -45,5 +47,5 @@ export function useWindowMinWidth() {
         });
     }, SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [sidebarOpen, sidebarWidth, overviewOpen, composerMinWidth, panelShown]);
+  }, [sidebarOpen, sidebarWidth, overviewOpen, composerMinWidth, panelShown, automations]);
 }

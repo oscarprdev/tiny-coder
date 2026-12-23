@@ -180,7 +180,9 @@ interface ProjectGroupProps {
 
 function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[project.id] ?? false);
-  const isActive = useWorkspace((s) => s.activeProjectId === project.id && s.activeWorktreeId === null && s.activeThreadId === null);
+  const inThreadView = useUi((s) => s.mainView === "thread");
+  const isActive =
+    useWorkspace((s) => s.activeProjectId === project.id && s.activeWorktreeId === null && s.activeThreadId === null) && inThreadView;
   const toggleProject = useWorkspace((s) => s.toggleProject);
   const selectProject = useWorkspace((s) => s.selectProject);
   const createThread = useWorkspace((s) => s.createThread);

@@ -18,6 +18,9 @@ export type SettingsSection =
   | "git"
   | "mcp";
 
+/** What fills the middle of the window. */
+export type MainView = "thread" | "automations";
+
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";
 
@@ -45,6 +48,8 @@ export interface TerminalTab {
 }
 
 interface UiState {
+  /** Not persisted: the app starts on the thread. */
+  mainView: MainView;
   sidebarOpen: boolean;
   /** Width of the left sidebar in px; dragged from its right edge. */
   sidebarWidth: number;
@@ -96,6 +101,9 @@ interface UiState {
   /** Width of the composer stacked (text on top, controls below), the narrowest it gets, with the chat column's padding. Null while there is no composer. */
   composerMinWidth: number | null;
 
+  /** Back to the thread view, which whatever opens a thread, a folder or the panel does. */
+  showThread: () => void;
+  showAutomations: () => void;
   toggleSidebar: () => void;
   setSidebarWidth: (width: number) => void;
   togglePanel: () => void;
@@ -188,6 +196,7 @@ function throttledStorage<T>(): PersistStorage<T> {
 export const useUi = create<UiState>()(
   persist(
     (set, get) => ({
+      mainView: "thread",
       sidebarOpen: true,
       sidebarWidth: SIDEBAR_DEFAULT,
       panelOpen: false,
@@ -219,15 +228,18 @@ export const useUi = create<UiState>()(
       foldedSkills: [],
       composerMinWidth: null,
 
+      showThread: () => set({ mainView: "thread" }),
+      showAutomations: () => set({ mainView: "automations" }),
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       setSidebarWidth: (width) => set({ sidebarWidth: Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width))) }),
-      togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
-      toggleExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded, panelOpen: true })),
+      togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen, mainView: "thread" })),
+      toggleExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded, panelOpen: true, mainView: "thread" })),
       shrinkPanel: () => set({ panelExpanded: false }),
       setPanelWidth: (width) => set({ panelWidth: clampPanelWidth(width) }),
       // Arriving on Changes from somewhere else starts on the whole branch again.
       openPanel: (tab) =>
         set((s) => ({
+          mainView: "thread",
           panelOpen: true,
           panelTab: tab,
           changesScope: tab === "changes" && (!s.panelOpen || s.panelTab !== "changes") ? "branch" : s.changesScope,
@@ -235,7 +247,7 @@ export const useUi = create<UiState>()(
       setChangesScope: (changesScope) => set({ changesScope }),
       openDiff: (projectId, path) => {
         diffSeq += 1;
-        set({ panelOpen: true, panelTab: "changes", changesScope: "uncommitted", diffFocus: { projectId, path, seq: diffSeq } });
+        set({ mainView: "thread", panelOpen: true, panelTab: "changes", changesScope: "uncommitted", diffFocus: { projectId, path, seq: diffSeq } });
       },
       toggleOverview: () => set((s) => ({ overviewOpen: !s.overviewOpen })),
       setSearch: (search) => set({ search }),
@@ -250,6 +262,7 @@ export const useUi = create<UiState>()(
           input,
         };
         set((s) => ({
+          mainView: "thread",
           terminals: [...s.terminals, tab],
           activeTerminal: { ...s.activeTerminal, [projectId]: tab.key },
           panelOpen: true,

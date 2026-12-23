@@ -1,5 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
+import { AutomationWorkspace } from "./components/automations/AutomationWorkspace";
 import { ChatView } from "./components/chat/ChatView";
 import { Dialogs } from "./components/Dialogs";
 import { RightPanel } from "./components/panel/RightPanel";
@@ -23,7 +24,8 @@ import { useWorkspace } from "./store/workspace";
 export function App() {
   const load = useWorkspace((s) => s.load);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
-  const panelExpanded = useUi((s) => s.panelExpanded && s.panelOpen);
+  const mainView = useUi((s) => s.mainView);
+  const panelExpanded = useUi((s) => s.panelExpanded && s.panelOpen && s.mainView === "thread");
   const overviewOpen = useUi((s) => s.overviewOpen);
   const composerMinWidth = useUi((s) => s.composerMinWidth);
 
@@ -49,7 +51,7 @@ export function App() {
         <Sidebar />
         <SidebarResize />
       </div>
-      <ChatView />
+      {mainView === "automations" ? <AutomationWorkspace /> : <ChatView />}
       <RightPanel />
       <Dialogs />
       <Toasts />
@@ -119,7 +121,9 @@ function useShortcuts() {
       e.preventDefault();
       // Nothing moves behind Settings: only what closes it or takes its place. Behind one of its
       // dialogs on its own, only Settings opens, over it.
-      const { settings, quickSheet } = useUi.getState();
+      const { settings, quickSheet, mainView } = useUi.getState();
+      // The rest would act on what is out of sight.
+      if (mainView === "automations" && !ANYWHERE.includes(id)) return;
       if (quickSheet && id !== "settings") return;
       if (settings && id !== "settings" && id !== "search") return;
       ACTIONS[id]();
@@ -128,6 +132,9 @@ function useShortcuts() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 }
+
+/** The commands that also run outside the thread view. */
+const ANYWHERE: CommandId[] = ["search", "settings", "openProject", "newThread", "toggleSidebar"];
 
 /** What each command does. Read from the stores when it runs, so the handler never goes stale. */
 const ACTIONS: Record<CommandId, () => void> = {
