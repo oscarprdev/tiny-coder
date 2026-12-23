@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { COMMANDS, type CommandId, comboFromEvent, effectiveCombo, formatCombo } from "../../lib/shortcuts";
 import { useEscape } from "../../lib/useEscape";
@@ -35,8 +35,19 @@ export function ShortcutsSection() {
         ))}
       </SettingList>
 
+      {/* Keeps its room, so nothing moves when the button comes or goes. */}
       <div className="settings-actions">
-        <button type="button" className="btn btn-sm" disabled={!customized} onClick={resetAll}>
+        <button
+          type="button"
+          className="btn btn-sm shortcut-reset"
+          disabled={!customized}
+          onClick={(e) => {
+            // The button goes away: the focus moves to the last row's shortcut.
+            const keys = e.currentTarget.closest(".settings-section")?.querySelectorAll<HTMLElement>(".shortcut-key");
+            keys?.[keys.length - 1]?.focus();
+            resetAll();
+          }}
+        >
           Reset all
         </button>
       </div>
@@ -60,6 +71,7 @@ function ShortcutRow({ id, label, capturing, error, onCapture, onDone }: RowProp
   const reset = useShortcuts((s) => s.reset);
   const combo = formatCombo(effectiveCombo(id, overrides));
   const changed = id in overrides;
+  const key = useRef<HTMLButtonElement>(null);
 
   // Esc ends the capture instead of closing the settings.
   useEscape(() => onDone(null), capturing);
@@ -90,6 +102,7 @@ function ShortcutRow({ id, label, capturing, error, onCapture, onDone }: RowProp
       {(hintId) => (
         <>
           <button
+            ref={key}
             type="button"
             className={`shortcut-key${capturing ? " is-capturing" : ""}`}
             aria-label={capturing ? `Press keys for ${label}` : `Change ${label}, now ${combo}`}
@@ -106,7 +119,15 @@ function ShortcutRow({ id, label, capturing, error, onCapture, onDone }: RowProp
           >
             {capturing ? "Press keys…" : combo}
           </button>
-          <IconButton label={`Reset ${label}`} size="sm" disabled={!changed} onClick={() => reset(id)}>
+          <IconButton
+            label={`Reset ${label}`}
+            className="shortcut-reset"
+            disabled={!changed}
+            onClick={() => {
+              key.current?.focus();
+              reset(id);
+            }}
+          >
             <RotateCcw size={13} />
           </IconButton>
         </>

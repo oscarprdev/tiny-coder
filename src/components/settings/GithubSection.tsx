@@ -96,7 +96,7 @@ export function GithubSection() {
         name="GitHub"
         state={!profile ? null : login ? "connected" : waiting ? "waiting" : "loggedOut"}
         checking={!profile && !failed}
-        detail={login && `@${login}`}
+        detail={login ? [`@${login}`] : []}
         error={!login && flow.phase === "error" ? flow.message : null}
         onRefresh={profile ? undefined : () => void load()}
         action={

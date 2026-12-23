@@ -1,11 +1,12 @@
 // What the pages of Settings are made of.
-import { type ReactNode, useId } from "react";
+import { Fragment, type ReactNode, useId, useState } from "react";
 import { Copy, RefreshCw, SquareTerminal } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
 import type { ProviderState } from "../../lib/types";
 import { reportError, useToasts } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
+import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
 import { type Status, StatusMark } from "../ui/StatusMark";
@@ -139,14 +140,18 @@ export function CommandLine({ command }: { command: string }) {
 /** What is known of a connection. While `waiting`, its sign-in goes on in the browser. */
 export type ConnectorState = ProviderState | "waiting";
 
-const STATUS: Record<ConnectorState, Status> = {
+/** `again` names the button that checks again, shown when the card has nothing else to do. */
+type CardStatus = Status & { again?: string };
+
+const STATUS: Record<ConnectorState, CardStatus> = {
   connected: { tone: "good", label: "Connected" },
   waiting: { tone: "wait", label: "Continue in your browser…", running: true },
-  loggedOut: { tone: "none", label: "Not connected" },
-  notInstalled: { tone: "none", label: "Not installed" },
+  // Without an action of the card, these two are fixed in a terminal.
+  loggedOut: { tone: "none", label: "Not connected", again: "Check again" },
+  notInstalled: { tone: "none", label: "Not installed", again: "Check again" },
 };
-const CHECKING: Status = { tone: "none", label: "Checking…", running: true };
-const CHECK_FAILED: Status = { tone: "bad", label: "Couldn't check · Refresh to try again" };
+const CHECKING: CardStatus = { tone: "none", label: "Checking…", running: true };
+const CHECK_FAILED: CardStatus = { tone: "bad", label: "Couldn't check", again: "Try again" };
 
 interface ConnectorCardProps {
   icon: ReactNode;
@@ -155,8 +160,8 @@ interface ConnectorCardProps {
   state: ConnectorState | null;
   /** A check is running. What the last one said stays meanwhile. */
   checking?: boolean;
-  /** After the status, such as whose account it is. */
-  detail?: string | null;
+  /** After the status, such as whose account it is. Each one wraps as a whole. */
+  detail?: (string | null | undefined)[];
   /** Why the last thing done here failed. */
   error?: string | null;
   /** Checks again. */
@@ -173,13 +178,17 @@ export function ConnectorCard({
   name,
   state,
   checking = false,
-  detail,
+  detail = [],
   error,
   onRefresh,
   action,
   children,
 }: ConnectorCardProps) {
-  const { label, ...mark } = state ? STATUS[state] : checking ? CHECKING : CHECK_FAILED;
+  const { label, again, ...mark } = state ? STATUS[state] : checking ? CHECKING : CHECK_FAILED;
+  const line = [label, ...detail].filter(Boolean);
+  /** "Try again" stays, busy, while the check it asked for runs: it has the focus. */
+  const [retrying, setRetrying] = useState(false);
+  const retry = again ?? (!state && retrying ? CHECK_FAILED.again : undefined);
 
   return (
     <div className="connector">
@@ -189,16 +198,35 @@ export function ConnectorCard({
           <span className="connector-name">{name}</span>
           <span className="connector-status" role="status">
             <StatusMark size={14} {...mark} />
-            <span>{detail ? `${label} · ${detail}` : label}</span>
+            <span>
+              {line.map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 && " "}
+                  <span className="connector-part">{i < line.length - 1 ? `${part} ·` : part}</span>
+                </Fragment>
+              ))}
+            </span>
           </span>
         </div>
-        {onRefresh && (
+        {onRefresh && state === "connected" && (
           // Not `disabled` while it checks: that would take the focus away.
           <IconButton label="Refresh status" aria-disabled={checking} onClick={() => !checking && onRefresh()}>
-            {checking && state ? <Spinner size={15} /> : <RefreshCw size={15} />}
+            {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
           </IconButton>
         )}
-        {action}
+        {action ||
+          (onRefresh && state !== "connected" && retry && (
+            <Button
+              className="btn btn-sm"
+              busy={checking}
+              onClick={() => {
+                setRetrying(true);
+                onRefresh();
+              }}
+            >
+              {retry}
+            </Button>
+          ))}
       </div>
       {(error || children) && (
         <div className="connector-body">

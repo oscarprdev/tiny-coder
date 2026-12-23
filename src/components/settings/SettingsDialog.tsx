@@ -1,9 +1,10 @@
-import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Search, X } from "lucide-react";
 import { searchPages } from "../../lib/settingsSearch";
 import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
+import { useScrollFade } from "../../lib/useScrollFade";
 import { type SettingsSection, useUi } from "../../store/ui";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
@@ -31,7 +32,7 @@ function Dialog({ section }: { section: SettingsSection }) {
 
   useEscape(() => (query ? clear() : close()));
   useLeave(overlay);
-  useDialogFocus(dialog, '[aria-current="page"]', field);
+  useDialogFocus(dialog, ".settings-search input", field);
 
   return (
     <div
@@ -60,11 +61,22 @@ function Dialog({ section }: { section: SettingsSection }) {
             </IconButton>
           </div>
           {/* Only the page scrolls, each from its top. */}
-          <div key={section} className="settings-body">
+          <Body key={section}>
             <Page />
-          </div>
+          </Body>
         </div>
       </div>
+    </div>
+  );
+}
+
+function Body({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // The page's bottom padding is not content left to see.
+  const more = useScrollFade(ref, 28);
+  return (
+    <div ref={ref} className={`settings-body scroll-fade${more ? " has-more" : ""}`}>
+      {children}
     </div>
   );
 }
@@ -82,6 +94,7 @@ interface NavProps {
 function Nav({ section, query, field, onSearch, onClear }: NavProps) {
   const select = useUi((s) => s.setSettingsSection);
   const list = useRef<HTMLDivElement>(null);
+  const more = useScrollFade(list, 16);
   const searching = query.trim() !== "";
   const hits = searchPages(SEARCHABLE, query);
   const empty = hits.length === 0;
@@ -89,13 +102,19 @@ function Nav({ section, query, field, onSearch, onClear }: NavProps) {
   const stop = hits.some((hit) => hit.page.id === section) ? section : hits[0]?.page.id;
 
   const rows = () => [...(list.current?.querySelectorAll<HTMLElement>(".settings-nav-item") ?? [])];
+  const current = () => list.current?.querySelector<HTMLElement>('[aria-current="page"]');
+  // The open page may be further down than the list shows.
+  useEffect(() => {
+    // Braces: some engines return a promise here, which React would take for a cleanup.
+    current()?.scrollIntoView({ block: "nearest" });
+  }, []);
   /** Moved by a key: after a press, WebKit draws the ring only when it is asked to. */
   const moveTo = (el: HTMLElement | null | undefined) => el?.focus({ focusVisible: true });
 
   const onFieldKey = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     const [first] = hits;
-    if (e.key === "ArrowDown") moveTo(rows()[0]);
+    if (e.key === "ArrowDown") moveTo((!searching && current()) || rows()[0]);
     else if (e.key === "Enter" && searching && first) select(first.page.id);
     else return;
     e.preventDefault();
@@ -126,12 +145,10 @@ function Nav({ section, query, field, onSearch, onClear }: NavProps) {
       }}
     >
       {PAGES[id].icon}
-      <span>{PAGES[id].label}</span>
-      {hint && (
-        <span className="settings-nav-hint" title={hint}>
-          {hint}
-        </span>
-      )}
+      <span className="settings-nav-text">
+        <span>{PAGES[id].label}</span>
+        {hint && <span className="settings-nav-hint">{hint}</span>}
+      </span>
     </button>
   );
 
@@ -151,26 +168,30 @@ function Nav({ section, query, field, onSearch, onClear }: NavProps) {
           onKeyDown={onFieldKey}
         />
       </div>
-      {!empty && (
-        <HoverList ref={list} className="settings-menu" onKeyDown={onRowKey}>
-          {searching ? (
-            <div className="list-section" role="group" aria-label="Results">
-              {hits.map(({ page, hint }) => row(page.id, hint))}
+      {/* Stays with no results, so the fade keeps following it. */}
+      <HoverList
+        ref={list}
+        className={`settings-menu scroll-fade${more ? " has-more" : ""}`}
+        hidden={empty}
+        onKeyDown={onRowKey}
+      >
+        {searching ? (
+          <div className="list-section" role="group" aria-label="Results">
+            {hits.map(({ page, hint }) => row(page.id, hint))}
+          </div>
+        ) : (
+          NAV.map(({ label, untitled, pages }) => (
+            <div key={label} className="list-section" role="group" aria-label={label}>
+              {!untitled && (
+                <div className="settings-nav-heading" aria-hidden>
+                  {label}
+                </div>
+              )}
+              {pages.map((id) => row(id))}
             </div>
-          ) : (
-            NAV.map(({ label, untitled, pages }) => (
-              <div key={label} className="list-section" role="group" aria-label={label}>
-                {!untitled && (
-                  <div className="settings-nav-heading" aria-hidden>
-                    {label}
-                  </div>
-                )}
-                {pages.map((id) => row(id))}
-              </div>
-            ))
-          )}
-        </HoverList>
-      )}
+          ))
+        )}
+      </HoverList>
       <div className="settings-nav-empty">
         {/* Always there, or screen readers would miss what it comes to say. */}
         <span role="status">{empty && `No results for “${query.trim()}”`}</span>

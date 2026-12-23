@@ -1,12 +1,12 @@
 import { useId, type ReactNode } from "react";
-import { Moon, Sun } from "lucide-react";
 import { type Palette, PALETTES, type Theme, useTheme } from "../../store/theme";
+import { Segmented } from "../ui/Segmented";
 import { FontSettings } from "./FontSettings";
-import { SettingsPage, SettingsPanel } from "./parts";
+import { SettingList, SettingRow, SettingsPage, SettingsPanel } from "./parts";
 
-const MODES: { id: Theme; label: string; icon: typeof Sun }[] = [
-  { id: "dark", label: "Dark", icon: Moon },
-  { id: "light", label: "Light", icon: Sun },
+const MODES: { id: Theme; label: string }[] = [
+  { id: "dark", label: "Dark" },
+  { id: "light", label: "Light" },
 ];
 
 export function AppearanceSection() {
@@ -19,16 +19,13 @@ export function AppearanceSection() {
   return (
     <SettingsPage title="Appearance" lead="Pick how Tiny Coder looks on this Mac.">
       <SettingsPanel title="Themes">
-        <div className="theme-options" role="radiogroup" aria-label="Mode">
-          {MODES.map(({ id, label, icon: Icon }) => (
-            <ThemeOption key={id} group={`${group}mode`} theme={id} palette={palette} checked={theme === id} onPick={() => setTheme(id)}>
-              <Icon size={14} />
-              {label}
-            </ThemeOption>
-          ))}
-        </div>
+        <SettingList>
+          <SettingRow label="Mode">
+            {() => <Segmented label="Mode" options={MODES} value={theme} onChange={setTheme} />}
+          </SettingRow>
+        </SettingList>
 
-        <div className="theme-options is-palettes" role="radiogroup" aria-label="Theme">
+        <div className="theme-options" role="radiogroup" aria-label="Theme">
           {PALETTES.map(({ id, label }) => (
             <ThemeOption key={id} group={`${group}theme`} theme={theme} palette={id} checked={palette === id} onPick={() => setPalette(id)}>
               {label}

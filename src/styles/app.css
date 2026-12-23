@@ -5632,9 +5632,14 @@ button.stage-bubble:hover {
   padding: 4px 10px 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-bottom: 28px;
+}
+.settings-menu[hidden] {
+  display: none;
 }
 .settings-nav-heading {
   padding: 14px 8px 4px;
+  color: var(--text-2);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -5643,8 +5648,8 @@ button.stage-bubble:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
-  padding: 0 8px;
+  min-height: 30px;
+  padding: 4px 8px;
   border-radius: var(--radius);
   color: var(--text-2);
   text-align: left;
@@ -5660,15 +5665,16 @@ button.stage-bubble:hover {
   background: var(--bg-selected);
   color: var(--text);
 }
-/* The keyword that found the page. */
-.settings-nav-hint {
-  flex: 1;
+.settings-nav-text {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+/* The keyword that found the page, under its name. */
+.settings-nav-hint {
+  color: var(--text-2);
   font-size: 11.5px;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .settings-nav-empty {
   display: flex;
@@ -5691,10 +5697,11 @@ button.stage-bubble:hover {
 .settings-body {
   flex: 1;
   min-width: 0;
-  overflow-y: auto;
+  /* Always the room of its bar, so the column is as wide on every page. */
+  overflow-y: scroll;
   overscroll-behavior: contain;
-  /* What takes the focus is not left under the page's title. */
-  scroll-padding: 56px 0 16px;
+  /* What takes the focus is not left under the page's title, or under the bottom fade. */
+  scroll-padding: 56px 0 28px;
 }
 .settings-close {
   position: absolute;
@@ -5706,15 +5713,19 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   gap: var(--settings-gap);
-  padding: 0 28px 28px;
+  /* 732px at most with 28px at each side, the scroller's 10px bar being part of the right one;
+     centred in the whole side, bar included. */
+  max-width: 722px;
+  margin-left: max(0px, calc(50% - 361px));
+  padding: 0 18px 28px 28px;
 }
 /* It stays while the page scrolls, which fades out under it. */
 .settings-section h2 {
   position: sticky;
   top: 0;
   z-index: 1;
-  margin: 0 -28px -14px;
-  padding: 14px 64px 10px 28px;
+  margin: 0 -18px -14px -28px;
+  padding: 14px 54px 10px 28px;
   background: linear-gradient(var(--bg-modal) 80%, transparent);
   font-size: 16px;
 }
@@ -5823,7 +5834,11 @@ button.stage-bubble:hover {
 }
 /* Its icon, not its box, ends on the line of the other controls. */
 .setting-row > .icon-btn:last-child {
-  margin-right: -4px;
+  margin-right: -7px;
+}
+/* Only there when there is something to reset; its room stays. */
+.shortcut-reset:disabled {
+  visibility: hidden;
 }
 .connector-head > .icon-btn:last-child {
   margin-right: -6px;
@@ -5903,6 +5918,9 @@ button.stage-bubble:hover {
   font-weight: 500;
 }
 /* A long account wraps, and the mark stays on its first line. */
+.connector-part {
+  display: inline-block;
+}
 .connector-status {
   display: flex;
   gap: 6px;
@@ -6016,7 +6034,7 @@ button.stage-bubble:hover {
 /* As wide as two of the themes under them. */
 .theme-options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 332px));
+  grid-template-columns: repeat(4, minmax(0, 160px));
   gap: 12px;
 }
 .theme-option {
@@ -6046,18 +6064,11 @@ button.stage-bubble:hover {
   padding: 0 0 2px 4px;
   font-weight: 500;
 }
-/* The themes, four a row and smaller than the two modes above them. */
-.theme-options.is-palettes {
-  grid-template-columns: repeat(4, minmax(0, 160px));
-}
-.theme-options.is-palettes .theme-preview {
-  height: 56px;
-}
 /* A miniature drawn with the tokens of the theme it carries, so the choice shows what it does. */
 .theme-preview {
   display: flex;
   gap: 4px;
-  height: 72px;
+  height: 56px;
   padding: 6px;
   border-radius: var(--radius);
   background: var(--bg);

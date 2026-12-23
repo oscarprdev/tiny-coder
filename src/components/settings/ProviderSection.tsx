@@ -51,7 +51,7 @@ export function ProviderSection({ provider }: { provider: Provider }) {
         name={name}
         state={waiting ? "waiting" : state}
         checking={checking}
-        detail={connected ? [status?.account, plan && `${plan} plan`].filter(Boolean).join(" · ") : null}
+        detail={connected ? [status?.account, plan && `${plan} plan`] : []}
         error={error}
         onRefresh={waiting ? undefined : () => void refresh(provider)}
         action={
@@ -79,7 +79,7 @@ export function ProviderSection({ provider }: { provider: Provider }) {
             {status?.detail && status.detail !== error && <span>{status.detail}</span>}
             {step && (
               <>
-                <span>{`Run this in a terminal to ${step.what}, then refresh.`}</span>
+                <span>{`Run this in a terminal to ${step.what}.`}</span>
                 <CommandLine command={step.command} />
               </>
             )}

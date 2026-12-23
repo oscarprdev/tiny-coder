@@ -15,7 +15,7 @@ export function AccountSection() {
   const load = useProfile((s) => s.load);
 
   return (
-    <SettingsPage title="Account">
+    <SettingsPage title="Account" lead="Your name shows in the sidebar. Both stay on this Mac.">
       {profile ? (
         <ProfileForm profile={profile} />
       ) : failed ? (
