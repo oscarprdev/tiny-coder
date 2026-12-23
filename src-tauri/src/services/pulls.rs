@@ -15,8 +15,7 @@ use crate::models::{
     PullRequestOptions, PullRequestPlan, ReviewState, Reviewer, RunAction,
 };
 use crate::services::conversation::{self, MAX_BODY};
-use crate::services::github_api::{graphql, send, Verb};
-use crate::services::link_info::github_get;
+use crate::services::github_api::{self, get as github_get, graphql, send, Verb};
 use crate::services::{git, github, pipeline, remote};
 
 /// Most pull requests the overview lists for one branch.
@@ -295,7 +294,7 @@ impl PullRequestProvider for GithubPullRequests {
         let list = github_get(&branch_pulls_path(&owner, &repo, branch))?;
         let items = list.as_array().map(Vec::as_slice).unwrap_or_default();
         // Merging and messages take the token, and each answer is one more request.
-        let connected = github::read_token().is_some();
+        let connected = github_api::signed_in();
         let (owner, repo) = (owner.as_str(), repo.as_str());
         Ok(thread::scope(|scope| {
             let counts = scope.spawn(move || {
@@ -337,9 +336,10 @@ impl PullRequestProvider for GithubPullRequests {
         let (owner, repo) = require_repo(root)?;
         let (owner, repo) = (owner.as_str(), repo.as_str());
         let path = format!("/repos/{owner}/{repo}/pulls/{number}");
-        let unreadable = || AppError::Network("Can't read that pull request".into());
-        let pull = github_get(&path).map_err(|_| unreadable())?;
-        let connected = github::read_token().is_some();
+        const UNREADABLE: &str = "Can't read that pull request";
+        let unreadable = || AppError::Network(UNREADABLE.into());
+        let pull = github_get(&path).map_err(|e| e.read_failure(UNREADABLE))?;
+        let connected = github_api::signed_in();
         let (reviews, checks, merge) = thread::scope(|scope| {
             let reviews = scope.spawn(|| get_all(&format!("{path}/reviews")));
             let checks = scope.spawn(|| read_checks(owner, repo, &pull));
@@ -348,7 +348,9 @@ impl PullRequestProvider for GithubPullRequests {
                 .flatten();
             (reviews.join(), checks.join(), merge)
         });
-        let reviews = reviews.ok().and_then(Result::ok).ok_or_else(unreadable)?;
+        let reviews = reviews
+            .map_err(|_| unreadable())?
+            .map_err(|e| e.read_failure(UNREADABLE))?;
         let read = PullRequest {
             checks: checks.ok().flatten(),
             merge,
@@ -360,7 +362,7 @@ impl PullRequestProvider for GithubPullRequests {
     fn commits(&self, root: &Path, number: u64) -> AppResult<Vec<PullCommit>> {
         let (owner, repo) = require_repo(root)?;
         let list = get_all(&format!("/repos/{owner}/{repo}/pulls/{number}/commits"))
-            .map_err(|_| AppError::Network("Can't read its commits".into()))?;
+            .map_err(|e| e.read_failure("Can't read its commits"))?;
         Ok(list
             .as_array()
             .into_iter()
@@ -372,7 +374,7 @@ impl PullRequestProvider for GithubPullRequests {
     fn options(&self, root: &Path) -> AppResult<PullRequestOptions> {
         let (owner, repo) = require_repo(root)?;
         let read = |what: &str| {
-            get_all(&format!("/repos/{owner}/{repo}/{what}")).map_err(|_| AppError::Network("Can't read the repository's options".into()))
+            get_all(&format!("/repos/{owner}/{repo}/{what}")).map_err(|e| e.read_failure("Can't read the repository's options"))
         };
         let (people, labels, branches) = thread::scope(|scope| {
             let people = scope.spawn(|| read("assignees"));
@@ -448,10 +450,11 @@ impl PullRequestProvider for GithubPullRequests {
             PullAction::Draft => "convertPullRequestToDraft",
         };
         // Drafts can only be toggled through GraphQL, which knows the PR by its node id.
-        let id = github_get(&path)
-            .ok()
-            .and_then(|v| v["node_id"].as_str().map(String::from))
-            .ok_or_else(|| AppError::Network("Can't read that pull request".into()))?;
+        let unreadable = "Can't read that pull request";
+        let pull = github_get(&path).map_err(|e| e.read_failure(unreadable))?;
+        let id = pull["node_id"]
+            .as_str()
+            .ok_or_else(|| AppError::Network(unreadable.into()))?;
         let query = format!(
             "mutation($id: ID!) {{ {mutation}(input: {{ pullRequestId: $id }}) {{ clientMutationId }} }}"
         );

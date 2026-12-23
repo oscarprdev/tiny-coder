@@ -12,9 +12,8 @@ use crate::models::{
     ChecksState, JobStatus, PipelineGroup, PipelineJob, PipelineRun, PipelineStep,
     PullCommit,
 };
-use crate::services::github_api::graphql;
-use crate::services::link_info::github_get;
-use crate::services::{git, github, pulls};
+use crate::services::github_api::{self, graphql};
+use crate::services::{git, pulls};
 
 const SUMMARY_MAX: usize = 2000;
 
@@ -137,7 +136,7 @@ fn string(v: &Value) -> Option<String> {
 }
 
 fn read(path: &str) -> AppResult<Value> {
-    github_get(path).map_err(|_| AppError::Network("Can't read the pipeline".into()))
+    github_api::get(path).map_err(|e| e.read_failure("Can't read the pipeline"))
 }
 
 /// The checks of commit `sha`: a group for each workflow run, and one for all the others. The
@@ -279,11 +278,16 @@ fragment Checks on Commit {
 /// What ran for each commit of pull request `number`, newest first. Reading every commit takes
 /// GraphQL, so only the last one is known while signed out.
 pub fn runs(root: &Path, owner: &str, repo: &str, number: u64) -> AppResult<Vec<PipelineRun>> {
-    if github::read_token().is_none() {
-        return Ok(last_run(root, owner, repo, number)?.into_iter().collect());
+    let signed_out = || Ok(last_run(root, owner, repo, number)?.into_iter().collect());
+    if !github_api::signed_in() {
+        return signed_out();
     }
     let variables = json!({ "owner": owner, "repo": repo, "number": number });
-    let data = graphql(RUNS, variables)?;
+    let data = match graphql(RUNS, variables) {
+        // GitHub just refused the sign-in: what anybody can read still shows.
+        Err(_) if !github_api::signed_in() => return signed_out(),
+        answer => answer?,
+    };
     let pull = &data["repository"]["pullRequest"];
     if pull.is_null() {
         return Err(AppError::NotFound("Can't find that pull request".into()));
