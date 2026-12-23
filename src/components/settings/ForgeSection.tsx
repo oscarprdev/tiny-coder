@@ -32,6 +32,13 @@ export function ForgeSection({ forge }: { forge: Forge }) {
   const { status, checking, connecting, code, disconnecting, notReady, error, load, cancelSignIn, disconnect } =
     CONNECTIONS[forge]();
   const Icon = ICONS[forge];
+  // Here, not with the fields: Connect is a button of the card's head.
+  const [typedHost, setHost] = useState<string | null>(null);
+  const [token, setToken] = useState("");
+  const formId = useId();
+  const host = typedHost ?? notReady?.host ?? status?.host ?? connection.host;
+  const server = host.trim();
+  const signsInHere = status?.browser === true && bareHost(server) === connection.host;
 
   // Look again on opening, and whenever the window comes back (the CLI may have signed in or out).
   useEffect(() => {
@@ -44,6 +51,12 @@ export function ForgeSection({ forge }: { forge: Forge }) {
   useEffect(() => () => CONNECTIONS[forge].getState().cancelSignIn(), [forge]);
 
   const connected = status?.state === "connected";
+  // What was typed and not sent doesn't come back after a disconnect.
+  useEffect(() => {
+    if (!connected) return;
+    setToken("");
+    setHost(null);
+  }, [connected]);
   const saved = status !== null && status.state !== "disconnected";
   const readOnly = connected && status.canWrite === false;
   // Connecting again is the same three ways.
@@ -54,6 +67,8 @@ export function ForgeSection({ forge }: { forge: Forge }) {
   const refused = status?.state === "expired" && status.method === "cli" && !status.needs;
   const step = status?.needs ? status : refused ? { ...status, needs: "login" as const } : notReady;
   const expires = connected ? expiryNotice(status.expiresAt) : null;
+  // No port or path belongs to the default host, and it would only make the line wrap.
+  const ownHost = status && status.host !== connection.host ? status.host : null;
 
   return (
     <SettingsPage title={words.name} lead={connection.lead}>
@@ -63,7 +78,7 @@ export function ForgeSection({ forge }: { forge: Forge }) {
         tag={saved && status.method ? HOW[status.method](connection.cli) : undefined}
         state={code ? "waiting" : status && stateOf(status)}
         checking={checking}
-        detail={saved ? [status.name, status.login && `@${status.login}`, status.host] : []}
+        detail={saved ? [status.name, status.login && `@${status.login}`, ownHost] : []}
         error={code ? null : (error ?? status?.detail)}
         // Without a connection there is nothing to check.
         onRefresh={!status || connected ? () => void load() : undefined}
@@ -72,21 +87,34 @@ export function ForgeSection({ forge }: { forge: Forge }) {
             <Button className="btn btn-sm" onClick={cancelSignIn}>
               Cancel
             </Button>
-          ) : saved ? (
+          ) : saved || offer ? (
             <>
-              {status.state === "unreachable" && (
+              {status?.state === "unreachable" && (
                 <Button className="btn btn-primary btn-sm" busy={checking} onClick={() => void load()}>
                   Try again
                 </Button>
               )}
-              <Button
-                className="btn btn-sm"
-                busy={disconnecting}
-                disabled={connecting !== null}
-                onClick={() => void disconnect()}
-              >
-                Disconnect
-              </Button>
+              {offer && (
+                <Button
+                  type="submit"
+                  form={formId}
+                  className={`btn btn-sm${signsInHere ? "" : " btn-primary"}`}
+                  busy={connecting === "token"}
+                  disabled={!server || !token.trim() || disconnecting}
+                >
+                  Connect
+                </Button>
+              )}
+              {saved && (
+                <Button
+                  className="btn btn-sm"
+                  busy={disconnecting}
+                  disabled={connecting !== null}
+                  onClick={() => void disconnect()}
+                >
+                  Disconnect
+                </Button>
+              )}
             </>
           ) : null
         }
@@ -123,7 +151,17 @@ export function ForgeSection({ forge }: { forge: Forge }) {
           </>
         )}
         {expires && <Warning>{expires}</Warning>}
-        {offer && <Methods forge={forge} initialHost={notReady?.host ?? status.host} browser={status.browser} />}
+        {offer && (
+          <Methods
+            forge={forge}
+            formId={formId}
+            host={host}
+            onHost={setHost}
+            token={token}
+            onToken={setToken}
+            signsInHere={signsInHere}
+          />
+        )}
         {offer && step?.needs === "install" && (
           <>
             <span>{connection.cli} isn't installed or is too old. Install it, then sign in:</span>
@@ -139,7 +177,6 @@ export function ForgeSection({ forge }: { forge: Forge }) {
             <CommandLine command={connection.loginCommand(step.host)} />
           </>
         )}
-        {status?.state === "disconnected" && !code && <span className="connector-note">{connection.anonymous}</span>}
       </ConnectorCard>
     </SettingsPage>
   );
@@ -147,53 +184,60 @@ export function ForgeSection({ forge }: { forge: Forge }) {
 
 interface MethodsProps {
   forge: Forge;
-  initialHost: string;
-  browser: boolean;
+  /** Of the token's form, which the Connect button sends from outside it. */
+  formId: string;
+  host: string;
+  onHost: (host: string) => void;
+  token: string;
+  onToken: (token: string) => void;
+  signsInHere: boolean;
 }
 
 /** The ways to connect, always in this order: the browser, a token, the CLI. */
-function Methods({ forge, initialHost, browser }: MethodsProps) {
+function Methods({ forge, formId, host, onHost, token, onToken, signsInHere }: MethodsProps) {
   const words = FORGES[forge];
   const { connection } = words;
   const { connecting, disconnecting, signIn, connectToken, connectCli } = CONNECTIONS[forge]();
-  const [host, setHost] = useState(initialHost);
-  const [token, setToken] = useState("");
   const tokenId = useId();
   const server = host.trim();
-  const signsInHere = browser && bareHost(server) === connection.host;
 
   return (
     <div className="connect-methods">
-      {connection.selfManaged && (
-        <label className="field">
-          <span>Server</span>
-          <input
-            value={host}
-            placeholder={connection.host}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoComplete="off"
-            onChange={(e) => setHost(e.target.value)}
-          />
-        </label>
-      )}
+      <label className="field">
+        <span>Server</span>
+        <input
+          value={host}
+          placeholder={connection.host}
+          readOnly={!connection.selfManaged}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          onChange={(e) => onHost(e.target.value)}
+        />
+      </label>
       {signsInHere && (
         <Button
           className="btn btn-primary btn-sm connect-method"
           busy={connecting === "browser"}
           disabled={disconnecting}
-          onClick={() => void signIn(server)}
+          onClick={() => {
+            // The field keeps the host that was tried, whatever the answer.
+            onHost(host);
+            void signIn(server);
+          }}
         >
           Sign in with {words.name}
         </Button>
       )}
       <form
+        id={formId}
         className="settings-form"
         onSubmit={(e) => {
           e.preventDefault();
           if (!token.trim() || !server || disconnecting) return;
           // Once sent, the field keeps no token.
-          setToken("");
+          onHost(host);
+          onToken("");
           void connectToken(server, token.trim());
         }}
       >
@@ -209,23 +253,13 @@ function Methods({ forge, initialHost, browser }: MethodsProps) {
               Get a token
             </button>
           </div>
-          <div className="field-row">
-            <input
-              id={tokenId}
-              type="password"
-              value={token}
-              autoComplete="off"
-              onChange={(e) => setToken(e.target.value)}
-            />
-            <Button
-              type="submit"
-              className={`btn btn-sm${signsInHere ? "" : " btn-primary"}`}
-              busy={connecting === "token"}
-              disabled={!server || !token.trim() || disconnecting}
-            >
-              Connect
-            </Button>
-          </div>
+          <input
+            id={tokenId}
+            type="password"
+            value={token}
+            autoComplete="off"
+            onChange={(e) => onToken(e.target.value)}
+          />
         </div>
       </form>
       <div className="connect-cli">
@@ -234,7 +268,10 @@ function Methods({ forge, initialHost, browser }: MethodsProps) {
           className="btn btn-sm"
           busy={connecting === "cli"}
           disabled={!server || disconnecting}
-          onClick={() => void connectCli(server)}
+          onClick={() => {
+            onHost(host);
+            void connectCli(server);
+          }}
         >
           Use {connection.cli}
         </Button>

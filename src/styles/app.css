@@ -5840,11 +5840,11 @@ button.stage-bubble:hover {
 .shortcut-reset:disabled {
   visibility: hidden;
 }
-.connector-head > .icon-btn:last-child {
+.connector-actions > .icon-btn:last-child {
   margin-right: -6px;
 }
 /* Checking again: at work, not off. */
-.connector-head > .icon-btn:has(.spinner) {
+.connector-actions > .icon-btn:has(.spinner) {
   opacity: 1;
 }
 /* The whole row flips it. */
@@ -5901,11 +5901,22 @@ button.stage-bubble:hover {
 }
 .connector-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
 }
-.connector-head > svg {
+/* The mark and the buttons keep to the name and the status' first line, however far that wraps. */
+.connector-mark,
+.connector-actions {
+  display: flex;
   flex: none;
+  align-items: center;
+  height: 40px;
+}
+.connector-actions {
+  gap: 12px;
+}
+.connector-actions:empty {
+  display: none;
 }
 /* The ways to connect, one under the other. */
 .connect-methods {
@@ -5924,17 +5935,8 @@ button.stage-bubble:hover {
 .field-head .text-btn:disabled {
   opacity: 0.5;
 }
-.field-row {
-  display: flex;
-  gap: 8px;
-}
-.field-row > input {
-  flex: 1;
-  min-width: 0;
-}
-/* As tall as its field. */
-.field-row > .btn {
-  height: 32px;
+.field input:read-only {
+  color: var(--text-2);
 }
 /* The CLI's sign-in is another way, set apart from the form. */
 .connect-cli {
@@ -5951,8 +5953,10 @@ button.stage-bubble:hover {
   display: flex;
   flex: 1;
   flex-direction: column;
+  justify-content: center;
   gap: 2px;
   min-width: 0;
+  min-height: 40px;
 }
 .connector-name {
   display: flex;

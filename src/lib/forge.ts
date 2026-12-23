@@ -18,8 +18,6 @@ export interface PullActionWords {
 export interface ConnectionWords {
   /** Under the page's title. */
   lead: string;
-  /** What works without connecting. */
-  anonymous: string;
   /** The forge's own server, the only one the browser signs in to. */
   host: string;
   /** It can also be on a company's server, which the page then asks for. */
@@ -71,7 +69,6 @@ export const FORGES: Record<Forge, ForgeWords> = {
     name: "GitHub",
     connection: {
       lead: "For pull requests and link previews.",
-      anonymous: "Without connecting, public repositories can be read, not changed.",
       host: "github.com",
       selfManaged: false,
       cli: "gh",
@@ -107,7 +104,6 @@ export const FORGES: Record<Forge, ForgeWords> = {
     name: "GitLab",
     connection: {
       lead: "For merge requests, on gitlab.com or your company's GitLab.",
-      anonymous: "Merge requests need a connection.",
       host: "gitlab.com",
       selfManaged: true,
       cli: "glab",

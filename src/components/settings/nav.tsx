@@ -65,13 +65,13 @@ export const PAGES: Record<SettingsSection, NavPage> = {
     label: "GitHub",
     icon: <GithubIcon size={15} />,
     keywords: ["Connector", "Pull requests", ...CONNECT_KEYWORDS, "gh"],
-    page: () => <ForgeSection forge="github" />,
+    page: () => <ForgeSection key="github" forge="github" />,
   },
   gitlab: {
     label: "GitLab",
     icon: <GitLabIcon size={15} />,
     keywords: ["Connector", "Merge requests", ...CONNECT_KEYWORDS, "glab", "Server", "Host"],
-    page: () => <ForgeSection forge="gitlab" />,
+    page: () => <ForgeSection key="gitlab" forge="gitlab" />,
   },
 };
 

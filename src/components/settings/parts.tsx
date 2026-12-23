@@ -199,7 +199,7 @@ export function ConnectorCard({
   return (
     <div className="connector">
       <div className="connector-head">
-        {icon}
+        <span className="connector-mark">{icon}</span>
         <div className="connector-text">
           <span className="connector-name">
             {name}
@@ -217,25 +217,27 @@ export function ConnectorCard({
             </span>
           </span>
         </div>
-        {onRefresh && state === "connected" && (
-          // Not `disabled` while it checks: that would take the focus away.
-          <IconButton label="Refresh status" aria-disabled={checking} onClick={() => !checking && onRefresh()}>
-            {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
-          </IconButton>
-        )}
-        {action ||
-          (onRefresh && state !== "connected" && retry && (
-            <Button
-              className="btn btn-sm"
-              busy={checking}
-              onClick={() => {
-                setRetrying(true);
-                onRefresh();
-              }}
-            >
-              {retry}
-            </Button>
-          ))}
+        <div className="connector-actions">
+          {onRefresh && state === "connected" && (
+            // Not `disabled` while it checks: that would take the focus away.
+            <IconButton label="Refresh status" aria-disabled={checking} onClick={() => !checking && onRefresh()}>
+              {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
+            </IconButton>
+          )}
+          {action ||
+            (onRefresh && state !== "connected" && retry && (
+              <Button
+                className="btn btn-sm"
+                busy={checking}
+                onClick={() => {
+                  setRetrying(true);
+                  onRefresh();
+                }}
+              >
+                {retry}
+              </Button>
+            ))}
+        </div>
       </div>
       {(error || children) && (
         <div className="connector-body">
