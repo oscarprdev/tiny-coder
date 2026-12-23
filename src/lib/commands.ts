@@ -281,8 +281,14 @@ export const readSkill = (projectId: string, model: string, name: string) =>
 // Terminal
 export type TerminalMessage = ArrayBuffer | number[] | { exit: true };
 
-export const terminalOpen = (projectId: string, cols: number, rows: number, onOutput: Channel<TerminalMessage>) =>
-  call<number>("terminal_open", { projectId, cols, rows, onOutput });
+/** `input` is typed at the shell's first prompt, not run. */
+export const terminalOpen = (
+  projectId: string,
+  cols: number,
+  rows: number,
+  input: string | undefined,
+  onOutput: Channel<TerminalMessage>,
+) => call<number>("terminal_open", { projectId, cols, rows, input, onOutput });
 export const terminalWrite = (id: number, data: string) => call<void>("terminal_write", { id, data });
 export const terminalResize = (id: number, cols: number, rows: number) =>
   call<void>("terminal_resize", { id, cols, rows });

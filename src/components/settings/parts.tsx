@@ -1,9 +1,11 @@
 // What the pages of Settings are made of.
 import { type ReactNode, useId } from "react";
-import { Copy, RefreshCw } from "lucide-react";
+import { Copy, RefreshCw, SquareTerminal } from "lucide-react";
 import { copyText } from "../../lib/clipboard";
 import type { ProviderState } from "../../lib/types";
 import { reportError, useToasts } from "../../store/toasts";
+import { useUi } from "../../store/ui";
+import { useActiveRoot } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
 import { type Status, StatusMark } from "../ui/StatusMark";
@@ -101,8 +103,11 @@ export function SettingSwitch({ label, hint, ...control }: SettingSwitchProps) {
   );
 }
 
-/** A command to run in a terminal, with a button that copies it. */
+/** A command to run in a terminal: copied, or typed in one of the open folder, where Enter runs it. */
 export function CommandLine({ command }: { command: string }) {
+  const root = useActiveRoot();
+  const addTerminal = useUi((s) => s.addTerminal);
+  const closeSettings = useUi((s) => s.closeSettings);
   return (
     <div className="command-line">
       <code>{command}</code>
@@ -116,6 +121,17 @@ export function CommandLine({ command }: { command: string }) {
       >
         <Copy size={15} />
       </IconButton>
+      {root && (
+        <IconButton
+          label="Open in terminal"
+          onClick={() => {
+            closeSettings();
+            addTerminal(root.id, command);
+          }}
+        >
+          <SquareTerminal size={15} />
+        </IconButton>
+      )}
     </div>
   );
 }

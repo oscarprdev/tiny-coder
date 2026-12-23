@@ -3929,6 +3929,7 @@ dependencies = [
  "fontdb",
  "ignore",
  "keyring",
+ "libc",
  "log",
  "portable-pty",
  "serde",

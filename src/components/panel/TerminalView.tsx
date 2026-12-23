@@ -233,7 +233,7 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
     });
 
     api
-      .terminalOpen(tab.projectId, term.cols, term.rows, output)
+      .terminalOpen(tab.projectId, term.cols, term.rows, tab.input, output)
       .then((id) => {
         if (disposed) return void api.terminalClose(id);
         shellId = id;
@@ -274,7 +274,7 @@ function TerminalInstance({ tab, visible }: { tab: TerminalTab; visible: boolean
       termRef.current = null;
       fitRef.current = null;
     };
-  }, [tab.projectId, syncFont]);
+  }, [tab.projectId, tab.input, syncFont]);
 
   useEffect(() => {
     if (!visible) return;
