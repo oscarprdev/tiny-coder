@@ -258,19 +258,13 @@ export function ProviderConnectionCard({
               Try again
             </Button>
           )}
-          {state === "waiting" && (
-            <Button className="btn btn-sm" onClick={onCancel}>
-              Cancel
-            </Button>
-          )}
-          {(off || lapsed) && (
-            <Button className="btn btn-primary btn-sm" onClick={onConnect}>
-              {lapsed ? "Reconnect" : error ? "Try again" : "Connect"}
-            </Button>
-          )}
-          {state === "connected" && renew && (
-            <Button className="btn btn-sm" onClick={onConnect}>
-              Reconnect
+          {(off || lapsed || state === "waiting" || (state === "connected" && renew)) && (
+            // One button for all of these, so the focus stays on it as its job changes.
+            <Button
+              className={off || lapsed ? "btn btn-primary btn-sm" : "btn btn-sm"}
+              onClick={state === "waiting" ? onCancel : onConnect}
+            >
+              {state === "waiting" ? "Cancel" : off ? (error ? "Try again" : "Connect") : "Reconnect"}
             </Button>
           )}
           {onDisconnect && state !== "waiting" && (
