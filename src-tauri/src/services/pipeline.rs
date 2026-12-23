@@ -44,7 +44,7 @@ impl CommitChecks {
     fn state(&self) -> Option<ChecksState> {
         let runs = newest_runs(items(&self.runs, "workflow_runs"));
         let shown = |id: u64| runs.iter().any(|r| r["id"].as_u64() == Some(id));
-        let checks = items(&self.checks, "check_runs").filter(|c| job_run(c).map_or(true, &shown));
+        let checks = items(&self.checks, "check_runs").filter(|c| job_run(c).is_none_or(&shown));
         roll_up(
             runs.iter()
                 .copied()

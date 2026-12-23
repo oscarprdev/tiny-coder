@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_notification::NotificationExt;
 
 use crate::commands::workspace::{check_effort, start_turn, SendRequest};
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Automation, AutomationEvent, AutomationRun, Message, MessageRole, RunStatus,
+    Automation, AutomationEvent, AutomationNotify, AutomationRun, Message, MessageRole, RunStatus,
 };
 use crate::services::agent::Agent;
 use crate::services::attachments::AttachmentStore;
@@ -117,6 +118,7 @@ fn tick(app: &AppHandle) {
     for (id, run) in due {
         app.state::<Scheduler>().send_changed(&store, &id);
         if run.status != RunStatus::Running {
+            notify(app, &id, run.status, run.detail.as_deref());
             continue;
         }
         match store.get(&id) {
@@ -152,6 +154,33 @@ fn end(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Optio
         log::error!("could not save the end of an automation run: {e}");
     }
     app.state::<Scheduler>().send_changed(&store, id);
+    notify(app, id, status, detail);
+}
+
+/// Tells the user how a run ended, if they asked to know and are not looking at the app, which
+/// shows it itself.
+fn notify(app: &AppHandle, id: &str, status: RunStatus, detail: Option<&str>) {
+    let Ok(automation) = app.state::<Arc<AutomationStore>>().get(id) else {
+        return;
+    };
+    let headline = match (status, automation.notify) {
+        (RunStatus::Completed, AutomationNotify::All) => "Completed",
+        (RunStatus::Failed, AutomationNotify::All | AutomationNotify::Failures) => "Failed",
+        (RunStatus::Missed, AutomationNotify::All | AutomationNotify::Failures) => "Missed",
+        _ => return,
+    };
+    let window = app.get_webview_window("main");
+    if window.is_some_and(|window| window.is_focused().unwrap_or(false)) {
+        return;
+    }
+    let body = match detail.and_then(|detail| detail.trim().lines().next()) {
+        Some(line) => format!("{headline}: {line}"),
+        None => headline.to_string(),
+    };
+    let notification = app.notification().builder();
+    if let Err(e) = notification.title(automation.name).body(body).show() {
+        log::warn!("could not show a notification: {e}");
+    }
 }
 
 /// The folder an automation runs in, if its project or worktree is still there.

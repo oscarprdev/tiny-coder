@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useEscape } from "../../lib/useEscape";
 import { useAutomations } from "../../store/automations";
 import { AutomationDetail } from "./AutomationDetail";
+import { AutomationForm } from "./AutomationForm";
 
 /** The pane beside the list, with an automation's detail or its form. It slides and stays mounted. */
 export function AutomationPane({ now }: { now: number }) {
@@ -30,6 +31,7 @@ export function AutomationPane({ now }: { now: number }) {
     <div className={`automation-pane-slot${open ? " is-open" : ""}`} inert={!open}>
       <aside className="automation-pane" aria-label="Automation">
         {shown?.kind === "detail" && <AutomationDetail key={shown.id} id={shown.id} now={now} />}
+        {shown?.kind === "form" && <AutomationForm key={shown.id ?? "new"} id={shown.id} />}
       </aside>
     </div>
   );
