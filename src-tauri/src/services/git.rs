@@ -1678,6 +1678,65 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_branch_conflicts_with_the_default_one_only_when_both_changed_the_same_lines() {
+        let repo = Repo::new();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("b.txt", "mine\n");
+        repo.commit("mine");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("a.txt", "theirs\n");
+        repo.commit("theirs");
+        repo.git(&["switch", "-q", "feat/x"]);
+        let conflicts = || snapshot(&repo.root()).expect("snapshot").conflicts_with;
+        assert_eq!(conflicts(), None);
+        repo.write("a.txt", "mine\n");
+        repo.commit("same line");
+        assert_eq!(conflicts().as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn a_merge_left_halfway_is_told() {
+        let repo = Repo::new();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("a.txt", "mine\n");
+        repo.commit("mine");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("a.txt", "theirs\n");
+        repo.commit("theirs");
+        assert_eq!(snapshot(&repo.root()).expect("snapshot").operation, None);
+        assert!(git(&repo.root(), &["merge", "feat/x"]).is_err());
+        let snap = snapshot(&repo.root()).expect("snapshot");
+        assert_eq!(snap.operation, Some(GitOperation::Merge));
+        assert_eq!(snap.conflicts_with, None);
+    }
+
+    #[test]
+    fn only_a_branch_rewritten_here_is_force_pushed() {
+        let repo = Repo::new();
+        repo.add_origin();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        publish(&repo.root(), "feat/x").expect("pushed");
+        let rewritten = || snapshot(&repo.root()).expect("snapshot").rewritten;
+        assert!(!rewritten());
+        assert!(force_push(&repo.root(), "feat/x").is_err());
+
+        repo.git(&["commit", "-q", "--amend", "-m", "amended"]);
+        assert!(rewritten());
+        force_push(&repo.root(), "feat/x").expect("forced");
+        assert!(!rewritten());
+
+        // Someone else's commit on origin, which this branch never had.
+        let theirs = repo.git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs"]);
+        repo.git(&["push", "-q", "origin", &format!("{}:refs/heads/feat/x", theirs.trim())]);
+        repo.git(&["commit", "-q", "--amend", "-m", "again"]);
+        assert!(!rewritten());
+        assert!(force_push(&repo.root(), "feat/x").is_err());
+        assert_eq!(repo.git(&["rev-parse", "origin/feat/x"]), theirs);
+    }
+
+    #[test]
     fn only_leftovers_of_removed_worktrees_are_swept() {
         let repo = Repo::new();
         let dir = repo.dir.join("worktrees");
