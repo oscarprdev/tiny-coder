@@ -423,3 +423,14 @@ test("a step's failure in a folder that isn't its own is its last outcome until 
   assert.equal(lastOutcome(step), "failed");
   assert.equal(lastOutcome({ ...step, runs: [{ ...ranAs("later", "completed"), projectId: "q" }, failed] }), "completed");
 });
+
+test("an older firing still going is not hidden by a newer one that skipped its folder", () => {
+  const head = linked("head", {
+    links: ["a"],
+    runs: [ranAs("new", "completed", undefined, 9), ranAs("old", "completed", undefined, 5)],
+  });
+  const step = linked("a", { runs: [ranAs("s2", "completed", "new", 10), ranAs("s1", "running", "old", 6)] });
+  const progress = workflowProgress(head, [head, step]);
+  assert.equal(progress.state, "running");
+  assert.equal(progress.steps[1].run?.id, "s1");
+});

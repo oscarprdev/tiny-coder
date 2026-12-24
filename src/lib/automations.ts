@@ -125,11 +125,12 @@ function progressOf(automation: Automation, runs: AutomationRun[]): StepProgress
   return { automation, state: null, run: null };
 }
 
-/** How the last firing of a workflow went, over all its folders. */
+/** How the last firing of a workflow went, and any older one still going, over all its folders. */
 export function workflowProgress(head: Automation, list: Automation[]): WorkflowProgress {
   // Its own firings: not those where it ran as a step, nor those that never ran.
   const ran = head.runs.filter((r) => r.workflowRunId === undefined && RUN_STATES.some((state) => state === r.status));
-  const fired = ran.filter((r) => r.startedAt === ran[0]?.startedAt);
+  const going = new Set(goingRuns(head, list).map((r) => r.workflowRunId ?? r.id));
+  const fired = ran.filter((r) => r.startedAt === ran[0]?.startedAt || going.has(r.id));
   const ids = new Set(fired.map((r) => r.id));
   const followed = (step: Automation) => step.runs.filter((r) => r.workflowRunId !== undefined && ids.has(r.workflowRunId));
   const steps = [progressOf(head, fired), ...stepsOf(head, list).map((step) => progressOf(step, followed(step)))];
