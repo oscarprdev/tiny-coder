@@ -332,6 +332,8 @@ interface SettingsSheetProps {
   /** What the dialog is for, in a sentence under its title. */
   lead?: string;
   onClose: () => void;
+  /** Never over another dialog (see `Sheet`). */
+  first?: boolean;
   /** Stays under the title while the rest scrolls, such as a search field. */
   top?: ReactNode;
   /** The children are a `SheetBody` and a `SheetFoot`, for buttons that stay in sight. */
@@ -341,9 +343,9 @@ interface SettingsSheetProps {
 }
 
 /** A second dialog over Settings, or over what is open without it. All it holds sits in one centred column. */
-export function SettingsSheet({ title, lead, onClose, top, hasFoot = false, children }: SettingsSheetProps) {
+export function SettingsSheet({ title, lead, onClose, first, top, hasFoot = false, children }: SettingsSheetProps) {
   return (
-    <Sheet label={title} onClose={onClose}>
+    <Sheet label={title} onClose={onClose} first={first}>
       {(close) => (
         <>
           <header className="settings-sheet-head">

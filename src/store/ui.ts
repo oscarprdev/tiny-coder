@@ -19,7 +19,7 @@ export type SettingsSection =
   | "mcp";
 
 /** What fills the middle of the window. */
-export type MainView = "thread" | "automations";
+export type MainView = "thread" | "automations" | "bots";
 
 /** The tabs of the Automations view's side panel. */
 export type AutomationsTab = "mine" | "upcoming" | "history";
@@ -124,6 +124,7 @@ interface UiState {
   showThread: () => void;
   /** With the composer in sight, so not behind a panel left expanded. */
   showAutomations: () => void;
+  showBots: () => void;
   toggleSidebar: () => void;
   setSidebarWidth: (width: number) => void;
   /** The side panel of the view on screen. */
@@ -263,18 +264,24 @@ export const useUi = create<UiState>()(
 
       showThread: () => set({ mainView: "thread" }),
       showAutomations: () => set({ mainView: "automations", automationsExpanded: false }),
+      showBots: () => set({ mainView: "bots" }),
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       setSidebarWidth: (width) => set({ sidebarWidth: Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width))) }),
+      // Bots has no panel.
       togglePanel: () =>
-        set((s) => (s.mainView === "automations" ? { automationsPanelOpen: !s.automationsPanelOpen } : { panelOpen: !s.panelOpen })),
+        set((s) => {
+          if (s.mainView === "bots") return s;
+          return s.mainView === "automations" ? { automationsPanelOpen: !s.automationsPanelOpen } : { panelOpen: !s.panelOpen };
+        }),
       // One left expanded and shut opens beside the view, not over it.
       openAutomationsPanel: (automationsTab) =>
         set((s) => ({ automationsPanelOpen: true, automationsTab, automationsExpanded: s.automationsExpanded && s.automationsPanelOpen })),
       setUpcomingWindow: (upcomingWindow) => set({ upcomingWindow }),
       toggleExpanded: () =>
-        set((s) =>
-          s.mainView === "automations" ? { automationsExpanded: !s.automationsExpanded } : { panelExpanded: !s.panelExpanded },
-        ),
+        set((s) => {
+          if (s.mainView === "bots") return s;
+          return s.mainView === "automations" ? { automationsExpanded: !s.automationsExpanded } : { panelExpanded: !s.panelExpanded };
+        }),
       shrinkPanel: () => set({ panelExpanded: false }),
       setPanelWidth: (width) => set({ panelWidth: clampPanelWidth(width) }),
       // Arriving on Changes from somewhere else starts on the whole branch again.

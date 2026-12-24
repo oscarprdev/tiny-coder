@@ -29,6 +29,7 @@ import { useTooltip } from "../ui/Tooltip";
 import { type Reorder, useReorder } from "../../lib/useReorder";
 import { sortBy, useOrder } from "../../store/order";
 import { AutomationsRow } from "./AutomationsRow";
+import { BotsRow } from "./BotsRow";
 import { CheckoutThreads, MergedMark, TreeCollapse, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
 import { useRowTooltip } from "./useRowTooltip";
 
@@ -114,6 +115,7 @@ export function Sidebar() {
       <HoverList className="sidebar-scroll">
         {/* Not a thread, so a search of threads leaves it out. */}
         {!query && <AutomationsRow />}
+        {!query && <BotsRow />}
         <div className="sidebar-section-title">
           <span>Projects</span>
           <IconButton label="Open project" shortcut={openProjectKey} size="sm" onClick={() => void openProject()}>

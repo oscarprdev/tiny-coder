@@ -31,6 +31,7 @@ import type {
 } from "../lib/types";
 import { useAi } from "./ai";
 import { useComposerDrafts } from "./composerDrafts";
+import { useBots } from "./bots";
 import { useGit } from "./git";
 import { beginTurn, endTurn, markTurn, pushTurnEvent, useLive } from "./live";
 import { modelFor } from "./models";
@@ -432,7 +433,7 @@ async function readFollowed(threadId: string) {
 }
 
 /** Adds those Rust made on its own, which the list doesn't have. */
-function addWorktrees(made: Worktree[]) {
+export function addWorktrees(made: Worktree[]) {
   useWorkspace.setState((s) => ({
     worktrees: [...s.worktrees, ...made.filter((w) => !s.worktrees.some((known) => known.id === w.id))],
   }));
@@ -602,6 +603,11 @@ function upsertThread(threads: ThreadSummary[], thread: ThreadSummary) {
   return exists ? threads.map((t) => (t.id === thread.id ? thread : t)) : [...threads, thread];
 }
 
+/** Adds or replaces a thread Rust made or changed, leaving the selection as it is. */
+export function putThread(thread: ThreadSummary) {
+  useWorkspace.setState((s) => ({ threads: upsertThread(s.threads, thread) }));
+}
+
 /** Threads whose messages stay loaded, last opened first. Rust has them all, and opening one is quick. */
 let recentThreads: string[] = [];
 const KEEP_THREADS = 6;
@@ -767,6 +773,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       usePulls.getState().forget(rootIds);
       useSkills.getState().forget(rootIds);
       useOrder.getState().forget(projectId, rootIds);
+      useBots.getState().forgetProject(projectId);
       forgetDrafts(rootIds);
     } catch (e) {
       reportError(e);

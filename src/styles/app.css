@@ -4603,9 +4603,12 @@ pre code.hljs {
 }
 
 /* The automations and the templates, a page at a time. */
-.automation-gallery {
+.automation-gallery,
+.bot-gallery {
   --gallery-card-h: 100px;
   --gallery-gap: 10px;
+}
+.automation-gallery {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -5138,6 +5141,22 @@ pre code.hljs {
   background: var(--bg-active);
   color: var(--text);
 }
+/* The bots: the gallery's cards, with what last happened under the foot. */
+.bot-gallery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gallery-foot > .automation-model {
+  min-width: 0;
+}
+.bot-event {
+  flex: none;
+  height: 18px;
+  margin-top: 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
 .chat-menu .link-choices .menu-item-icon {
   width: 18px;
 }
@@ -8484,6 +8503,40 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* A bot's form: it holds both halves of the sheet. */
+.bot-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.bot-picks {
+  display: flex;
+  gap: 4px;
+  /* The names, not the buttons, on the fields' edge. */
+  margin-left: -8px;
+}
+.bot-projects {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+}
+.bot-projects > .settings-sheet-group {
+  align-self: stretch;
+}
+.bot-project-head,
+.bot-project-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.bot-project-actions {
+  flex: none;
+  margin-left: auto;
 }
 
 /* Custom actions: a command reads as code, in the list and in its form. */
