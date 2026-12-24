@@ -4599,15 +4599,18 @@ pre code.hljs {
 .gallery-project > svg {
   flex: none;
 }
-/* Always as tall as a full page, so what is under it never moves. */
+/* As tall as a full page, so what is under it stays put; taller only for cards with linked ones.
+   A grid, so what it shows fills it. */
 .gallery-area {
   position: relative;
-  height: calc(3 * var(--gallery-card-h) + 2 * var(--gallery-gap));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: calc(3 * var(--gallery-card-h) + 2 * var(--gallery-gap));
 }
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: var(--gallery-card-h);
+  grid-auto-rows: minmax(var(--gallery-card-h), auto);
   align-content: start;
   gap: var(--gallery-gap);
   margin: 0;
@@ -4619,7 +4622,7 @@ pre code.hljs {
     grid-template-columns: minmax(0, 1fr);
   }
   .gallery-area {
-    height: calc(6 * var(--gallery-card-h) + 5 * var(--gallery-gap));
+    min-height: calc(6 * var(--gallery-card-h) + 5 * var(--gallery-gap));
   }
 }
 .gallery-card {
@@ -4716,7 +4719,7 @@ pre code.hljs {
   color: var(--text-3);
   font-size: 12px;
 }
-.gallery-foot > :is(.status-badge, .gallery-places, .gallery-linked, .gallery-time) {
+.gallery-foot > :is(.status-badge, .gallery-places, .gallery-time) {
   position: relative;
   z-index: 1;
 }
@@ -4724,19 +4727,30 @@ pre code.hljs {
   display: flex;
   min-width: 0;
 }
-.gallery-linked {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  height: 20px;
-  border-radius: var(--radius-sm);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-  transition: color var(--t-fast) var(--ease);
+/* What runs after it: they make the card, and its row, as tall as they need. */
+.gallery-steps {
+  position: relative;
+  z-index: 1;
+  margin: 6px 0 10px;
+  padding: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  list-style: none;
 }
-.gallery-linked:hover {
-  color: var(--text);
+.gallery-steps > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.gallery-steps svg {
+  flex: none;
+  color: var(--text-3);
+}
+/* Under the names. */
+.gallery-steps > .gallery-steps-more {
+  padding-left: 18px;
+  color: var(--text-3);
 }
 /* A bit smaller than a pull request's pill. */
 .status-chip.status-badge {
@@ -4781,7 +4795,6 @@ pre code.hljs {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 100%;
   margin: 0;
   padding: 0 16px;
   text-align: center;
