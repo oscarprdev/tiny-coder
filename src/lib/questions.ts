@@ -14,7 +14,7 @@ const BLOCK = /^[ \t]*(`{4,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$|^[ \t]*```qu
 const OPEN_BLOCK = /^[ \t]*```question[ \t]*$(?![\s\S]*?^[ \t]*```[ \t]*$)[\s\S]*/m;
 
 /** The last line, while it may still turn out to open a question block. */
-const OPENING_FENCE = /^[ \t]*```[A-Za-z]*(?![\s\S])/m;
+const OPENING_FENCE = /^[ \t]*(?:`{1,2}|```[A-Za-z]*)(?![\s\S])/m;
 
 const clean = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "");
 

@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { questionsAsMarkdown, withoutQuestions } from "../../lib/questions";
+import { questionsAsMarkdown, withoutOpenQuestion, withoutQuestions } from "../../lib/questions";
 import { formatClock, formatDuration, skillsUsed, subAgents, type TurnItem } from "../../lib/turns";
 import { Collapse } from "../ui/Collapse";
 import { AgentCards } from "./AgentCards";
@@ -23,7 +23,9 @@ export const Turn = memo(function Turn({ item, last, asked }: { item: TurnItem; 
   const { blocks, tasks } = item.work;
   const agents = useMemo(() => subAgents(item.work), [item.work]);
   const skills = useMemo(() => skillsUsed(item.work), [item.work]);
-  const answer = item.final && (asked ? withoutQuestions(item.final.text) : item.final.text);
+  const final = item.final?.text ?? "";
+  // A turn stopped while it wrote a question leaves half a block.
+  const answer = withoutOpenQuestion(asked ? withoutQuestions(final) : questionsAsMarkdown(final));
   const footer = item.final && <TurnFooter text={item.final.text} time={item.endedAt} />;
   return (
     <div className="turn">

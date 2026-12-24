@@ -1470,6 +1470,10 @@ button.status-chip:hover:not(:disabled) {
   flex-direction: column;
   gap: 14px;
 }
+/* All it said was a question, which the island shows. */
+.work-blocks:empty {
+  display: none;
+}
 .work-log {
   display: flex;
   flex-direction: column;

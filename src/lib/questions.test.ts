@@ -48,7 +48,7 @@ test("leaves out what shows somewhere else, and a block's fence while it is type
   assert.equal(withoutQuestions(REPLY), "Pick what fits.");
   const quoted = `\`\`\`\`md\n${REPLY}\n\`\`\`\``;
   assert.equal(withoutQuestions(quoted), quoted);
-  assert.equal(withoutOpenQuestion("Pick.\n\n```ques"), "Pick.\n\n");
+  for (const typed of ["`", "``", "```ques"]) assert.equal(withoutOpenQuestion(`Pick.\n\n${typed}`), "Pick.\n\n");
   // A draft that ends right at a block's closing fence.
   assert.equal(withoutOpenQuestion(withoutQuestions(REPLY)), "Pick what fits.");
 });
