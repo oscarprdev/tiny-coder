@@ -49,7 +49,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const permission = permissionFor(thread.permission ?? lastPermission, providerOf(useModelFor(thread)));
   const full = useFullAccessGate();
   const [running, setRunning] = useState<GitAction | null>(null);
-  const [creating, setCreating] = useState<{ rootId: string; branch: string; plan: PullRequestPlan } | null>(null);
+  const [creating, setCreating] = useState<{ branch: string; plan: PullRequestPlan } | null>(null);
   const [fixing, setFixing] = useState<(ConflictsTarget & { anchor: DOMRect }) | null>(null);
 
   const overview = git.overview;
@@ -61,11 +61,15 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   // Once merged, only what is not committed is left: the commits and conflicts git still sees are moot.
   const done = merged !== null;
   const pushed =
-    known && !done && changed === 0 && ahead === 0 && branch !== null && Boolean(overview?.hasUpstream) && branch !== overview?.defaultBranch;
+    known && !done && changed === 0 && ahead === 0 &&
+    branch !== null && branch !== overview?.defaultBranch && Boolean(overview?.hasUpstream);
 
   useEffect(() => {
     if (pushed && branch) void loadPulls(rootId, branch);
   }, [rootId, branch, pushed, loadPulls]);
+
+  // The form speaks of the branch and state it was opened with.
+  useEffect(() => setFixing(null), [branch, git.operation]);
 
   const branchPulls = pulls?.branch === branch ? pulls : undefined;
   // GitHub may know a newer base than the last fetch. Its answer counts only about the commit checked
@@ -98,9 +102,6 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
     }
   };
 
-  // The form speaks of the branch and state it was opened with.
-  useEffect(() => setFixing(null), [branch, git.operation]);
-
   const pick = (action: GitAction, e: MouseEvent<HTMLButtonElement>, fold: Fold) => {
     if (action === "commit" || action === "push") return void run(action);
     // Read before folding tucks the cards away.
@@ -108,7 +109,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
     // The focus goes to the chip, which gets it back on closing: the card is inert by then.
     fold(true);
     if (action === "create") {
-      if (branch && check.plan) setCreating({ rootId, branch, plan: check.plan });
+      if (branch && check.plan) setCreating({ branch, plan: check.plan });
     } else if (island) {
       setFixing({
         // Centred over the chip.
@@ -137,7 +138,6 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
 
   const files = changed === 1 ? "file" : "files";
   const commits = ahead === 1 ? "commit" : "commits";
-  const bare = conflictsWith?.replace(/^origin\//, "");
 
   const chips: Record<GitAction, IslandChip> = {
     conflicts: {
@@ -147,7 +147,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
         </span>
       ),
       title: "Conflicts",
-      detail: git.operation ? `${git.operation} in progress` : `with ${bare}`,
+      detail: git.operation ? `${git.operation} in progress` : `with ${conflictsWith?.replace(/^origin\//, "")}`,
     },
     commit: {
       icon: <GitCommitHorizontal size={12} />,
@@ -233,7 +233,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
       )}
       {creating && (
         <Suspense fallback={null}>
-          <CreatePullRequestDialog {...creating} onClose={() => setCreating(null)} />
+          <CreatePullRequestDialog rootId={rootId} {...creating} onClose={() => setCreating(null)} />
         </Suspense>
       )}
       {full.dialog}
