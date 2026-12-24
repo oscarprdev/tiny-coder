@@ -39,9 +39,16 @@ import { DEFAULT_PERMISSION } from "../lib/permission";
 import { moveViews, readView } from "../lib/editorViews";
 import { NO_PLACES, type Places, rewritePlaces, step, visit } from "../lib/places";
 import { type FoldableSection, toggleFold } from "../lib/slash";
+import { rewriteLayouts, showLayout, takeLayout, type ThreadLayout } from "../lib/threadLayouts";
 import type { Permission, Provider } from "../lib/types";
 
 const RECENT_MODELS_MAX = 3;
+
+/** Whose side panel is on screen: a thread's, or its folder's while no thread is open. */
+export interface LayoutPlace {
+  key: string;
+  rootId: string;
+}
 
 export interface TerminalTab {
   key: string;
@@ -85,6 +92,8 @@ interface UiState {
   /** Back and forward through the files, per project. */
   places: Record<string, Places>;
   changesScope: ChangesScope;
+  /** The side panel as each thread left it, by thread id, or by folder id with no thread open. Not persisted. */
+  layouts: Record<string, ThreadLayout>;
   /** A file the chat asked the Changes tab to show; `seq` makes repeat requests distinct. */
   diffFocus: { projectId: string; path: string; seq: number } | null;
   /** The ⌘P search dialog. */
@@ -126,6 +135,11 @@ interface UiState {
   shrinkPanel: () => void;
   setPanelWidth: (width: number) => void;
   openPanel: (tab: PanelTab) => void;
+  /** Saves the panel under the place left and shows that of the one entered; with none entered only saves. */
+  switchLayout: (from: LayoutPlace | null, to: LayoutPlace | null) => void;
+  /** Gives a thread about to open the panel on screen, so opening it changes nothing. */
+  keepLayout: (to: LayoutPlace) => void;
+  forgetLayouts: (keys: string[]) => void;
   setChangesScope: (scope: ChangesScope) => void;
   /** Opens the side panel on Changes, on the uncommitted files, with this file's diff expanded. */
   openDiff: (projectId: string, path: string) => void;
@@ -232,6 +246,7 @@ export const useUi = create<UiState>()(
       fileLine: {},
       places: {},
       changesScope: "branch",
+      layouts: {},
       diffFocus: null,
       searchOpen: false,
       settings: null,
@@ -271,6 +286,15 @@ export const useUi = create<UiState>()(
           changesScope: tab === "changes" && (!s.panelOpen || s.panelTab !== "changes") ? "branch" : s.changesScope,
         })),
       setChangesScope: (changesScope) => set({ changesScope }),
+      switchLayout: (from, to) =>
+        set((s) => {
+          const layouts = from ? { ...s.layouts, [from.key]: takeLayout(s, from.rootId) } : s.layouts;
+          if (!to) return { layouts };
+          // A diff asked for and not shown yet belongs to the thread left.
+          return { layouts, ...showLayout(s, to.rootId, layouts[to.key]), diffFocus: null };
+        }),
+      keepLayout: (to) => set((s) => ({ layouts: { ...s.layouts, [to.key]: takeLayout(s, to.rootId) } })),
+      forgetLayouts: (keys) => set((s) => ({ layouts: omit(s.layouts, keys) })),
       openDiff: (projectId, path) => {
         diffSeq += 1;
         set({ mainView: "thread", panelOpen: true, panelTab: "changes", changesScope: "uncommitted", diffFocus: { projectId, path, seq: diffSeq } });
@@ -320,6 +344,7 @@ export const useUi = create<UiState>()(
           recentFiles: omit(s.recentFiles, rootIds),
           fileLine: omit(s.fileLine, rootIds),
           places: omit(s.places, rootIds),
+          layouts: Object.fromEntries(Object.entries(s.layouts).filter(([, l]) => !rootIds.includes(l.rootId))),
           diffFocus: s.diffFocus && rootIds.includes(s.diffFocus.projectId) ? null : s.diffFocus,
         })),
       selectTerminal: (projectId, key) => set((s) => ({ activeTerminal: { ...s.activeTerminal, [projectId]: key } })),
@@ -387,6 +412,7 @@ export const useUi = create<UiState>()(
       forgetFile: (projectId, path) => {
         moveViews(projectId, path, null);
         const gone = (p: string) => p === path || p.startsWith(`${path}/`);
+        const kept = (p: string) => (gone(p) ? null : p);
         set((s) => ({
           recentFiles: {
             ...s.recentFiles,
@@ -394,8 +420,9 @@ export const useUi = create<UiState>()(
           },
           places: {
             ...s.places,
-            [projectId]: rewritePlaces(s.places[projectId] ?? NO_PLACES, (p) => (gone(p) ? null : p)),
+            [projectId]: rewritePlaces(s.places[projectId] ?? NO_PLACES, kept),
           },
+          layouts: rewriteLayouts(s.layouts, projectId, kept),
         }));
       },
       renameFile: (projectId, from, to) => {
@@ -406,6 +433,7 @@ export const useUi = create<UiState>()(
           return {
             recentFiles: { ...s.recentFiles, [projectId]: (s.recentFiles[projectId] ?? []).map(renamed) },
             places: { ...s.places, [projectId]: rewritePlaces(s.places[projectId] ?? NO_PLACES, renamed) },
+            layouts: rewriteLayouts(s.layouts, projectId, renamed),
             // Here too, so nothing is recorded under the old name.
             selectedFile: open ? { ...s.selectedFile, [projectId]: renamed(open) } : s.selectedFile,
           };

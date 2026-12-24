@@ -140,6 +140,7 @@ Dark, quiet, dense, close to the Raycast/Codex desktop style: inset rounded side
 - The Files tree is resized from its left edge (`ui.filesTreeWidth`, 180 to 480, double-click for the default), the viewer keeps at least 200px, and the tree slides shut with `margin-right`, not `width`.
 - The open file's header is its breadcrumb (`components/panel/Breadcrumbs.tsx`, `lib/breadcrumb.ts`), as long as the header has room for: every folder, else the first and `…`, else a folder icon; only the file name ellipsizes. A folder, `…` or the icon opens a menu below that goes down the folders in place and opens a file. A click on the name copies its path in the folder, with the tooltip and blink of inline code.
 - The side panel starts closed on every launch (not persisted). Only Changes, Files and Terminal open the thread's, and the Automations view's own opens from its column or, on Upcoming, once an automation is created; the branch row in the overview opens the branch menu instead.
+- Each thread keeps its own side panel (open, expanded, tab, Branch / Uncommitted, open file, selected terminal), in memory (`ui.layouts`, `lib/threadLayouts.ts`); the flat `ui` fields are the one on screen. A subscriber in `store/workspace.ts` calls `switchLayout` when what is open changes; a folder with no thread open has its own. A new thread starts closed, except one made by the composer or a selection, which keeps the panel (`createThread`'s `keepLayout`). Widths and the overview column are global, and shells are still shared by the folder's threads.
 
 ## AI and accounts
 

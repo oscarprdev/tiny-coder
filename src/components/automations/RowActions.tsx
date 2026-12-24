@@ -22,8 +22,9 @@ export function useOpenThread() {
   const shrinkPanel = useUi((s) => s.shrinkPanel);
   const selectThread = useWorkspace((s) => s.selectThread);
   return (threadId: string) => {
-    shrinkPanel();
     void selectThread(threadId);
+    // After it: the panel on screen is then that thread's own.
+    shrinkPanel();
   };
 }
 
