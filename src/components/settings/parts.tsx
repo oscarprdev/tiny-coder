@@ -63,10 +63,10 @@ interface SettingTextProps {
 }
 
 /** The start of a row. The id is the hint's, for the control to point at. */
-function SettingText({ label, hint, id, inline }: SettingTextProps & { id: string; inline?: boolean }) {
+function SettingText({ label, hint, id, labelId, inline }: SettingTextProps & { id: string; labelId?: string; inline?: boolean }) {
   return (
     <span className={inline ? "setting-text is-inline" : "setting-text"}>
-      <span>{label}</span>
+      <span id={labelId}>{label}</span>
       {hint && (
         <span id={id} className="setting-hint">
           {hint}
@@ -77,16 +77,19 @@ function SettingText({ label, hint, id, inline }: SettingTextProps & { id: strin
 }
 
 interface SettingRowProps extends SettingTextProps {
-  /** The control, at the end of the row. The hint describes it: it takes this as its `aria-describedby`. */
-  children: (hintId: string | undefined) => ReactNode;
+  /**
+   * The control, at the end of the row. The hint describes it: it takes this as its `aria-describedby`.
+   * One whose name doesn't say what it is about takes the label's id too.
+   */
+  children: (hintId: string | undefined, labelId: string) => ReactNode;
 }
 
 export function SettingRow({ label, hint, children }: SettingRowProps) {
   const id = useId();
   return (
     <div className="setting-row">
-      <SettingText label={label} hint={hint} id={id} />
-      {children(hint ? id : undefined)}
+      <SettingText label={label} hint={hint} id={id} labelId={`${id}-label`} />
+      {children(hint ? id : undefined, `${id}-label`)}
     </div>
   );
 }

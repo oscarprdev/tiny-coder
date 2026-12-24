@@ -1,15 +1,16 @@
-import { useContext } from "react";
+import { use, useContext } from "react";
 import { BookOpen, CirclePause, CircleSlash, TriangleAlert } from "lucide-react";
 import { DEFAULT_MODEL } from "../../lib/models";
 import type { SkillUse } from "../../lib/turns";
-import { useSkillPreview } from "../../store/skillPreview";
+import { ChatPreview, useSkillPreview } from "../../store/skillPreview";
 import { Spinner } from "../ui/Spinner";
 import { RunPaused } from "./runPaused";
 
 /** A small card per skill the agent used on a request; a click shows what is in it. `live`: the turn is running. */
 export function SkillCards({ skills, live }: { skills: SkillUse[]; live: boolean }) {
   // Only the action: what is open is the composer's to render, so no turn renders again for it.
-  const toggle = useSkillPreview((s) => s.toggle);
+  const shared = useSkillPreview((s) => s.toggle);
+  const toggle = use(ChatPreview)?.toggle ?? shared;
   const paused = useContext(RunPaused);
   return (
     <div className={`skill-cards${live ? " is-live" : ""}`} role="group" aria-label="Skills">

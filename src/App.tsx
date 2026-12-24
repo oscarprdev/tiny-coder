@@ -2,6 +2,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
 import { AutomationsPanel } from "./components/automations/AutomationsPanel";
 import { AutomationWorkspace } from "./components/automations/AutomationWorkspace";
+import { BotsPanel } from "./components/bots/BotsPanel";
 import { BotsWorkspace } from "./components/bots/BotsWorkspace";
 import { ChatView } from "./components/chat/ChatView";
 import { Dialogs } from "./components/Dialogs";
@@ -32,7 +33,7 @@ export function App() {
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   const mainView = useUi((s) => s.mainView);
   const panelExpanded = useUi((s) => {
-    if (s.mainView === "bots") return false;
+    if (s.mainView === "bots") return s.botsExpanded && s.botsPanelOpen;
     return s.mainView === "automations" ? s.automationsExpanded && s.automationsPanelOpen : s.panelExpanded && s.panelOpen;
   });
   // What the panel leaves the middle: the chat, the Automations or the Bots view, and the overview column.
@@ -66,6 +67,7 @@ export function App() {
       {mainView === "automations" ? <AutomationWorkspace /> : mainView === "bots" ? <BotsWorkspace /> : <ChatView />}
       <RightPanel />
       <AutomationsPanel />
+      <BotsPanel />
       <Dialogs />
       <Toasts />
       <SidebarWidth />

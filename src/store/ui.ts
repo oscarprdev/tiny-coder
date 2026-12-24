@@ -72,6 +72,10 @@ interface UiState {
   /** The Automations view has a panel of its own, as wide as the thread's. Not persisted. */
   automationsPanelOpen: boolean;
   automationsExpanded: boolean;
+  /** The bot whose chat the Bots view's panel has, open or shut. */
+  botsPanelBot: string | null;
+  botsPanelOpen: boolean;
+  botsExpanded: boolean;
   automationsTab: AutomationsTab;
   /** How far ahead the Upcoming tab looks. */
   upcomingWindow: UpcomingWindow;
@@ -124,7 +128,12 @@ interface UiState {
   showThread: () => void;
   /** With the composer in sight, so not behind a panel left expanded. */
   showAutomations: () => void;
+  /** With the orchestrator's composer in sight, as `showAutomations`. */
   showBots: () => void;
+  /** Opens the Bots view with that bot's chat in its panel. */
+  openBotsPanel: (botId: string) => void;
+  /** Closes the panel when it has that bot's chat. */
+  forgetBotPanel: (botId: string) => void;
   toggleSidebar: () => void;
   setSidebarWidth: (width: number) => void;
   /** The side panel of the view on screen. */
@@ -235,6 +244,9 @@ export const useUi = create<UiState>()(
       overviewOpen: true,
       automationsPanelOpen: false,
       automationsExpanded: false,
+      botsPanelBot: null,
+      botsPanelOpen: false,
+      botsExpanded: false,
       automationsTab: "mine",
       upcomingWindow: "week",
       search: null,
@@ -264,13 +276,16 @@ export const useUi = create<UiState>()(
 
       showThread: () => set({ mainView: "thread" }),
       showAutomations: () => set({ mainView: "automations", automationsExpanded: false }),
-      showBots: () => set({ mainView: "bots" }),
+      showBots: () => set({ mainView: "bots", botsExpanded: false }),
+      openBotsPanel: (botsPanelBot) =>
+        set((s) => ({ mainView: "bots", botsPanelBot, botsPanelOpen: true, botsExpanded: s.botsExpanded && s.botsPanelOpen })),
+      forgetBotPanel: (botId) => set((s) => (s.botsPanelBot === botId ? { botsPanelBot: null, botsPanelOpen: false } : s)),
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       setSidebarWidth: (width) => set({ sidebarWidth: Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width))) }),
-      // Bots has no panel.
       togglePanel: () =>
         set((s) => {
-          if (s.mainView === "bots") return s;
+          // Without a bot picked there is no chat to show.
+          if (s.mainView === "bots") return s.botsPanelBot ? { botsPanelOpen: !s.botsPanelOpen } : s;
           return s.mainView === "automations" ? { automationsPanelOpen: !s.automationsPanelOpen } : { panelOpen: !s.panelOpen };
         }),
       // One left expanded and shut opens beside the view, not over it.
@@ -279,7 +294,7 @@ export const useUi = create<UiState>()(
       setUpcomingWindow: (upcomingWindow) => set({ upcomingWindow }),
       toggleExpanded: () =>
         set((s) => {
-          if (s.mainView === "bots") return s;
+          if (s.mainView === "bots") return { botsExpanded: !s.botsExpanded };
           return s.mainView === "automations" ? { automationsExpanded: !s.automationsExpanded } : { panelExpanded: !s.panelExpanded };
         }),
       shrinkPanel: () => set({ panelExpanded: false }),

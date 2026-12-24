@@ -1,9 +1,11 @@
 import { create } from "zustand";
+import { afterAnswer, ORCHESTRATOR, withoutProject } from "../lib/bots";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
-import type { ActivityEvent, Bot, BotInput } from "../lib/types";
+import type { ActivityEvent, Bot, BotChat, BotInput, ThreadSummary } from "../lib/types";
 import { reportError } from "./toasts";
+import { useUi } from "./ui";
 import { putThread, useWorkspace } from "./workspace";
 
 interface BotsState {
@@ -25,20 +27,33 @@ interface BotsState {
   setDraft: (key: string, draft: BotInput | null) => void;
   /** Throws what Rust refuses, for the form to show. */
   save: (id: string | null, input: BotInput) => Promise<Bot>;
-  /** Shows its chat, or its form while it has no project to have one in. */
+  /** Why a bot's chat could not be opened, by its id. */
+  errors: Record<string, string>;
+  /** The bot just picked, whose composer takes the focus once it is there. */
+  focus: string | null;
+  /** The bot of each answer under way: its form waits to be saved. */
+  answering: string[];
+  /** Those being deleted, listed until their chat is gone too so it stays out of the tree. */
+  removing: string[];
+  /** Adds or replaces one Rust made or changed. */
+  adopt: (bot: Bot) => void;
+  /** Shows its chat in the panel, or its form while it has no project to have one in. */
   open: (id: string) => Promise<void>;
+  /** Makes sure it has a chat; `read` is how it is asked for. */
+  loadChat: (id: string, read?: () => Promise<BotChat>) => Promise<void>;
+  /** Shows the view a bot's chat is in. */
+  show: (thread: ThreadSummary) => Promise<void>;
+  /** Allows or denies what was asked for it, at once. */
+  answer: (botId: string, requestId: string, allow: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
   forgetProject: (projectId: string) => void;
 }
 
 let loading: Promise<void> | null = null;
+/** The chats being opened, by bot. */
+const opening = new Map<string, Promise<void>>();
 
 export const useBots = create<BotsState>((set, get) => {
-  const adopt = (bot: Bot) =>
-    set(({ list }) => ({
-      list: list && (list.some((b) => b.id === bot.id) ? list.map((b) => (b.id === bot.id ? bot : b)) : [...list, bot]),
-    }));
-
   /** Keeps the newest, as a read can be behind the watch. */
   const tell = (event: ActivityEvent) =>
     set((s) =>
@@ -51,6 +66,23 @@ export const useBots = create<BotsState>((set, get) => {
     latest: {},
     form: null,
     drafts: {},
+    errors: {},
+    focus: null,
+    answering: [],
+    removing: [],
+
+    adopt: (bot) => {
+      // With no list to add it to, read it: after a read under way, which may be older.
+      if (get().list === null) return void (loading ?? Promise.resolve()).then(get().load);
+      const former = get().list?.find((b) => b.id === bot.id)?.threadId;
+      // Rust made the one replaced an ordinary thread.
+      if (former && former !== bot.threadId) {
+        useWorkspace.setState((s) => ({ threads: s.threads.map((t) => (t.id === former ? { ...t, botId: null } : t)) }));
+      }
+      set(({ list }) => ({
+        list: list && (list.some((b) => b.id === bot.id) ? list.map((b) => (b.id === bot.id ? bot : b)) : [...list, bot]),
+      }));
+    },
 
     load: () =>
       (loading ??= (async () => {
@@ -81,28 +113,60 @@ export const useBots = create<BotsState>((set, get) => {
     save: async (id, input) => {
       const { bot, thread } = await api.saveBot(id, input);
       get().setDraft(id ?? "new", null);
-      adopt(bot);
+      get().adopt(bot);
       if (thread) putThread(thread);
-      // With no list to add it to, read it: after a read under way, which may be older.
-      if (get().list === null) void (loading ?? Promise.resolve()).then(get().load);
       return bot;
     },
 
     open: async (id) => {
-      if (get().list?.find((b) => b.id === id)?.projects.length === 0) return set({ form: { id } });
+      if (id !== ORCHESTRATOR && get().list?.find((b) => b.id === id)?.projects.length === 0) return set({ form: { id } });
+      useUi.getState().openBotsPanel(id);
+      // The click leaves the field in use, so one in use when the chat is there was gone to since.
+      (document.activeElement as HTMLElement | null)?.blur();
+      set({ focus: id });
+      await get().loadChat(id);
+    },
+
+    loadChat: (id, read = () => api.openBot(id)) => {
+      const under = opening.get(id);
+      if (under) return under;
+      set((s) => ({ errors: omit(s.errors, [id]) }));
+      const done = read()
+        .then(({ bot, thread }) => {
+          // Before the bot, so a chat it names is there.
+          if (thread) putThread(thread);
+          get().adopt(bot);
+        })
+        .catch((e) =>
+          set((s) => ({ errors: { ...s.errors, [id]: toAppError(e).message }, focus: s.focus === id ? null : s.focus })),
+        )
+        .finally(() => opening.delete(id));
+      opening.set(id, done);
+      return done;
+    },
+
+    show: async (thread) => {
+      // The orchestrator's chat is the view itself.
+      if (!thread.projectId || !thread.botId) return useUi.getState().showBots();
+      await get().open(thread.botId);
+    },
+
+    answer: async (botId, requestId, allow) => {
+      const before = get().list?.find((b) => b.id === botId);
+      set((s) => ({ answering: [...s.answering, botId] }));
       try {
-        const former = get().list?.find((b) => b.id === id)?.threadId;
-        const { bot, thread } = await api.openBot(id);
-        adopt(bot);
-        if (!thread) return;
-        putThread(thread);
-        // Rust made the one replaced an ordinary thread.
-        if (former && former !== thread.id) {
-          useWorkspace.setState((s) => ({ threads: s.threads.map((t) => (t.id === former ? { ...t, botId: null } : t)) }));
-        }
-        await useWorkspace.getState().selectThread(thread.id);
+        const { bot, thread } = await api.answerBotRequest(botId, requestId, allow);
+        const draft = get().drafts[botId];
+        if (draft && before) get().setDraft(botId, afterAnswer(draft, before, bot));
+        if (thread) putThread(thread);
+        get().adopt(bot);
       } catch (e) {
         reportError(e);
+      } finally {
+        set((s) => {
+          const at = s.answering.indexOf(botId);
+          return { answering: s.answering.filter((_, i) => i !== at) };
+        });
       }
     },
 
@@ -114,16 +178,27 @@ export const useBots = create<BotsState>((set, get) => {
       } catch (e) {
         return reportError(e);
       }
-      set((s) => ({ list: s.list && s.list.filter((b) => b.id !== id) }));
+      useUi.getState().forgetBotPanel(id);
+      set((s) => ({ removing: [...s.removing, id] }));
       get().setDraft(id, null);
-      const workspace = useWorkspace.getState();
-      if (chat && workspace.threads.some((t) => t.id === chat)) await workspace.deleteThread(chat);
+      const has = () => useWorkspace.getState().threads.some((t) => t.id === chat);
+      if (chat && has()) await useWorkspace.getState().deleteThread(chat);
+      // Not deleted, it is an ordinary thread.
+      if (chat && has()) {
+        useWorkspace.setState((s) => ({ threads: s.threads.map((t) => (t.id === chat ? { ...t, botId: null } : t)) }));
+      }
+      set((s) => ({ list: s.list && s.list.filter((b) => b.id !== id), removing: s.removing.filter((r) => r !== id) }));
     },
 
     forgetProject: (projectId) =>
       set((s) => ({
-        list: s.list && s.list.map((b) => ({ ...b, projects: b.projects.filter((p) => p.projectId !== projectId) })),
+        list: s.list && s.list.map((b) => withoutProject(b, projectId)),
         latest: omit(s.latest, [projectId]),
       })),
   };
+});
+
+// A pick left behind with the view must not take the focus on the way back.
+useUi.subscribe((now, before) => {
+  if (before.mainView === "bots" && now.mainView !== "bots") useBots.setState({ focus: null });
 });

@@ -518,6 +518,7 @@ body.is-resizing .sidebar-slot {
 .list-section,
 .settings-menu,
 .overview-list,
+.bot-list,
 .changes-card-list,
 .search-results,
 .commit-tree {
@@ -4603,12 +4604,9 @@ pre code.hljs {
 }
 
 /* The automations and the templates, a page at a time. */
-.automation-gallery,
-.bot-gallery {
+.automation-gallery {
   --gallery-card-h: 100px;
   --gallery-gap: 10px;
-}
-.automation-gallery {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -4922,7 +4920,7 @@ pre code.hljs {
   transform: none;
 }
 /* The 3 dots that are always there keep quiet until pointed at. */
-:is(.gallery-corner, .automation-actions) > .icon-btn:not(:hover, [aria-expanded="true"]) {
+:is(.gallery-corner, .automation-actions, .bot-row-actions) > .icon-btn:not(:hover, [aria-expanded="true"]) {
   color: var(--text-3);
 }
 
@@ -5141,22 +5139,6 @@ pre code.hljs {
   background: var(--bg-active);
   color: var(--text);
 }
-/* The bots: the gallery's cards, with what last happened under the foot. */
-.bot-gallery {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-.gallery-foot > .automation-model {
-  min-width: 0;
-}
-.bot-event {
-  flex: none;
-  height: 18px;
-  margin-top: 8px;
-  color: var(--text-3);
-  font-size: 12px;
-}
-
 .chat-menu .link-choices .menu-item-icon {
   width: 18px;
 }
@@ -8503,6 +8485,114 @@ button.stage-bubble:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* The Bots view: the column of bots beside the orchestrator's chat, and a bot's own in the panel. */
+.bots-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+/* No taller a title for its button. */
+.bots-title > .icon-btn {
+  margin-block: -4px;
+}
+.bots-empty {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.bot-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-row {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding-right: 4px;
+  border-radius: var(--radius-sm);
+}
+.bot-row.is-on {
+  background: var(--bg-selected);
+}
+.bot-row-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+.bot-row-open > .status-mark {
+  flex: none;
+}
+.bot-row-actions {
+  display: flex;
+  flex: none;
+}
+.message-author {
+  color: var(--text-3);
+  font-size: 12px;
+}
+/* It does not scroll to what takes the focus while it slides in. */
+.panel.bot-panel {
+  overflow: clip;
+}
+.panel-view > .chat-column {
+  min-height: 0;
+}
+/* Narrower than the middle of the window, so its chat keeps less at the sides. */
+.bot-panel :is(.chat-scroll, .composer-wrap, .agent-dock) {
+  padding-inline: 16px;
+}
+.bot-panel .composer-greeting {
+  right: 16px;
+  left: 16px;
+}
+.bot-panel .agent-window {
+  width: min(780px, 100% - 32px);
+}
+.bot-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+/* In the place of a chat that is not there yet. */
+.bot-waiting {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 0 24px;
+  text-align: center;
+}
+.bot-waiting > p {
+  margin: 0;
+}
+.bot-no-model {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 40px 8px;
+}
+.bot-waiting-composer {
+  width: min(780px, 100%);
+  height: 90px;
+  border-radius: var(--radius-lg);
 }
 
 /* A bot's form: it holds both halves of the sheet. */

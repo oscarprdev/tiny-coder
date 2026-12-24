@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from "react";
 import { blinkBlock } from "../../lib/selectionPainter";
 import { formatClock } from "../../lib/turns";
 import type { Message } from "../../lib/types";
+import { useBots } from "../../store/bots";
 import { CopyButton } from "./CopyButton";
 import { ExpandableText } from "./ExpandableText";
 import { CommentChip, ReferenceChip } from "./ReferenceChip";
@@ -18,6 +19,8 @@ interface UserMessageProps {
 /** A message of the user's, with what was sent with it. */
 export function UserMessage({ message, pending }: UserMessageProps) {
   const bubble = useRef<HTMLDivElement>(null);
+  /** The bot that wrote it, by name while it is there. */
+  const author = useBots((s) => (message.botId ? (s.list?.find((b) => b.id === message.botId)?.name ?? "a bot") : null));
   const comments = message.comments ?? [];
   const files = pending ? message.attachments : [];
   const copy = (
@@ -30,6 +33,7 @@ export function UserMessage({ message, pending }: UserMessageProps) {
   );
   return (
     <div className={`message message-user${pending ? " is-pending" : ""}`} data-message-id={message.id}>
+      {author && <span className="message-author">From {author}</span>}
       <div className="bubble" ref={bubble}>
         {(message.references.length > 0 || comments.length > 0 || files.length > 0) && (
           <div className="bubble-refs">

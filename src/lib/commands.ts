@@ -394,6 +394,11 @@ export const listBots = () => call<Bot[]>("list_bots");
 export const saveBot = (id: string | null, input: BotInput) => call<BotChat>("save_bot", { id, input });
 /** The bot with its chat, made when it has none. */
 export const openBot = (id: string) => call<BotChat>("open_bot", { id });
+/** The orchestrator and its chat, both made if they aren't there; `model` and `effort` count only then. */
+export const openOrchestrator = (model: string, effort: string) => call<BotChat>("open_orchestrator", { model, effort });
+/** Gives the bot what was asked for it, or drops the request. `thread` is its chat when that changed. */
+export const answerBotRequest = (botId: string, requestId: string, allow: boolean) =>
+  call<BotChat>("answer_bot_request", { botId, requestId, allow });
 /** Only the bot: its chat is deleted apart. */
 export const deleteBot = (id: string) => call<void>("delete_bot", { id });
 export const listActivity = (projectId: string) => call<ActivityEvent[]>("list_activity", { projectId });

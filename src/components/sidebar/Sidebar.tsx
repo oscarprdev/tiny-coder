@@ -30,12 +30,16 @@ import { type Reorder, useReorder } from "../../lib/useReorder";
 import { sortBy, useOrder } from "../../store/order";
 import { AutomationsRow } from "./AutomationsRow";
 import { BotsRow } from "./BotsRow";
+import { treeThreads } from "../../lib/bots";
+import { useBots } from "../../store/bots";
 import { CheckoutThreads, MergedMark, TreeCollapse, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
 import { useRowTooltip } from "./useRowTooltip";
 
 export function Sidebar() {
   const projects = useWorkspace((s) => s.projects);
-  const threads = useWorkspace((s) => s.threads);
+  const allThreads = useWorkspace((s) => s.threads);
+  const bots = useBots((s) => s.list);
+  const threads = useMemo(() => treeThreads(allThreads, bots), [allThreads, bots]);
   const openProject = useWorkspace((s) => s.openProject);
   const createThread = useWorkspace((s) => s.createThread);
   const toggleSidebar = useUi((s) => s.toggleSidebar);
@@ -195,7 +199,8 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
   const createWorktree = useWorkspace((s) => s.createWorktree);
   const removeProject = useWorkspace((s) => s.removeProject);
   const allWorktrees = useWorkspace((s) => s.worktrees);
-  const threadCount = useWorkspace((s) => s.threads.filter((t) => t.projectId === project.id).length);
+  const bots = useBots((s) => s.list);
+  const threadCount = useWorkspace((s) => treeThreads(s.threads, bots).filter((t) => t.projectId === project.id).length);
   const noGit = useGit((s) => s.byProject[project.id]?.error?.kind === "notGitRepo");
   const branch = useFolderBranch(project.id);
   // ⌘N starts a thread in the active folder, so only that folder's menu names it.

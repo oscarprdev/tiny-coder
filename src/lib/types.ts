@@ -184,6 +184,8 @@ export interface Message {
   model?: string | null;
   /** The parallel run it belongs to: the message the user ran in parallel, and all that run saved. */
   run?: string | null;
+  /** The bot that wrote a user message. */
+  botId?: string | null;
 }
 
 /** A file picked for the message being written; Rust keeps it until the message is sent. */
@@ -327,6 +329,8 @@ export type AutomationEvent =
   | { kind: "removed"; ids: string[] }
   /** A bot made one. */
   | { kind: "worktreeAdded"; worktree: Worktree }
+  /** Rust changed a bot, or made it. */
+  | { kind: "botChanged"; bot: Bot }
   // `automationId` is null for a turn a bot started.
   | { kind: "turnStarted"; automationId: string | null; worktree: Worktree | null; thread: ThreadSummary; messages: Message[] }
   | { kind: "turn"; threadId: string; event: TurnEvent }
@@ -368,11 +372,30 @@ export interface BotInput {
   effort: string;
   /** The first one is its home, where a new chat is made. */
   projects: BotProject[];
+  /** MCP servers its own turns always have. Left out, saving clears them. */
+  servers: string[];
+}
+
+/** Access asked for a bot, which only the user gives. */
+export type BotAccess =
+  | { kind: "project"; projectId: string }
+  | { kind: "ability"; projectId: string; ability: Ability }
+  | { kind: "permission"; projectId: string; permission: Permission }
+  | { kind: "server"; serverId: string };
+
+export interface BotRequest {
+  id: string;
+  access: BotAccess;
+  /** The reason, in the asker's words. */
+  why: string;
+  askedAt: number;
 }
 
 /** A saved agent the user talks to, which can act on the app. */
 export interface Bot extends BotInput {
   id: string;
+  /** What was asked for it and waits for an answer. */
+  requests: BotRequest[];
   /** Its chat; null until it is first opened. */
   threadId: string | null;
   /** The last activity event it was told. */

@@ -1,18 +1,20 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { use, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Plug, Plus, Square, Upload, X } from "lucide-react";
 import { pickAttachments } from "../../lib/commands";
+import { ORCHESTRATOR } from "../../lib/bots";
 import { MAX_ATTACHMENTS } from "../../lib/messageQueue";
 import { providerOf, PROVIDERS } from "../../lib/providers";
 import type { AttachmentInfo } from "../../lib/types";
 import { NO_THREAD, useComposerDrafts } from "../../store/composerDrafts";
 import { reportError } from "../../store/toasts";
-import { useModelFor } from "../../store/models";
+import { useBots } from "../../store/bots";
+import { useModelFor, useNoBotModel } from "../../store/models";
 import { useReferences, useThreadComments, useThreadReferences } from "../../store/references";
-import { useSkillPreview } from "../../store/skillPreview";
+import { ChatPreview, useSkillPreview } from "../../store/skillPreview";
 import { recordSkills, sentSkills, type CommandId } from "../../lib/slash";
 import { useGemLight } from "../../lib/useGemLight";
 import { useUi } from "../../store/ui";
-import { useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
+import { ChatScope, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { ComposerField, type ComposerFieldHandle } from "./ComposerField";
@@ -48,6 +50,8 @@ function composerWidths(form: HTMLElement) {
   };
 }
 
+const fieldInUse = () => document.activeElement?.matches("input, textarea, [contenteditable]:not([contenteditable=false])") ?? false;
+
 /** The space the chat column puts around the composer, left and right. */
 function wrapPadding(form: HTMLElement) {
   const style = getComputedStyle(form.parentElement ?? form);
@@ -55,6 +59,7 @@ function wrapPadding(form: HTMLElement) {
 }
 
 export function Composer() {
+  const scope = use(ChatScope);
   const thread = useActiveThread();
   const sending = useWorkspace((s) => (thread ? (s.sending[thread.id] ?? false) : false));
   const sendMessage = useWorkspace((s) => s.sendMessage);
@@ -76,7 +81,7 @@ export function Composer() {
   const comments = useThreadComments(thread?.id);
   const setComments = useReferences((s) => s.setComments);
   const removeComment = useReferences((s) => s.removeComment);
-  const focusSeq = useReferences((s) => s.focusSeq);
+  const focusSeq = useReferences((s) => s.focusSeq[draftKey] ?? 0);
   const setComposerMinWidth = useUi((s) => s.setComposerMinWidth);
   /** The text outgrew one line: stays set until the composer is empty, so the layout does not flip while typing. */
   const [textStacked, setTextStacked] = useState(false);
@@ -88,9 +93,13 @@ export function Composer() {
   const ref = useRef<ComposerFieldHandle>(null);
   const formRef = useRef<HTMLFormElement>(null);
   useGemLight(formRef);
-  const canSend = text.trim().length > 0;
+  const typed = text.trim().length > 0;
+  // A scoped chat takes nothing until it is read: a message sent first would stand for its history.
+  const unread = useWorkspace((s) => scope !== null && s.messages[scope] === undefined);
+  const noModel = useNoBotModel(thread);
+  const canSend = typed && !unread && !noModel;
   // While a turn runs, a message can still be sent: it waits in the chat (`QueuedMessages`).
-  const showStop = sending && !canSend;
+  const showStop = sending && !typed;
   const sendTip = useTooltip(showStop ? "Stop" : "Send", showStop ? undefined : "↩");
 
   const root = useActiveRoot();
@@ -102,6 +111,7 @@ export function Composer() {
   const previewOpen = useSkillPreview((s) => s.open);
   const togglePreview = useSkillPreview((s) => s.toggle);
   const closePreview = useSkillPreview((s) => s.close);
+  const ownPreview = use(ChatPreview);
   // All but `usage` run on a thread with Claude Code; the list says why when they cannot.
   const commandOff = (id: CommandId) => {
     if (id === "usage") return null;
@@ -117,10 +127,11 @@ export function Composer() {
     text,
     setText,
     textKey: draftKey,
-    rootId: root?.id,
+    // The orchestrator's chat has no folder, and lists the home folder's skills.
+    rootId: root?.id ?? (thread?.projectId === "" ? "" : undefined),
     model,
     field: ref,
-    preview: { open: previewOpen, toggle: togglePreview, close: closePreview },
+    preview: ownPreview ?? { open: previewOpen, toggle: togglePreview, close: closePreview },
     commands: { off: commandOff, run: runCommand },
     onCover: closeUsage,
   });
@@ -138,8 +149,9 @@ export function Composer() {
       const widths = composerWidths(form);
       // Text on the top row as soon as it would not keep its room beside the controls...
       setNarrow(form.offsetWidth < widths.oneRow);
-      // ...and the window goes no narrower than the stacked composer (and the sidebars) needs.
-      setComposerMinWidth(Math.ceil(widths.stacked + wrapPadding(form)));
+      // ...and the window goes no narrower than the stacked composer (and the sidebars) needs. Only
+      // the thread's says so: the others are in places of a fixed minimum.
+      if (scope === null) setComposerMinWidth(Math.ceil(widths.stacked + wrapPadding(form)));
     };
     check();
     const observer = new ResizeObserver(check);
@@ -148,13 +160,23 @@ export function Composer() {
     if (meta) observer.observe(meta);
     return () => {
       observer.disconnect();
-      setComposerMinWidth(null);
+      if (scope === null) setComposerMinWidth(null);
     };
-  }, [setComposerMinWidth]);
+  }, [scope, setComposerMinWidth]);
 
+  /** The bot whose chat this is, when it is not the open thread's. */
+  const botId = useBots((s) => (scope === null ? null : (s.list?.find((b) => b.threadId === scope)?.id ?? null)));
+  const picked = useBots((s) => botId !== null && s.focus === botId);
+  const seen = useRef({ draftKey, focusSeq });
+  // The thread's composer takes the focus as it comes. Of the Bots view's two, the picked bot's does,
+  // else the orchestrator's, and neither from a field in use unless something was put in it.
   useLayoutEffect(() => {
-    ref.current?.focus();
-  }, [thread?.id, focusSeq]);
+    const put = seen.current.draftKey === draftKey && focusSeq > seen.current.focusSeq;
+    seen.current = { draftKey, focusSeq };
+    const wanted = picked || (botId === ORCHESTRATOR && useBots.getState().focus === null);
+    if (scope === null || put || (wanted && !fieldInUse())) ref.current?.focus();
+    if (picked) useBots.setState({ focus: null });
+  }, [thread?.id, focusSeq, botId, picked]);
 
   const submit = async () => {
     if (!canSend) return;
@@ -177,7 +199,7 @@ export function Composer() {
     const ok = await sendMessage(value, files, refs, linked, () => {
       const { recentSkills, setRecentSkills } = useUi.getState();
       setRecentSkills(recordSkills(recentSkills, sent));
-    });
+    }, scope ?? undefined);
     if (!ok) {
       setText(value);
       setAttachments(() => files);

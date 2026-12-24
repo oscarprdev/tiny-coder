@@ -1,6 +1,7 @@
-// What a bot can be allowed, and the words for what happens in its projects.
+// What a bot can be allowed, what is asked for it, and the words for what happens in its projects.
 import type { ForgeWords } from "./forge";
-import type { Ability, ActivityKind, BotProject } from "./types";
+import { permissionName } from "./permission.ts";
+import type { Ability, ActivityKind, Bot, BotAccess, BotInput, BotProject, ThreadSummary } from "./types";
 
 interface AbilityInfo {
   /** `{pr}` stands for what the project's forge calls a pull request. */
@@ -33,7 +34,8 @@ export const newBotProject = (projectId: string): BotProject => ({
 });
 
 export function withAbility(can: Ability[], ability: Ability, on: boolean): Ability[] {
-  if (on) return ABILITY_IDS.filter((id) => id === ability || can.includes(id));
+  const { needs } = ABILITIES[ability];
+  if (on) return ABILITY_IDS.filter((id) => id === ability || id === needs || can.includes(id));
   return can.filter((id) => id !== ability && ABILITIES[id].needs !== ability);
 }
 
@@ -56,7 +58,63 @@ const EVENTS: Record<ActivityKind, string> = {
   conflictsSolved: "Conflicts solved",
 };
 
+/** The app's own bot, which every other is made and asked through. */
+export const ORCHESTRATOR = "orchestrator";
+
+type Nouns = Pick<ForgeWords, "noun" | "title">;
+
 /** A text of these tables, in the words of a project's forge. */
-export const forgeText = (text: string, forge: ForgeWords) => text.replace("{pr}", forge.noun).replace("{Pr}", forge.title);
+export const forgeText = (text: string, forge: Nouns) => text.replace("{pr}", forge.noun).replace("{Pr}", forge.title);
 
 export const eventText = (kind: ActivityKind, forge: ForgeWords) => forgeText(EVENTS[kind], forge);
+
+/** What a request asks for. `project` and `server` are the names of what it is about. */
+export function requestText(access: BotAccess, names: { project: string; server: string; forge: Nouns }): string {
+  switch (access.kind) {
+    case "project":
+      return `Access to ${names.project}`;
+    case "ability":
+      return `${forgeText(ABILITIES[access.ability].name, names.forge)} in ${names.project}`;
+    case "permission":
+      return `${permissionName(access.permission)} in ${names.project}`;
+    case "server":
+      return `${names.server} MCP server`;
+  }
+}
+
+/** Whether giving it means Full access, which is asked first. */
+export const asksFull = (access: BotAccess) =>
+  (access.kind === "permission" && access.permission === "full") ||
+  (access.kind === "ability" && ABILITIES[access.ability].full === true);
+
+/** A bot without a removed project: neither its policy there nor what was asked about it. */
+export const withoutProject = (bot: Bot, projectId: string): Bot => ({
+  ...bot,
+  projects: bot.projects.filter((p) => p.projectId !== projectId),
+  requests: bot.requests.filter((r) => r.access.kind === "server" || r.access.projectId !== projectId),
+});
+
+/** A form being typed, with what an answer just added to the bot: saving it must not take that back. */
+export function afterAnswer(draft: BotInput, before: BotInput, after: BotInput): BotInput {
+  const was = (projectId: string) => before.projects.find((p) => p.projectId === projectId);
+  const projects = draft.projects.map((project) => {
+    const old = was(project.projectId);
+    const now = after.projects.find((p) => p.projectId === project.projectId);
+    if (!old || !now) return project;
+    return {
+      ...project,
+      permission: now.permission === old.permission ? project.permission : now.permission,
+      can: now.can.filter((a) => !old.can.includes(a)).reduce((can, a) => withAbility(can, a, true), project.can),
+    };
+  });
+  const added = after.projects.filter((p) => !was(p.projectId) && !projects.some((d) => d.projectId === p.projectId));
+  const servers = after.servers.filter((s) => !before.servers.includes(s) && !draft.servers.includes(s));
+  return { ...draft, projects: [...projects, ...added], servers: [...draft.servers, ...servers] };
+}
+
+/** Whether a thread is a chat of a bot's, which shows in the Bots view. The orchestrator's has no project. */
+export const isBotChat = (thread: ThreadSummary, bots: Bot[] | null) =>
+  thread.projectId === "" || (bots?.some((b) => b.threadId === thread.id) ?? false);
+
+/** The threads of the sidebar's tree. */
+export const treeThreads = (threads: ThreadSummary[], bots: Bot[] | null) => threads.filter((t) => !isBotChat(t, bots));

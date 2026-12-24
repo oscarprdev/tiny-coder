@@ -1,22 +1,24 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Plus, X } from "lucide-react";
-import { ABILITIES, ABILITY_IDS, forgeText, newBotProject, withAbility } from "../../lib/bots";
+import { ABILITIES, ABILITY_IDS, asksFull, forgeText, newBotProject, ORCHESTRATOR, requestText, withAbility } from "../../lib/bots";
 import { sameJson } from "../../lib/equal";
 import { toAppError } from "../../lib/ipc";
 import { providerOf, PROVIDERS } from "../../lib/providers";
-import type { Bot, BotInput, BotProject, Provider } from "../../lib/types";
+import type { Bot, BotInput, BotProject, BotRequest, Provider } from "../../lib/types";
 import { useBots } from "../../store/bots";
 import { useForge } from "../../store/forge";
+import { useMcp } from "../../store/mcp";
 import { useModelFor } from "../../store/models";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { ModelEffortPickers, PermissionChoice } from "../automations/AgentPickers";
 import { Picker } from "../automations/Picker";
 import { useFullAccessGate } from "../chat/PermissionPicker";
-import { SettingList, SettingsPanel, SettingsSheet, SettingSwitch, SheetBody, SheetFoot } from "../settings/parts";
+import { SettingList, SettingRow, SettingsPanel, SettingsSheet, SettingSwitch, SheetBody, SheetFoot } from "../settings/parts";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { MenuItem } from "../ui/Menu";
+import { ReadError } from "../ui/ReadError";
 
 /** A bot's form, new or saved. */
 export function BotDialog() {
@@ -26,7 +28,13 @@ export function BotDialog() {
   // Deleted meanwhile, it just goes.
   if (!form || (form.id !== null && !bot)) return null;
   return (
-    <SettingsSheet key={form.id ?? "new"} title={bot ? "Edit bot" : "New bot"} first hasFoot onClose={close}>
+    <SettingsSheet
+      key={form.id ?? "new"}
+      title={form.id === ORCHESTRATOR ? "Orchestrator" : bot ? "Edit bot" : "New bot"}
+      first
+      hasFoot
+      onClose={close}
+    >
       {(fade) => <BotForm bot={bot ?? null} close={fade} />}
     </SettingsSheet>
   );
@@ -47,7 +55,10 @@ function BotForm({ bot, close }: { bot: Bot | null; close: () => void }) {
     model: bot?.model ?? startModel,
     effort: bot?.effort ?? startEffort,
     projects: bot?.projects ?? [],
+    servers: bot?.servers ?? [],
   };
+  // The app's own bot: its name is given and it acts through the others, so it has no projects.
+  const own = bot?.id === ORCHESTRATOR;
   /** What it shows while it saves and fades, as the draft is dropped by then. */
   const [last, setLast] = useState<BotInput | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +79,9 @@ function BotForm({ bot, close }: { bot: Bot | null; close: () => void }) {
   const left = projects.filter((known) => !picked.some((p) => p.projectId === known.id));
   const provider = providerOf(draft.model);
   const hasTools = PROVIDERS[provider].mcp;
-  const blocked = !draft.name.trim() || !hasTools;
+  // Saved meanwhile, the draft would not have what is being allowed.
+  const answering = useBots((s) => bot !== null && s.answering.includes(bot.id));
+  const blocked = !draft.name.trim() || !hasTools || answering;
 
   const update = (change: Partial<BotInput>) => {
     const next = { ...current(), ...change };
@@ -96,6 +109,19 @@ function BotForm({ bot, close }: { bot: Bot | null; close: () => void }) {
     focusNext.current = firstControl(project.projectId);
     update({ projects: [project, ...picked.filter((p) => p !== project)] });
   };
+
+  const form = useRef<HTMLDivElement>(null);
+  /** The request just answered and the one that gets the focus once it is gone. */
+  const answered = useRef<{ id: string; next: string | undefined } | null>(null);
+  useLayoutEffect(() => {
+    const was = answered.current;
+    if (!was || bot?.requests.some((r) => r.id === was.id)) return;
+    answered.current = null;
+    // Unless the user is somewhere else by now.
+    if (document.activeElement !== document.body) return;
+    const next = was.next && form.current?.querySelector<HTMLElement>(`[data-request="${was.next}"] button`);
+    (next || form.current?.querySelector("textarea"))?.focus();
+  });
 
   const submit = async () => {
     if (blocked || saving) return;
@@ -130,18 +156,31 @@ function BotForm({ bot, close }: { bot: Bot | null; close: () => void }) {
   return (
     <>
       {/* Both halves of the sheet, for ⌘Enter from either. */}
-      <div className="bot-form" onKeyDown={onKeyDown}>
+      <div ref={form} className="bot-form" onKeyDown={onKeyDown}>
         <SheetBody>
-          <div className="field">
-            <label htmlFor={nameId}>Name</label>
-            <input
-              id={nameId}
-              value={draft.name}
-              maxLength={60}
-              autoFocus={!bot}
-              onChange={(e) => update({ name: e.target.value })}
+          {bot && bot.requests.length > 0 && (
+            <Requests
+              botId={bot.id}
+              requests={bot.requests}
+              gate={gate.ask}
+              onAnswer={(id) => {
+                const at = bot.requests.findIndex((r) => r.id === id);
+                answered.current = { id, next: (bot.requests[at + 1] ?? bot.requests[at - 1])?.id };
+              }}
             />
-          </div>
+          )}
+          {!own && (
+            <div className="field">
+              <label htmlFor={nameId}>Name</label>
+              <input
+                id={nameId}
+                value={draft.name}
+                maxLength={60}
+                autoFocus={!bot}
+                onChange={(e) => update({ name: e.target.value })}
+              />
+            </div>
+          )}
           <div className="field">
             <label htmlFor={instructionsId}>Instructions</label>
             <textarea
@@ -164,43 +203,52 @@ function BotForm({ bot, close }: { bot: Bot | null; close: () => void }) {
               </span>
             )}
           </div>
-          <SettingsPanel title="Projects">
-            <div className="bot-projects" ref={rows}>
-              {picked.map((project, i) => (
-                <ProjectPolicy
-                  key={project.projectId}
-                  project={project}
-                  name={projects.find((p) => p.id === project.projectId)?.name ?? ""}
-                  isHome={i === 0}
-                  provider={provider}
-                  gate={gate.ask}
-                  onChange={(change) => updateProject(project.projectId, change)}
-                  onMakeHome={() => makeHome(project)}
-                  onRemove={() => removeProject(i)}
-                />
-              ))}
-              {projects.length === 0 && <p className="settings-note">Open a project first</p>}
-              {left.length > 0 && (
-                <Picker label="Project" value="Add project" icon={<Plus size={14} />} className="btn btn-sm" width={220}>
-                  {(shut) => (
-                    <div className="menu-scroll">
-                      {left.map((p) => (
-                        <MenuItem
-                          key={p.id}
-                          label={p.name}
-                          onSelect={() => {
-                            shut();
-                            focusNext.current = firstControl(p.id);
-                            update({ projects: [...picked, newBotProject(p.id)] });
-                          }}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </Picker>
-              )}
-            </div>
-          </SettingsPanel>
+          {!own && (
+            <SettingsPanel title="Projects">
+              <div className="bot-projects" ref={rows}>
+                {picked.map((project, i) => (
+                  <ProjectPolicy
+                    key={project.projectId}
+                    project={project}
+                    name={projects.find((p) => p.id === project.projectId)?.name ?? ""}
+                    isHome={i === 0}
+                    provider={provider}
+                    gate={gate.ask}
+                    onChange={(change) => updateProject(project.projectId, change)}
+                    onMakeHome={() => makeHome(project)}
+                    onRemove={() => removeProject(i)}
+                  />
+                ))}
+                {projects.length === 0 && <p className="settings-note">Open a project first</p>}
+                {left.length > 0 && (
+                  <Picker label="Project" value="Add project" icon={<Plus size={14} />} className="btn btn-sm" width={220}>
+                    {(shut) => (
+                      <div className="menu-scroll">
+                        {left.map((p) => (
+                          <MenuItem
+                            key={p.id}
+                            label={p.name}
+                            onSelect={() => {
+                              shut();
+                              focusNext.current = firstControl(p.id);
+                              update({ projects: [...picked, newBotProject(p.id)] });
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </Picker>
+                )}
+              </div>
+            </SettingsPanel>
+          )}
+          <Servers
+            picked={draft.servers}
+            onToggle={(id, on) => {
+              const { servers } = current();
+              update({ servers: on ? [...servers, id] : servers.filter((s) => s !== id) });
+            }}
+          />
         </SheetBody>
         <SheetFoot>
           {error && (
@@ -224,13 +272,111 @@ function BotForm({ bot, close }: { bot: Bot | null; close: () => void }) {
   );
 }
 
+type Gate = ReturnType<typeof useFullAccessGate>["ask"];
+
+interface RequestsProps {
+  botId: string;
+  requests: BotRequest[];
+  gate: Gate;
+  onAnswer: (requestId: string) => void;
+}
+
+/** What was asked for the bot. Allow and Deny act at once, not with Save. */
+function Requests({ botId, requests, gate, onAnswer }: RequestsProps) {
+  return (
+    <SettingsPanel title="Requests">
+      <SettingList>
+        {requests.map((request) => (
+          <Request key={request.id} botId={botId} request={request} gate={gate} onAnswer={onAnswer} />
+        ))}
+      </SettingList>
+    </SettingsPanel>
+  );
+}
+
+function Request({ botId, request, gate, onAnswer }: Omit<RequestsProps, "requests"> & { request: BotRequest }) {
+  const { access, why } = request;
+  const projectId = access.kind === "server" ? null : access.projectId;
+  const project = useWorkspace((s) => s.projects.find((p) => p.id === projectId)?.name ?? "a project");
+  const server = useMcp((s) =>
+    access.kind === "server" ? (s.servers?.find((it) => it.id === access.serverId)?.name ?? access.serverId) : "",
+  );
+  const forge = useForge(projectId ?? "");
+  const answer = useBots((s) => s.answer);
+  const [busy, setBusy] = useState<boolean | null>(null);
+
+  const reply = (allow: boolean) => {
+    setBusy(allow);
+    onAnswer(request.id);
+    void answer(botId, request.id, allow).finally(() => setBusy(null));
+  };
+
+  return (
+    <SettingRow label={requestText(access, { project, server, forge })} hint={why}>
+      {(hintId, labelId) => (
+        <div className="settings-actions" data-request={request.id}>
+          <Button className="btn btn-sm" busy={busy === false} disabled={busy !== null} aria-describedby={`${labelId} ${hintId ?? ""}`} onClick={() => reply(false)}>
+            Deny
+          </Button>
+          <Button
+            className="btn btn-sm"
+            busy={busy === true}
+            disabled={busy !== null}
+            aria-describedby={`${labelId} ${hintId ?? ""}`}
+            onClick={() => gate(asksFull(access) ? "full" : "edit", () => reply(true))}
+          >
+            Allow
+          </Button>
+        </div>
+      )}
+    </SettingRow>
+  );
+}
+
+/** The MCP servers its own turns always have: those connected, and those it has that no longer are. */
+function Servers({ picked, onToggle }: { picked: string[]; onToggle: (id: string, on: boolean) => void }) {
+  const servers = useMcp((s) => s.servers);
+  const failed = useMcp((s) => s.failed);
+  const load = useMcp((s) => s.load);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (servers === null) {
+    return failed ? <ReadError message="The MCP servers could not be read" onRetry={() => void load()} /> : null;
+  }
+  const connected = servers.filter((it) => it.state !== "disconnected");
+  const gone = picked.filter((id) => !connected.some((it) => it.id === id));
+  const rows = [
+    ...connected.map((it) => ({
+      id: it.id,
+      name: it.name,
+      hint: it.state === "expired" ? "Reconnect it in Settings > MCP servers" : undefined,
+    })),
+    ...gone.map((id) => ({ id, name: servers.find((it) => it.id === id)?.name ?? id, hint: "Not connected" })),
+  ];
+
+  return (
+    <SettingsPanel title="MCP servers">
+      {rows.length > 0 && (
+        <SettingList>
+          {rows.map(({ id, name, hint }) => (
+            <SettingSwitch key={id} label={name} hint={hint} checked={picked.includes(id)} onChange={(on) => onToggle(id, on)} />
+          ))}
+        </SettingList>
+      )}
+      {connected.length === 0 && <p className="settings-note">Connect one in Settings &gt; MCP servers</p>}
+    </SettingsPanel>
+  );
+}
+
 interface ProjectPolicyProps {
   project: BotProject;
   name: string;
   isHome: boolean;
   /** The model's, which says what levels there are. */
   provider: Provider;
-  gate: ReturnType<typeof useFullAccessGate>["ask"];
+  gate: Gate;
   onChange: (change: (project: BotProject) => Partial<BotProject>) => void;
   onMakeHome: () => void;
   onRemove: () => void;

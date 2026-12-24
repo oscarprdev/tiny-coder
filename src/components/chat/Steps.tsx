@@ -27,7 +27,7 @@ import {
 } from "../../lib/turns";
 import type { StepKind, ToolStep } from "../../lib/types";
 import { useUi } from "../../store/ui";
-import { useActiveRoot } from "../../store/workspace";
+import { ChatScope, useActiveRoot } from "../../store/workspace";
 import { Collapse } from "../ui/Collapse";
 import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { Spinner } from "../ui/Spinner";
@@ -261,7 +261,9 @@ function StepFile({ path }: { path: string }) {
   const root = useActiveRoot();
   const selectFile = useUi((s) => s.selectFile);
   const openPanel = useUi((s) => s.openPanel);
-  const inside = root ? relativePath(path, root.path) : null;
+  // In a bot's chat a path is only text, as the Files tab is of another folder.
+  const scoped = useContext(ChatScope) !== null;
+  const inside = root && !scoped ? relativePath(path, root.path) : null;
   if (!root || !inside) return <span className="step-target">{pathLabel(path)}</span>;
   return (
     <button

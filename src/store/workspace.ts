@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
@@ -14,6 +15,7 @@ import {
   whenOver,
   type QueuedMessage,
 } from "../lib/messageQueue";
+import { isBotChat } from "../lib/bots";
 import { once } from "../lib/once";
 import { omit } from "../lib/omit";
 import { hasProvider, providerOf, PROVIDERS } from "../lib/providers";
@@ -100,7 +102,7 @@ interface WorkspaceState {
   stopRun: (threadId: string, run: string) => Promise<void>;
   /** Freezes a parallel run, or lets it go on. */
   pauseRun: (threadId: string, run: string, paused: boolean) => Promise<void>;
-  /** Sends to the open thread. While its turn runs the message is queued, and that counts as sent. */
+  /** Sends to the open thread, or to `to`. While its turn runs the message is queued, and that counts as sent. */
   sendMessage: (
     text: string,
     attachments?: AttachmentInfo[],
@@ -108,6 +110,7 @@ interface WorkspaceState {
     comments?: CommentSelection[],
     /** Runs once the message is known to be saved, which may be long before the turn ends. */
     onSaved?: () => void,
+    to?: string,
   ) => Promise<boolean>;
   /** Stops the running turn and sends this queued message; the others stay queued. */
   sendNow: (threadId: string, messageId: string) => Promise<void>;
@@ -646,7 +649,16 @@ async function openThread(threadId: string) {
     messages: trimMessages(s, threadId),
   }));
   rememberSelection(thread.projectId, thread.worktreeId, threadId);
-  if (get().messages[threadId]) return;
+  await loadThread(threadId);
+}
+
+/**
+ * Reads a thread's messages unless they are loaded. A chat that shows a thread without opening it
+ * (a bot's) calls it; only opening one lets go of those of others, so two chats at once keep theirs.
+ */
+export async function loadThread(threadId: string): Promise<string | null> {
+  const { setState: set, getState: get } = useWorkspace;
+  if (get().messages[threadId]) return null;
   try {
     const saved = await api.getThreadMessages(threadId);
     set((s) => {
@@ -655,8 +667,10 @@ async function openThread(threadId: string) {
       const before = saved.filter((m) => !sent[0] || m.createdAt < sent[0].createdAt);
       return { messages: { ...s.messages, [threadId]: [...before, ...sent] } };
     });
+    return null;
   } catch (e) {
     reportError(e);
+    return toAppError(e).message;
   }
 }
 
@@ -718,8 +732,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         activeWorktreeId: worktreeId,
         expanded: projectId ? { [projectId]: true } : {},
       });
+      const restored = workspace.threads.find((t) => t.id === threadId);
+      // Which chats are the bots' is theirs to say.
+      if (restored?.botId) await useBots.getState().load();
+      if (restored && isBotChat(restored, useBots.getState().list)) await useBots.getState().show(restored);
       // Not `selectThread`: the view the user is on by now stays.
-      if (threadId) await openThread(threadId);
+      else if (threadId) await openThread(threadId);
     } catch (e) {
       set({ loaded: true });
       reportError(e);
@@ -903,8 +921,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   selectThread: async (threadId) => {
+    const thread = get().threads.find((t) => t.id === threadId);
+    if (!thread) return;
+    if (thread.botId && useBots.getState().list === null) await useBots.getState().load();
+    // A bot's chat is never the open thread: it shows in the Bots view.
+    if (isBotChat(thread, useBots.getState().list)) return useBots.getState().show(thread);
     // Also for the open one, which another view may be covering.
-    if (get().threads.some((t) => t.id === threadId)) showThread();
+    showThread();
     await openThread(threadId);
   },
 
@@ -1033,9 +1056,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (!settlingNow(threadId)) await takeTurn(threadId, () => runSummary(threadId, model));
   },
 
-  sendMessage: async (text, attachments = [], references = [], comments = [], onSaved = () => {}) => {
+  sendMessage: async (text, attachments = [], references = [], comments = [], onSaved = () => {}, to) => {
     // The user stays where they were, so a thread made for the message keeps the side panel.
-    const threadId = get().activeThreadId ?? (await get().createThread(undefined, { keepLayout: true }))?.id;
+    const threadId = to ?? get().activeThreadId ?? (await get().createThread(undefined, { keepLayout: true }))?.id;
     if (!threadId) return false;
     const createdAt = Date.now();
     const message: QueuedMessage = {
@@ -1105,7 +1128,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     drafts.setAttachments(threadId, () => merged.draft.attachments);
     references.set(threadId, merged.draft.references);
     references.setComments(threadId, merged.draft.comments);
-    references.focusComposer();
+    references.focusComposer(threadId);
   },
 
   queuedToNewThread: async (threadId, messageId) => {
@@ -1151,12 +1174,28 @@ useWorkspace.subscribe((state, prev) => {
   if (from?.key !== to?.key) useUi.getState().switchLayout(from, to);
 });
 
+/**
+ * Set around a chat that shows a thread other than the open one (a bot's): the hooks below then
+ * answer that thread and its folder, which the orchestrator's has none of.
+ */
+export const ChatScope = createContext<string | null>(null);
+
+const scoped = (s: WorkspaceState, scope: string) => s.threads.find((t) => t.id === scope);
+
 export function useActiveProject() {
-  return useWorkspace((s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null);
+  const scope = useContext(ChatScope);
+  return useWorkspace((s) => {
+    const id = scope === null ? s.activeProjectId : scoped(s, scope)?.projectId;
+    return s.projects.find((p) => p.id === id) ?? null;
+  });
 }
 
 export function useActiveWorktree() {
-  return useWorkspace((s) => s.worktrees.find((w) => w.id === s.activeWorktreeId) ?? null);
+  const scope = useContext(ChatScope);
+  return useWorkspace((s) => {
+    const id = scope === null ? s.activeWorktreeId : scoped(s, scope)?.worktreeId;
+    return s.worktrees.find((w) => w.id === id) ?? null;
+  });
 }
 
 /** The folder git, files and terminals act on: the active worktree, else the active project. */
@@ -1175,5 +1214,6 @@ export function useActiveRoot(): Root | null {
 }
 
 export function useActiveThread() {
-  return useWorkspace((s) => s.threads.find((t) => t.id === s.activeThreadId) ?? null);
+  const scope = useContext(ChatScope);
+  return useWorkspace((s) => s.threads.find((t) => t.id === (scope ?? s.activeThreadId)) ?? null);
 }

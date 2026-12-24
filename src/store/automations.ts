@@ -11,6 +11,7 @@ import { reportError, useToasts } from "./toasts";
 import type { TemplateId } from "../lib/automationTemplates";
 import { useUi } from "./ui";
 import { addWorktrees, endFollowedTurn, followRunning, followTurn, releaseFollowed, useWorkspace } from "./workspace";
+import { useBots } from "./bots";
 
 /** The key a form's draft is kept under. */
 export const draftKey = (id: string | null) => id ?? "new";
@@ -141,6 +142,8 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     switch (event.kind) {
       case "worktreeAdded":
         return addWorktrees([event.worktree]);
+      case "botChanged":
+        return useBots.getState().adopt(event.bot);
       case "turnStarted":
         // It would bring back a thread that went with its automation, which in a workflow is
         // the head, not the step.

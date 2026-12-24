@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { createContext, useCallback, useMemo, useState } from "react";
 import { create } from "zustand";
 
 /** What opened the preview: a skill card in the history, or a skill chip in the composer's text. */
@@ -37,5 +37,8 @@ export function useLocalSkillPreview(): SkillPreviewState {
     [],
   );
   const close = useCallback(() => setOpen(null), []);
-  return { open, toggle, close };
+  return useMemo(() => ({ open, toggle, close }), [open, toggle, close]);
 }
+
+/** A scoped chat's own, as two chats can show at once; without one, the thread's above. */
+export const ChatPreview = createContext<SkillPreviewState | null>(null);

@@ -5,7 +5,7 @@ import { PROVIDER_IDS, providerOf, PROVIDERS } from "../../lib/providers";
 import { reveal } from "../../lib/reveal";
 import type { ModelInfo, Provider } from "../../lib/types";
 import { useAi } from "../../store/ai";
-import { useModelFor, useModels } from "../../store/models";
+import { useBotChat, useModelFor, useModels } from "../../store/models";
 import { useUi } from "../../store/ui";
 import { useActiveThread, useWorkspace } from "../../store/workspace";
 import { ProviderIcon } from "../ui/ProviderIcon";
@@ -22,6 +22,7 @@ export function ModelPicker() {
   const menu = useMenuAnchor();
 
   const current = useModelFor(thread);
+  const tools = useBotChat(thread);
   const label = models.find((m) => m.id === current)?.name ?? current;
 
   const pick = (id: string) => {
@@ -55,7 +56,7 @@ export function ModelPicker() {
       </button>
       {menu.anchor && (
         <Menu anchor={menu.anchor} align="end" width={268} className="chat-menu" onClose={menu.close}>
-          <ModelList current={current} onPick={pick} onManage={manage} onConnect={connect} />
+          <ModelList tools={tools} current={current} onPick={pick} onManage={manage} onConnect={connect} />
         </Menu>
       )}
     </>
@@ -74,6 +75,8 @@ const stagger = (i: number, count: number) =>
 
 interface ModelListProps {
   current: string;
+  /** Only the providers that can use the app's tools, as a bot's chat needs. */
+  tools?: boolean;
   onPick: (id: string) => void;
   /** Opens a provider's models dialog. */
   onManage: (provider: Provider) => void;
@@ -81,8 +84,10 @@ interface ModelListProps {
 }
 
 /** The models to pick from, whoever holds the choice. */
-export function ModelList({ current, onPick, onManage, onConnect }: ModelListProps) {
-  const models = useAi((s) => s.models);
+export function ModelList({ current, tools = false, onPick, onManage, onConnect }: ModelListProps) {
+  const all = useAi((s) => s.models);
+  const offered = PROVIDER_IDS.filter((id) => !tools || PROVIDERS[id].mcp);
+  const models = tools ? all.filter((m) => offered.includes(m.provider)) : all;
   const providers = useAi((s) => s.providers);
   const isConnected = (id: Provider) => providers[id].status?.state === "connected";
   const overrides = useModels((s) => s.overrides);
@@ -98,7 +103,7 @@ export function ModelList({ current, onPick, onManage, onConnect }: ModelListPro
   const results = available.filter((m) => m.name.toLowerCase().includes(q));
   const recent = recentModels.flatMap((id) => available.find((m) => m.id === id) ?? []);
   // Also with every model switched off: its Models row is the way back.
-  const sections = PROVIDER_IDS.filter((id) => isConnected(id) && models.some((m) => m.provider === id)).map((id) => ({
+  const sections = offered.filter((id) => isConnected(id) && models.some((m) => m.provider === id)).map((id) => ({
     id,
     items: available.filter((m) => m.provider === id),
   }));
@@ -204,7 +209,7 @@ export function ModelList({ current, onPick, onManage, onConnect }: ModelListPro
         )}
 
         {!q &&
-          PROVIDER_IDS.filter((id) => !isConnected(id)).map((id) => (
+          offered.filter((id) => !isConnected(id)).map((id) => (
             <button
               key={id}
               type="button"

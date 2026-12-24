@@ -1,180 +1,117 @@
-import { useRef, useState, type CSSProperties } from "react";
-import { Bot as BotIcon, SquarePen, Trash2 } from "lucide-react";
-import { eventText } from "../../lib/bots";
-import { markOf } from "../../lib/providers";
-import type { ActivityEvent, Bot } from "../../lib/types";
+import { useCallback, useEffect } from "react";
+import { Settings2 } from "lucide-react";
+import { ORCHESTRATOR } from "../../lib/bots";
+import { openOrchestrator } from "../../lib/commands";
+import { toolModel } from "../../lib/models";
+import { PROVIDER_IDS, PROVIDERS } from "../../lib/providers";
 import { useAi } from "../../store/ai";
 import { useBots } from "../../store/bots";
-import { useForge } from "../../store/forge";
-import { isWorking, useWorkspace } from "../../store/workspace";
-import { ProjectChip } from "../automations/ProjectChip";
+import { connected, useModels } from "../../store/models";
+import { useUi } from "../../store/ui";
+import { useWorkspace } from "../../store/workspace";
+import { ScopedChat } from "../chat/Chat";
+import { OverviewButtons, OverviewSlot } from "../chat/OverviewParts";
 import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
-import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { FadeScroll } from "../ui/FadeScroll";
-import { MenuItem, MenuSeparator } from "../ui/Menu";
-import { useMoreMenu } from "../ui/MoreMenu";
-import { ProviderIcon } from "../ui/ProviderIcon";
+import { IconButton } from "../ui/IconButton";
 import { ReadError } from "../ui/ReadError";
-import { Loading, Skeleton } from "../ui/Skeleton";
-import { StatusMark } from "../ui/StatusMark";
+import { BotsOverview } from "./BotsOverview";
+import { ChatSkeleton } from "./ChatSkeleton";
+import { WaitingMark } from "./WaitingMark";
 
-/** The main view of the bots, a peer of the chat. */
+/** The main view of the bots, a peer of the chat: the orchestrator's, with the bots in a column. */
 export function BotsWorkspace() {
-  const openForm = useBots((s) => s.openForm);
-  const scroller = useRef<HTMLDivElement>(null);
+  const panelOpen = useUi((s) => s.botsPanelOpen);
+  const picked = useUi((s) => s.botsPanelBot !== null);
 
   return (
-    <main className="automations">
+    <main className="chat">
       <header className="chat-topbar" data-tauri-drag-region>
         <HiddenSidebarButtons />
         <div className="chat-title" data-tauri-drag-region>
           <span data-tauri-drag-region>Bots</span>
         </div>
         <div className="flex-1" data-tauri-drag-region />
+        <OrchestratorSettings />
+        {/* With no bot picked there is no panel to show. */}
+        <OverviewButtons panelOpen={panelOpen || !picked} />
       </header>
       <div className="chat-body">
-        <FadeScroll scroller={scroller} className="automations-scroll" padding={32} top={0}>
-          <div className="automations-column">
-            <header className="automations-head">
-              <div>
-                <h1>Your bots</h1>
-                <p>Agents that act in your projects, as far as you let them.</p>
-              </div>
-              <button type="button" className="btn btn-primary" onClick={() => openForm(null)}>
-                New bot
-              </button>
-            </header>
-            <section className="bot-gallery" aria-label="Bots" data-focus-area>
-              <Cards />
-            </section>
-          </div>
-        </FadeScroll>
+        <Orchestrator />
+        <OverviewSlot>
+          <BotsOverview />
+        </OverviewSlot>
       </div>
     </main>
   );
 }
 
-function Cards() {
-  const list = useBots((s) => s.list);
-  const error = useBots((s) => s.error);
-  const load = useBots((s) => s.load);
+function OrchestratorSettings() {
+  const made = useBots((s) => s.list?.some((b) => b.id === ORCHESTRATOR) ?? false);
+  const waiting = useBots((s) => s.list?.some((b) => b.id === ORCHESTRATOR && b.requests.length > 0) ?? false);
   const openForm = useBots((s) => s.openForm);
-  // Their projects name the chips.
-  const loaded = useWorkspace((s) => s.loaded);
+  if (!made) return null;
+  return (
+    <div className="pill-group">
+      {waiting && <WaitingMark />}
+      <IconButton
+        label={`Orchestrator settings${waiting ? ", waiting for your answer" : ""}`}
+        onClick={() => openForm(ORCHESTRATOR)}>
+        <Settings2 size={16} />
+      </IconButton>
+    </div>
+  );
+}
 
-  if (list === null || !loaded) {
-    return error ? <ReadError message={error} onRetry={() => void load()} /> : <Waiting />;
-  }
-  if (list.length === 0) {
+/** The model the orchestrator is made with: see `toolModel`. Undefined also until the providers are checked. */
+function useStartingToolModel(): string | null | undefined {
+  const last = useUi((s) => s.lastModel);
+  const overrides = useModels((s) => s.overrides);
+  return useAi((s) => {
+    // An unchecked one counts as connected, and the orchestrator is saved with what is picked here.
+    // One whose check failed is not waited for: the view would never show.
+    const unchecked = PROVIDER_IDS.some((id) => PROVIDERS[id].mcp && !s.providers[id].status && s.providers[id].checking);
+    if (s.models.length === 0 || unchecked) return undefined;
+    return toolModel(null, last, s.models, overrides, connected(s.providers));
+  });
+}
+
+function Orchestrator() {
+  const listed = useBots((s) => s.list !== null);
+  const made = useBots((s) => s.list?.some((b) => b.id === ORCHESTRATOR) ?? false);
+  const chat = useBots((s) => s.list?.find((b) => b.id === ORCHESTRATOR)?.threadId);
+  const threadId = useWorkspace((s) => s.threads.find((t) => t.id === chat)?.id);
+  const loaded = useWorkspace((s) => s.loaded);
+  const listError = useBots((s) => s.error);
+  const error = useBots((s) => s.errors[ORCHESTRATOR]);
+  const load = useBots((s) => s.load);
+  const loadChat = useBots((s) => s.loadChat);
+  const openSettings = useUi((s) => s.openSettings);
+  const model = useStartingToolModel();
+  // Model and effort only count the first time.
+  const ready = loaded && listed && (made || typeof model === "string");
+
+  const open = useCallback(() => {
+    const effort = useUi.getState().lastEffort;
+    void loadChat(ORCHESTRATOR, () => openOrchestrator(model ?? "", effort));
+  }, [loadChat, model]);
+
+  useEffect(() => {
+    if (ready && !threadId) open();
+    // Not on `open`: another model must not ask again for one that failed.
+  }, [ready, threadId]);
+
+  if (threadId) return <ScopedChat threadId={threadId} greeting="What should your bots do?" />;
+  if (!listed && listError) return <ReadError message={listError} onRetry={() => void load()} />;
+  if (error) return <ReadError message={error} onRetry={open} />;
+  if (listed && !made && model === null) {
     return (
-      <div className="gallery-empty">
-        <p className="text-2">No bots yet</p>
-        <button type="button" className="btn btn-sm" onClick={() => openForm(null)}>
-          New bot
+      <div className="bot-waiting">
+        <p className="text-2">Bots need Claude Code or OpenAI</p>
+        <button type="button" className="btn btn-sm" onClick={() => openSettings("providers")}>
+          Connect
         </button>
       </div>
     );
   }
-  return (
-    <ul className="gallery-grid">
-      {list.map((bot, index) => (
-        <BotCard key={bot.id} bot={bot} index={index} />
-      ))}
-    </ul>
-  );
-}
-
-function Waiting() {
-  return (
-    <Loading label="Loading bots" className="gallery-grid">
-      {[120, 160].map((width) => (
-        <div key={width} className="gallery-card">
-          <span className="gallery-open skeleton-line">
-            <Skeleton width={width} />
-          </span>
-          <span className="gallery-about skeleton-line">
-            <Skeleton width={width + 60} />
-          </span>
-          <span className="gallery-foot">
-            <Skeleton width={70} height={20} round />
-            <Skeleton width={80} />
-          </span>
-          <span className="bot-event" />
-        </div>
-      ))}
-    </Loading>
-  );
-}
-
-function BotCard({ bot, index }: { bot: Bot; index: number }) {
-  const { id, name, instructions, model, projects } = bot;
-  const open = useBots((s) => s.open);
-  const openForm = useBots((s) => s.openForm);
-  const remove = useBots((s) => s.remove);
-  const info = useAi((s) => s.models.find((m) => m.id === model));
-  // Its chat carries its id too.
-  const working = useWorkspace((s) => s.threads.some((t) => t.botId === id && isWorking(s, t.id)));
-  const event = useBots((s) =>
-    projects.reduce<ActivityEvent | undefined>((last, { projectId }) => {
-      const next = s.latest[projectId];
-      return next && (!last || next.id > last.id) ? next : last;
-    }, undefined),
-  );
-  const [deleting, setDeleting] = useState(false);
-  const { onContextMenu, more } = useMoreMenu((pick) => (
-    <>
-      <MenuItem icon={<BotIcon size={14} />} label="Open" onSelect={pick(() => void open(id))} />
-      <MenuItem icon={<SquarePen size={14} />} label="Edit" onSelect={pick(() => openForm(id))} />
-      <MenuSeparator />
-      <MenuItem icon={<Trash2 size={14} />} label="Delete" danger onSelect={pick(() => setDeleting(true))} />
-    </>
-  ));
-  const mark = markOf(model);
-
-  return (
-    <li className="gallery-card" style={{ "--i": index } as CSSProperties} onContextMenu={onContextMenu}>
-      {/* Its hit area is the whole card; what has its own lies over it. */}
-      <button type="button" className="gallery-open" onClick={() => void open(id)}>
-        <span className="truncate">{name}</span>
-        {working && <StatusMark tone="none" label="Working" running />}
-      </button>
-      <span className="gallery-about truncate">{instructions}</span>
-      <span className="gallery-foot">
-        {projects.length > 0 && (
-          <span className="gallery-places" onClick={() => void open(id)}>
-            <ProjectChip folders={projects.map(({ projectId }) => ({ projectId, worktreeId: null }))} />
-          </span>
-        )}
-        <span className="automation-model">
-          {mark && <ProviderIcon provider={mark} size={12} />}
-          <span className="truncate">{info?.name ?? model.replace(/^[a-z]*:/, "")}</span>
-        </span>
-      </span>
-      {/* There with no event too, so cards are all as tall. */}
-      <span className="bot-event truncate">{event && <LastEvent event={event} />}</span>
-      <span className="gallery-corner">{more}</span>
-      {deleting && (
-        <ConfirmDialog
-          title={`Delete ${name}?`}
-          body="Its chat is deleted. Threads and automations it made stay."
-          confirmLabel="Delete"
-          danger
-          onConfirm={() => {
-            setDeleting(false);
-            void remove(id);
-          }}
-          onClose={() => setDeleting(false)}
-        />
-      )}
-    </li>
-  );
-}
-
-function LastEvent({ event }: { event: ActivityEvent }) {
-  const forge = useForge(event.projectId);
-  return (
-    <>
-      {eventText(event.kind, forge)} · {event.title}
-    </>
-  );
+  return <ChatSkeleton />;
 }

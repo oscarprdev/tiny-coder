@@ -56,7 +56,7 @@ export const useSkills = create<SkillsState>((set) => {
 
 /** The skills the model's provider offers in a folder; undefined until the first read ends. */
 export function useRootSkills(rootId: string | undefined, model: string): Skill[] | undefined {
-  return useSkills((s) => (rootId ? s.byKey[key(rootId, providerOf(model))] : undefined));
+  return useSkills((s) => (rootId === undefined ? undefined : s.byKey[key(rootId, providerOf(model))]));
 }
 
 /** Skills whose name contains the query, the ones that start with it first. Case-insensitive. */

@@ -11,9 +11,9 @@ interface ReferencesState {
   byThread: Record<string, CodeSelection[]>;
   /** Pull request comments for the next message, per thread. */
   comments: Record<string, CommentSelection[]>;
-  /** Bumped when a reference is added, or something else is put in the composer, so it takes focus. */
-  focusSeq: number;
-  focusComposer: () => void;
+  /** Bumped per thread when something is put in its composer, so that one takes focus. */
+  focusSeq: Record<string, number>;
+  focusComposer: (threadId: string) => void;
 
   add: (threadId: string, selection: Omit<CodeSelection, "id">) => void;
   remove: (threadId: string, id: string) => void;
@@ -30,8 +30,8 @@ let seq = 0;
 export const useReferences = create<ReferencesState>((set, get) => ({
   byThread: {},
   comments: {},
-  focusSeq: 0,
-  focusComposer: () => set((s) => ({ focusSeq: s.focusSeq + 1 })),
+  focusSeq: {},
+  focusComposer: (threadId) => set((s) => ({ focusSeq: { ...s.focusSeq, [threadId]: (s.focusSeq[threadId] ?? 0) + 1 } })),
 
   add: (threadId, selection) => {
     const list = get().byThread[threadId] ?? EMPTY;
@@ -44,7 +44,7 @@ export const useReferences = create<ReferencesState>((set, get) => ({
       seq += 1;
       set((s) => ({ byThread: { ...s.byThread, [threadId]: [...list, { ...selection, id: `ref-${seq}` }] } }));
     }
-    set((s) => ({ focusSeq: s.focusSeq + 1 }));
+    get().focusComposer(threadId);
   },
   remove: (threadId, id) =>
     set((s) => ({ byThread: { ...s.byThread, [threadId]: (s.byThread[threadId] ?? EMPTY).filter((r) => r.id !== id) } })),
@@ -59,7 +59,7 @@ export const useReferences = create<ReferencesState>((set, get) => ({
       const next = known ? list.map((c) => (c.commentId === comment.commentId ? comment : c)) : [...list, comment];
       set((s) => ({ comments: { ...s.comments, [threadId]: next } }));
     }
-    set((s) => ({ focusSeq: s.focusSeq + 1 }));
+    get().focusComposer(threadId);
   },
   removeComment: (threadId, commentId) =>
     set((s) => ({
