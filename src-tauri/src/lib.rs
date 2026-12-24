@@ -166,6 +166,7 @@ pub fn run() {
             commands::automations::link_automation_template,
             commands::automations::delete_automation,
             commands::automations::set_automation_paused,
+            commands::automations::set_automation_links,
             commands::automations::run_automation,
             commands::automations::automations_watch,
             commands::ai::list_models,

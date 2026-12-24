@@ -595,6 +595,8 @@ pub enum AutomationEvent {
         thread_id: String,
         messages: Vec<Message>,
         completed: bool,
+        /// The next step of a workflow starts in the thread: it is still at work.
+        continues: bool,
     },
 }
 

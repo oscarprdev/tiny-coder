@@ -160,6 +160,17 @@ pub async fn set_automation_paused(
     Ok(automation)
 }
 
+/// Sets the automations that run after this one, in order.
+#[tauri::command]
+pub async fn set_automation_links(
+    id: String,
+    links: Vec<String>,
+    store: State<'_, Arc<AutomationStore>>,
+) -> AppResult<Automation> {
+    let store = store.inner().clone();
+    blocking(move || store.set_links(&id, links, now_millis())).await
+}
+
 /// Runs it now in every folder that is free, a draft too, and leaves its schedule alone.
 /// Returns once the runs are started.
 #[tauri::command]
