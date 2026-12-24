@@ -5013,9 +5013,6 @@ pre code.hljs {
   background: var(--border-strong);
   pointer-events: none;
 }
-body.is-reordering .step-line-item::after {
-  display: none;
-}
 .step-line-item > :first-child {
   flex: none;
   margin-top: 2px;
@@ -5041,11 +5038,6 @@ body.is-reordering .step-line-item::after {
 }
 .link-step-line .automation-model {
   flex: 0 100 auto;
-}
-.step-line-item.is-movable {
-  cursor: grab;
-  user-select: none;
-  -webkit-user-select: none;
 }
 .link-step {
   flex: 1;

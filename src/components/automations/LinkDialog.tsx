@@ -7,7 +7,6 @@ import { toAppError } from "../../lib/ipc";
 import { shortSchedule } from "../../lib/schedule";
 import type { Automation } from "../../lib/types";
 import { useEscape } from "../../lib/useEscape";
-import { useReorder, type Reorder } from "../../lib/useReorder";
 import { useAutomations } from "../../store/automations";
 import { useFullAccessGate } from "../chat/PermissionPicker";
 import { SettingsPanel, SettingsSheet } from "../settings/parts";
@@ -59,7 +58,6 @@ function LinkForm({ head, close }: { head: Automation; close: () => void }) {
     setPicked(next);
     setError(null);
   };
-  const reorder = useReorder(ids, edit);
 
   const save = async () => {
     setSaving(true);
@@ -92,7 +90,6 @@ function LinkForm({ head, close }: { head: Automation; close: () => void }) {
               step={step}
               n={i + 2}
               note={linkNote(step, steps[i - 1] ?? head, list)}
-              reorder={reorder}
               isFirst={i === 0}
               isLast={i === steps.length - 1}
               onMove={(by) => edit(movedBy(ids, step.id, by))}
@@ -134,14 +131,13 @@ interface LinkedStepProps {
   step: Automation;
   n: number;
   note: string | null;
-  reorder: Reorder;
   isFirst: boolean;
   isLast: boolean;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }
 
-function LinkedStep({ step, n, note, reorder, isFirst, isLast, onMove, onRemove }: LinkedStepProps) {
+function LinkedStep({ step, n, note, isFirst, isLast, onMove, onRemove }: LinkedStepProps) {
   // Says which one each button is for.
   const name = useId();
 
@@ -154,7 +150,7 @@ function LinkedStep({ step, n, note, reorder, isFirst, isLast, onMove, onRemove 
   };
 
   return (
-    <Step ref={reorder.register(step.id)} className={`is-movable${reorder.classes(step.id)}`} {...reorder.grab(step.id)}>
+    <Step>
       <StepNumber n={n} />
       <div className="link-step">
         <div className="link-step-line">
