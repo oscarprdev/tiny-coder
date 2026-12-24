@@ -137,6 +137,32 @@ export function workflowProgress(head: Automation, list: Automation[]): Workflow
   return { state, steps };
 }
 
+/** What a workflow going says of itself, the head being step 1; null while no step runs. */
+export function stepLabel({ steps }: WorkflowProgress): string | null {
+  const running = steps.findIndex((step) => step.state === "running");
+  return running < 0 ? null : `Step ${running + 1} of ${steps.length}`;
+}
+
+/** What is worth knowing of a step of the link dialog, after `previous`. */
+export function linkNote(step: Automation, previous: Automation, list: Automation[]): string | null {
+  if (providerOf(step.model) !== providerOf(previous.model)) return "Another provider: it starts without the conversation so far";
+  return stepsOf(step, list).length > 0 ? "Its own links don't run here" : null;
+}
+
+/** Whether linking `steps` would run on a schedule something with Full access that `saved` doesn't run yet. */
+export const asksFullAccess = (saved: string[], steps: Automation[]) =>
+  steps.some((step) => step.permission === "full" && !saved.includes(step.id));
+
+/** `ids` with `id` one place up (-1) or down (1), if there is one. */
+export function movedBy(ids: string[], id: string, by: -1 | 1): string[] {
+  const from = ids.indexOf(id);
+  const to = from + by;
+  if (from < 0 || to < 0 || to >= ids.length) return ids;
+  const next = ids.filter((other) => other !== id);
+  next.splice(to, 0, id);
+  return next;
+}
+
 /** Whether a folder of it has no run going, so there is something to start. `going` are its `goingRuns`. */
 export const hasIdleTarget = (a: Automation, going = runningRuns(a)) => {
   const busy = going.map((run) => runFolder(a, run).projectId);

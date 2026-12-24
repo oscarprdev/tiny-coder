@@ -1,4 +1,4 @@
-import { MessageSquare, Play, Square, SquarePen, Trash2 } from "lucide-react";
+import { Link2, MessageSquare, Play, Square, SquarePen, Trash2 } from "lucide-react";
 import { runToOpen } from "../../lib/runThread";
 import type { Automation, AutomationRun } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
@@ -33,6 +33,7 @@ export function useAutomationMenu(automation: Automation) {
       />
       <MenuSeparator />
       <MenuItem icon={<Trash2 size={14} />} label="Delete" danger onSelect={pick(actions.askDelete)} />
+      <LinkItem id={automation.id} pick={pick} />
     </>
   ));
   return { onContextMenu, more, dialog: actions.dialog };
@@ -50,5 +51,17 @@ function OpenRun({ runs, pick }: { runs: AutomationRun[]; pick: PickItem }) {
       label={run.status === "running" ? "Open thread" : "Open last run"}
       onSelect={pick(() => openThread(threadId))}
     />
+  );
+}
+
+/** The last of an automation's menus. Off while there is no other automation to link. */
+export function LinkItem({ id, pick }: { id: string; pick: PickItem }) {
+  const openWorkflow = useAutomations((s) => s.openWorkflow);
+  const alone = useAutomations((s) => (s.list?.length ?? 0) < 2);
+  return (
+    <>
+      <MenuSeparator />
+      <MenuItem icon={<Link2 size={14} />} label="Link automations" disabled={alone} onSelect={pick(() => openWorkflow(id))} />
+    </>
   );
 }

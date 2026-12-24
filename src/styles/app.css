@@ -4973,6 +4973,124 @@ pre code.hljs {
   opacity: 0.5;
 }
 
+/* Steps one after another (`automations/StepLine.tsx`): each one's mark, level with its title, is
+   tied to the next one's by a line. */
+.step-line {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step-line-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 6px;
+}
+/* From under this mark to the next one. */
+.step-line-item:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 27px;
+  bottom: calc(-1 * (var(--list-gap) + 5px));
+  width: 1px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+body.is-reordering .step-line-item::after {
+  display: none;
+}
+.step-line-item > :first-child {
+  flex: none;
+  margin-top: 2px;
+}
+.step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The link dialog: the sequence, then what can be added to it. */
+.link-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-section-gap);
+}
+.link-step-line .automation-model {
+  flex: 0 100 auto;
+}
+.step-line-item.is-movable {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.link-step {
+  flex: 1;
+  min-width: 0;
+}
+.link-step-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  line-height: 22px;
+}
+.link-step-line > .truncate {
+  flex: 0 1 auto;
+}
+.link-when {
+  flex: none;
+  font-size: 12px;
+}
+.link-step-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+}
+.link-step-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+.link-form .search-field {
+  margin: 0;
+}
+.link-candidates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.link-candidate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  text-align: left;
+}
+.link-candidate > svg {
+  flex: none;
+  color: var(--text-3);
+}
+.link-candidate > .truncate {
+  flex: 1;
+}
+.link-candidate > .project-chip {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+
 /* One automation's dialog: a `Sheet` on its own. */
 .automation-dialog-head {
   display: flex;

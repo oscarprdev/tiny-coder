@@ -11,6 +11,7 @@ import { MenuItem } from "../ui/Menu";
 import { useMoreMenu } from "../ui/MoreMenu";
 import { Sheet } from "../ui/Sheet";
 import { AutomationComposer } from "./AutomationComposer";
+import { LinkItem } from "./AutomationMenu";
 import { useMinute } from "./parts";
 import { RunHistory, StateNow } from "./RunHistory";
 import { useAutomationActions } from "./useAutomationActions";
@@ -33,7 +34,12 @@ function Content({ automation, close }: { automation: Automation; close: () => v
   const { form, update, submit, reset, problem, saving, changed, hasFolder } = useAutomationForm(automation.id, formOf(automation));
   const actions = useAutomationActions(automation);
   const menu = useMoreMenu(
-    (pick) => <MenuItem icon={<Trash2 size={14} />} label="Delete" danger onSelect={pick(actions.askDelete)} />,
+    (pick) => (
+      <>
+        <MenuItem icon={<Trash2 size={14} />} label="Delete" danger onSelect={pick(actions.askDelete)} />
+        <LinkItem id={automation.id} pick={pick} />
+      </>
+    ),
     "md",
   );
   // At once: the thread takes the window, and nothing of the dialog should lie over it.

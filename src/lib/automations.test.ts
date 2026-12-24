@@ -27,6 +27,11 @@ import {
   executionsOf,
   templateForm,
   timeLeft,
+  asksFullAccess,
+  linkNote,
+  movedBy,
+  stepLabel,
+  workflowProgress,
 } from "./automations.ts";
 import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
 import { fromCron, toCron } from "./schedule.ts";
@@ -332,4 +337,40 @@ test("a row says how long until its next run, or why there is none", () => {
   assert.equal(of({ paused: true, nextRunAt: null }), "Draft");
   assert.equal(of({ nextRunAt: null }), "Not scheduled");
   assert.equal(of({ paused: true, runs: [{ status: "running" }] as Automation["runs"] }), "Running");
+});
+
+const linked = (id: string, over: Partial<Automation> = {}): Automation =>
+  ({ id, model: "sonnet", permission: "edit", runs: [], ...over }) as Automation;
+
+test("a step says why it starts afresh, else that its own links don't run", () => {
+  const [head, other] = [linked("head"), linked("other", { model: "openai:gpt" })];
+  const chain = linked("chain", { links: ["head"] });
+  const dead = linked("dead", { links: ["gone"] });
+  const list = [head, other, chain, dead];
+  assert.equal(linkNote(other, head, list), "Another provider: it starts without the conversation so far");
+  assert.equal(linkNote({ ...other, links: ["head"] }, head, list), "Another provider: it starts without the conversation so far");
+  assert.equal(linkNote(chain, head, list), "Its own links don't run here");
+  assert.equal(linkNote(dead, head, list), null);
+});
+
+test("saving asks only for a newly picked step with Full access", () => {
+  const full = linked("full", { permission: "full" });
+  assert.equal(asksFullAccess([], [full]), true);
+  assert.equal(asksFullAccess(["full"], [full]), false);
+  assert.equal(asksFullAccess([], [linked("edit")]), false);
+});
+
+test("a step moves by one and stays inside the list", () => {
+  assert.deepEqual(movedBy(["a", "b", "c"], "b", -1), ["b", "a", "c"]);
+  assert.deepEqual(movedBy(["a", "b", "c"], "b", 1), ["a", "c", "b"]);
+  assert.deepEqual(movedBy(["a", "b"], "a", -1), ["a", "b"]);
+  assert.deepEqual(movedBy(["a", "b"], "b", 1), ["a", "b"]);
+});
+
+test("a workflow going says which step it is on, the head being the first", () => {
+  const run = (id: string, status: string, workflowRunId?: string) => ({ id, status, startedAt: 1, workflowRunId });
+  const head = linked("head", { links: ["a", "b"], runs: [run("r", "completed")] as Automation["runs"] });
+  const a = linked("a", { runs: [run("s", "running", "r")] as Automation["runs"] });
+  assert.equal(stepLabel(workflowProgress(head, [head, a, linked("b")])), "Step 2 of 3");
+  assert.equal(stepLabel(workflowProgress(head, [head, linked("a"), linked("b")])), null);
 });
