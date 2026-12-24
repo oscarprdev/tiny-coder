@@ -228,6 +228,40 @@ impl WorkspaceStore {
         self.push_thread(project_id, worktree_id, title, automation_id)
     }
 
+    /// A bot's chat, or a thread it starts, with its pickers set. Without a title it takes one
+    /// from its first message.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_bot_thread(
+        &mut self,
+        project_id: &str,
+        worktree_id: Option<&str>,
+        bot_id: &str,
+        title: Option<&str>,
+        model: &str,
+        effort: &str,
+        permission: Permission,
+    ) -> AppResult<ThreadSummary> {
+        let title = match title {
+            Some(title) => clean_title(title)?,
+            None => DEFAULT_THREAD_TITLE.to_string(),
+        };
+        let id = self.push_thread(project_id, worktree_id, title, None)?.id;
+        let thread = self.thread_mut(&id)?;
+        thread.bot_id = Some(bot_id.to_string());
+        thread.model = Some(model.to_string());
+        thread.effort = Some(effort.to_string());
+        thread.permission = Some(permission);
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
+    /// Makes what was a bot's chat an ordinary thread of the user's.
+    pub fn release_bot_thread(&mut self, id: &str) -> AppResult<()> {
+        self.thread_mut(id)?.bot_id = None;
+        self.save()
+    }
+
     fn push_thread(
         &mut self,
         project_id: &str,
@@ -252,6 +286,7 @@ impl WorkspaceStore {
             updated_at: now,
             worktree_id: worktree_id.map(str::to_string),
             automation_id,
+            bot_id: None,
             messages: Vec::new(),
             model: None,
             effort: None,

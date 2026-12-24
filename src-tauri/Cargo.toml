@@ -39,6 +39,7 @@ base64 = "0.23"
 croner = { version = "5.1.1", default-features = false, features = ["std", "jiff"] }
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-zoneinfo", "perf-inline"] }
 tauri-plugin-notification = "2"
+tiny_http = "0.12"
 
 [profile.release]
 panic = "abort"

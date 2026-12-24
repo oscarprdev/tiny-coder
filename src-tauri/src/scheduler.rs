@@ -13,12 +13,14 @@ use tauri_plugin_notification::NotificationExt;
 use crate::commands::workspace::{check_effort, start_turn, SendRequest};
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Automation, AutomationBranch, AutomationEvent, AutomationNotify, AutomationRun,
-    AutomationTarget, Message, MessageRole, RunStatus, Worktree,
+    ActivityEvent, ActivityKind, Automation, AutomationBranch, AutomationEvent, AutomationNotify,
+    AutomationRun, AutomationTarget, Message, MessageRole, RunStatus, Worktree,
 };
+use crate::project_watch;
 use crate::services::agent::Agent;
 use crate::services::attachments::AttachmentStore;
 use crate::services::automations::{AutomationStore, QUIT, THREAD_BUSY};
+use crate::services::bots::Bots;
 use crate::services::builtin_skills::BuiltinSkills;
 use crate::services::git;
 use crate::services::mcp::Mcp;
@@ -106,18 +108,36 @@ impl Scheduler {
 pub fn start(app: AppHandle) {
     let spawned = std::thread::Builder::new()
         .name("automations".into())
-        .spawn(move || loop {
-            tick(&app);
-            let store = app.state::<Arc<AutomationStore>>();
-            let wait = store.next_due().map_or(MAX_WAIT, |due| {
-                let left = due.saturating_sub(now_millis()).max(0) as u64;
-                Duration::from_millis(left).clamp(MIN_WAIT, MAX_WAIT)
-            });
-            app.state::<Scheduler>().sleep(wait);
+        .spawn(move || {
+            tell_cut(&app);
+            loop {
+                tick(&app);
+                let store = app.state::<Arc<AutomationStore>>();
+                let wait = store.next_due().map_or(MAX_WAIT, |due| {
+                    let left = due.saturating_sub(now_millis()).max(0) as u64;
+                    Duration::from_millis(left).clamp(MIN_WAIT, MAX_WAIT)
+                });
+                app.state::<Scheduler>().sleep(wait);
+            }
         });
     if let Err(e) = spawned {
         log::error!("automations won't run by themselves: {e}");
     }
+}
+
+/// Logs the runs a quit or a crash cut, which ended with nobody to tell. No notification.
+fn tell_cut(app: &AppHandle) {
+    let store = app.state::<Arc<AutomationStore>>();
+    let events = store.take_cut().into_iter().filter_map(|(id, run_id)| {
+        let automation = store.placed(&id).ok()?;
+        let run = automation.runs.iter().find(|r| r.id == run_id)?;
+        let thread_id = run.thread_id.as_deref();
+        let kind = ActivityKind::AutomationStopped;
+        let mut event = run_event(&automation, run, thread_id, kind);
+        event.detail = Some(QUIT.into());
+        Some(event)
+    });
+    project_watch::publish(app, events.collect());
 }
 
 /// Records what is due and starts its runs.
@@ -134,7 +154,7 @@ fn tick(app: &AppHandle) {
     for (id, run) in due {
         app.state::<Scheduler>().send_changed(&store, &id);
         if run.status != RunStatus::Running {
-            notify(app, &id, &run.id, run.status, run.detail.as_deref());
+            ended(app, &id, &run.id, run.status, run.detail.as_deref());
             continue;
         }
         match store.placed(&id) {
@@ -194,15 +214,68 @@ fn end(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Optio
     let store = app.state::<Arc<AutomationStore>>();
     write_end(&store, id, run_id, status, detail, false);
     app.state::<Scheduler>().send_changed(&store, id);
-    notify(app, id, run_id, status, detail);
+    ended(app, id, run_id, status, detail);
+}
+
+/// What the activity log says of a run.
+fn run_event(
+    automation: &Automation,
+    run: &AutomationRun,
+    thread_id: Option<&str>,
+    kind: ActivityKind,
+) -> ActivityEvent {
+    let (project_id, worktree_id) = automation.folder_of(run);
+    let mut event = ActivityEvent::new(project_id, kind, &automation.name);
+    event.folder_id = Some(worktree_id.unwrap_or(project_id).to_string());
+    event.thread_id = thread_id.map(str::to_string);
+    event.automation_id = Some(automation.id.clone());
+    event
+}
+
+/// Every end of a run comes through here, once: it is logged, then the user is told.
+pub(crate) fn ended(
+    app: &AppHandle,
+    id: &str,
+    run_id: &str,
+    status: RunStatus,
+    detail: Option<&str>,
+) {
+    let Ok(automation) = app.state::<Arc<AutomationStore>>().placed(id) else {
+        return;
+    };
+    if let Some(run) = automation.runs.iter().find(|r| r.id == run_id) {
+        let kind = match status {
+            // Not an end.
+            RunStatus::Running => return,
+            RunStatus::Completed => ActivityKind::AutomationCompleted,
+            RunStatus::Failed => ActivityKind::AutomationFailed,
+            RunStatus::Stopped => ActivityKind::AutomationStopped,
+            RunStatus::Missed => ActivityKind::AutomationMissed,
+            RunStatus::Skipped => ActivityKind::AutomationSkipped,
+        };
+        let thread_id = run.thread_id.as_deref();
+        let mut event = run_event(&automation, run, thread_id, kind);
+        // Of a completed one it is the answer.
+        if status != RunStatus::Completed {
+            event.detail = detail.and_then(project_watch::first_line);
+        }
+        project_watch::publish(app, vec![event]);
+        if let Some(thread_id) = thread_id {
+            project_watch::nudge_thread(app, thread_id);
+        }
+    }
+    notify(app, automation, run_id, status, detail);
 }
 
 /// Tells the user how a run ended, if they asked to know and are not looking at the app, which
 /// shows it itself.
-fn notify(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Option<&str>) {
-    let Ok(automation) = app.state::<Arc<AutomationStore>>().placed(id) else {
-        return;
-    };
+fn notify(
+    app: &AppHandle,
+    automation: Automation,
+    run_id: &str,
+    status: RunStatus,
+    detail: Option<&str>,
+) {
     let headline = match (status, automation.notify) {
         (RunStatus::Completed, AutomationNotify::All) => "Completed",
         (RunStatus::Failed, AutomationNotify::All | AutomationNotify::Failures) => "Failed",
@@ -287,7 +360,11 @@ fn run_worktree(
     let (branch, path) = git::add_run_worktree(&root, &dir)?;
     let added = workspace.lock()?.add_worktree(project_id, &branch, &path);
     match added {
-        Ok(worktree) => Ok((root, worktree)),
+        Ok(worktree) => {
+            // Seen before an agent works there.
+            project_watch::nudge(app, &worktree.id);
+            Ok((root, worktree))
+        }
         Err(e) => {
             remove_run_branch(&root, &path, &branch);
             Err(e)
@@ -434,7 +511,7 @@ fn run_step<'t>(
     // The webview still holds the thread as working, so it is told first.
     let drop_step = |status: RunStatus, detail: Option<&str>| {
         app.state::<Scheduler>().send(AutomationEvent::TurnEnded {
-            automation_id: automation.id.clone(),
+            automation_id: Some(automation.id.clone()),
             thread: None,
             thread_id: thread_id.to_string(),
             messages: Vec::new(),
@@ -495,6 +572,7 @@ fn run_turn<'t>(
         attachment_ids: Vec::new(),
         references: Vec::new(),
         comments: Vec::new(),
+        by_bot: false,
     };
     let started = start_turn(
         request,
@@ -504,6 +582,7 @@ fn run_turn<'t>(
         &providers,
         &app.state::<Arc<BuiltinSkills>>(),
         &app.state::<Arc<Mcp>>(),
+        &app.state::<Arc<Bots>>(),
         move |_| turn,
     );
     let (turn, started) = match started {
@@ -516,11 +595,14 @@ fn run_turn<'t>(
         }
     };
     scheduler.send(AutomationEvent::TurnStarted {
-        automation_id: automation.id.clone(),
+        automation_id: Some(automation.id.clone()),
         worktree: made.and_then(|made| made.worktree).map(|(_, worktree)| worktree),
         thread: started.thread.clone(),
         messages: started.saved.clone(),
     });
+    let kind = ActivityKind::AutomationStarted;
+    let event = run_event(automation, run, Some(thread_id), kind);
+    project_watch::publish(app, vec![event]);
 
     let reply = started.run(&turn.cancel, &turn.pause, &mut |event| {
         scheduler.send(AutomationEvent::Turn {
@@ -549,7 +631,7 @@ fn run_turn<'t>(
     let next = scheduler.send_after(|| {
         let next = write_end(&store, &automation.id, &run.id, status, detail, follows);
         let mut events = vec![AutomationEvent::TurnEnded {
-            automation_id: automation.id.clone(),
+            automation_id: Some(automation.id.clone()),
             thread,
             thread_id: thread_id.to_string(),
             messages: messages.clone(),
@@ -566,12 +648,12 @@ fn run_turn<'t>(
         (next, events)
     });
     scheduler.send_changed(&store, &automation.id);
-    notify(app, &automation.id, &run.id, status, detail);
+    ended(app, &automation.id, &run.id, status, detail);
     Ok(next.map(|step| (step, turn)))
 }
 
 /// How a turn that was saved ended, and what to keep of it: the answer, else why there is none.
-fn outcome(messages: &[Message], completed: bool, stopped: bool) -> (RunStatus, Option<&str>) {
+pub(crate) fn outcome(messages: &[Message], completed: bool, stopped: bool) -> (RunStatus, Option<&str>) {
     let last = |roles: &[MessageRole]| {
         let found = messages.iter().rev().find(|m| roles.contains(&m.role));
         found.map(|m| m.text.as_str())

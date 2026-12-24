@@ -121,6 +121,14 @@ impl TurnRegistry {
         self.lock().contains_key(key)
     }
 
+    /// How many agents work in the thread: its turn and its parallel runs.
+    pub fn working(&self, thread_id: &str) -> usize {
+        let runs = run_key(thread_id, "");
+        let running = self.lock();
+        let of_thread = |key: &&String| *key == thread_id || key.starts_with(&runs);
+        running.keys().filter(of_thread).count()
+    }
+
     /// Stops every turn and waits until they are over, for `limit` at most: when the app
     /// quits, so no agent works on alone and what it did so far is saved.
     pub fn stop_all(&self, limit: Duration) {

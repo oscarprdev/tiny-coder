@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use super::blocking;
 use crate::error::AppResult;
+use crate::project_watch;
 use crate::models::{
     Forge,
     BranchChanges, Conversation, FileDiff, GitOverview, GitSnapshot, MergeMethod, NewPullRequest,
@@ -119,11 +120,14 @@ pub async fn git_commit(
 #[tauri::command]
 pub async fn git_pull(
     project_id: String,
+    app: AppHandle,
     branch: String,
     workspace: State<'_, WorkspaceState>,
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::pull(&root, &branch)).await
+    blocking(move || git::pull(&root, &branch)).await?;
+    project_watch::nudge(&app, &project_id);
+    Ok(())
 }
 
 /// Checks out the default branch, up to date with `origin`.
@@ -139,32 +143,41 @@ pub async fn git_sync_default(
 #[tauri::command]
 pub async fn git_push(
     project_id: String,
+    app: AppHandle,
     branch: String,
     workspace: State<'_, WorkspaceState>,
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::push(&root, &branch)).await
+    blocking(move || git::push(&root, &branch)).await?;
+    project_watch::nudge(&app, &project_id);
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn git_force_push(
     project_id: String,
+    app: AppHandle,
     branch: String,
     workspace: State<'_, WorkspaceState>,
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::force_push(&root, &branch)).await
+    blocking(move || git::force_push(&root, &branch)).await?;
+    project_watch::nudge(&app, &project_id);
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn git_rebase(
     project_id: String,
+    app: AppHandle,
     branch: String,
     onto: String,
     workspace: State<'_, WorkspaceState>,
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
-    blocking(move || git::rebase(&root, &branch, &onto)).await
+    blocking(move || git::rebase(&root, &branch, &onto)).await?;
+    project_watch::nudge(&app, &project_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -235,6 +248,7 @@ pub async fn git_branch_changes(
 #[tauri::command]
 pub async fn git_create_pull_request(
     project_id: String,
+    app: AppHandle,
     branch: String,
     pull: NewPullRequest,
     workspace: State<'_, WorkspaceState>,
@@ -242,7 +256,9 @@ pub async fn git_create_pull_request(
 ) -> AppResult<Option<String>> {
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
-    blocking(move || pulls::open(provider.as_ref(), &root, &branch, pull)).await
+    let note = blocking(move || pulls::open(provider.as_ref(), &root, &branch, pull)).await?;
+    project_watch::nudge(&app, &project_id);
+    Ok(note)
 }
 
 /// Pull request `number` on its own, whatever branch is checked out.
@@ -378,6 +394,7 @@ pub async fn git_resolve_thread(
 #[tauri::command]
 pub async fn git_pull_request_action(
     project_id: String,
+    app: AppHandle,
     number: u64,
     action: PullAction,
     workspace: State<'_, WorkspaceState>,
@@ -385,13 +402,16 @@ pub async fn git_pull_request_action(
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
-    blocking(move || provider.act(&root, number, action)).await
+    blocking(move || provider.act(&root, number, action)).await?;
+    project_watch::nudge(&app, &project_id);
+    Ok(())
 }
 
 /// Merges a pull request, unless its last commit is no longer the `sha` the user saw.
 #[tauri::command]
 pub async fn git_merge_pull_request(
     project_id: String,
+    app: AppHandle,
     number: u64,
     method: MergeMethod,
     sha: String,
@@ -400,7 +420,9 @@ pub async fn git_merge_pull_request(
 ) -> AppResult<()> {
     let root = workspace.project_root(&project_id)?;
     let provider = pulls.0.clone();
-    blocking(move || provider.merge(&root, number, method, &sha)).await
+    blocking(move || provider.merge(&root, number, method, &sha)).await?;
+    project_watch::nudge(&app, &project_id);
+    Ok(())
 }
 
 #[tauri::command]

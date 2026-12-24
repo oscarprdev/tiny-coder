@@ -406,6 +406,15 @@ impl Mcp {
         named
     }
 
+    /// The first of all the servers, connected or not, that `text` names with `@`.
+    pub fn mentions(&self, text: &str) -> Option<String> {
+        let servers = self.lock().servers();
+        let ids: Vec<&str> = servers.iter().map(|it| it.id.as_str()).collect();
+        mentioned(text, '@', &ids)
+            .first()
+            .map(|id| id.to_string())
+    }
+
     /// What a turn needs to use the servers `ids`. One that can't be used is left out: it must not
     /// stop the turn. It may ask Google for new keys, so it blocks.
     pub fn targets(&self, ids: &[String]) -> Vec<McpTarget> {

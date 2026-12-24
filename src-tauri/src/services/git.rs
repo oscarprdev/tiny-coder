@@ -909,6 +909,40 @@ fn conflicts_with(root: &Path, checkout: &Checkout) -> Option<String> {
     conflicts.then_some(base)
 }
 
+/// The merge or rebase left halfway, else the default branch when it conflicts with HEAD.
+pub fn conflicts(root: &Path) -> AppResult<(Option<GitOperation>, Option<String>)> {
+    Ok(match operation(root) {
+        Some(operation) => (Some(operation), None),
+        None => (None, conflicts_with(root, &read_checkout(root)?)),
+    })
+}
+
+/// What the project watch needs of a checkout.
+pub struct Glance {
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub on_default: bool,
+    /// A merge or rebase is left halfway.
+    pub halfway: bool,
+    /// It is, or the default branch conflicts with HEAD as last fetched.
+    pub conflicts: bool,
+}
+
+/// Reads no files and fetches nothing.
+pub fn glance(root: &Path) -> AppResult<Glance> {
+    let checkout = read_checkout(root)?;
+    let halfway = operation(root).is_some();
+    let conflicts = halfway || conflicts_with(root, &checkout).is_some();
+    let default = checkout.default.map(|d| d.name);
+    Ok(Glance {
+        on_default: checkout.branch.is_some() && checkout.branch == default,
+        branch: checkout.branch,
+        head: checkout.commit.map(|(id, _)| id),
+        halfway,
+        conflicts,
+    })
+}
+
 /// Whether the checked-out branch was rebased or amended after it was pushed: origin's copy is
 /// not part of it, yet this machine had that commit, as the branch's reflog tells. One someone
 /// else pushed is not there. Never the default branch, nor a detached HEAD.

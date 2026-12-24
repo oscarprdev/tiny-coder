@@ -1,6 +1,8 @@
+mod bot_tools;
 mod commands;
 mod error;
 mod models;
+mod project_watch;
 mod scheduler;
 mod services;
 mod state;
@@ -10,11 +12,16 @@ use std::time::Duration;
 
 use tauri::{Manager, RunEvent};
 
+use bot_tools::AppTools;
 use models::Provider;
+use project_watch::ProjectWatch;
 use scheduler::Scheduler;
+use services::activity::ActivityLog;
 use services::agent::{Agent, CliAgent, MeteredAgent};
 use services::attachments::AttachmentStore;
 use services::automations::AutomationStore;
+use services::bot_server::BotServer;
+use services::bots::{BotStore, Bots};
 use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
 use services::codex::CodexCli;
@@ -131,7 +138,18 @@ pub fn run() {
                 AutomationStore::load(data_dir.join("automations.json"), now_millis())?;
             app.manage(Arc::new(automations));
             app.manage(Scheduler::default());
-            // Last: a due run starts at once and reads what is managed above.
+            app.manage(ProjectWatch::default());
+            let tools = Arc::new(AppTools::new(app.handle().clone()));
+            let store = BotStore::load(data_dir.join("bots.json"))?;
+            let activity = ActivityLog::load(data_dir.join("activity.json"))?;
+            activity.start_after(store.list().iter().map(|b| b.seen).max().unwrap_or(0));
+            app.manage(Arc::new(Bots {
+                store,
+                server: Arc::new(BotServer::new(data_dir.join("bot-tools"), tools)),
+                activity,
+            }));
+            // Last: both read what is managed above, and a due run starts at once.
+            project_watch::start(app.handle().clone());
             scheduler::start(app.handle().clone());
             Ok(())
         })
@@ -169,6 +187,12 @@ pub fn run() {
             commands::automations::set_automation_links,
             commands::automations::run_automation,
             commands::automations::automations_watch,
+            commands::bots::list_bots,
+            commands::bots::save_bot,
+            commands::bots::open_bot,
+            commands::bots::delete_bot,
+            commands::bots::list_activity,
+            commands::bots::activity_watch,
             commands::ai::list_models,
             commands::ai::refresh_models,
             commands::ai::get_usage,
