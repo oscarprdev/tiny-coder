@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterAnswer, asksFull, newBotProject, requestText, treeThreads, withAbility, withoutProject } from "./bots.ts";
+import { afterAnswer, asksFull, authorCaption, newBotProject, requestText, treeThreads, withAbility, withoutProject } from "./bots.ts";
 import type { Bot, BotInput, ThreadSummary } from "./types.ts";
 
 test("turning automations off takes schedule with it", () => {
@@ -77,4 +77,12 @@ test("bots' chats and the orchestrator's stay out of the tree, the threads they 
   assert.deepEqual(treeThreads(threads, bots).map((t) => t.id), ["started", "own"]);
   // Before the bots are read, only the orchestrator's is known to be a chat.
   assert.deepEqual(treeThreads(threads, null).map((t) => t.id), ["chat", "started", "own"]);
+});
+
+test("a bot's own chat calls what it wrote there the end of a thread of its", () => {
+  assert.equal(authorCaption("b", "b", "Ada"), "From a thread it started");
+  assert.equal(authorCaption("b", "orchestrator", "Ada"), "From Ada");
+  assert.equal(authorCaption("orchestrator", "b", "Orchestrator"), "From Orchestrator");
+  // A thread it started is no chat of its.
+  assert.equal(authorCaption("b", null, "Ada"), "From Ada");
 });

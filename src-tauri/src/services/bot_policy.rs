@@ -254,7 +254,7 @@ fn tools() -> Vec<Tool> {
             "ask_bot",
             false,
             "Sends a message to a bot's chat. Returns at once; the bot goes on by itself and sees \
-             nothing of this conversation.",
+             nothing of this conversation. Its answer comes to this chat when it ends.",
             json!({"botId": bot_id(), "message": text("All the bot needs to do the work")}),
             &["botId", "message"],
         ),
@@ -313,7 +313,7 @@ fn tools() -> Vec<Tool> {
             "start_thread",
             Ability::Threads,
             "Starts a thread with its own agent on a message. Returns at once; the agent goes on \
-             by itself and sees nothing of this conversation.",
+             by itself and sees nothing of this conversation. How it ends comes to this chat.",
             json!({
                 "message": text("All the agent needs to do the work"),
                 "worktreeId": worktree(),
@@ -324,7 +324,8 @@ fn tools() -> Vec<Tool> {
         act(
             "send_to_thread",
             Ability::Threads,
-            "Sends another message to a thread you started, once it is not working.",
+            "Sends another message to a thread you started, once it is not working. How it ends \
+             comes to this chat.",
             json!({"threadId": thread(), "message": text("What to tell its agent")}),
             &["threadId", "message"],
         ),

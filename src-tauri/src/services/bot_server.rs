@@ -40,6 +40,8 @@ pub struct Caller {
     pub model: String,
     pub effort: String,
     pub permission: Permission,
+    /// The orchestrator is waiting for how the turn's work ends.
+    pub onward: bool,
 }
 
 pub struct BotServer {
@@ -321,6 +323,7 @@ mod tests {
             model: "sonnet".into(),
             effort: "high".into(),
             permission: Permission::Edit,
+            onward: false,
         };
         let grant = server.grant(caller).unwrap();
         (dir, server, grant)

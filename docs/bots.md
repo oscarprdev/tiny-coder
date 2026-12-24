@@ -53,11 +53,26 @@ A bot of the app's own, with the id `orchestrator`, saved with the others the fi
 | --- | --- |
 | `list_bots` | Their instructions, projects, servers, pending requests and whether they work |
 | `create_bot` | Name, instructions and projects, each with what the form starts with: Edit, and worktrees, threads and automations. With the model and effort of the turn |
-| `ask_bot` | Sends a message to a bot's chat, made if it has none, with the model, effort and level that chat has. Returns at once. Not while the bot works; at most 5 bot chats at work at once on a message of the orchestrator's |
+| `ask_bot` | Sends a message to a bot's chat, made if it has none, with the model, effort and level that chat has. Returns at once; the answer comes back as a report. Not while the bot works; at most 5 bot chats at work at once on a message of the orchestrator's |
 | `read_bot` | The last messages of its chat, whether it works, and its threads |
 
 - A message a bot wrote is marked with who did (`Message.botId`), in a bot's chat or in a thread it started. It never counts as the user's: an `@server` in it gives nothing, then or later, and a `/name` in it asks for no skill. A parallel run is told of it as the bot's, not the user's.
-- A bot is told when a message comes from the orchestrator. Bots can't ask the orchestrator nor each other, so there are no loops.
+- A bot is told when a message comes from the orchestrator. Bots can't ask the orchestrator nor each other, and a report turn can only read, so there are no loops.
+
+## Reports
+
+A turn a bot asked for tells who asked how it ended: the app sends that as a message to their chat, which gets a turn to tell the user.
+
+| What ended | Who is told | The message |
+| --- | --- | --- |
+| A thread a bot started (`start_thread`, `send_to_thread`, `fix_conflicts`) | That bot | `Thread "<title>" finished.` and its last answer, or `Thread "<title>" failed: <why>` |
+| A bot's chat turn the orchestrator asked for (`ask_bot`) | The orchestrator | The bot's answer, or `Failed: <why>` |
+
+- What an `ask_bot` turn starts, and the report turns that follow, are still the orchestrator's: user, orchestrator, bot, thread ends, bot told, orchestrator told. When the user talked to the bot, only the bot is told. The orchestrator tells nobody. That it is the orchestrator's is kept only in memory.
+- Not told: a turn that was stopped, a quit, a bot, thread or chat that is gone by then, and turns the user sent.
+- A report's `Message.botId` is the bot whose work it is. In the chat of bot X, a message with a `botId` is a report when X is the orchestrator or the `botId` isn't the orchestrator's (`services::bots::is_report`). The bot's own chat shows it as "From a thread it started".
+- **A report turn only tells.** It runs as Read only, so it has the reading tools and `request_access`, and no MCP server: there can be no loop, and text from outside can't start work. The thread keeps its own permission, model and effort.
+- It waits until the chat is free, and a moment more, so a message the user queued goes first. Each ended turn is one report.
 
 ## Requests
 
@@ -89,7 +104,7 @@ Rules that hold for every tool:
 - Something outside the bot's projects answers as if it did not exist.
 - A turn whose level is Read only has the reading tools only, whatever the policy says.
 - An automation linked by a bot may not have more permission than the bot has in that project.
-- `request_access` is offered in a Read only turn too, as it changes nothing the bot can do.
+- `request_access` is offered in a Read only turn too, as it changes nothing the bot can do. Claude and Codex may still refuse it there, as it is not marked read-only.
 - What a bot writes never gives an agent the user's MCP servers: an `@server` in a message it sends counts for nothing, and one in an automation's prompt is refused. A prompt that asks for a skill as `/name` is refused the same way, as a run would expand it.
 - A new ability is a member of `Ability`, the rows of its tools and its row in the form's table (`lib/bots.ts`); nothing else decides.
 
@@ -114,4 +129,4 @@ What changes a bot without the webview asking (created, a request) is told over 
 
 Bots need Claude or OpenAI: Cursor's CLI can't be given the app's tools.
 
-A bot never starts by itself. When it does, it will be a list of reactions in `BotProject` (on this kind of event, do that), run through the same abilities, so what a bot may do is still said in one place.
+A bot's chat starts a turn by itself only for a report, and only to tell. When it reacts to events, it will be a list of reactions in `BotProject` (on this kind of event, do that), run through the same abilities, so what a bot may do is still said in one place.

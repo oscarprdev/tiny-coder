@@ -93,6 +93,15 @@ impl TurnRegistry {
         self.closing.load(Ordering::SeqCst)
     }
 
+    /// Blocks until nothing runs under `key`. `false` once the app is closing.
+    pub fn wait_free(&self, key: &str) -> bool {
+        let busy = |running: &mut HashMap<String, Controls>| {
+            !self.is_closing() && running.contains_key(key)
+        };
+        drop(self.ended.wait_while(self.lock(), busy));
+        !self.is_closing()
+    }
+
     /// Tells the thread's running turn to stop. Nothing happens when none is running.
     pub fn stop(&self, thread_id: &str) {
         if let Some(controls) = self.lock().get(thread_id) {
@@ -138,6 +147,8 @@ impl TurnRegistry {
         for controls in running.values() {
             controls.cancel.store(true, Ordering::SeqCst);
         }
+        // Those waiting for a thread give up.
+        self.ended.notify_all();
         // Quitting goes on either way: there is nothing to do about a turn that did not end.
         let _ = self
             .ended
@@ -201,6 +212,35 @@ mod tests {
             });
             turns.stop_all(Duration::from_secs(10));
             assert!(saved.load(Ordering::SeqCst));
+        });
+    }
+
+    #[test]
+    fn a_thread_is_waited_for_until_its_turn_ends() {
+        let turns = TurnRegistry::default();
+        let turn = turns.begin("t");
+        let over = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(30));
+                over.store(true, Ordering::SeqCst);
+                drop(turn);
+            });
+            assert!(turns.wait_free("t"));
+            assert!(over.load(Ordering::SeqCst));
+        });
+    }
+
+    #[test]
+    fn quitting_ends_the_wait_for_a_thread() {
+        let turns = TurnRegistry::default();
+        // Never ends, as one that hangs on quit.
+        let _turn = turns.begin("t");
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| turns.wait_free("t"));
+            std::thread::sleep(Duration::from_millis(30));
+            turns.stop_all(Duration::ZERO);
+            assert!(!waiting.join().expect("no panic"));
         });
     }
 

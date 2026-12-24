@@ -68,6 +68,10 @@ export const forgeText = (text: string, forge: Nouns) => text.replace("{pr}", fo
 
 export const eventText = (kind: ActivityKind, forge: ForgeWords) => forgeText(EVENTS[kind], forge);
 
+/** What is over a message a bot wrote. In its own chat it tells how a thread it started ended. */
+export const authorCaption = (botId: string, chatBotId: string | null, name: string) =>
+  botId === chatBotId ? "From a thread it started" : `From ${name}`;
+
 /** What a request asks for. `project` and `server` are the names of what it is about. */
 export function requestText(access: BotAccess, names: { project: string; server: string; forge: Nouns }): string {
   switch (access.kind) {

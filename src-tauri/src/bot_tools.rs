@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use serde::de::DeserializeOwned;
@@ -15,13 +16,13 @@ use tauri::{AppHandle, Manager};
 
 use crate::commands;
 use crate::commands::workspace::{
-    check_effort, check_message, new_worktree, start_turn, SendRequest,
+    check_effort, check_message, new_worktree, start_turn, SendMessageResult, SendRequest,
 };
 use crate::error::{AppError, AppResult};
 use crate::models::{
     Ability, Access, Automation, AutomationBranch, AutomationEvent, AutomationInput,
     AutomationNotify, Bot, BotInput, BotProject, GitOperation, MergeMethod, MergeState, Message,
-    MessageRole, NewPullRequest, PullRequest, Thread,
+    MessageRole, NewPullRequest, PullRequest, RunStatus, Thread, ThreadSummary,
 };
 use crate::project_watch;
 use crate::scheduler::{self, Scheduler};
@@ -38,7 +39,7 @@ use crate::services::mcp::Mcp;
 use crate::services::provider::{Permission, Providers};
 use crate::services::pulls::{self, Pulls};
 use crate::services::skills;
-use crate::services::turns::TurnRegistry;
+use crate::services::turns::{Turn, TurnRegistry};
 use crate::services::workspace::{now_millis, WorkspaceStore};
 use crate::state::WorkspaceState;
 
@@ -47,6 +48,8 @@ const MAX_WORKING: usize = 5;
 const READ_MESSAGES: usize = 10;
 const READ_EVENTS: usize = 50;
 const MAX_MESSAGE_LEN: usize = 4000;
+/// Lets a message the user queued, sent as a turn ends, go before a report.
+const QUEUED_FIRST: Duration = Duration::from_millis(500);
 
 pub struct AppTools {
     app: AppHandle,
@@ -435,6 +438,7 @@ impl AppTools {
             model,
             effort,
             permission,
+            onward: true,
         };
         if let Err(e) = self.start(chat.id.clone(), message, &caller, permission) {
             // The webview never got the thread: the next open makes the chat again.
@@ -751,6 +755,7 @@ impl AppTools {
             references: Vec::new(),
             comments: Vec::new(),
             written_by: Some(caller.bot_id.clone()),
+            onward: caller.onward,
         };
         let app = self.app.clone();
         let (answer, answered) = mpsc::channel();
@@ -1005,17 +1010,26 @@ impl AppTools {
 /// A turn a bot started, from its first answer to its end. The webview hears of it as of an
 /// automation's run.
 fn run_turn(app: &AppHandle, request: SendRequest, answer: &Sender<AppResult<()>>) {
+    let turns = app.state::<TurnRegistry>();
+    let Some(turn) = turns.try_begin(&request.thread_id) else {
+        // The one waiting only goes away with the app.
+        let _ = answer.send(Err(AppError::InvalidInput("That thread is busy".into())));
+        return;
+    };
+    hold(app, request, turn, answer);
+}
+
+/// `run_turn` with the thread's turn already taken. Whoever asked is told how it ended.
+fn hold(app: &AppHandle, request: SendRequest, turn: Turn<'_>, answer: &Sender<AppResult<()>>) {
     // The one waiting only goes away with the app.
     let refuse = |e| {
         let _ = answer.send(Err(e));
     };
-    let turns = app.state::<TurnRegistry>();
     let workspace = app.state::<WorkspaceState>();
     let scheduler = app.state::<Scheduler>();
     let thread_id = request.thread_id.clone();
-    let Some(turn) = turns.try_begin(&thread_id) else {
-        return refuse(AppError::InvalidInput("That thread is busy".into()));
-    };
+    let chat_of = app.state::<Arc<Bots>>().store.of_thread(&thread_id);
+    let (asker, onward) = (request.written_by.clone(), request.onward);
     // The bot's model stays usable for it if it leaves the list: a thread keeps the one it has.
     let started = workspace
         .lock()
@@ -1058,6 +1072,11 @@ fn run_turn(app: &AppHandle, request: SendRequest, answer: &Sender<AppResult<()>
         .as_ref()
         .map(|r| (r.messages.as_slice(), r.completed));
     project_watch::turn_ended(app, &summary, end, stopped);
+    let ran = match &chat_of {
+        Some(bot) => Some(Ran::Chat(&bot.id)),
+        None => asker.as_deref().map(Ran::Worker),
+    };
+    let due = ran.and_then(|ran| due(app, ran, onward, &summary, &result, stopped));
     let (thread, messages, completed) = match result {
         Ok(result) => (Some(result.thread), result.messages, result.completed),
         Err(e) => {
@@ -1074,6 +1093,153 @@ fn run_turn(app: &AppHandle, request: SendRequest, answer: &Sender<AppResult<()>
         completed,
         continues: false,
     });
+    drop(turn);
+    if let Some(due) = due {
+        deliver(app, due);
+    }
+}
+
+/// A turn a bot asked for, by where it ran.
+#[derive(Clone, Copy)]
+enum Ran<'a> {
+    /// The chat of this bot.
+    Chat(&'a str),
+    /// A thread this bot started.
+    Worker(&'a str),
+}
+
+/// A report still to be sent.
+struct Due {
+    /// The thread the work ran in.
+    from: String,
+    /// The bot whose work it is.
+    about: String,
+    /// The bot whose chat is told.
+    to: String,
+    text: String,
+    onward: bool,
+}
+
+/// Who is told how a turn ended, and what.
+fn report(
+    ran: Ran,
+    onward: bool,
+    status: RunStatus,
+    said: Option<&str>,
+    title: &str,
+) -> Option<(String, String)> {
+    // The user did it.
+    if status == RunStatus::Stopped {
+        return None;
+    }
+    let done = status == RunStatus::Completed;
+    let said = said.map(clip);
+    match ran {
+        Ran::Worker(bot) => {
+            let how = match (done, said) {
+                (true, Some(answer)) => format!("finished.\n\n{answer}"),
+                (true, None) => "finished.".into(),
+                (false, why) => format!("failed: {}", why.unwrap_or_default()),
+            };
+            Some((bot.into(), format!("Thread \"{title}\" {how}")))
+        }
+        Ran::Chat(bot) => (onward && bot != ORCHESTRATOR).then(|| {
+            let text = match (done, said) {
+                (true, Some(answer)) => answer,
+                (true, None) => "It ended without an answer.".into(),
+                (false, why) => format!("Failed: {}", why.unwrap_or_default()),
+            };
+            (ORCHESTRATOR.into(), text)
+        }),
+    }
+}
+
+/// The report a finished turn owes, none when its thread is gone.
+fn due(
+    app: &AppHandle,
+    ran: Ran,
+    onward: bool,
+    thread: &ThreadSummary,
+    result: &AppResult<SendMessageResult>,
+    stopped: bool,
+) -> Option<Due> {
+    let workspace = app.state::<WorkspaceState>();
+    let title = workspace
+        .lock()
+        .ok()?
+        .thread(&thread.id)
+        .ok()?
+        .title
+        .clone();
+    let (status, said) = match result {
+        Ok(result) => {
+            let (status, said) = scheduler::outcome(&result.messages, result.completed, stopped);
+            (status, said.map(str::to_string))
+        }
+        Err(e) => (RunStatus::Failed, Some(e.public_message())),
+    };
+    let (to, text) = report(ran, onward, status, said.as_deref(), &title)?;
+    let (Ran::Chat(about) | Ran::Worker(about)) = ran;
+    Some(Due {
+        from: thread.id.clone(),
+        about: about.into(),
+        to,
+        text,
+        onward,
+    })
+}
+
+/// Sends a report to its chat once that is free, on the thread of the turn that ended.
+fn deliver(app: &AppHandle, due: Due) {
+    let bots = app.state::<Arc<Bots>>();
+    // A chat that is gone is not made again.
+    let Some(chat) = bots.store.get(&due.to).ok().and_then(|b| b.thread_id) else {
+        return;
+    };
+    let turns = app.state::<TurnRegistry>();
+    let turn = loop {
+        if !turns.wait_free(&chat) {
+            return;
+        }
+        std::thread::sleep(QUEUED_FIRST);
+        // None when something else started meanwhile: wait for that too.
+        if let Some(turn) = turns.try_begin(&chat) {
+            break turn;
+        }
+    };
+    // Read now, as any of it may be gone since.
+    let (Ok(to), Ok(_)) = (bots.store.get(&due.to), bots.store.get(&due.about)) else {
+        return;
+    };
+    if to.thread_id.as_ref() != Some(&chat) {
+        return;
+    }
+    let request = {
+        let workspace = app.state::<WorkspaceState>();
+        let Ok(store) = workspace.lock() else {
+            return;
+        };
+        let (Ok(thread), Ok(_)) = (store.thread(&chat), store.thread(&due.from)) else {
+            return;
+        };
+        SendRequest {
+            thread_id: chat.clone(),
+            text: due.text,
+            model: thread.model.clone().unwrap_or(to.model),
+            effort: thread.effort.clone().unwrap_or(to.effort),
+            permission: thread.permission.unwrap_or_default(),
+            attachment_ids: Vec::new(),
+            references: Vec::new(),
+            comments: Vec::new(),
+            written_by: Some(due.about),
+            onward: due.onward,
+        }
+    };
+    let (answer, answered) = mpsc::channel();
+    hold(app, request, turn, &answer);
+    if let Ok(Err(e)) = answered.try_recv() {
+        log::warn!("a report was not delivered: {e}");
+    }
 }
 
 fn parse<T: DeserializeOwned>(args: &Value) -> AppResult<T> {
@@ -1089,7 +1255,6 @@ fn is_worker(bot: &Bot, chats: &[String], project_id: &str, thread: &Thread) -> 
         && !chats.contains(&thread.id)
 }
 
-/// The ids of those threads, its worktrees' too.
 /// The bot a request is for: the caller, or the one the orchestrator says.
 fn asked_for(caller: &str, bot_id: Option<String>, access: &Wanted) -> AppResult<String> {
     let invalid = |why: &str| AppError::InvalidInput(why.into());
@@ -1121,6 +1286,7 @@ fn asked_by(messages: &[Message], bot_id: &str) -> bool {
     last.is_some_and(|m| m.bot_id.as_deref() == Some(bot_id))
 }
 
+/// The ids of the bot's worker threads in the project, its worktrees' too.
 fn workers(bot: &Bot, chats: &[String], project_id: &str, store: &WorkspaceStore) -> Vec<String> {
     let threads = store.threads_in(project_id).into_iter();
     threads
@@ -1292,6 +1458,39 @@ mod tests {
             ORCHESTRATOR
         ));
         assert!(!asked_by(&[asked, said(None, None)], ORCHESTRATOR));
+    }
+
+    #[test]
+    fn how_work_ended_is_told_to_who_asked_for_it() {
+        let told = |ran, onward, status, said| report(ran, onward, status, said, "Fix");
+        let done = RunStatus::Completed;
+        let to = |bot: &str, text: &str| Some((bot.to_string(), text.to_string()));
+
+        assert_eq!(
+            told(Ran::Worker("b"), false, done, Some("All good")),
+            to("b", "Thread \"Fix\" finished.\n\nAll good")
+        );
+        assert_eq!(
+            told(Ran::Chat("b"), true, done, Some("All good")),
+            to(ORCHESTRATOR, "All good")
+        );
+        assert_eq!(told(Ran::Chat("b"), false, done, Some("All good")), None);
+        assert_eq!(told(Ran::Chat(ORCHESTRATOR), true, done, Some("ok")), None);
+        assert_eq!(told(Ran::Worker("b"), true, RunStatus::Stopped, None), None);
+        assert_eq!(told(Ran::Chat("b"), true, RunStatus::Stopped, None), None);
+        assert_eq!(
+            told(
+                Ran::Worker("b"),
+                false,
+                RunStatus::Failed,
+                Some("No network")
+            ),
+            to("b", "Thread \"Fix\" failed: No network")
+        );
+        assert_eq!(
+            told(Ran::Chat("b"), true, RunStatus::Failed, Some("No network")),
+            to(ORCHESTRATOR, "Failed: No network")
+        );
     }
 
     #[test]

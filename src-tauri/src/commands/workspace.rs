@@ -55,6 +55,9 @@ pub struct SendRequest {
     /// The bot that wrote the text. Never read from the webview, so it can't claim either way.
     #[serde(skip)]
     pub written_by: Option<String>,
+    /// The orchestrator is waiting for how this turn's work ends.
+    #[serde(skip)]
+    pub onward: bool,
 }
 
 #[derive(Serialize)]
@@ -407,7 +410,10 @@ struct Work {
     provider: Provider,
     model: String,
     effort: String,
+    /// What the agent runs with.
     permission: Permission,
+    /// What the thread keeps: a report turn runs with less than it has.
+    kept_permission: Permission,
     extra_dirs: Vec<PathBuf>,
     builtins: Vec<BuiltinSkill>,
     mcp: Arc<Mcp>,
@@ -418,6 +424,9 @@ struct Work {
     bot: Option<Bot>,
     /// The bot that wrote the message.
     written_by: Option<String>,
+    onward: bool,
+    /// The name of the bot whose answer a report to the orchestrator is.
+    answered: Option<String>,
     /// The names of that bot's projects, in their order.
     bot_projects: Vec<String>,
     /// What that bot is told of its projects, with the last event in it.
@@ -498,6 +507,15 @@ impl Work {
             .filter(|s| s.state != ConnectionState::Disconnected)
             .map(|s| (s.id.clone(), s.name.clone()))
             .collect();
+        let written_by = self.written_by.as_deref();
+        let writer = match written_by {
+            _ if bots::is_report(&bot.id, written_by) => bots::Writer::Report {
+                answered: self.answered.as_deref(),
+                onward: self.onward,
+            },
+            Some(ORCHESTRATOR) => bots::Writer::Orchestrator,
+            _ => bots::Writer::User,
+        };
         bots::intro(
             bot,
             &bots::Intro {
@@ -507,7 +525,7 @@ impl Work {
                 news: self.news.as_ref().map_or("", |(news, _)| news),
                 own: &own,
                 connected: &connected,
-                from_orchestrator: self.written_by.as_deref() == Some(ORCHESTRATOR),
+                writer,
             },
         )
     }
@@ -520,6 +538,7 @@ impl Work {
             model: self.model.clone(),
             effort: self.effort.clone(),
             permission: self.permission,
+            onward: self.onward,
         };
         let granted = self.bots.server.grant(caller);
         granted
@@ -579,6 +598,7 @@ fn prepare(
         references: reference_inputs,
         comments: comment_inputs,
         written_by,
+        onward,
     } = request;
     let provider = check_model(providers, &model, workspace.lock()?.thread(&thread_id)?)?;
     check_effort(&effort)?;
@@ -595,6 +615,16 @@ fn prepare(
 
     // Read before the workspace is locked: the bots are always locked first.
     let bot = bots.store.of_thread(&thread_id);
+    let by = written_by.as_deref();
+    // A report only tells: it starts no work and opens no server.
+    let report = bot.as_ref().is_some_and(|b| bots::is_report(&b.id, by));
+    let answered = bot
+        .as_ref()
+        .filter(|b| report && b.id == ORCHESTRATOR)
+        .map(|_| {
+            let found = by.and_then(|by| bots.store.get(by).ok());
+            found.map_or_else(|| "a bot".into(), |b| b.name)
+        });
 
     let (thread, servers, project, cwd, bot, bot_projects) = {
         let store = workspace.lock()?;
@@ -610,12 +640,18 @@ fn prepare(
         let thread = store.thread(&thread_id)?;
         // A bot's words never open the user's servers.
         let worker = thread.bot_id.is_some() && bot.is_none();
-        let by = written_by.as_deref();
-        let servers = mcp.named(bots::turn_words(&thread.messages, worker, &text, by));
+        let mut servers = mcp.named(bots::turn_words(&thread.messages, worker, &text, by));
         let (project, cwd) = place_of(&store, thread, bot.as_ref(), bots)?;
         let mut thread = thread.without_messages();
         if ran_elsewhere(&thread, provider) {
             thread.set_session(None);
+        }
+        let mut bot = bot;
+        if report {
+            servers.clear();
+            if let Some(bot) = &mut bot {
+                bot.servers.clear();
+            }
         }
         (thread, servers, project, cwd, bot, bot_projects)
     };
@@ -643,7 +679,11 @@ fn prepare(
         provider,
         model,
         effort,
-        permission,
+        permission: match report {
+            true => Permission::ReadOnly,
+            false => permission,
+        },
+        kept_permission: permission,
         extra_dirs,
         builtins: builtins.of(provider).list(),
         mcp: mcp.clone(),
@@ -651,6 +691,8 @@ fn prepare(
         bots: bots.clone(),
         bot,
         written_by,
+        onward,
+        answered,
         bot_projects,
         _visit: visit,
         news: None,
@@ -702,7 +744,7 @@ impl StartedTurn {
             reply.messages.clone(),
             &self.work.model,
             &self.work.effort,
-            self.work.permission,
+            self.work.kept_permission,
             reply.session,
             &self.told,
         )?;
@@ -781,7 +823,7 @@ pub(crate) fn start_turn<'t>(
             saved.clone(),
             &work.model,
             &work.effort,
-            work.permission,
+            work.kept_permission,
             None,
         )?;
         (summary, untold)

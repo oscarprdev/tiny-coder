@@ -581,6 +581,7 @@ fn run_turn<'t>(
         references: Vec::new(),
         comments: Vec::new(),
         written_by: None,
+        onward: false,
     };
     let started = start_turn(
         request,
