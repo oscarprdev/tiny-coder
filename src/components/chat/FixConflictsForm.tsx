@@ -32,6 +32,8 @@ export interface ConflictsTarget {
 }
 
 interface FixConflictsFormProps extends ConflictsTarget {
+  /** What it is for, on the button and over the branches' form. */
+  title: string;
   /** Submitting takes the thread to Full access. */
   raisesAccess: boolean;
   onSubmit: (fix: ConflictFix) => void;
@@ -41,7 +43,7 @@ interface FixConflictsFormProps extends ConflictsTarget {
  * How the agent is to solve the conflicts: against which branch, by rebase or by merge. The
  * branches take the form's place rather than open over it.
  */
-export function FixConflictsForm({ operation, branch, base, defaultBranch, branches, raisesAccess, onSubmit }: FixConflictsFormProps) {
+export function FixConflictsForm({ title, operation, branch, base, defaultBranch, branches, raisesAccess, onSubmit }: FixConflictsFormProps) {
   const box = useRef<HTMLDivElement>(null);
   const [origin, setOrigin] = useState(base ?? "");
   const [how, setHow] = useState<How>("rebase");
@@ -90,11 +92,41 @@ export function FixConflictsForm({ operation, branch, base, defaultBranch, branc
           )}
           {raisesAccess && <p className="conflicts-note">Switches this thread to Full access, to run git.</p>}
           <button type="submit" className="btn btn-sm btn-primary">
-            Fix conflicts
+            {title}
           </button>
         </form>
       )}
     </div>
+  );
+}
+
+interface RaiseAccessFormProps {
+  title: string;
+  /** The level the thread is switched to, and what for. */
+  note: string;
+  onSubmit: () => void;
+}
+
+/** Asks before a one-click request raises the thread's permission. */
+export function RaiseAccessForm({ title, note, onSubmit }: RaiseAccessFormProps) {
+  const box = useRef<HTMLFormElement>(null);
+  useDialogFocus(box, '[type="submit"]');
+
+  return (
+    <form
+      ref={box}
+      className="conflicts-form is-ask"
+      tabIndex={-1}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+    >
+      <p className="conflicts-note">{note}</p>
+      <button type="submit" className="btn btn-sm btn-primary">
+        {title}
+      </button>
+    </form>
   );
 }
 

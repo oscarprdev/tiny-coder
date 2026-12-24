@@ -2358,12 +2358,13 @@ span.island-card-more {
 .island-card-main[aria-disabled="true"] > :not(.island-card-status) {
   opacity: 0.5;
 }
-/* The form of "Fix conflicts" (`components/chat/FixConflictsForm.tsx`), in a menu. */
+/* The forms of the git island's requests (`components/chat/FixConflictsForm.tsx`), in a menu. */
 .conflicts-form {
   padding: 4px;
   outline: none;
 }
-.conflicts-form > form {
+.conflicts-form > form,
+.conflicts-form.is-ask {
   display: flex;
   flex-direction: column;
   gap: 10px;
