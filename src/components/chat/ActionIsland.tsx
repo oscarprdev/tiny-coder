@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
-import { HEAD_HEIGHT, islandLayout, rowSize, shellSize, showsDetail } from "../../lib/islandLayout";
+import { HEAD_HEIGHT, islandLayout, panelRoom, rowSize, shellSize, showsDetail } from "../../lib/islandLayout";
 import { byKeyboard } from "../../lib/modality";
 import { useEscape } from "../../lib/useEscape";
 import { useIslandSize } from "../../lib/useIslandSize";
@@ -90,10 +90,10 @@ export function ActionIsland({ view }: { view: IslandView }) {
   const closed = { slot: measured.slot, room: measured.room, content: measured.content, tall, row: rows?.width };
   const size = shellSize({
     ...closed,
-    panel: open ? { room: panel.room, width: panel.width, height: measured.panel } : null,
+    panel: open ? { fills: Boolean(panel.fills), width: panel.width, height: measured.panel } : null,
   });
   // A panel is laid out at its final size from the start, open yet or not.
-  const final = panel && shellSize({ ...closed, panel: { ...panel, height: measured.panel } });
+  const final = panel && shellSize({ ...closed, panel: { fills: Boolean(panel.fills), width: panel.width, height: measured.panel } });
   const shownFace = open ? panel.face : view.face;
   const faceMax = open
     ? size.width - OPEN_SIDES - measured.extras
@@ -192,7 +192,6 @@ export function ActionIsland({ view }: { view: IslandView }) {
     "--chip-h": `${size.chipHeight}px`,
     "--shell-w": `${size.width}px`,
     "--shell-h": `${size.height}px`,
-    "--dock-h": `${size.dockHeight}px`,
     "--face-pad": `${size.pad}px`,
     "--face-max": `${Math.max(0, faceMax)}px`,
   } as CSSProperties;
@@ -213,7 +212,7 @@ export function ActionIsland({ view }: { view: IslandView }) {
           .filter(Boolean)
           .join(" ")}
         data-state={open ? "open" : expanded ? "fan" : "closed"}
-        data-room={panel?.room}
+        data-fills={panel?.fills}
         style={vars}
         role="group"
         aria-label={label}
@@ -325,13 +324,13 @@ export function ActionIsland({ view }: { view: IslandView }) {
               id={panelId}
               label={panel.label}
               box={box}
-              asks={panel.room === "flow"}
+              asks={Boolean(panel.asks)}
               style={{
                 width: final.width - 2,
                 marginLeft: -(final.width - 2) / 2,
-                ...(panel.room === "over"
-                  ? { height: Math.max(0, final.height - HEAD_HEIGHT - 2) }
-                  : { maxHeight: Math.max(0, measured.room - HEAD_HEIGHT - 2) }),
+                ...(panel.fills
+                  ? { height: final.height - HEAD_HEIGHT - 2 }
+                  : { maxHeight: panelRoom(measured.room) }),
               }}
             >
               {panel.content}

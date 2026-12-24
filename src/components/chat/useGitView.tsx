@@ -391,7 +391,7 @@ export function useGitView({ rootId, thread, messages, quiet, covered, docked }:
       id: `git:${id}`,
       label: title,
       face: { key: `form:${id}`, icon: form.icon, title, detail },
-      room: "flow",
+      asks: true,
       width,
       content,
       onClose: close,

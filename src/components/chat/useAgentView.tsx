@@ -151,7 +151,7 @@ export function useAgentView(
     id: "agent",
     label: name,
     face,
-    room: "over",
+    fills: true,
     width: 780,
     extras: <AgentExtras threadId={threadId} node={node} agents={agents} live={found.live} />,
     content: <AgentPanel node={node} agents={agents} earlier={earlier} live={found.live} />,

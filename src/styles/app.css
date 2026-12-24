@@ -2183,9 +2183,8 @@ button.status-chip:hover:not(:disabled) {
   max-width: 780px;
   margin: 0 auto;
 }
-/* As wide as the closed chip, and as tall as what it takes of the column: the shell hangs from its
-   bottom and may be far larger. Each state has the transition into it, so a press half way turns it
-   round. */
+/* As large as the closed chip, which is all it takes of the column: the shell hangs from its bottom and
+   grows over the chat. Each state has the transition into it, so a press half way turns it round. */
 .island {
   --island-time: 260ms;
   --island-ease: var(--ease-draw);
@@ -2193,7 +2192,7 @@ button.status-chip:hover:not(:disabled) {
   flex: none;
   isolation: isolate;
   width: var(--chip-w);
-  height: var(--dock-h);
+  height: var(--chip-h);
   animation: menu-in var(--t-move) var(--ease);
   transition:
     width var(--island-time) var(--island-ease),
@@ -2234,7 +2233,7 @@ button.status-chip:hover:not(:disabled) {
   box-shadow: 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
 }
 /* A transcript reads on the chat's own background. */
-.island[data-state="open"][data-room="over"] > .island-shell {
+.island[data-state="open"][data-fills="true"] > .island-shell {
   background-color: var(--bg);
 }
 /* The next step, done by the chip: over its own background, as the chat would show through the hover. */
@@ -5718,19 +5717,11 @@ button.run-report-file:hover {
 .agent-dock.is-leaving:has([data-state="open"]) {
   animation: fade-out 120ms ease-out 140ms forwards;
 }
-.agent-dock.is-leaving .island[data-state="open"] {
-  animation: island-lower 240ms var(--ease-draw) forwards !important;
-}
 .agent-dock.is-leaving .island[data-state="open"] > .island-shell {
   animation: island-shrink 240ms var(--ease-draw) forwards !important;
 }
 .agent-dock.is-leaving .island[data-state="open"] .island-panel {
   animation: fade-out 100ms ease-out forwards !important;
-}
-@keyframes island-lower {
-  to {
-    height: var(--chip-h);
-  }
 }
 @keyframes island-shrink {
   to {

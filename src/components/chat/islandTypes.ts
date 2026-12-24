@@ -41,15 +41,17 @@ export interface IslandFace {
   detail: ReactNode;
 }
 
-/** What the chip grows to hold. */
+/** What the chip grows to hold, over the chat. */
 export interface IslandPanel {
   id: string;
   /** Its name, for screen readers. */
   label: string;
   /** The header's, while open. */
   face: IslandFace;
-  /** "flow": the chat moves up with it. "over": it lies over the chat. */
-  room: "flow" | "over";
+  /** As tall as the room allows, for a transcript; else as tall as its content. */
+  fills?: boolean;
+  /** It asks something: the second click of a double click presses none of its buttons. */
+  asks?: boolean;
   width: number;
   /** The header's own buttons, before Close. */
   extras?: ReactNode;

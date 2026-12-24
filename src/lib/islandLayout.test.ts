@@ -95,7 +95,7 @@ const closed = { slot: 780, room: 900, content: 60, tall: false, panel: null };
 
 test("a closed chip is as wide as its face, never under the chip's width", () => {
   const small = shellSize(closed);
-  assert.deepEqual([small.width, small.height, small.dockHeight], [CHIP_WIDTH, CHIP_HEIGHT, CHIP_HEIGHT]);
+  assert.deepEqual([small.width, small.height], [CHIP_WIDTH, CHIP_HEIGHT]);
   // Centred: the face and both paddings fill it, border apart.
   assert.equal(small.pad, 35);
   assert.equal(shellSize({ ...closed, content: 201 }).width, 224);
@@ -108,18 +108,18 @@ test("a two line chip is a card", () => {
   assert.equal(shellSize({ ...closed, tall: true, slot: 200 }).width, 200);
 });
 
-test("a panel in the flow takes its own height, and the chat moves with it", () => {
-  const open = shellSize({ ...closed, panel: { room: "flow", width: 320, height: 100 } });
-  assert.deepEqual([open.width, open.height, open.dockHeight], [320, HEAD_HEIGHT + 102, HEAD_HEIGHT + 102]);
+test("a panel is as tall as its content, up to the room", () => {
+  const open = shellSize({ ...closed, panel: { fills: false, width: 320, height: 100 } });
+  assert.deepEqual([open.width, open.height], [320, HEAD_HEIGHT + 102]);
   // The closed size stays known, to shrink back into.
   assert.deepEqual([open.chipWidth, open.chipHeight], [CHIP_WIDTH, CHIP_HEIGHT]);
-  assert.equal(shellSize({ ...closed, room: 90, panel: { room: "flow", width: 320, height: 400 } }).height, 90);
+  assert.equal(shellSize({ ...closed, room: 90, panel: { fills: false, width: 320, height: 400 } }).height, 74);
 });
 
-test("a panel over the chat takes the room, and the dock keeps the chip's height", () => {
-  const panel = { room: "over", width: 780, height: 0 } as const;
+test("a panel that fills takes the room there is", () => {
+  const panel = { fills: true, width: 780, height: 0 };
   const open = shellSize({ ...closed, panel });
-  assert.deepEqual([open.width, open.height, open.dockHeight], [780, 560, CHIP_HEIGHT]);
+  assert.deepEqual([open.width, open.height], [780, 560]);
   assert.equal(shellSize({ ...closed, room: 300, panel }).height, 284);
   assert.equal(shellSize({ ...closed, room: 0, panel }).height, HEAD_HEIGHT + 2);
   assert.equal(shellSize({ ...closed, slot: 401, panel }).width, 402);

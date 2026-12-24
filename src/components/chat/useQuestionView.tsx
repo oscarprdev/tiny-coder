@@ -50,7 +50,7 @@ export function useQuestionView(
           id: `question:${id}`,
           label: face.title,
           face: { ...face, detail: count },
-          room: "flow",
+          asks: true,
           width: 780,
           content: <QuestionForm asker={asker} threadId={threadId} />,
           onClose: () => setFolded(id, true),

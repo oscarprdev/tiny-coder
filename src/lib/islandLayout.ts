@@ -54,10 +54,10 @@ export function islandLayout(count: number, width: number, room: number): Island
 
 /** The header of an open island: `.island-head` in app.css. */
 export const HEAD_HEIGHT = 40;
-/** The most a panel over the chat takes, and what it leaves of the room. */
-const OVER_WIDTH = 780;
-const OVER_HEIGHT = 560;
-const OVER_MARGIN = 16;
+/** The most a panel that fills the room takes. */
+const FILL_HEIGHT = 560;
+/** What a panel leaves free over it. */
+const PANEL_MARGIN = 16;
 /** A chip's side padding and border. */
 const CHIP_SIDES = 22;
 const SIDE = 10;
@@ -96,10 +96,10 @@ export function rowSize(segments: SegmentText[], slot: number): RowSize {
 }
 
 export interface PanelSize {
-  /** "flow": the chat moves up with it. "over": it lies over the chat. */
-  room: "flow" | "over";
+  /** It takes the room there is; else its content's height. */
+  fills: boolean;
   width: number;
-  /** Its content's own height; an "over" panel takes what there is instead. */
+  /** Its content's own height. */
   height: number;
 }
 
@@ -108,11 +108,12 @@ export interface ShellSize {
   chipHeight: number;
   width: number;
   height: number;
-  /** What it takes of the column. */
-  dockHeight: number;
   /** The face's left padding: centred in the chip, at the panel's left once open. */
   pad: number;
 }
+
+/** The most the content of a panel can be tall, under the header. */
+export const panelRoom = (room: number) => Math.max(0, room - PANEL_MARGIN - HEAD_HEIGHT - 2);
 
 /** Whole and even, so what is centred on it lands on a pixel. */
 const even = (n: number) => 2 * Math.round(n / 2);
@@ -140,12 +141,11 @@ export function shellSize({
   const chipHeight = tall ? CARD_HEIGHT : CHIP_HEIGHT;
   if (!panel) {
     const pad = tall || row ? SIDE : Math.max(SIDE, Math.floor((chipWidth - 2 - content) / 2));
-    return { chipWidth, chipHeight, width: chipWidth, height: chipHeight, dockHeight: chipHeight, pad };
+    return { chipWidth, chipHeight, width: chipWidth, height: chipHeight, pad };
   }
-  const over = panel.room === "over";
-  const width = even(Math.min(over ? OVER_WIDTH : panel.width, slot));
+  const width = even(Math.min(panel.width, slot));
   // The borders too.
-  const wanted = over ? Math.min(OVER_HEIGHT, room - OVER_MARGIN) : Math.min(HEAD_HEIGHT + panel.height + 2, room);
-  const height = Math.round(Math.max(HEAD_HEIGHT + 2, wanted));
-  return { chipWidth, chipHeight, width, height, dockHeight: over ? chipHeight : height, pad: OPEN_PAD };
+  const wanted = panel.fills ? FILL_HEIGHT : HEAD_HEIGHT + panel.height + 2;
+  const height = Math.round(Math.min(wanted, HEAD_HEIGHT + 2 + panelRoom(room)));
+  return { chipWidth, chipHeight, width, height, pad: OPEN_PAD };
 }
