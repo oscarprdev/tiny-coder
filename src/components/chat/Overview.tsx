@@ -36,10 +36,7 @@ export function Overview() {
 
   return (
     <aside className="overview" aria-label="Project overview">
-      <div className="overview-title">
-        On {project.name}
-        {worktree ? ` · ${worktree.name}` : ""}
-      </div>
+      <div className="overview-title">On {project.name}</div>
       <HoverList className="overview-list">
         {notRepo ? (
           <div className="overview-row is-static">
