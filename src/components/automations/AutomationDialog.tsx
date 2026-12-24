@@ -128,8 +128,9 @@ function Content({ automation, close }: { automation: Automation; close: () => v
           onOpenReport={(run) => openReport(automation.id, run)}
           onOpenThread={(threadId) => {
             closeNow();
-            shrinkPanel();
             void selectThread(threadId);
+            // After it: the panel on screen is then that thread's own.
+            shrinkPanel();
           }}
         />
       </FadeScroll>

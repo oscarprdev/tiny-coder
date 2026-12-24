@@ -8598,6 +8598,10 @@ button.stage-bubble:hover {
   padding: 0;
   list-style: none;
 }
+/* Rows with no ring over them take their section's spacing only. */
+.usage > .usage-list:first-child {
+  margin-top: 0;
+}
 .usage-row {
   display: flex;
   align-items: flex-start;
