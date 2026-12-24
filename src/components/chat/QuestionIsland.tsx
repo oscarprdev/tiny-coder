@@ -12,13 +12,15 @@ import { ActionIsland } from "./ActionIsland";
 interface QuestionIslandProps {
   /** The message that asks. */
   id: string;
+  /** The parallel run that asks; null for the thread's own agent. */
+  run: string | null;
   questions: AgentQuestion[];
   /** The thread it asks in. */
   threadId: string | null;
 }
 
-/** The questions the agent's last reply asks: a form over its chip, right over the composer. */
-export function QuestionIsland({ id, questions, threadId }: QuestionIslandProps) {
+/** The questions a reply asks: a form over its chip, right over the composer. */
+export function QuestionIsland({ id, run, questions, threadId }: QuestionIslandProps) {
   const [open, setOpen] = useState(true);
   const saved = useQuestionAnswers((s) => s.picked[id]);
   const picked = questions.map((_, i) => saved?.[i] ?? []);
@@ -36,7 +38,9 @@ export function QuestionIsland({ id, questions, threadId }: QuestionIslandProps)
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void useWorkspace.getState().sendMessage(answersText(questions, picked));
+    const { sendMessage, answerRun } = useWorkspace.getState();
+    const text = answersText(questions, picked);
+    void (run && threadId ? answerRun(threadId, run, text) : sendMessage(text));
     focusComposer();
   };
 
@@ -87,7 +91,7 @@ export function QuestionIsland({ id, questions, threadId }: QuestionIslandProps)
       <ActionIsland
         label="Agent questions"
         icon={<MessageCircleQuestion size={12} />}
-        title={questions.length === 1 ? "Question" : `${questions.length} questions`}
+        title={run ? "Sub-agent asks" : questions.length === 1 ? "Question" : `${questions.length} questions`}
         detail={
           // Always there, so the chip grows and shrinks to it rather than jumps.
           <span className={`question-detail${open ? "" : " is-shown"}`}>

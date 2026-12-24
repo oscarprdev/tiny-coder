@@ -1,7 +1,10 @@
 import { useRef, type ReactNode } from "react";
+import { Bot } from "lucide-react";
 import { blinkBlock } from "../../lib/selectionPainter";
 import { formatClock } from "../../lib/turns";
 import type { Message } from "../../lib/types";
+import { useAgentWindow } from "../../store/agentWindow";
+import { useTooltip } from "../ui/Tooltip";
 import { CopyButton } from "./CopyButton";
 import { ExpandableText } from "./ExpandableText";
 import { CommentChip, ReferenceChip } from "./ReferenceChip";
@@ -28,26 +31,36 @@ export function UserMessage({ message, pending }: UserMessageProps) {
       onCopied={() => blinkBlock(bubble.current)}
     />
   );
+  const content = (
+    <div className="bubble" ref={bubble}>
+      {(message.references.length > 0 || comments.length > 0 || files.length > 0) && (
+        <div className="bubble-refs">
+          {comments.map((c) => (
+            <CommentChip key={c.commentId} comment={c} />
+          ))}
+          {message.references.map((r, i) => (
+            <ReferenceChip key={i} reference={r} />
+          ))}
+          {files.map((file) => (
+            <span key={file.id} className="attach-chip is-fixed" title={file.name}>
+              <span className="truncate">{file.name}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      <ExpandableText text={message.text} />
+    </div>
+  );
   return (
     <div className={`message message-user${pending ? " is-pending" : ""}`} data-message-id={message.id}>
-      <div className="bubble" ref={bubble}>
-        {(message.references.length > 0 || comments.length > 0 || files.length > 0) && (
-          <div className="bubble-refs">
-            {comments.map((c) => (
-              <CommentChip key={c.commentId} comment={c} />
-            ))}
-            {message.references.map((r, i) => (
-              <ReferenceChip key={i} reference={r} />
-            ))}
-            {files.map((file) => (
-              <span key={file.id} className="attach-chip is-fixed" title={file.name}>
-                <span className="truncate">{file.name}</span>
-              </span>
-            ))}
-          </div>
-        )}
-        <ExpandableText text={message.text} />
-      </div>
+      {message.run && !pending ? (
+        <div className="run-ask">
+          <RunLabel run={message.run} />
+          {content}
+        </div>
+      ) : (
+        content
+      )}
       {pending ? (
         pending(copy)
       ) : (
@@ -57,5 +70,20 @@ export function UserMessage({ message, pending }: UserMessageProps) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Over a message that went to a parallel run: opens it. */
+function RunLabel({ run }: { run: string }) {
+  const openWindow = useAgentWindow((s) => s.open);
+  const { handlers, tooltip } = useTooltip("Open");
+  return (
+    <>
+      <button type="button" className="run-label" {...handlers} onClick={() => openWindow(run)}>
+        <Bot size={12} />
+        Sent to sub-agent
+      </button>
+      {tooltip}
+    </>
   );
 }

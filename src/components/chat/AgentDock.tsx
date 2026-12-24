@@ -5,7 +5,7 @@ import { byStatus } from "../../lib/agentTally";
 import { runState } from "../../lib/runControl";
 import { fadeClasses } from "../../lib/scrollFade";
 import { stickToBottom } from "../../lib/stickToBottom";
-import { buildWork, formatDuration, subAgents, type ChatItem, type StepNode } from "../../lib/turns";
+import { buildWork, earlierRuns, formatDuration, subAgents, type ChatItem, type StepNode } from "../../lib/turns";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
 import { useScrollFades } from "../../lib/useScrollFade";
@@ -63,6 +63,8 @@ export function AgentDock({ threadId, items, live, runs }: AgentDockProps) {
     }
     return null;
   }, [openId, running, items]);
+  /** What a run that answers another goes on from. */
+  const earlier = useMemo(() => (openId ? earlierRuns(items, openId) : []), [openId, items]);
 
   // Changing thread closes the window.
   useEffect(() => close, [close]);
@@ -74,7 +76,7 @@ export function AgentDock({ threadId, items, live, runs }: AgentDockProps) {
     <>
       {/* Always mounted, to fade both ways. */}
       <div ref={backdrop} className={`agent-backdrop${open ? " is-open" : ""}`} aria-hidden onClick={close} />
-      {open && <AgentWindow threadId={threadId} node={open.node} agents={open.agents} live={open.live} onClose={close} />}
+      {open && <AgentWindow threadId={threadId} {...open} earlier={earlier} onClose={close} />}
       {running.length > 0 && <AgentIsland agents={running} threadId={threadId} />}
     </>
   );
@@ -85,13 +87,15 @@ interface AgentWindowProps {
   node: StepNode;
   /** The sub-agents of its turn. */
   agents: StepNode[];
+  /** Those of the exchanges before it, the first one first. */
+  earlier: StepNode[];
   /** Its turn is running. */
   live: boolean;
   onClose: () => void;
 }
 
 /** A sub-agent's thread over the chat. Its title picks another of the turn's. */
-function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps) {
+function AgentWindow({ threadId, node, agents, earlier, live, onClose }: AgentWindowProps) {
   const { step } = node;
   const openWindow = useAgentWindow((s) => s.open);
   const menu = useMenuAnchor();
@@ -178,7 +182,7 @@ function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps
         </Menu>
       )}
       <div className="agent-window-body">
-        <AgentTranscript key={step.id} node={node} live={live} />
+        <AgentTranscript key={step.id} node={node} earlier={earlier} live={live} />
       </div>
     </section>
   );
@@ -207,7 +211,7 @@ function PauseRun({ threadId, node: { step } }: { threadId: string; node: StepNo
 }
 
 /** What the sub-agent did. It follows the end while the sub-agent works. */
-function AgentTranscript({ node, live }: { node: StepNode; live: boolean }) {
+function AgentTranscript({ node, earlier, live }: { node: StepNode; earlier: StepNode[]; live: boolean }) {
   const [stick] = useState(stickToBottom);
   const { step, startedAt } = node;
   const running = live && step.output == null;
@@ -226,6 +230,9 @@ function AgentTranscript({ node, live }: { node: StepNode; live: boolean }) {
   return (
     <div className={`agent-window-scroll ${fadeClasses(fades)}`} ref={attach} tabIndex={0}>
       <div className="agent-thread" ref={stick.content} onMouseDown={(e) => onSelectionEnd(e)}>
+        {earlier.map((before) => (
+          <AgentThread key={before.step.id} node={before} live={false} />
+        ))}
         <RunPaused value={paused}>
           <AgentThread node={node} live={running} />
         </RunPaused>

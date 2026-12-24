@@ -1268,6 +1268,32 @@ button.status-chip:hover:not(:disabled) {
   background: var(--bg-raised);
   border-radius: var(--radius-lg);
 }
+/* One run in parallel says so over its bubble, lined up with the bubble's left edge. */
+.run-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 82%;
+}
+.message-user .run-ask > .bubble {
+  align-self: stretch;
+  max-width: 100%;
+}
+.run-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 11px;
+  transition: color var(--t-fast) var(--ease);
+}
+.run-label:hover {
+  color: var(--text-2);
+}
 /* Sent while the agent works: it waits for the turn to end, or for one of the actions under it. */
 .message-user.is-pending .bubble {
   padding: 9px 13px;

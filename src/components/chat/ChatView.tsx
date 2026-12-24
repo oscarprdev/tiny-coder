@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen } from "lucide-react";
 import { layoutChat } from "../../lib/chatLayout";
 import { markOf } from "../../lib/providers";
-import { answeredQuestions, pendingQuestions } from "../../lib/questions";
+import { answeredQuestions, pendingAskers } from "../../lib/questions";
 import { groupTurns } from "../../lib/turns";
 import type { QueuedMessage } from "../../lib/messageQueue";
 import type { Message } from "../../lib/types";
@@ -89,11 +89,13 @@ export function ChatView() {
   const rows = useMemo(() => layoutChat(items, runs), [items, runs]);
   const lastRow = rows[rows.length - 1];
   const actionable = !working && !(lastRow?.kind === "message" && lastRow.message.role === "user");
-  /** What the last reply asks and nobody answered yet. */
-  const pending = useMemo(() => pendingQuestions(messages), [messages]);
-  const dismissed = useQuestionAnswers((s) => (pending ? pending.id in s.dismissed : false));
-  const asking = dismissed ? null : pending;
-  const answered = useMemo(() => answeredQuestions(messages), [messages]);
+  const dismissed = useQuestionAnswers((s) => s.dismissed);
+  /** What the island asks: the oldest the agent or a parallel run has that nobody answered. */
+  const asking = useMemo(
+    () => pendingAskers(messages, runs).find((a) => !dismissed.includes(a.id)),
+    [messages, runs, dismissed],
+  );
+  const answered = useMemo(() => answeredQuestions(messages, runs), [messages, runs]);
   // The running turn goes under its own message: one run in parallel may have come after it.
   const asked = sending
     ? items.reduce<Message | null>(
@@ -192,8 +194,7 @@ export function ChatView() {
                           <Turn
                             item={item}
                             last={actionable && row === lastRow}
-                            // While an agent works the island is not there to ask.
-                            asked={item.final !== null && (answered.has(item.final.id) || (!working && asking?.id === item.final.id))}
+                            asked={item.final !== null && (answered.has(item.final.id) || asking?.id === item.final.id)}
                           />
                         </Fragment>
                       );
@@ -232,7 +233,7 @@ export function ChatView() {
               <FreshThreadCard rootId={root.id} projectId={thread.projectId} />
             </GitIsland>
           )}
-          {asking && !working && <QuestionIsland key={asking.id} threadId={thread?.id ?? null} {...asking} />}
+          {asking && <QuestionIsland key={asking.id} threadId={thread?.id ?? null} {...asking} />}
           {project && (
             <div className="composer-slot" ref={slotRef}>
               {/* By thread, so it only fades where the first message was sent, not when another thread opens. */}
