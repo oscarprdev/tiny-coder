@@ -269,3 +269,79 @@ fn tools() -> Vec<Tool> {
         ),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [Ability; 7] = [
+        Ability::Worktrees,
+        Ability::Threads,
+        Ability::Automations,
+        Ability::Schedule,
+        Ability::OpenPullRequests,
+        Ability::MergePullRequests,
+        Ability::FixConflicts,
+    ];
+
+    fn bot(projects: &[(&str, &[Ability])]) -> Bot {
+        let projects = projects.iter().map(|(id, can)| BotProject {
+            project_id: (*id).into(),
+            permission: Permission::Edit,
+            can: can.to_vec(),
+        });
+        Bot {
+            id: "b".into(),
+            name: "Bot".into(),
+            instructions: String::new(),
+            model: "sonnet".into(),
+            effort: "high".into(),
+            projects: projects.collect(),
+            thread_id: None,
+            seen: 0,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn what_is_allowed_is_decided_project_by_project() {
+        let bot = bot(&[("a", &[Ability::MergePullRequests]), ("b", &[])]);
+
+        assert!(check(&bot, "a", "merge_pull_request").is_ok());
+        assert!(matches!(
+            check(&bot, "b", "merge_pull_request"),
+            Err(AppError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            check(&bot, "other", LIST_PROJECTS),
+            Err(AppError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn a_read_only_turn_is_offered_and_allowed_only_reading_tools() {
+        let offered = tools_for(Permission::ReadOnly, &bot(&[("a", &ALL)]));
+
+        assert!(!offered.is_empty());
+        for tool in &offered {
+            assert_eq!(
+                tool["annotations"]["readOnlyHint"], true,
+                "{}",
+                tool["name"]
+            );
+        }
+        for tool in tools() {
+            let allowed = check_turn(Permission::ReadOnly, tool.name).is_ok();
+            assert_eq!(allowed, tool.reads, "{}", tool.name);
+        }
+    }
+
+    #[test]
+    fn every_ability_but_schedule_opens_a_tool() {
+        for ability in ALL.into_iter().filter(|a| *a != Ability::Schedule) {
+            let opens = tools().iter().any(|t| t.needs == Some(ability));
+            assert!(opens, "{ability:?}");
+        }
+    }
+}

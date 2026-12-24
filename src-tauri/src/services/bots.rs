@@ -282,3 +282,50 @@ fn clean_instructions(instructions: &str) -> AppResult<String> {
         false => Ok(instructions.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(raw: &str) -> (PathBuf, BotStore) {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-bots-{}", new_id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("bots.json"), raw).unwrap();
+        let store = BotStore::load(dir.join("bots.json")).unwrap();
+        (dir, store)
+    }
+
+    const SAVED: &str = r#"[{
+        "id": "b", "name": "Bot", "instructions": "", "model": "sonnet", "effort": "high",
+        "projects": [
+            {"projectId": "a", "permission": "edit", "can": ["threads", "teleport", "worktrees"]},
+            {"projectId": "z", "permission": "full", "can": ["automations"]}
+        ],
+        "threadId": null, "createdAt": 1, "updatedAt": 1
+    }]"#;
+
+    #[test]
+    fn an_ability_this_build_does_not_know_drops_only_that_one() {
+        let (dir, store) = temp(SAVED);
+
+        let bot = store.get("b").unwrap();
+
+        assert_eq!(bot.projects[0].can, [Ability::Threads, Ability::Worktrees]);
+        assert_eq!(bot.projects[1].can, [Ability::Automations]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn removing_a_project_keeps_the_bot_and_its_other_policies() {
+        let (dir, store) = temp(SAVED);
+        let other = store.get("b").unwrap().projects[1].clone();
+
+        store.forget_project("a").unwrap();
+
+        let again = BotStore::load(dir.join("bots.json")).unwrap();
+        assert_eq!(again.get("b").unwrap().projects, [other]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    use crate::models::Ability;
+}

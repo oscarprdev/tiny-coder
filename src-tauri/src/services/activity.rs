@@ -315,3 +315,114 @@ fn write(file: &Path, data: &Data) -> AppResult<()> {
     fs::rename(&tmp, file)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::Mergeability;
+    use crate::services::workspace::new_id;
+
+    fn pull(head: &str, checks: Option<ChecksState>, merge: Option<MergeState>) -> PullRequest {
+        PullRequest {
+            number: 7,
+            title: "Add bots".into(),
+            url: "https://example.invalid/pull/7".into(),
+            state: "open".into(),
+            checks,
+            merge: merge.map(|state| Mergeability {
+                state,
+                methods: Vec::new(),
+                base: "main".into(),
+                head_sha: head.into(),
+                reason: None,
+            }),
+            messages: None,
+            head_sha: Some(head.into()),
+            newer: false,
+        }
+    }
+
+    fn told(watch: &mut Watch, head: &str, pulls: Vec<PullRequest>) -> Vec<ActivityKind> {
+        let look = Look {
+            project_id: "p".into(),
+            folder_id: "p".into(),
+            branch: Some("feat".into()),
+            head: Some(head.into()),
+            halfway: false,
+            conflicts: false,
+            pulls: Some(pulls),
+        };
+        compare(watch, look).into_iter().map(|e| e.kind).collect()
+    }
+
+    #[test]
+    fn a_pull_request_that_shows_up_after_a_silent_first_look_is_told_once() {
+        let mut watch = Watch::default();
+        let open = || vec![pull("a", None, None)];
+
+        assert_eq!(told(&mut watch, "a", vec![]), []);
+        assert_eq!(
+            told(&mut watch, "a", open()),
+            [ActivityKind::PullRequestOpen]
+        );
+        assert_eq!(told(&mut watch, "a", open()), []);
+        assert_eq!(told(&mut watch, "a", vec![]), []);
+
+        let failing = vec![pull(
+            "a",
+            Some(ChecksState::Failed),
+            Some(MergeState::Conflicts),
+        )];
+        assert_eq!(told(&mut Watch::default(), "a", failing), []);
+    }
+
+    #[test]
+    fn failed_checks_are_told_once_for_each_commit() {
+        let mut watch = Watch::default();
+        let failed = |head| vec![pull(head, Some(ChecksState::Failed), None)];
+        told(&mut watch, "a", vec![pull("a", None, None)]);
+
+        assert_eq!(
+            told(&mut watch, "a", failed("a")),
+            [ActivityKind::ChecksFailed]
+        );
+        assert_eq!(told(&mut watch, "a", failed("a")), []);
+        assert_eq!(
+            told(&mut watch, "b", failed("b")),
+            [ActivityKind::ChecksFailed]
+        );
+    }
+
+    #[test]
+    fn conflicts_are_told_as_they_appear_and_are_solved_not_while_checking() {
+        let mut watch = Watch::default();
+        let says = |head, state| vec![pull(head, None, Some(state))];
+        told(&mut watch, "a", says("a", MergeState::Ready));
+
+        let appeared = told(&mut watch, "a", says("a", MergeState::Conflicts));
+        let pushed = told(&mut watch, "b", says("b", MergeState::Checking));
+        let solved = told(&mut watch, "b", says("b", MergeState::Ready));
+
+        assert_eq!(appeared, [ActivityKind::Conflicts]);
+        assert_eq!(pushed, []);
+        assert_eq!(solved, [ActivityKind::ConflictsSolved]);
+    }
+
+    #[test]
+    fn an_event_of_an_unknown_kind_does_not_lose_the_others() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-activity-{}", new_id()));
+        fs::create_dir_all(&dir).unwrap();
+        let event = |id, kind| serde_json::json!({"id": id, "at": 1, "projectId": "p", "kind": kind, "title": "t"});
+        let raw = serde_json::json!({
+            "lastId": 3,
+            "events": [event(1, "turnFailed"), event(2, "teleported"), event(3, "conflicts")],
+        });
+        fs::write(dir.join("activity.json"), raw.to_string()).unwrap();
+
+        let log = ActivityLog::load(dir.join("activity.json")).unwrap();
+
+        let kept: Vec<u64> = log.since("p", 0).iter().map(|e| e.id).collect();
+        assert_eq!(kept, [1, 3]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

@@ -294,3 +294,103 @@ fn call(tools: &dyn BotTools, caller: &Caller, params: &Value) -> Value {
     };
     json!({"content": [{"type": "text", "text": text}], "isError": is_error})
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    struct Fake;
+
+    impl BotTools for Fake {
+        fn tools(&self, _: &Caller) -> Vec<Value> {
+            vec![json!({"name": "echo"})]
+        }
+
+        fn call(&self, caller: &Caller, name: &str, _: &Value) -> AppResult<Value> {
+            Ok(json!(format!("{} ran {name}", caller.bot_id)))
+        }
+    }
+
+    fn temp() -> (PathBuf, Arc<BotServer>, Grant) {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-bot-server-{}", new_id()));
+        let server = Arc::new(BotServer::new(dir.clone(), Arc::new(Fake)));
+        let caller = Caller {
+            bot_id: "b".into(),
+            model: "sonnet".into(),
+            effort: "high".into(),
+            permission: Permission::Edit,
+        };
+        let grant = server.grant(caller).unwrap();
+        (dir, server, grant)
+    }
+
+    /// The `Authorization` value, as a CLI gets it.
+    fn bearer(grant: &Grant) -> String {
+        let raw = fs::read_to_string(&grant.file).unwrap();
+        let headers: Value = serde_json::from_str(&raw).unwrap();
+        headers["Authorization"].as_str().unwrap().to_string()
+    }
+
+    fn post(url: &str, headers: &[(&str, &str)], method: &str, params: Value) -> (u16, String) {
+        let config = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .proxy(None)
+            .timeout_global(Some(std::time::Duration::from_secs(5)))
+            .build();
+        let mut request = ureq::Agent::new_with_config(config).post(url);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        let mut response = request.send(message.to_string()).unwrap();
+        let status = response.status().as_u16();
+        (status, response.body_mut().read_to_string().unwrap())
+    }
+
+    #[test]
+    fn a_granted_token_can_list_and_call_the_tools() {
+        let (dir, _server, grant) = temp();
+        let (url, token) = (grant.target().url, bearer(&grant));
+        let auth = [("Authorization", token.as_str())];
+
+        let (listed, list) = post(&url, &auth, "tools/list", json!({}));
+        let (called, result) = post(&url, &auth, "tools/call", json!({"name": "echo"}));
+
+        assert_eq!((listed, called), (200, 200));
+        assert!(list.contains(r#""name":"echo""#), "{list}");
+        assert!(result.contains("b ran echo"), "{result}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_live_token_from_outside_a_web_page_gets_in() {
+        let (dir, _server, grant) = temp();
+        let (url, token, file) = (grant.target().url, bearer(&grant), grant.file.clone());
+        let auth = ("Authorization", token.as_str());
+        let ask = |headers: &[(&str, &str)]| post(&url, headers, "tools/list", json!({})).0;
+
+        assert_eq!(ask(&[]), 401);
+        assert_eq!(ask(&[("Authorization", "Bearer unknown")]), 401);
+        assert_eq!(ask(&[auth, ("Origin", "http://127.0.0.1")]), 403);
+
+        drop(grant);
+
+        assert_eq!(ask(&[auth]), 401);
+        assert!(!file.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_token_is_only_in_a_file_of_the_users_own() {
+        let (dir, _server, grant) = temp();
+        let token = bearer(&grant).replace("Bearer ", "");
+
+        let command = grant.target().headers.unwrap();
+        let mode = fs::metadata(&grant.file).unwrap().permissions().mode();
+
+        assert!(!command.contains(&token));
+        assert_eq!(mode & 0o777, 0o600);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
