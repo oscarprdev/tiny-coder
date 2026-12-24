@@ -15,7 +15,7 @@ use crate::models::{
     PullRequestDetails, PullRequestOptions, PullRequestPlan, ReviewState, Reviewer, RunAction,
 };
 use crate::services::gitlab::{encode, Client, Gitlab, Method};
-use crate::services::pulls::{check_name, edit_payload, PullRequestProvider};
+use crate::services::pulls::{check_name, edit_payload, mark_newer, PullRequestProvider};
 use crate::services::{git, gitlab_conversation, gitlab_pipelines, remote};
 
 /// Most merge requests the overview lists for one branch.
@@ -169,7 +169,11 @@ impl PullRequestProvider for GitlabPullRequests {
         Ok(thread::scope(|scope| {
             let reads: Vec<_> = listed
                 .iter()
-                .map(|item| scope.spawn(move || read_listed(project, item, settings)))
+                .map(|item| {
+                    scope.spawn(move || {
+                        read_listed(project, item, settings).map(|pr| mark_newer(root, pr))
+                    })
+                })
                 .collect();
             reads
                 .into_iter()
@@ -653,6 +657,8 @@ pub(crate) fn pull_request(project: &Project, request: &Value) -> Option<PullReq
         checks: None,
         merge: None,
         messages: None,
+        head_sha: request["sha"].as_str().map(String::from),
+        newer: false,
     })
 }
 

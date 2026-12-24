@@ -135,6 +135,11 @@ pub fn has_commit(root: &Path, sha: &str) -> bool {
     is_sha(sha) && ref_exists(root, &format!("{sha}^{{commit}}"))
 }
 
+/// Whether `sha` is a commit this machine does not have.
+pub fn lacks_commit(root: &Path, sha: &str) -> bool {
+    is_sha(sha) && !has_commit(root, sha)
+}
+
 /// A commit's full id.
 pub fn is_sha(sha: &str) -> bool {
     sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
@@ -906,6 +911,19 @@ fn rewritten(root: &Path, checkout: &Checkout) -> bool {
         .is_ok_and(|log| log.lines().any(|id| id == pushed.trim()))
 }
 
+/// How many commits of origin's copy of the checked-out branch HEAD lacks, as last fetched; 0
+/// without one or with a detached HEAD.
+fn behind(root: &Path, checkout: &Checkout) -> u32 {
+    let Some(branch) = checkout.branch.as_deref() else {
+        return 0;
+    };
+    let range = format!("HEAD..refs/remotes/origin/{branch}");
+    git(root, &["rev-list", "--count", &range])
+        .ok()
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or(0)
+}
+
 /// The checkout's overview and everything it changed. The parts do not depend on each other,
 /// so their `git` calls run at the same time.
 pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
@@ -914,7 +932,7 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
         Some((id, _)) => id.clone(),
         None => EMPTY_TREE.to_string(),
     };
-    let (unpushed, untracked, working, branch, stopped, rewritten) = thread::scope(|scope| {
+    let (unpushed, untracked, working, branch, stopped, rewritten, behind) = thread::scope(|scope| {
         let unpushed = scope.spawn(|| unpushed(root, &checkout));
         // Halfway through one, its own conflicts are what there is to tell.
         let stopped = scope.spawn(|| match operation(root) {
@@ -922,6 +940,7 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
             None => (None, conflicts_with(root, &checkout)),
         });
         let rewritten = scope.spawn(|| rewritten(root, &checkout));
+        let behind = scope.spawn(|| behind(root, &checkout));
         let untracked = scope.spawn(|| untracked_files(root));
         let working = scope.spawn(|| tracked_diff(root, &head));
         let base = match checkout.commit {
@@ -937,11 +956,13 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
             branch,
             stopped.join(),
             rewritten.join(),
+            behind.join(),
         )
     });
     let panicked = |_| AppError::internal("a git thread panicked");
     let (operation, conflicts_with) = stopped.map_err(panicked)?;
     let rewritten = rewritten.map_err(panicked)?;
+    let behind = behind.map_err(panicked)?;
     Ok(GitSnapshot {
         overview: overview_of(checkout, unpushed.map_err(panicked)?),
         working: working.map_err(panicked)??,
@@ -950,6 +971,7 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
         operation,
         conflicts_with,
         rewritten,
+        behind,
     })
 }
 

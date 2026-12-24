@@ -572,6 +572,8 @@ export interface GitSnapshot {
   conflictsWith: string | null;
   /** Rebased or amended after it was pushed, so a plain push would be refused. */
   rewritten: boolean;
+  /** Commits of `origin/<branch>` that HEAD lacks, as last fetched. */
+  behind: number;
 }
 
 /** What git stops halfway on conflicts. */
@@ -590,6 +592,10 @@ export interface PullRequest {
   merge: Mergeability | null;
   /** What was written on it. Null when signed out and when it can't be read. */
   messages: MessageCount | null;
+  /** Its last commit. */
+  headSha: string | null;
+  /** That commit is not on this Mac: someone else pushed. Only told of listed open and draft ones. */
+  newer: boolean;
 }
 
 /** How many messages a pull request has. */

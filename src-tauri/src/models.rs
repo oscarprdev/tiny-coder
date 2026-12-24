@@ -773,6 +773,10 @@ pub struct PullRequest {
     pub merge: Option<Mergeability>,
     /// What was written on it. `None` when signed out and when it can't be read.
     pub messages: Option<MessageCount>,
+    /// Its last commit.
+    pub head_sha: Option<String>,
+    /// That commit is not on this Mac: someone else pushed. Only told of listed open and draft ones.
+    pub newer: bool,
 }
 
 /// How many messages a pull request has.
@@ -1357,6 +1361,8 @@ pub struct GitSnapshot {
     pub conflicts_with: Option<String>,
     /// Rebased or amended after it was pushed, so a plain push would be refused.
     pub rewritten: bool,
+    /// Commits of `origin/<branch>` that HEAD lacks, as last fetched.
+    pub behind: u32,
 }
 
 /// What git stops halfway on conflicts.

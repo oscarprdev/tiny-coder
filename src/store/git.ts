@@ -22,6 +22,8 @@ export interface GitProjectState {
   conflictsWith: string | null;
   /** The pushed branch was rewritten, so only a forced push goes. */
   rewritten: boolean;
+  /** Commits of origin's copy of the branch that are not pulled, as last fetched. */
+  behind: number;
   loading: boolean;
   error: AppError | null;
   /** When it was last read on request; a watched change leaves it. */
@@ -71,6 +73,7 @@ const empty: GitProjectState = {
   operation: null,
   conflictsWith: null,
   rewritten: false,
+  behind: 0,
   loading: false,
   error: null,
   loadedAt: 0,
@@ -105,7 +108,7 @@ export const useGit = create<GitState>((set, get) => {
       // Without commits of its own the branch's list is the uncommitted one.
       const working = next.branch ? reuseFiles(known.working, [...next.working, ...next.untracked]) : files;
       const overview = sameJson(known.overview, next.overview) ? known.overview : next.overview;
-      const { operation, conflictsWith, rewritten } = next;
+      const { operation, conflictsWith, rewritten, behind } = next;
       // A folder that is not open keeps no diffs, also when its read ends after the user left it.
       const open = projectId === activeRootId();
       const loud = isLoud();
@@ -116,7 +119,8 @@ export const useGit = create<GitState>((set, get) => {
         working === known.working &&
         operation === known.operation &&
         conflictsWith === known.conflictsWith &&
-        rewritten === known.rewritten;
+        rewritten === known.rewritten &&
+        behind === known.behind;
       if (!loud && open && same && known.loadedAt && !known.loading && !known.error) return;
       patch(projectId, {
         overview,
@@ -127,6 +131,7 @@ export const useGit = create<GitState>((set, get) => {
         operation,
         conflictsWith,
         rewritten,
+        behind,
         error: null,
         loading: false,
         loadedAt: !open ? 0 : loud ? Date.now() : known.loadedAt || Date.now(),
