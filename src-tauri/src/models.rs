@@ -222,6 +222,9 @@ pub struct Message {
     /// The id of the model a `Model` message switched to. The older ones only have its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The bot that wrote a user message; `None` for the user's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot_id: Option<String>,
     /// The parallel run it belongs to: set on the message the user ran in parallel and on all that
     /// run saved; see `services::parallel`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,6 +354,12 @@ pub struct Bot {
     pub effort: String,
     /// The whole of what it may do. The first one is its home, where a new chat is made.
     pub projects: Vec<BotProject>,
+    /// MCP servers its own turns always have, without an `@`.
+    #[serde(default)]
+    pub servers: Vec<String>,
+    /// What was asked for it and the user has not answered.
+    #[serde(default, deserialize_with = "known_requests")]
+    pub requests: Vec<BotRequest>,
     /// Its chat; `None` until it is first opened.
     pub thread_id: Option<String>,
     /// The last activity event it was told.
@@ -369,6 +378,8 @@ pub struct BotInput {
     pub model: String,
     pub effort: String,
     pub projects: Vec<BotProject>,
+    #[serde(default)]
+    pub servers: Vec<String>,
 }
 
 impl Bot {
@@ -390,7 +401,7 @@ pub struct BotProject {
 }
 
 /// Something a bot is allowed to do besides reading.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Ability {
     Worktrees,
@@ -413,6 +424,59 @@ fn known_abilities<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Abil
         }
     }
     Ok(known)
+}
+
+/// Access asked for a bot, which only the user gives.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotRequest {
+    pub id: String,
+    pub access: Access,
+    /// The reason in the asker's words, on one line.
+    pub why: String,
+    pub asked_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Access {
+    Project {
+        project_id: String,
+    },
+    Ability {
+        project_id: String,
+        ability: Ability,
+    },
+    Permission {
+        project_id: String,
+        permission: Permission,
+    },
+    Server {
+        server_id: String,
+    },
+}
+
+impl Access {
+    /// The project it is about, if it is about one.
+    pub fn project_id(&self) -> Option<&str> {
+        match self {
+            Access::Project { project_id }
+            | Access::Ability { project_id, .. }
+            | Access::Permission { project_id, .. } => Some(project_id),
+            Access::Server { .. } => None,
+        }
+    }
+}
+
+/// A request of a kind or ability this build doesn't know is dropped.
+fn known_requests<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<BotRequest>, D::Error> {
+    let saved = Vec::<serde_json::Value>::deserialize(from)?;
+    let known = saved.into_iter().map(BotRequest::deserialize);
+    Ok(known.filter_map(Result::ok).collect())
 }
 
 /// Something that happened in a project with a bot. See `services::activity`.
@@ -725,6 +789,8 @@ pub enum AutomationEvent {
     Removed { ids: Vec<String> },
     /// A bot made a worktree.
     WorktreeAdded { worktree: Worktree },
+    /// Rust changed a bot, or made it.
+    BotChanged { bot: Box<Bot> },
     /// A run's thread exists and has its user message saved.
     #[serde(rename_all = "camelCase")]
     TurnStarted {

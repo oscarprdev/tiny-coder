@@ -543,7 +543,7 @@ pub fn prompt_suffix(text: &str, named: &[String], targets: &[McpTarget]) -> Str
         .map(|id| {
             let name = target_name(id);
             match targets.iter().any(|target| target.name == name) {
-                true => format!("- @{id}: its tools start with `mcp__{name}__`."),
+                true => format!("- @{id}: its tools start with `{}`.", tool_prefix(id)),
                 false => format!("- @{id}: it can't be used in this turn."),
             }
         })
@@ -559,8 +559,13 @@ pub fn prompt_suffix(text: &str, named: &[String], targets: &[McpTarget]) -> Str
     )
 }
 
+/// What the tools of a server start with in a turn that has it.
+pub fn tool_prefix(id: &str) -> String {
+    format!("mcp__{}__", target_name(id))
+}
+
 /// A server's name for the CLIs. Theirs and the user's own can't clash with it.
-fn target_name(id: &str) -> String {
+pub fn target_name(id: &str) -> String {
     format!("tiny_{}", id.replace('-', "_"))
 }
 

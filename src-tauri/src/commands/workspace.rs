@@ -17,20 +17,21 @@ use crate::project_watch;
 use crate::services::agent::{Agent, AgentProvider, AgentReply, AgentRequest};
 use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
 use crate::services::bot_server::{Caller, Grant};
-use crate::services::bots::{self, Bots};
+use crate::services::bots::{self, Bots, Visit, ORCHESTRATOR};
 use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkills};
 use crate::services::comments::{self, CommentInput};
+use crate::services::connector::ConnectionState;
 use crate::services::custom_actions::{RunningActions, STOP_LIMIT};
 use crate::services::git;
 use crate::services::mcp::{self, Mcp};
 use crate::services::model_catalog::is_known_effort;
 use crate::services::parallel::{self, RunLog};
 use crate::services::process::Pause;
-use crate::services::provider::{Permission, Providers};
+use crate::services::provider::{McpTarget, Permission, Providers};
 use crate::services::references::{self, ReferenceInput};
 use crate::services::skills;
 use crate::services::turns::{run_key, Turn, TurnRegistry};
-use crate::services::workspace::{new_message, MAX_PROMPT_LEN};
+use crate::services::workspace::{new_message, WorkspaceStore, MAX_PROMPT_LEN};
 use crate::state::{WorkspaceState, WorktreesDir};
 
 /// How long a pause is waited for, before it is given up.
@@ -51,9 +52,9 @@ pub struct SendRequest {
     pub references: Vec<ReferenceInput>,
     #[serde(default)]
     pub comments: Vec<CommentInput>,
-    /// A bot wrote the text. Never read from the webview, so it can't claim either way.
+    /// The bot that wrote the text. Never read from the webview, so it can't claim either way.
     #[serde(skip)]
-    pub by_bot: bool,
+    pub written_by: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -330,6 +331,18 @@ pub async fn set_thread_permission(
     workspace.lock()?.set_thread_permission(&thread_id, permission)
 }
 
+/// The text of a message as it is sent.
+pub(crate) fn check_message(text: &str) -> AppResult<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppError::InvalidInput("Write a message first".into()));
+    }
+    if text.len() > MAX_PROMPT_LEN {
+        return Err(AppError::InvalidInput("That message is too long".into()));
+    }
+    Ok(text.to_string())
+}
+
 pub(crate) fn check_effort(effort: &str) -> AppResult<()> {
     if is_known_effort(effort) {
         Ok(())
@@ -401,12 +414,16 @@ struct Work {
     /// The MCP servers the thread's messages name, this one or those before.
     servers: Vec<String>,
     bots: Arc<Bots>,
-    /// Whose chat the thread is, if a bot's.
+    /// Whose chat the thread is, if a bot's, as its turns see it.
     bot: Option<Bot>,
+    /// The bot that wrote the message.
+    written_by: Option<String>,
     /// The names of that bot's projects, in their order.
     bot_projects: Vec<String>,
     /// What that bot is told of its projects, with the last event in it.
     news: Option<(String, u64)>,
+    /// Its stay in the orchestrator's folder, if it runs there.
+    _visit: Option<Visit>,
 }
 
 impl Work {
@@ -418,26 +435,29 @@ impl Work {
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> AppResult<AgentReply> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let requested = skills::requested(
-            &self.text,
-            self.provider,
-            &self.cwd,
-            home.as_deref(),
-            &self.builtins,
-        );
+        let typed = bots::typed(&self.text, self.written_by.as_deref());
+        let requested = typed.map_or_else(Vec::new, |text| {
+            skills::requested(
+                text,
+                self.provider,
+                &self.cwd,
+                home.as_deref(),
+                &self.builtins,
+            )
+        });
+        // A bot's own servers are there unnamed, in its chat only.
+        let own: &[String] = self.bot.as_ref().map_or(&[], |bot| &bot.servers);
         let mut targets = match mcp::supported(self.provider) {
-            true => self.mcp.targets(&self.servers),
+            true => self.mcp.targets(&[self.servers.as_slice(), own].concat()),
             false => Vec::new(),
         };
         let suffix = mcp::prompt_suffix(&self.text, &self.servers, &targets);
         // Kept until the agent is done: its token is good only that long.
         let grant = self.grant();
-        targets.extend(grant.as_ref().map(Grant::target));
         let intro = self.bot.as_ref().map_or_else(String::new, |bot| {
-            let news = self.news.as_ref().map_or("", |(news, _)| news);
-            let project = &self.project.name;
-            bots::intro(bot, &self.bot_projects, project, grant.is_some(), news)
+            self.intro(bot, &targets, grant.is_some())
         });
+        targets.extend(grant.as_ref().map(Grant::target));
         let prompt = format!("{intro}{}{suffix}", self.prompt);
         self.agent.respond(
             AgentRequest {
@@ -459,6 +479,39 @@ impl Work {
         )
     }
 
+    fn intro(&self, bot: &Bot, targets: &[McpTarget], has_tools: bool) -> String {
+        let servers = self.mcp.list().servers;
+        // One the app no longer knows is left unsaid.
+        let known = |id: &&String| servers.iter().any(|s| s.id == **id);
+        let own: Vec<(String, Option<String>)> = bot
+            .servers
+            .iter()
+            .filter(known)
+            .map(|id| {
+                let name = mcp::target_name(id);
+                let usable = targets.iter().any(|t| t.name == name);
+                (id.clone(), usable.then(|| mcp::tool_prefix(id)))
+            })
+            .collect();
+        let connected: Vec<(String, String)> = servers
+            .iter()
+            .filter(|s| s.state != ConnectionState::Disconnected)
+            .map(|s| (s.id.clone(), s.name.clone()))
+            .collect();
+        bots::intro(
+            bot,
+            &bots::Intro {
+                names: &self.bot_projects,
+                project: &self.project.name,
+                has_tools,
+                news: self.news.as_ref().map_or("", |(news, _)| news),
+                own: &own,
+                connected: &connected,
+                from_orchestrator: self.written_by.as_deref() == Some(ORCHESTRATOR),
+            },
+        )
+    }
+
     /// The app's tools, for a turn in a bot's chat. Without them the turn still runs.
     fn grant(&self) -> Option<Grant> {
         let bot = self.bot.as_ref().filter(|_| mcp::supported(self.provider))?;
@@ -473,6 +526,35 @@ impl Work {
             .map_err(|e| log::error!("a bot's turn has no tools: {e}"))
             .ok()
     }
+}
+
+/// Where a thread's agent works: its worktree or else its project's folder. Only the
+/// orchestrator's chat has no project, and it runs in a folder of the app's.
+fn place_of(
+    store: &WorkspaceStore,
+    thread: &Thread,
+    bot: Option<&Bot>,
+    bots: &Bots,
+) -> AppResult<(Project, PathBuf)> {
+    if thread.project_id.is_empty() && bot.is_some_and(|b| b.id == ORCHESTRATOR) {
+        let dir = bots.orchestrator_folder.path.clone();
+        let project = Project {
+            id: String::new(),
+            name: "Tiny Coder".into(),
+            path: dir.to_string_lossy().into_owned(),
+            added_at: 0,
+        };
+        return Ok((project, dir));
+    }
+    let project = store.project(&thread.project_id)?.clone();
+    let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
+    Ok((project, store.project_root(folder_id)?))
+}
+
+/// What an agent holds while it works in the orchestrator's folder, the only place of no project.
+fn visit(project: &Project, bots: &Bots) -> AppResult<Option<Visit>> {
+    let own = project.id.is_empty();
+    own.then(|| bots.orchestrator_folder.enter()).transpose()
 }
 
 /// Checks what the user sends and makes of it the message to save and the work to do.
@@ -496,17 +578,11 @@ fn prepare(
         attachment_ids,
         references: reference_inputs,
         comments: comment_inputs,
-        by_bot,
+        written_by,
     } = request;
     let provider = check_model(providers, &model, workspace.lock()?.thread(&thread_id)?)?;
     check_effort(&effort)?;
-    let text = text.trim().to_string();
-    if text.is_empty() {
-        return Err(AppError::InvalidInput("Write a message first".into()));
-    }
-    if text.len() > MAX_PROMPT_LEN {
-        return Err(AppError::InvalidInput("That message is too long".into()));
-    }
+    let text = check_message(&text)?;
 
     let code_refs = references::check(&reference_inputs)?;
     let comment_refs = comments::check(&comment_inputs)?;
@@ -520,45 +596,30 @@ fn prepare(
     // Read before the workspace is locked: the bots are always locked first.
     let bot = bots.store.of_thread(&thread_id);
 
-    let bot_projects = match &bot {
-        Some(bot) => {
-            let store = workspace.lock()?;
-            // One left behind by a failed forget must not stop the chat.
-            let name = |p: &BotProject| {
-                let found = store.project(&p.project_id);
-                found.map_or_else(|_| "removed".into(), |p| p.name.clone())
-            };
-            bot.projects.iter().map(name).collect()
-        }
-        None => Vec::new(),
-    };
-
-    // A thread in a worktree runs there, not in the project folder.
-    let (thread, servers, project, cwd) = {
+    let (thread, servers, project, cwd, bot, bot_projects) = {
         let store = workspace.lock()?;
-        let thread = store.thread(&thread_id)?;
-        let asked = thread.messages.iter().filter(|m| m.role == MessageRole::User);
-        // A bot's words never open the user's servers. In a thread it started the earlier
-        // messages may be its own, so only what the user writes now counts.
-        let worker = thread.bot_id.is_some() && bot.is_none();
-        let servers = match by_bot {
-            true => Vec::new(),
-            false => mcp.named(
-                asked
-                    .filter(|_| !worker)
-                    .map(|m| m.text.as_str())
-                    .chain([text.as_str()]),
-            ),
+        let bot = bot.map(|bot| bots::as_run(bot, store.projects()));
+        // One left behind by a failed forget must not stop the chat.
+        let name = |p: &BotProject| {
+            let found = store.project(&p.project_id);
+            found.map_or_else(|_| "removed".into(), |p| p.name.clone())
         };
+        let bot_projects = bot
+            .as_ref()
+            .map_or_else(Vec::new, |bot| bot.projects.iter().map(name).collect());
+        let thread = store.thread(&thread_id)?;
+        // A bot's words never open the user's servers.
+        let worker = thread.bot_id.is_some() && bot.is_none();
+        let by = written_by.as_deref();
+        let servers = mcp.named(bots::turn_words(&thread.messages, worker, &text, by));
+        let (project, cwd) = place_of(&store, thread, bot.as_ref(), bots)?;
         let mut thread = thread.without_messages();
         if ran_elsewhere(&thread, provider) {
             thread.set_session(None);
         }
-        let project = store.project(&thread.project_id)?.clone();
-        let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
-        let cwd = store.project_root(folder_id)?;
-        (thread, servers, project, cwd)
+        (thread, servers, project, cwd, bot, bot_projects)
     };
+    let visit = visit(&project, bots)?;
 
     let prompt = format!(
         "{text}{}{}{}",
@@ -570,7 +631,7 @@ fn prepare(
         references: code_refs,
         comments: comment_refs,
         attachments: infos(&files),
-        ..new_message(MessageRole::User, text.clone())
+        ..bots::written(text.clone(), written_by.clone())
     };
     let work = Work {
         agent: agent.0.clone(),
@@ -589,7 +650,9 @@ fn prepare(
         servers,
         bots: bots.clone(),
         bot,
+        written_by,
         bot_projects,
+        _visit: visit,
         news: None,
     };
     Ok((message, work))
@@ -898,6 +961,7 @@ pub async fn summarize_thread(
     agent: State<'_, Agent>,
     turns: State<'_, TurnRegistry>,
     providers: State<'_, Arc<Providers>>,
+    bots: State<'_, Arc<Bots>>,
 ) -> AppResult<SummarizeResult> {
     let SummarizeRequest {
         thread_id,
@@ -911,6 +975,7 @@ pub async fn summarize_thread(
         return Err(AppError::InvalidInput("Commands need Claude Code".into()));
     }
 
+    let bot = bots.store.of_thread(&thread_id);
     let (thread, project, cwd) = {
         let store = workspace.lock()?;
         let thread = store.thread(&thread_id)?.without_messages();
@@ -923,12 +988,11 @@ pub async fn summarize_thread(
                 "Only a conversation with Claude Code can be summarized".into(),
             ));
         }
-        let project = store.project(&thread.project_id)?.clone();
-        let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
-        let cwd = store.project_root(folder_id)?;
+        let (project, cwd) = place_of(&store, &thread, bot.as_ref(), &bots)?;
         (thread, project, cwd)
     };
 
+    let visit = visit(&project, &bots)?;
     let turn = turns.begin(&thread_id);
     let divider = new_message(MessageRole::Summary, SUMMARIZING.into());
     workspace.lock()?.append_messages(
@@ -944,6 +1008,7 @@ pub async fn summarize_thread(
     let turn_cancel = turn.cancel.clone();
     let turn_pause = turn.pause.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
+        let _visit = visit;
         agent.respond(
             AgentRequest {
                 project: &project,

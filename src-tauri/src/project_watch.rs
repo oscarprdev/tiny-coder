@@ -155,7 +155,8 @@ pub fn nudge_thread(app: &AppHandle, thread_id: &str) {
                 .unwrap_or(thread.project_id.clone()),
         )
     });
-    if let Some(folder) = folder {
+    // The orchestrator's chat is in none.
+    if let Some(folder) = folder.filter(|f| !f.is_empty()) {
         nudge(app, &folder);
     }
 }

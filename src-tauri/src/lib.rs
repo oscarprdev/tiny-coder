@@ -21,7 +21,7 @@ use services::agent::{Agent, CliAgent, MeteredAgent};
 use services::attachments::AttachmentStore;
 use services::automations::AutomationStore;
 use services::bot_server::BotServer;
-use services::bots::{BotStore, Bots};
+use services::bots::{BotStore, Bots, Folder};
 use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
 use services::codex::CodexCli;
@@ -147,6 +147,7 @@ pub fn run() {
                 store,
                 server: Arc::new(BotServer::new(data_dir.join("bot-tools"), tools)),
                 activity,
+                orchestrator_folder: Folder::new(data_dir.join("bots").join("orchestrator")),
             }));
             // Last: both read what is managed above, and a due run starts at once.
             project_watch::start(app.handle().clone());
@@ -191,6 +192,8 @@ pub fn run() {
             commands::bots::save_bot,
             commands::bots::open_bot,
             commands::bots::delete_bot,
+            commands::bots::open_orchestrator,
+            commands::bots::answer_bot_request,
             commands::bots::list_activity,
             commands::bots::activity_watch,
             commands::ai::list_models,

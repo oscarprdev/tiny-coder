@@ -20,7 +20,7 @@ use crate::project_watch;
 use crate::services::agent::Agent;
 use crate::services::attachments::AttachmentStore;
 use crate::services::automations::{AutomationStore, QUIT, THREAD_BUSY};
-use crate::services::bots::Bots;
+use crate::services::bots::{BotStore, Bots};
 use crate::services::builtin_skills::BuiltinSkills;
 use crate::services::git;
 use crate::services::mcp::Mcp;
@@ -70,6 +70,14 @@ impl Scheduler {
             let _ = watcher.send(AutomationEvent::Changed {
                 automation: Box::new(automation),
             });
+        }
+    }
+
+    /// `send_changed` for a bot.
+    pub fn send_bot(&self, store: &BotStore, id: &str) {
+        let watcher = self.watcher();
+        if let (Some(watcher), Ok(bot)) = (watcher.as_ref(), store.get(id)) {
+            let _ = watcher.send(AutomationEvent::BotChanged { bot: Box::new(bot) });
         }
     }
 
@@ -572,7 +580,7 @@ fn run_turn<'t>(
         attachment_ids: Vec::new(),
         references: Vec::new(),
         comments: Vec::new(),
-        by_bot: false,
+        written_by: None,
     };
     let started = start_turn(
         request,

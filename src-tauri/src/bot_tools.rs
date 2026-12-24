@@ -13,12 +13,15 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
-use crate::commands::workspace::{check_effort, new_worktree, start_turn, SendRequest};
+use crate::commands;
+use crate::commands::workspace::{
+    check_effort, check_message, new_worktree, start_turn, SendRequest,
+};
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Ability, Automation, AutomationBranch, AutomationEvent, AutomationInput, AutomationNotify, Bot,
-    BotProject, GitOperation, MergeMethod, MergeState, MessageRole, NewPullRequest, PullRequest,
-    Thread,
+    Ability, Access, Automation, AutomationBranch, AutomationEvent, AutomationInput,
+    AutomationNotify, Bot, BotInput, BotProject, GitOperation, MergeMethod, MergeState, Message,
+    MessageRole, NewPullRequest, PullRequest, Thread,
 };
 use crate::project_watch;
 use crate::scheduler::{self, Scheduler};
@@ -27,12 +30,14 @@ use crate::services::attachments::AttachmentStore;
 use crate::services::automations::AutomationStore;
 use crate::services::bot_policy;
 use crate::services::bot_server::{BotTools, Caller};
-use crate::services::bots::Bots;
+use crate::services::bots::{self, Bots, ORCHESTRATOR};
 use crate::services::builtin_skills::BuiltinSkills;
+use crate::services::connector::ConnectionState;
 use crate::services::git;
 use crate::services::mcp::Mcp;
 use crate::services::provider::{Permission, Providers};
 use crate::services::pulls::{self, Pulls};
+use crate::services::skills;
 use crate::services::turns::TurnRegistry;
 use crate::services::workspace::{now_millis, WorkspaceStore};
 use crate::state::WorkspaceState;
@@ -130,6 +135,48 @@ struct AutomationArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Wanted {
+    Project,
+    Ability,
+    Permission,
+    Server,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RequestArgs {
+    access: Wanted,
+    project_id: Option<String>,
+    ability: Option<Ability>,
+    permission: Option<Permission>,
+    server_id: Option<String>,
+    why: String,
+    bot_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CreateBotArgs {
+    name: String,
+    instructions: String,
+    project_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AskBotArgs {
+    bot_id: String,
+    message: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BotArgs {
+    bot_id: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LinkArgs {
     automation_id: String,
@@ -138,8 +185,7 @@ struct LinkArgs {
 
 impl BotTools for AppTools {
     fn tools(&self, caller: &Caller) -> Vec<Value> {
-        let bot = self.app.state::<Arc<Bots>>().store.get(&caller.bot_id);
-        bot.map_or_else(
+        self.bot(&caller.bot_id).map_or_else(
             |_| Vec::new(),
             |bot| bot_policy::tools_for(caller.permission, &bot),
         )
@@ -147,11 +193,24 @@ impl BotTools for AppTools {
 
     fn call(&self, caller: &Caller, name: &str, args: &Value) -> AppResult<Value> {
         // Read again each time, so a deleted bot can do nothing.
-        let bot = self.app.state::<Arc<Bots>>().store.get(&caller.bot_id)?;
-        bot_policy::check_turn(caller.permission, name)?;
-        if name == bot_policy::LIST_PROJECTS {
-            let NoArgs {} = parse(args)?;
-            return self.list_projects(&bot);
+        let bot = self.bot(&caller.bot_id)?;
+        bot_policy::check_turn(&bot, caller.permission, name)?;
+        if !bot_policy::in_project(name)? {
+            return match name {
+                bot_policy::LIST_PROJECTS => {
+                    let NoArgs {} = parse(args)?;
+                    self.list_projects(&bot)
+                }
+                bot_policy::REQUEST_ACCESS => self.request_access(&bot, parse(args)?),
+                "list_bots" => {
+                    let NoArgs {} = parse(args)?;
+                    self.list_bots()
+                }
+                "create_bot" => self.create_bot(caller, parse(args)?),
+                "ask_bot" => self.ask_bot(parse(args)?),
+                "read_bot" => self.read_bot(parse(args)?),
+                _ => Err(AppError::NotFound("Unknown tool".into())),
+            };
         }
         let mut args = args.clone();
         let project_id = args.as_object_mut().and_then(|a| a.remove("projectId"));
@@ -201,6 +260,220 @@ impl AppTools {
         }
     }
 
+    /// The bot as its tools see it.
+    fn bot(&self, id: &str) -> AppResult<Bot> {
+        let bot = self.app.state::<Arc<Bots>>().store.get(id)?;
+        let workspace = self.app.state::<WorkspaceState>();
+        let store = workspace.lock()?;
+        Ok(bots::as_run(bot, store.projects()))
+    }
+
+    /// The threads that are a bot's chat. Read it before locking the workspace.
+    fn chats(&self) -> Vec<String> {
+        let list = self.app.state::<Arc<Bots>>().store.list();
+        list.into_iter().filter_map(|b| b.thread_id).collect()
+    }
+
+    fn request_access(&self, caller: &Bot, args: RequestArgs) -> AppResult<Value> {
+        let invalid = |why: &str| AppError::InvalidInput(why.into());
+        let own = caller.id == ORCHESTRATOR;
+        let target = asked_for(&caller.id, args.bot_id, &args.access)?;
+        let bots = self.app.state::<Arc<Bots>>();
+        let saved = bots.store.get(&target)?;
+        let project_id = || {
+            let id = args.project_id.clone();
+            id.ok_or_else(|| invalid("Say the projectId"))
+        };
+        // One the bot has, as there is a policy to change only there.
+        let own_project = || -> AppResult<String> {
+            let id = project_id()?;
+            match saved.project(&id) {
+                Some(_) => Ok(id),
+                None if own => Err(invalid(
+                    "That bot doesn't have that project. Ask for the project first",
+                )),
+                None => Err(AppError::NotFound("Project not found".into())),
+            }
+        };
+        let access = match args.access {
+            Wanted::Project => {
+                let project_id = project_id()?;
+                let workspace = self.app.state::<WorkspaceState>();
+                workspace.lock()?.project(&project_id)?;
+                Access::Project { project_id }
+            }
+            Wanted::Ability => Access::Ability {
+                project_id: own_project()?,
+                ability: args.ability.ok_or_else(|| invalid("Say the ability"))?,
+            },
+            Wanted::Permission => Access::Permission {
+                project_id: own_project()?,
+                permission: args
+                    .permission
+                    .ok_or_else(|| invalid("Say the permission"))?,
+            },
+            Wanted::Server => {
+                let server_id = args.server_id.ok_or_else(|| invalid("Say the serverId"))?;
+                let servers = self.app.state::<Arc<Mcp>>().list().servers;
+                let connected = servers
+                    .iter()
+                    .any(|s| s.id == server_id && s.state != ConnectionState::Disconnected);
+                if !connected {
+                    return Err(invalid("No server with that id is connected"));
+                }
+                Access::Server { server_id }
+            }
+        };
+        let new = bots.store.ask(&target, access, &args.why, now_millis())?;
+        if new {
+            self.app.state::<Scheduler>().send_bot(&bots.store, &target);
+        }
+        Ok(json!({
+            "requested": new,
+            "note": match new {
+                true => "The user answers it in the bot's settings",
+                false => "The same request already waits for the user's answer",
+            },
+        }))
+    }
+
+    fn list_bots(&self) -> AppResult<Value> {
+        let list = self.app.state::<Arc<Bots>>().store.list();
+        let turns = self.app.state::<TurnRegistry>();
+        list.into_iter()
+            .filter(|b| b.id != ORCHESTRATOR)
+            .map(|bot| {
+                let working = bot.thread_id.as_ref().is_some_and(|t| turns.working(t) > 0);
+                Ok(json!({
+                    "id": bot.id,
+                    "name": bot.name,
+                    "instructions": clip(&bot.instructions),
+                    "projects": self.list_projects(&bot)?,
+                    "servers": bot.servers,
+                    "requests": bot.requests,
+                    "working": working,
+                }))
+            })
+            .collect::<AppResult<Vec<Value>>>()
+            .map(Value::from)
+    }
+
+    fn create_bot(&self, caller: &Caller, args: CreateBotArgs) -> AppResult<Value> {
+        let input = BotInput {
+            name: args.name,
+            instructions: args.instructions,
+            model: caller.model.clone(),
+            effort: caller.effort.clone(),
+            projects: args
+                .project_ids
+                .into_iter()
+                .map(bots::new_project)
+                .collect(),
+            servers: Vec::new(),
+        };
+        let (_, bot) = commands::bots::save(&self.app, None, input)?;
+        let store = &self.app.state::<Arc<Bots>>().store;
+        self.app.state::<Scheduler>().send_bot(store, &bot.id);
+        Ok(json!({"botId": bot.id}))
+    }
+
+    fn ask_bot(&self, args: AskBotArgs) -> AppResult<Value> {
+        let refuse = |why: &str| AppError::InvalidInput(why.into());
+        if args.bot_id == ORCHESTRATOR {
+            return Err(refuse("You can't ask yourself"));
+        }
+        // Everything that can be checked is, before a chat is made for it.
+        let message = check_message(&args.message)?;
+        let bots = self.app.state::<Arc<Bots>>();
+        // Held until the turn started, so the count of those working stays true.
+        let _starting = self.starting.lock().unwrap_or_else(|e| e.into_inner());
+        let bot = bots.store.get(&args.bot_id)?;
+        let Some(home) = bot.projects.first() else {
+            return Err(refuse(
+                "That bot has no projects. The user has to give it one",
+            ));
+        };
+        let workspace = self.app.state::<WorkspaceState>();
+        let turns = self.app.state::<TurnRegistry>();
+        let chat = bot.thread_id.as_deref();
+        if chat.is_some_and(|id| turns.working(id) > 0) {
+            return Err(refuse("That bot is working. Wait for it to end"));
+        }
+        let chats = self.chats();
+        let (asked, model, effort) = {
+            let store = workspace.lock()?;
+            let by_me = |id: &&String| {
+                let thread = store.thread(id);
+                thread.is_ok_and(|t| asked_by(&t.messages, ORCHESTRATOR))
+            };
+            let working = chats.iter().filter(|id| turns.working(id) > 0);
+            let chat = chat.and_then(|id| store.thread(id).ok());
+            let model = chat.and_then(|t| t.model.clone());
+            let effort = chat.and_then(|t| t.effort.clone());
+            (
+                working.filter(by_me).count(),
+                model.unwrap_or_else(|| bot.model.clone()),
+                effort.unwrap_or_else(|| bot.effort.clone()),
+            )
+        };
+        if asked >= MAX_WORKING {
+            return Err(refuse(
+                "5 bots are already working for you. Wait for one to end",
+            ));
+        }
+        // A chat keeps its model, so only one of no provider is refused.
+        let providers = self.app.state::<Arc<Providers>>();
+        providers.check_model(&model, &[Some(&model)])?;
+        check_effort(&effort)?;
+        let (_, chat, made) = commands::bots::open_chat(&bots, &workspace, &bot.id)?;
+        if made {
+            self.app.state::<Scheduler>().send_bot(&bots.store, &bot.id);
+        }
+        let permission = chat.permission.unwrap_or(home.permission);
+        let caller = Caller {
+            bot_id: ORCHESTRATOR.into(),
+            model,
+            effort,
+            permission,
+        };
+        if let Err(e) = self.start(chat.id.clone(), message, &caller, permission) {
+            // The webview never got the thread: the next open makes the chat again.
+            if made {
+                if let Err(e) = workspace.lock()?.delete_thread(&chat.id) {
+                    log::warn!("could not delete a chat that did not start: {e}");
+                }
+            }
+            return Err(e);
+        }
+        Ok(json!({"botId": bot.id}))
+    }
+
+    fn read_bot(&self, args: BotArgs) -> AppResult<Value> {
+        let bot = self.app.state::<Arc<Bots>>().store.get(&args.bot_id)?;
+        if bot.id == ORCHESTRATOR {
+            return Err(AppError::InvalidInput("That is you".into()));
+        }
+        let turns = self.app.state::<TurnRegistry>();
+        let workspace = self.app.state::<WorkspaceState>();
+        let store = workspace.lock()?;
+        let chat = bot.thread_id.as_deref();
+        let chat = chat.and_then(|id| store.thread(id).ok());
+        let threads: Vec<Value> = store
+            .snapshot()
+            .threads
+            .iter()
+            .filter(|t| t.bot_id.as_ref() == Some(&bot.id) && bot.thread_id.as_ref() != Some(&t.id))
+            .filter_map(|t| store.thread(&t.id).ok())
+            .map(|t| self.summary(t))
+            .collect();
+        Ok(json!({
+            "working": chat.is_some_and(|t| turns.working(&t.id) > 0),
+            "messages": chat.map_or_else(Vec::new, last_messages),
+            "threads": threads,
+            "requests": bot.requests,
+        }))
+    }
+
     fn list_projects(&self, bot: &Bot) -> AppResult<Value> {
         let workspace = self.app.state::<WorkspaceState>();
         let store = workspace.lock()?;
@@ -239,15 +512,17 @@ impl AppTools {
         json!({
             "id": thread.id,
             "title": thread.title,
+            "projectId": thread.project_id,
             "worktreeId": thread.worktree_id,
             "working": working,
         })
     }
 
     fn list_threads(&self, bot: &Bot, project: &BotProject) -> AppResult<Value> {
+        let chats = self.chats();
         let workspace = self.app.state::<WorkspaceState>();
         let store = workspace.lock()?;
-        let threads: Vec<Value> = workers(bot, &project.project_id, &store)
+        let threads: Vec<Value> = workers(bot, &chats, &project.project_id, &store)
             .iter()
             .filter_map(|id| store.thread(id).ok())
             .map(|thread| self.summary(thread))
@@ -256,21 +531,12 @@ impl AppTools {
     }
 
     fn read_thread(&self, bot: &Bot, project: &BotProject, args: ThreadArgs) -> AppResult<Value> {
+        let chats = self.chats();
         let workspace = self.app.state::<WorkspaceState>();
         let store = workspace.lock()?;
-        let thread = worker(bot, &project.project_id, &store, &args.thread_id)?;
-        let said = thread.messages.iter().rev().filter_map(|m| {
-            let role = match m.role {
-                MessageRole::User => "user",
-                MessageRole::Assistant => "assistant",
-                _ => return None,
-            };
-            Some(json!({"role": role, "text": clip(&m.text)}))
-        });
-        let mut messages: Vec<Value> = said.take(READ_MESSAGES).collect();
-        messages.reverse();
+        let thread = worker(bot, &chats, &project.project_id, &store, &args.thread_id)?;
         let mut read = self.summary(thread);
-        read["messages"] = json!(messages);
+        read["messages"] = json!(last_messages(thread));
         Ok(read)
     }
 
@@ -428,8 +694,10 @@ impl AppTools {
         args: SendArgs,
     ) -> AppResult<Value> {
         let _starting = self.make_room(bot)?;
+        let chats = self.chats();
         worker(
             bot,
+            &chats,
             &project.project_id,
             &*self.app.state::<WorkspaceState>().lock()?,
             &args.thread_id,
@@ -448,12 +716,13 @@ impl AppTools {
         // It guards no data.
         let starting = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         let turns = self.app.state::<TurnRegistry>();
+        let chats = self.chats();
         let workspace = self.app.state::<WorkspaceState>();
         let workers: Vec<String> = {
             let store = workspace.lock()?;
             let projects = bot.projects.iter();
             projects
-                .flat_map(|p| workers(bot, &p.project_id, &store))
+                .flat_map(|p| workers(bot, &chats, &p.project_id, &store))
                 .collect()
         };
         if workers.iter().filter(|id| turns.is_running(id)).count() >= MAX_WORKING {
@@ -464,7 +733,7 @@ impl AppTools {
         Ok(starting)
     }
 
-    /// Starts a turn on a thread of its own, and waits until it started or could not.
+    /// Starts a turn on a thread of its own, written by the caller, and waits until it started or could not.
     fn start(
         &self,
         thread_id: String,
@@ -481,7 +750,7 @@ impl AppTools {
             attachment_ids: Vec::new(),
             references: Vec::new(),
             comments: Vec::new(),
-            by_bot: true,
+            written_by: Some(caller.bot_id.clone()),
         };
         let app = self.app.clone();
         let (answer, answered) = mpsc::channel();
@@ -507,9 +776,9 @@ impl AppTools {
             )));
         }
         let providers = self.app.state::<Arc<Providers>>();
-        providers.check_model(&caller.model, &[])?;
+        let provider = providers.check_model(&caller.model, &[])?;
         check_effort(&caller.effort)?;
-        {
+        let root = {
             let workspace = self.app.state::<WorkspaceState>();
             let workspace = workspace.lock()?;
             let worktree_id = args.worktree_id.as_deref();
@@ -517,6 +786,17 @@ impl AppTools {
                 own_worktree(&project.project_id, &workspace, id)?;
             }
             scheduler::check_folder(&workspace, &project.project_id, worktree_id)?;
+            workspace.project_root(worktree_id.unwrap_or(&project.project_id))?
+        };
+        // A run expands a `/skill` as if the user had asked for it.
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let shipped = self.app.state::<Arc<BuiltinSkills>>().of(provider).list();
+        let asked = skills::requested(&args.prompt, provider, &root, home.as_deref(), &shipped);
+        if let Some(skill) = asked.first() {
+            return Err(AppError::InvalidInput(format!(
+                "You can't give an automation the skill /{}. The user has to add it themselves",
+                skill.name
+            )));
         }
         let store = self.app.state::<Arc<AutomationStore>>();
         check_new_links(&store, project, &args.links, &[])?;
@@ -800,36 +1080,85 @@ fn parse<T: DeserializeOwned>(args: &Value) -> AppResult<T> {
     T::deserialize(args).map_err(|e| AppError::InvalidInput(format!("Wrong arguments: {e}")))
 }
 
-/// A thread the bot started for work in the project: not its chat.
-fn is_worker(bot: &Bot, project_id: &str, thread: &Thread) -> bool {
-    thread.bot_id.as_deref() == Some(bot.id.as_str())
+/// A thread started for work in the project, and no bot's chat: one the bot started, or any bot's
+/// for the orchestrator.
+fn is_worker(bot: &Bot, chats: &[String], project_id: &str, thread: &Thread) -> bool {
+    let started = thread.bot_id.as_ref();
+    started.is_some_and(|by| bot.id == ORCHESTRATOR || *by == bot.id)
         && thread.project_id == project_id
-        && bot.thread_id.as_deref() != Some(thread.id.as_str())
+        && !chats.contains(&thread.id)
 }
 
-/// The ids of the threads the bot started in the project, its worktrees' too.
-fn workers(bot: &Bot, project_id: &str, store: &WorkspaceStore) -> Vec<String> {
+/// The ids of those threads, its worktrees' too.
+/// The bot a request is for: the caller, or the one the orchestrator says.
+fn asked_for(caller: &str, bot_id: Option<String>, access: &Wanted) -> AppResult<String> {
+    let invalid = |why: &str| AppError::InvalidInput(why.into());
+    let own = caller == ORCHESTRATOR;
+    let target = match bot_id {
+        Some(_) if !own => return Err(invalid("You can only ask for yourself")),
+        Some(id) => id,
+        None if own && !matches!(access, Wanted::Server) => {
+            return Err(invalid("Say the botId it is for"))
+        }
+        None => caller.to_string(),
+    };
+    if matches!(access, Wanted::Project) {
+        if !own {
+            return Err(invalid("Only the orchestrator can ask for a project"));
+        }
+        if target == ORCHESTRATOR {
+            return Err(invalid("The orchestrator has no projects of its own"));
+        }
+    }
+    Ok(target)
+}
+
+/// Whether the chat's turn answers a message of `bot_id`.
+fn asked_by(messages: &[Message], bot_id: &str) -> bool {
+    // A run of the user's next to it changes nothing of who the turn answers.
+    let own = |m: &&Message| m.role == MessageRole::User && m.run.is_none();
+    let last = messages.iter().rev().find(own);
+    last.is_some_and(|m| m.bot_id.as_deref() == Some(bot_id))
+}
+
+fn workers(bot: &Bot, chats: &[String], project_id: &str, store: &WorkspaceStore) -> Vec<String> {
     let threads = store.threads_in(project_id).into_iter();
     threads
         .filter(|id| {
             store
                 .thread(id)
-                .is_ok_and(|t| is_worker(bot, project_id, t))
+                .is_ok_and(|t| is_worker(bot, chats, project_id, t))
         })
         .collect()
 }
 
 fn worker<'a>(
     bot: &Bot,
+    chats: &[String],
     project_id: &str,
     store: &'a WorkspaceStore,
     id: &str,
 ) -> AppResult<&'a Thread> {
     let thread = store.thread(id)?;
-    match is_worker(bot, project_id, thread) {
+    match is_worker(bot, chats, project_id, thread) {
         true => Ok(thread),
         false => Err(AppError::NotFound("Thread not found".into())),
     }
+}
+
+/// The last things said in a thread, oldest first.
+fn last_messages(thread: &Thread) -> Vec<Value> {
+    let said = thread.messages.iter().rev().filter_map(|m| {
+        let role = match m.role {
+            MessageRole::User => "user",
+            MessageRole::Assistant => "assistant",
+            _ => return None,
+        };
+        Some(json!({"role": role, "text": clip(&m.text)}))
+    });
+    let mut messages: Vec<Value> = said.take(READ_MESSAGES).collect();
+    messages.reverse();
+    messages
 }
 
 /// Another project's worktree is as one that doesn't exist.
@@ -941,5 +1270,46 @@ fn clip(text: &str) -> String {
     match text.char_indices().nth(MAX_MESSAGE_LEN) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::workspace::new_message;
+
+    #[test]
+    fn a_run_of_the_users_does_not_take_a_chat_from_who_asked() {
+        let said = |by: Option<&str>, run: Option<&str>| Message {
+            bot_id: by.map(str::to_string),
+            run: run.map(str::to_string),
+            ..new_message(MessageRole::User, "go".into())
+        };
+        let asked = said(Some(ORCHESTRATOR), None);
+
+        assert!(asked_by(
+            &[asked.clone(), said(None, Some("r"))],
+            ORCHESTRATOR
+        ));
+        assert!(!asked_by(&[asked, said(None, None)], ORCHESTRATOR));
+    }
+
+    #[test]
+    fn only_the_orchestrator_asks_for_another_bot_or_for_a_project() {
+        let other = || Some("c".to_string());
+
+        assert!(asked_for("b", other(), &Wanted::Ability).is_err());
+        assert!(asked_for("b", None, &Wanted::Project).is_err());
+        assert_eq!(asked_for("b", None, &Wanted::Ability).unwrap(), "b");
+        assert!(asked_for(ORCHESTRATOR, None, &Wanted::Ability).is_err());
+        assert!(asked_for(ORCHESTRATOR, None, &Wanted::Project).is_err());
+        assert_eq!(
+            asked_for(ORCHESTRATOR, None, &Wanted::Server).unwrap(),
+            ORCHESTRATOR
+        );
+        assert_eq!(
+            asked_for(ORCHESTRATOR, other(), &Wanted::Project).unwrap(),
+            "c"
+        );
     }
 }
