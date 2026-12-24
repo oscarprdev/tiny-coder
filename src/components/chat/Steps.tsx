@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { serverToolTitle } from "../../lib/mcp";
 import { relativePath, splitPath } from "../../lib/path";
+import { withoutQuestions } from "../../lib/questions";
 import { blinkBlock } from "../../lib/selectionPainter";
 import {
   agentBlocks,
@@ -43,15 +44,18 @@ const SLOW_MS = 2000;
 export const WorkBlocks = memo(function WorkBlocks({ blocks, live }: { blocks: WorkBlock[]; live: boolean }) {
   return (
     <div className="work-blocks">
-      {blocks.map((block) =>
-        block.kind === "text" ? (
-          <div key={block.id} className="message message-assistant">
-            <Markdown text={block.text} />
-          </div>
-        ) : (
-          <StepGroup key={block.id} steps={block.steps} live={live} />
-        ),
-      )}
+      {blocks.map((block) => {
+        if (block.kind !== "text") return <StepGroup key={block.id} steps={block.steps} live={live} />;
+        // While the turn runs, its questions wait for the island.
+        const text = live ? withoutQuestions(block.text) : block.text;
+        return (
+          text && (
+            <div key={block.id} className="message message-assistant">
+              <Markdown text={text} />
+            </div>
+          )
+        );
+      })}
     </div>
   );
 });

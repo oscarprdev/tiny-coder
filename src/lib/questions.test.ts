@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answersText, isAnswers, pendingQuestions, questionsAsMarkdown, readQuestions, withoutOpenQuestion } from "./questions.ts";
+import {
+  answeredQuestions,
+  answersText,
+  isAnswers,
+  pendingQuestions,
+  questionsAsMarkdown,
+  readQuestions,
+  withoutOpenQuestion,
+  withoutQuestions,
+} from "./questions.ts";
 
 const REPLY = `Pick what fits.
 
@@ -33,7 +42,15 @@ test("shows the questions as text, never the block, also while it is written", (
     "Pick what fits.\n\n**Which framework?**\n\n- React\n- Svelte\n\n**Which extras?**\n\n- Filters\n- Due dates\n- Dark mode",
   );
   assert.equal(withoutOpenQuestion('Pick.\n\n```question\n{"question": "Wh'), "Pick.\n\n");
-  assert.equal(withoutOpenQuestion(REPLY), REPLY);
+});
+
+test("leaves out what shows somewhere else, and a block's fence while it is typed", () => {
+  assert.equal(withoutQuestions(REPLY), "Pick what fits.");
+  const quoted = `\`\`\`\`md\n${REPLY}\n\`\`\`\``;
+  assert.equal(withoutQuestions(quoted), quoted);
+  assert.equal(withoutOpenQuestion("Pick.\n\n```ques"), "Pick.\n\n");
+  // A draft that ends right at a block's closing fence.
+  assert.equal(withoutOpenQuestion(withoutQuestions(REPLY)), "Pick what fits.");
 });
 
 test("a question is pending until the thread goes on", () => {
@@ -42,6 +59,13 @@ test("a question is pending until the thread goes on", () => {
   // A note on the turn and what ran in parallel don't answer it.
   assert.ok(pendingQuestions([...asked, message("activity", "Stopped"), message("user", "Other", "run-1")]));
   assert.equal(pendingQuestions([...asked, message("user", "React")]), null);
+});
+
+test("a question answered from the island is told from one answered in own words", () => {
+  const answer = message("user", answersText(QUESTIONS, [["React"], ["Filters"]]));
+  const reply = message("assistant", REPLY);
+  assert.deepEqual([...answeredQuestions([reply, message("activity", "Stopped"), answer])], [`assistant-${REPLY.length}`]);
+  assert.equal(answeredQuestions([reply, message("user", "React")]).size, 0);
 });
 
 test("the answer names each question and what was picked", () => {

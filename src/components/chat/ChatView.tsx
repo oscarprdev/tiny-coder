@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen } from "lucide-react";
 import { layoutChat } from "../../lib/chatLayout";
 import { markOf } from "../../lib/providers";
-import { pendingQuestions } from "../../lib/questions";
+import { answeredQuestions, pendingQuestions } from "../../lib/questions";
 import { groupTurns } from "../../lib/turns";
 import type { QueuedMessage } from "../../lib/messageQueue";
 import type { Message } from "../../lib/types";
@@ -93,6 +93,7 @@ export function ChatView() {
   const pending = useMemo(() => pendingQuestions(messages), [messages]);
   const dismissed = useQuestionAnswers((s) => (pending ? pending.id in s.dismissed : false));
   const asking = dismissed ? null : pending;
+  const answered = useMemo(() => answeredQuestions(messages), [messages]);
   // The running turn goes under its own message: one run in parallel may have come after it.
   const asked = sending
     ? items.reduce<Message | null>(
@@ -188,7 +189,12 @@ export function ChatView() {
                       return (
                         <Fragment key={item.id}>
                           {answers && <ReplyTo message={answers} onJump={letGo} />}
-                          <Turn item={item} last={actionable && row === lastRow} />
+                          <Turn
+                            item={item}
+                            last={actionable && row === lastRow}
+                            // While an agent works the island is not there to ask.
+                            asked={item.final !== null && (answered.has(item.final.id) || (!working && asking?.id === item.final.id))}
+                          />
                         </Fragment>
                       );
                     }

@@ -2,7 +2,7 @@ import { isValidElement, memo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { highlightTagToHtml } from "../../lib/highlight";
-import { questionsAsMarkdown, withoutOpenQuestion } from "../../lib/questions";
+import { questionsAsMarkdown } from "../../lib/questions";
 import { blinkBlock } from "../../lib/selectionPainter";
 import { CopyButton } from "./CopyButton";
 import { InlineCode, InLink } from "./InlineCode";
@@ -86,7 +86,7 @@ export function StreamingMarkdown({ text }: { text: string }) {
   return (
     <div className="md-stream">
       {done && <Markdown text={done} />}
-      <Markdown text={withoutOpenQuestion(growing)} />
+      <Markdown text={growing} />
     </div>
   );
 }

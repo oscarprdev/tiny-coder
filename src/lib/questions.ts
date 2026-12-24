@@ -13,6 +13,9 @@ const BLOCK = /^[ \t]*(`{4,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$|^[ \t]*```qu
 /** A block with no closing fence yet, to the end of the text. */
 const OPEN_BLOCK = /^[ \t]*```question[ \t]*$(?![\s\S]*?^[ \t]*```[ \t]*$)[\s\S]*/m;
 
+/** The last line, while it may still turn out to open a question block. */
+const OPENING_FENCE = /^[ \t]*```[A-Za-z]*(?![\s\S])/m;
+
 const clean = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "");
 
 function parseQuestion(json: string | undefined): AgentQuestion | null {
@@ -43,9 +46,17 @@ export function questionsAsMarkdown(text: string): string {
   });
 }
 
-/** A draft without the block still being written at its end. */
+/** The text without its blocks, for when the questions show somewhere else. */
+export function withoutQuestions(text: string): string {
+  return text
+    .replace(BLOCK, (block: string, _fence: string | undefined, json: string | undefined) => (parseQuestion(json) ? "" : block))
+    .trimEnd();
+}
+
+/** A draft without the block still being written at its end, nor a fence whose language is. A closing
+ *  fence at the very end goes too, which renders the same: take whole blocks out before this. */
 export function withoutOpenQuestion(text: string): string {
-  return text.replace(OPEN_BLOCK, "");
+  return text.replace(OPEN_BLOCK, "").replace(OPENING_FENCE, "");
 }
 
 /** What the user has yet to answer: the questions of the thread's last reply. Parallel runs and the
@@ -56,6 +67,16 @@ export function pendingQuestions(messages: Message[]): { id: string; questions: 
   if (last?.role !== "assistant") return null;
   const questions = readQuestions(last.text);
   return questions.length > 0 ? { id: last.id, questions } : null;
+}
+
+/** The replies the user answered from the island: their questions show in that message. */
+export function answeredQuestions(messages: Message[]): Set<string> {
+  const said = messages.filter((m) => !m.run && (m.role === "user" || m.role === "assistant"));
+  const answered = said.filter((m, i) => {
+    const next = said[i + 1];
+    return m.role === "assistant" && next?.role === "user" && isAnswers(next.text);
+  });
+  return new Set(answered.map((m) => m.id));
 }
 
 /** The message that answers: each question, then a line for each option picked. */

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { withoutOpenQuestion, withoutQuestions } from "../../lib/questions";
 import { buildWork, skillsUsed, workStatus } from "../../lib/turns";
 import type { Message } from "../../lib/types";
 import { useLive } from "../../store/live";
@@ -22,14 +23,16 @@ export function LiveTurn({ threadId }: { threadId: string }) {
 
   // A summary run has no live turn: its divider is the whole feedback.
   if (!turn) return null;
+  // Questions are the island's to show, once the turn ends. Whole blocks first: see `withoutOpenQuestion`.
+  const draft = withoutOpenQuestion(withoutQuestions(turn.draft));
   return (
     <div className="turn">
       {skills.length > 0 && <SkillCards skills={skills} live />}
       {work.blocks.length > 0 && <WorkBlocks blocks={work.blocks} live />}
       {work.tasks.length > 0 && <TaskList tasks={work.tasks} live />}
-      {turn.draft ? (
+      {draft ? (
         <div className="message message-assistant">
-          <StreamingMarkdown text={turn.draft} />
+          <StreamingMarkdown text={draft} />
         </div>
       ) : (
         <div className="message message-activity" role="status">

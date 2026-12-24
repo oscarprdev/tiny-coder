@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { questionsAsMarkdown } from "../../lib/questions";
+import { questionsAsMarkdown, withoutQuestions } from "../../lib/questions";
 import { formatClock, formatDuration, skillsUsed, subAgents, type TurnItem } from "../../lib/turns";
 import { Collapse } from "../ui/Collapse";
 import { AgentCards } from "./AgentCards";
@@ -15,13 +15,15 @@ import { TurnActions } from "./TurnActions";
 /**
  * One finished turn of the agent: its skills, its work folded under "Worked for 57s", its
  * answer, its sub-agents and when it finished. The turn that is still running is `LiveTurn`.
- * `last`: the last turn, which alone shows what is not committed.
+ * `last`: the last turn, which alone shows what is not committed. `asked`: its questions show
+ * somewhere else, in the island or in the user's answer.
  */
-export const Turn = memo(function Turn({ item, last }: { item: TurnItem; last: boolean }) {
+export const Turn = memo(function Turn({ item, last, asked }: { item: TurnItem; last: boolean; asked: boolean }) {
   const [open, setOpen] = useState(false);
   const { blocks, tasks } = item.work;
   const agents = useMemo(() => subAgents(item.work), [item.work]);
   const skills = useMemo(() => skillsUsed(item.work), [item.work]);
+  const answer = item.final && (asked ? withoutQuestions(item.final.text) : item.final.text);
   const footer = item.final && <TurnFooter text={item.final.text} time={item.endedAt} />;
   return (
     <div className="turn">
@@ -40,9 +42,9 @@ export const Turn = memo(function Turn({ item, last }: { item: TurnItem; last: b
           </Collapse>
         </div>
       )}
-      {item.final && (
+      {answer && (
         <div className="message message-assistant">
-          <Markdown text={item.final.text} />
+          <Markdown text={answer} />
         </div>
       )}
       {item.notes.map((note) => (
