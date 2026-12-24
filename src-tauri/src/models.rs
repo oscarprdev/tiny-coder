@@ -773,6 +773,11 @@ pub struct PullRequest {
     pub merge: Option<Mergeability>,
     /// What was written on it. `None` when signed out and when it can't be read.
     pub messages: Option<MessageCount>,
+    /// Its last commit.
+    pub head_sha: Option<String>,
+    /// It has something the checkout lacks: someone else pushed. Only told of listed open and draft
+    /// ones.
+    pub newer: bool,
 }
 
 /// How many messages a pull request has.
@@ -1351,6 +1356,22 @@ pub struct GitSnapshot {
     pub branch: Option<Vec<FileDiff>>,
     /// Files git does not track yet. They belong to both lists.
     pub untracked: Vec<FileDiff>,
+    /// The merge or rebase git was left halfway through in this checkout.
+    pub operation: Option<GitOperation>,
+    /// The default branch, when HEAD's commits conflict with what was last fetched of it.
+    pub conflicts_with: Option<String>,
+    /// Rebased or amended after it was pushed, so a plain push would be refused.
+    pub rewritten: bool,
+    /// Commits of `origin/<branch>` that HEAD lacks, as last fetched.
+    pub behind: u32,
+}
+
+/// What git stops halfway on conflicts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GitOperation {
+    Merge,
+    Rebase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

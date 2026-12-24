@@ -147,6 +147,16 @@ pub async fn git_push(
 }
 
 #[tauri::command]
+pub async fn git_force_push(
+    project_id: String,
+    branch: String,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let root = workspace.project_root(&project_id)?;
+    blocking(move || git::force_push(&root, &branch)).await
+}
+
+#[tauri::command]
 pub async fn git_rebase(
     project_id: String,
     branch: String,

@@ -322,6 +322,8 @@ export const gitPull = (projectId: string, branch: string) => call<void>("git_pu
 /** Checks out the default branch, up to date with `origin`. */
 export const gitSyncDefault = (projectId: string) => call<void>("git_sync_default", { projectId });
 export const gitPush = (projectId: string, branch: string) => call<void>("git_push", { projectId, branch });
+export const gitForcePush = (projectId: string, branch: string) =>
+  call<void>("git_force_push", { projectId, branch });
 export const gitRebase = (projectId: string, branch: string, onto: string) =>
   call<void>("git_rebase", { projectId, branch, onto });
 export const gitDiscardFile = (projectId: string, path: string) =>

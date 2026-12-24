@@ -303,7 +303,11 @@ impl PullRequestProvider for GithubPullRequests {
             });
             let reads: Vec<_> = items
                 .iter()
-                .map(|item| scope.spawn(move || read_listed(owner, repo, item, connected)))
+                .map(|item| {
+                    scope.spawn(move || {
+                        read_listed(owner, repo, item, connected).map(|pr| mark_newer(root, pr))
+                    })
+                })
                 .collect();
             let counts = counts.join().ok().flatten();
             reads
@@ -556,6 +560,17 @@ fn all_pages(read: impl Fn(usize) -> AppResult<Value>) -> AppResult<Value> {
     Ok(Value::Array(items))
 }
 
+/// Tells whether an open or draft one has commits the checkout lacks.
+pub(crate) fn mark_newer(root: &Path, pr: PullRequest) -> PullRequest {
+    let waiting = matches!(pr.state.as_str(), "open" | "draft");
+    let newer = waiting
+        && pr
+            .head_sha
+            .as_deref()
+            .is_some_and(|sha| git::has_newer_commits(root, sha));
+    PullRequest { newer, ..pr }
+}
+
 /// A pull request of the list, with what its own answers say.
 fn read_listed(owner: &str, repo: &str, item: &Value, connected: bool) -> Option<PullRequest> {
     let pr = pull_request(item)?;
@@ -738,6 +753,8 @@ fn pull_request(v: &Value) -> Option<PullRequest> {
         checks: None,
         merge: None,
         messages: None,
+        head_sha: v["head"]["sha"].as_str().map(String::from),
+        newer: false,
     })
 }
 

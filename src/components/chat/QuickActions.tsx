@@ -1,52 +1,16 @@
 import { Suspense, useEffect, useState } from "react";
 import { ChevronDown, GitPullRequest, Plus, SquareTerminal, Zap } from "lucide-react";
-import { gitPullRequestPlan } from "../../lib/commands";
-import { toAppError } from "../../lib/ipc";
 import type { PullRequestPlan } from "../../lib/types";
 import { useCustomActions } from "../../store/customActions";
 import { useForge } from "../../store/forge";
 import { isNotRepo, useGitProject } from "../../store/git";
-import { usePulls } from "../../store/pulls";
 import { useUi } from "../../store/ui";
 import { CreatePullRequestDialog } from "../Dialogs";
 import { GitActionDialog, GitActionMenuItems, type GitActionKind } from "../git/GitActionDialog";
+import { usePullRequestCheck } from "../git/usePullRequestCheck";
 import { HoverList } from "../ui/HoverList";
-import { Menu, MenuItem, MenuSeparator, useMenuAnchor, type MenuAnchor } from "../ui/Menu";
+import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
-
-/** What a folder's branch said about opening a pull request. */
-interface Checked {
-  rootId: string;
-  branch: string;
-  plan: PullRequestPlan | null;
-  /** Why it can't be opened. */
-  reason: string | null;
-}
-
-/** Asks each time the menu opens, so the answer is never old. */
-function usePullRequestCheck(rootId: string, branch: string | null, anchor: MenuAnchor | null) {
-  const [checked, setChecked] = useState<Checked | null>(null);
-  const pulls = usePulls((s) => s.byRoot[rootId]);
-  const { noun } = useForge(rootId);
-
-  useEffect(() => {
-    if (!anchor || !branch) return;
-    let current = true;
-    setChecked(null);
-    gitPullRequestPlan(rootId, branch).then(
-      (plan) => current && setChecked({ rootId, branch, plan, reason: plan.blocker }),
-      (e) => current && setChecked({ rootId, branch, plan: null, reason: toAppError(e).message }),
-    );
-    return () => {
-      current = false;
-    };
-  }, [rootId, branch, anchor]);
-
-  const known = checked?.rootId === rootId && checked.branch === branch ? checked : null;
-  const hasOpen = pulls?.branch === branch && pulls.items.some((pr) => pr.state === "open" || pr.state === "draft");
-  const reason = hasOpen ? `A ${noun} is already open` : (known?.reason ?? undefined);
-  return { plan: reason ? null : (known?.plan ?? null), reason };
-}
 
 /**
  * The user's own actions, each run at once: they wrote it. One running in the folder offers to stop it.

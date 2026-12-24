@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    BranchChanges, DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOverview,
-    GitSnapshot,
+    BranchChanges, DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOperation,
+    GitOverview, GitSnapshot,
 };
 use crate::services::files::{is_binary, resolve_existing, validate_relative};
 
@@ -133,6 +133,15 @@ pub fn prefix(root: &Path) -> String {
 /// Whether commit `sha` is on this machine.
 pub fn has_commit(root: &Path, sha: &str) -> bool {
     is_sha(sha) && ref_exists(root, &format!("{sha}^{{commit}}"))
+}
+
+/// Whether `sha`, a pull request's last commit, has something the checkout lacks: this machine
+/// does not have it, or HEAD is behind it. One a local rewrite left aside is not.
+pub fn has_newer_commits(root: &Path, sha: &str) -> bool {
+    let past_head = || {
+        is_within(root, "HEAD", sha) == Some(true) && is_within(root, sha, "HEAD") == Some(false)
+    };
+    is_sha(sha) && (!has_commit(root, sha) || past_head())
 }
 
 /// A commit's full id.
@@ -322,6 +331,24 @@ fn require_head(root: &Path, branch: &str) -> AppResult<()> {
     )))
 }
 
+/// Whether a file git still lists as unmerged under `root` has its conflict markers in it. One
+/// solved by hand and not yet added has none; a file that is gone or not text can't have them.
+fn has_conflict_markers(root: &Path) -> AppResult<bool> {
+    let args = ["diff", "--name-only", "--diff-filter=U", "-z", "--relative"];
+    let paths = git(root, &args)?;
+    Ok(paths
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .any(|path| {
+            fs::read(root.join(path)).is_ok_and(|bytes| {
+                !is_binary(&bytes)
+                    && bytes
+                        .split(|b| *b == b'\n')
+                        .any(|line| line.starts_with(b"<<<<<<< "))
+            })
+        }))
+}
+
 /// Stages everything under `root` and commits it.
 pub fn commit(root: &Path, branch: &str, message: &str) -> AppResult<()> {
     ensure_repo(root)?;
@@ -332,6 +359,10 @@ pub fn commit(root: &Path, branch: &str, message: &str) -> AppResult<()> {
     }
     if git(root, &["status", "--porcelain", "--", "."])?.trim().is_empty() {
         return Err(AppError::InvalidInput("Nothing to commit".into()));
+    }
+    // Adding everything would take a stopped cherry-pick's or stash pop's markers as solved.
+    if has_conflict_markers(root)? {
+        return Err(AppError::InvalidInput("Fix the conflicts first".into()));
     }
     git(root, &["add", "-A", "--", "."])?;
     git(root, &["commit", "-m", message]).map(|_| ())
@@ -406,12 +437,35 @@ pub fn push(root: &Path, branch: &str) -> AppResult<()> {
     require_head(root, branch)?;
     let upstream = format!("{branch}@{{upstream}}");
     if git(root, &["rev-parse", "--verify", "--quiet", &upstream]).is_ok() {
-        return git_remote(root, &["push"]).map(|_| ());
+        return push_or_look(root, branch, &["push"]);
     }
     if git(root, &["remote", "get-url", "origin"]).is_err() {
         return Err(AppError::Git("This repo has no origin remote to push to".into()));
     }
-    git_remote(root, &["push", "-u", "origin", branch]).map(|_| ())
+    push_or_look(root, branch, &["push", "-u", "origin", branch])
+}
+
+/// Runs a push of `branch`. When it is refused, origin's copy is fetched, so the next read tells
+/// that it moved; the refusal is still the answer.
+fn push_or_look(root: &Path, branch: &str, args: &[&str]) -> AppResult<()> {
+    git_remote(root, args).map(|_| ()).inspect_err(|_| {
+        fetch_branch(root, branch);
+    })
+}
+
+/// Puts a rebased or amended branch over origin's copy of it. Only when `rewritten` says so,
+/// so never on the default branch, and refused when origin has something this machine didn't see.
+pub fn force_push(root: &Path, branch: &str) -> AppResult<()> {
+    ensure_repo(root)?;
+    require_head(root, branch)?;
+    if !rewritten(root, &read_checkout(root)?) {
+        return Err(AppError::InvalidInput(format!(
+            "“{branch}” was not rewritten since it was pushed"
+        )));
+    }
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let args = ["push", "--force-with-lease", "--force-if-includes", "origin", &refspec];
+    push_or_look(root, branch, &args)
 }
 
 /// What a pull request from the checked-out branch depends on.
@@ -786,6 +840,16 @@ pub fn sweep_removed(dir: &Path) {
     }
 }
 
+/// The copies of the default branch there are to compare HEAD with, origin's first.
+fn base_candidates(default: &DefaultBranch) -> impl Iterator<Item = String> {
+    [
+        (default.remote, format!("origin/{}", default.name)),
+        (default.local, default.name.clone()),
+    ]
+    .into_iter()
+    .filter_map(|(exists, name)| exists.then_some(name))
+}
+
 /// The commit the Changes view compares against: where HEAD left the default branch
 /// (`origin/<default>` when it exists, else the local one). On the default branch that is
 /// HEAD itself, or an older commit when it has unpushed work. `head` when there is no default
@@ -794,12 +858,8 @@ fn diff_base(root: &Path, checkout: &Checkout, head: &str) -> String {
     let Some(default) = &checkout.default else {
         return head.to_string();
     };
-    let candidates = [
-        (default.remote, format!("origin/{}", default.name)),
-        (default.local, default.name.clone()),
-    ];
-    for (_, name) in candidates.iter().filter(|(exists, _)| *exists) {
-        if let Ok(out) = git(root, &["merge-base", "HEAD", name]) {
+    for name in base_candidates(default) {
+        if let Ok(out) = git(root, &["merge-base", "HEAD", &name]) {
             let sha = out.trim();
             if !sha.is_empty() {
                 return sha.to_string();
@@ -807,6 +867,73 @@ fn diff_base(root: &Path, checkout: &Checkout, head: &str) -> String {
         }
     }
     head.to_string()
+}
+
+/// The merge or rebase git was left halfway through, told by what it keeps meanwhile.
+fn operation(root: &Path) -> Option<GitOperation> {
+    let dir = git_dirs(root).ok()?.git;
+    if dir.join("MERGE_HEAD").exists() {
+        return Some(GitOperation::Merge);
+    }
+    ["rebase-merge", "rebase-apply"]
+        .iter()
+        .any(|name| dir.join(name).is_dir())
+        .then_some(GitOperation::Rebase)
+}
+
+/// The default branch, when merging it into HEAD would conflict. It compares with what was
+/// last fetched, and touches neither the files nor the index. `None` also when git can't tell
+/// (too old for `merge-tree`, no shared history).
+fn conflicts_with(root: &Path, checkout: &Checkout) -> Option<String> {
+    checkout.commit.as_ref()?;
+    let base = base_candidates(checkout.default.as_ref()?)
+        .find(|name| checkout.branch.as_ref() != Some(name))?;
+    let args = [
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        "HEAD",
+        &base,
+    ];
+    // 1 says there are conflicts; 0 that there are none; anything else is a failure.
+    let conflicts = command(root, &args).output().ok()?.status.code() == Some(1);
+    conflicts.then_some(base)
+}
+
+/// Whether the checked-out branch was rebased or amended after it was pushed: origin's copy is
+/// not part of it, yet this machine had that commit, as the branch's reflog tells. One someone
+/// else pushed is not there. Never the default branch, nor a detached HEAD.
+fn rewritten(root: &Path, checkout: &Checkout) -> bool {
+    let Some(branch) = checkout.branch.as_deref() else {
+        return false;
+    };
+    if checkout.default.as_ref().is_some_and(|d| d.name == branch) {
+        return false;
+    }
+    let remote = format!("refs/remotes/origin/{branch}");
+    if is_within(root, &remote, "HEAD") != Some(false) {
+        return false;
+    }
+    let Ok(pushed) = git(root, &["rev-parse", "--verify", "--quiet", &remote]) else {
+        return false;
+    };
+    let local = format!("refs/heads/{branch}");
+    git(root, &["reflog", "show", "--format=%H", &local])
+        .is_ok_and(|log| log.lines().any(|id| id == pushed.trim()))
+}
+
+/// How many commits of origin's copy of the checked-out branch HEAD lacks, as last fetched; 0
+/// without one or with a detached HEAD.
+fn behind(root: &Path, checkout: &Checkout) -> u32 {
+    let Some(branch) = checkout.branch.as_deref() else {
+        return 0;
+    };
+    let range = format!("HEAD..refs/remotes/origin/{branch}");
+    git(root, &["rev-list", "--count", &range])
+        .ok()
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or(0)
 }
 
 /// The checkout's overview and everything it changed. The parts do not depend on each other,
@@ -817,8 +944,15 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
         Some((id, _)) => id.clone(),
         None => EMPTY_TREE.to_string(),
     };
-    let (unpushed, untracked, working, branch) = thread::scope(|scope| {
+    let (unpushed, untracked, working, branch, stopped, rewritten, behind) = thread::scope(|scope| {
         let unpushed = scope.spawn(|| unpushed(root, &checkout));
+        // Halfway through one, its own conflicts are what there is to tell.
+        let stopped = scope.spawn(|| match operation(root) {
+            Some(operation) => (Some(operation), None),
+            None => (None, conflicts_with(root, &checkout)),
+        });
+        let rewritten = scope.spawn(|| rewritten(root, &checkout));
+        let behind = scope.spawn(|| behind(root, &checkout));
         let untracked = scope.spawn(|| untracked_files(root));
         let working = scope.spawn(|| tracked_diff(root, &head));
         let base = match checkout.commit {
@@ -827,14 +961,29 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
         };
         // On the default branch with nothing unpushed both diffs are the same one.
         let branch = (base != head).then(|| tracked_diff(root, &base));
-        (unpushed.join(), untracked.join(), working.join(), branch)
+        (
+            unpushed.join(),
+            untracked.join(),
+            working.join(),
+            branch,
+            stopped.join(),
+            rewritten.join(),
+            behind.join(),
+        )
     });
     let panicked = |_| AppError::internal("a git thread panicked");
+    let (operation, conflicts_with) = stopped.map_err(panicked)?;
+    let rewritten = rewritten.map_err(panicked)?;
+    let behind = behind.map_err(panicked)?;
     Ok(GitSnapshot {
         overview: overview_of(checkout, unpushed.map_err(panicked)?),
         working: working.map_err(panicked)??,
         branch: branch.transpose()?,
         untracked: untracked.map_err(panicked)??,
+        operation,
+        conflicts_with,
+        rewritten,
+        behind,
     })
 }
 
@@ -1596,6 +1745,170 @@ pub(crate) mod tests {
         repo.git(&["worktree", "lock", &path.to_string_lossy()]);
         assert!(remove_worktree(&repo.root(), &path, false).is_err());
         assert!(path.join("a.txt").exists());
+    }
+
+    #[test]
+    fn a_branch_conflicts_with_the_default_one_only_when_both_changed_the_same_lines() {
+        let repo = Repo::new();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("b.txt", "mine\n");
+        repo.commit("mine");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("a.txt", "theirs\n");
+        repo.commit("theirs");
+        repo.git(&["switch", "-q", "feat/x"]);
+        let conflicts = || snapshot(&repo.root()).expect("snapshot").conflicts_with;
+        assert_eq!(conflicts(), None);
+        repo.write("a.txt", "mine\n");
+        repo.commit("same line");
+        assert_eq!(conflicts().as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn conflict_markers_are_not_committed() {
+        let repo = Repo::new();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("a.txt", "theirs\n");
+        repo.commit("theirs");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("a.txt", "mine\n");
+        repo.commit("mine");
+        assert!(git(&repo.root(), &["cherry-pick", "feat/x"]).is_err());
+        let commit = || commit(&repo.root(), "main", "Picked");
+        assert!(matches!(commit(), Err(AppError::InvalidInput(_))));
+        repo.write("a.txt", "both\n");
+        commit().expect("committed");
+    }
+
+    #[test]
+    fn a_merge_left_halfway_is_told() {
+        let repo = Repo::new();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("a.txt", "mine\n");
+        repo.commit("mine");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("a.txt", "theirs\n");
+        repo.commit("theirs");
+        assert_eq!(snapshot(&repo.root()).expect("snapshot").operation, None);
+        assert!(git(&repo.root(), &["merge", "feat/x"]).is_err());
+        let snap = snapshot(&repo.root()).expect("snapshot");
+        assert_eq!(snap.operation, Some(GitOperation::Merge));
+        assert_eq!(snap.conflicts_with, None);
+    }
+
+    #[test]
+    fn only_a_branch_rewritten_here_is_force_pushed() {
+        let repo = Repo::new();
+        repo.add_origin();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        publish(&repo.root(), "feat/x").expect("pushed");
+        let rewritten = || snapshot(&repo.root()).expect("snapshot").rewritten;
+        assert!(!rewritten());
+        assert!(force_push(&repo.root(), "feat/x").is_err());
+
+        repo.git(&["commit", "-q", "--amend", "-m", "amended"]);
+        assert!(rewritten());
+        force_push(&repo.root(), "feat/x").expect("forced");
+        assert!(!rewritten());
+
+        // Someone else's commit on origin, which this branch never had.
+        let theirs = repo.git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs"]);
+        let refspec = format!("{}:refs/heads/feat/x", theirs.trim());
+        repo.git(&["push", "-q", "origin", &refspec]);
+        repo.git(&["commit", "-q", "--amend", "-m", "again"]);
+        assert!(!rewritten());
+        assert!(force_push(&repo.root(), "feat/x").is_err());
+        assert_eq!(repo.git(&["rev-parse", "origin/feat/x"]), theirs);
+    }
+
+    #[test]
+    fn tells_what_origin_has_that_the_checkout_lacks() {
+        let repo = Repo::new();
+        let behind = || snapshot(&repo.root()).expect("snapshot").behind;
+        assert_eq!(behind(), 0);
+        repo.add_origin();
+        assert_eq!(behind(), 0);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        repo.git(&["push", "-q", "origin", "main"]);
+        repo.git(&["reset", "-q", "--hard", "HEAD~1"]);
+        assert_eq!(behind(), 1);
+        repo.git(&["switch", "-q", "--detach"]);
+        assert_eq!(behind(), 0);
+    }
+
+    #[test]
+    fn tells_a_head_that_has_what_the_checkout_lacks() {
+        let repo = Repo::new();
+        let head = || head_sha(&repo.root()).expect("head");
+        let newer = |sha: &str| has_newer_commits(&repo.root(), sha);
+        let first = head();
+        assert!(!newer(&first));
+        assert!(newer(&"0".repeat(40)));
+        assert!(!newer("--all"));
+
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        let second = head();
+        // Behind HEAD, and past it with the commit at hand.
+        assert!(!newer(&first));
+        repo.git(&["reset", "-q", "--hard", &first]);
+        assert!(newer(&second));
+
+        // A rewrite leaves the old one aside.
+        repo.git(&["reset", "-q", "--hard", &second]);
+        repo.git(&["commit", "-q", "--amend", "-m", "amended"]);
+        assert!(!newer(&second));
+    }
+
+    #[test]
+    fn a_refused_push_fetches_what_moved_without_forcing_over_it() {
+        let repo = Repo::new();
+        repo.add_origin();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        publish(&repo.root(), "feat/x").expect("pushed");
+
+        let other = repo.dir.join("other");
+        let remote = repo.dir.join("remote.git");
+        let paths = [remote.to_string_lossy(), other.to_string_lossy()];
+        repo.git(&["clone", "-q", "-b", "feat/x", &paths[0], &paths[1]]);
+        let theirs = |args: &[&str]| git(&other, args).expect("git works");
+        theirs(&["config", "user.name", "Other"]);
+        theirs(&["config", "user.email", "other@example.com"]);
+        theirs(&["config", "commit.gpgsign", "false"]);
+        let they_push = |message: &str| {
+            theirs(&["commit", "-q", "--allow-empty", "-m", message]);
+            theirs(&["push", "-q"]);
+            theirs(&["rev-parse", "HEAD"])
+        };
+        let seen = || snapshot(&repo.root()).expect("snapshot");
+
+        let pushed = they_push("theirs");
+        repo.write("a.txt", "three\n");
+        repo.commit("ours");
+        assert_eq!(seen().behind, 0);
+        assert!(push(&repo.root(), "feat/x").is_err());
+        assert_eq!(seen().behind, 1);
+        assert!(!seen().rewritten);
+        assert_eq!(repo.git(&["rev-parse", "origin/feat/x"]), pushed);
+
+        // Rewritten here, and origin moves again before the forced push.
+        repo.git(&["reset", "-q", "--hard", "origin/feat/x"]);
+        repo.git(&["commit", "-q", "--allow-empty", "--amend", "-m", "amended"]);
+        assert!(seen().rewritten);
+        let pushed = they_push("theirs again");
+        assert!(force_push(&repo.root(), "feat/x").is_err());
+        assert!(seen().behind > 0);
+        assert!(!seen().rewritten);
+        // Refused by the app now, and by git's own lease after the fetch.
+        assert!(force_push(&repo.root(), "feat/x").is_err());
+        let lease = ["push", "--force-with-lease", "--force-if-includes", "origin", "feat/x"];
+        assert!(git(&repo.root(), &lease).is_err());
+        assert_eq!(git(&remote, &["rev-parse", "feat/x"]).expect("rev"), pushed);
     }
 
     #[test]

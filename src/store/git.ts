@@ -2,10 +2,11 @@ import { create } from "zustand";
 import * as api from "../lib/commands";
 import { FORGES } from "../lib/forge";
 import { sameJson } from "../lib/equal";
+import type { GitAction } from "../lib/gitActions";
 import { toAppError, type AppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
 import { readQueue } from "../lib/readQueue";
-import type { FileDiff, GitOverview, NewPullRequest } from "../lib/types";
+import type { FileDiff, GitOperation, GitOverview, NewPullRequest } from "../lib/types";
 import { reportError, useToasts } from "./toasts";
 import { activeRootId, placeLabel } from "./workspace";
 
@@ -16,6 +17,14 @@ export interface GitProjectState {
   working: FileDiff[];
   additions: number;
   deletions: number;
+  /** A merge or rebase left halfway through. */
+  operation: GitOperation | null;
+  /** The default branch, when the branch's commits conflict with it. */
+  conflictsWith: string | null;
+  /** The pushed branch was rewritten, so only a forced push goes. */
+  rewritten: boolean;
+  /** Commits of origin's copy of the branch that are not pulled, as last fetched. */
+  behind: number;
   loading: boolean;
   error: AppError | null;
   /** When it was last read on request; a watched change leaves it. */
@@ -24,6 +33,9 @@ export interface GitProjectState {
 
 interface GitState {
   byProject: Record<string, GitProjectState>;
+  /** The git island's action still under way in each folder, which all its threads show. */
+  running: Record<string, GitAction>;
+  setRunning: (rootId: string, action: GitAction | null) => void;
   /** Reads the branch and every change. */
   refresh: (projectId: string) => Promise<void>;
   /**
@@ -48,6 +60,8 @@ interface GitState {
   commit: (rootId: string, branch: string, message: string) => Promise<boolean>;
   pull: (rootId: string, branch: string) => Promise<boolean>;
   push: (rootId: string, branch: string) => Promise<boolean>;
+  /** For a branch rewritten since it was pushed. */
+  forcePush: (rootId: string, branch: string) => Promise<boolean>;
   /** Checks out the default `branch`, up to date with origin. */
   syncDefault: (rootId: string, branch: string) => Promise<boolean>;
   rebase: (rootId: string, branch: string, onto: string) => Promise<boolean>;
@@ -60,6 +74,10 @@ const empty: GitProjectState = {
   working: [],
   additions: 0,
   deletions: 0,
+  operation: null,
+  conflictsWith: null,
+  rewritten: false,
+  behind: 0,
   loading: false,
   error: null,
   loadedAt: 0,
@@ -94,11 +112,19 @@ export const useGit = create<GitState>((set, get) => {
       // Without commits of its own the branch's list is the uncommitted one.
       const working = next.branch ? reuseFiles(known.working, [...next.working, ...next.untracked]) : files;
       const overview = sameJson(known.overview, next.overview) ? known.overview : next.overview;
+      const { operation, conflictsWith, rewritten, behind } = next;
       // A folder that is not open keeps no diffs, also when its read ends after the user left it.
       const open = projectId === activeRootId();
       const loud = isLoud();
       // A watched change that git sees no difference in renders nothing.
-      const same = overview === known.overview && files === known.files && working === known.working;
+      const same =
+        overview === known.overview &&
+        files === known.files &&
+        working === known.working &&
+        operation === known.operation &&
+        conflictsWith === known.conflictsWith &&
+        rewritten === known.rewritten &&
+        behind === known.behind;
       if (!loud && open && same && known.loadedAt && !known.loading && !known.error) return;
       patch(projectId, {
         overview,
@@ -106,6 +132,10 @@ export const useGit = create<GitState>((set, get) => {
         working: open ? working : [],
         additions: files.reduce((n, f) => n + f.additions, 0),
         deletions: files.reduce((n, f) => n + f.deletions, 0),
+        operation,
+        conflictsWith,
+        rewritten,
+        behind,
         error: null,
         loading: false,
         loadedAt: !open ? 0 : loud ? Date.now() : known.loadedAt || Date.now(),
@@ -148,6 +178,10 @@ export const useGit = create<GitState>((set, get) => {
     byProject: {},
     reread,
 
+    running: {},
+    setRunning: (rootId, action) =>
+      set((s) => ({ running: action ? { ...s.running, [rootId]: action } : omit(s.running, [rootId]) })),
+
     release: (projectId) => {
       if (get().byProject[projectId]) patch(projectId, { files: [], working: [], loadedAt: 0 });
     },
@@ -159,7 +193,7 @@ export const useGit = create<GitState>((set, get) => {
         window.clearTimeout(scheduled.get(id));
         scheduled.delete(id);
       }
-      set((s) => ({ byProject: omit(s.byProject, rootIds) }));
+      set((s) => ({ byProject: omit(s.byProject, rootIds), running: omit(s.running, rootIds) }));
     },
 
     refresh: (projectId) => {
@@ -225,6 +259,8 @@ export const useGit = create<GitState>((set, get) => {
       act(rootId, branch, () => api.gitCommit(rootId, branch, message), "Committed", "Commit failed"),
     pull: (rootId, branch) => act(rootId, branch, () => api.gitPull(rootId, branch), "Pulled", "Pull failed"),
     push: (rootId, branch) => act(rootId, branch, () => api.gitPush(rootId, branch), "Pushed", "Push failed"),
+    forcePush: (rootId, branch) =>
+      act(rootId, branch, () => api.gitForcePush(rootId, branch), "Force pushed", "Push failed"),
     syncDefault: (rootId, branch) =>
       act(rootId, branch, () => api.gitSyncDefault(rootId), "Synced with origin", "Sync failed"),
     rebase: (rootId, branch, onto) =>

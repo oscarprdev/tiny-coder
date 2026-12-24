@@ -1,9 +1,8 @@
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import { Ellipsis, ExternalLink, FileText, GitCommitHorizontal, GitMerge, MessageSquare, TriangleAlert, Workflow } from "lucide-react";
 import { openLink } from "../../lib/commands";
 import type { ForgeWords } from "../../lib/forge";
 import type { PullAction, PullRequest } from "../../lib/types";
-import { useWhileChecking } from "../../lib/useWhileChecking";
 import { useGithub, useGitlab } from "../../store/connections";
 import { useForge } from "../../store/forge";
 import { useGitProject } from "../../store/git";
@@ -32,8 +31,6 @@ export function PullRequests({ rootId }: { rootId: string }) {
   const load = usePulls((s) => s.load);
   const entry = usePulls((s) => s.byRoot[rootId]);
   const branch = git.overview?.branch ?? null;
-  const ahead = git.overview?.ahead ?? 0;
-  const hasUpstream = git.overview?.hasUpstream ?? false;
   // A sign-in that no longer works hides a private repository's list without a word.
   const githubExpired = useGithub((s) => s.status?.state === "expired");
   const gitlabExpired = useGitlab((s) => s.status?.state === "expired");
@@ -41,26 +38,11 @@ export function PullRequests({ rootId }: { rootId: string }) {
   const expired = known === "github" ? githubExpired : known === "gitlab" && gitlabExpired;
   const openSettings = useUi((s) => s.openSettings);
 
-  // A new branch, or a push (which is what usually opens one), asks the forge again.
-  useEffect(() => {
-    if (branch) void load(rootId, branch, true);
-  }, [rootId, branch, ahead, hasUpstream, load]);
-  // Coming back to the window re-reads at most once a minute.
-  useEffect(() => {
-    if (branch) void load(rootId, branch);
-  }, [rootId, branch, git.loadedAt, load]);
-
   const reload = useCallback(async () => {
     if (branch) await load(rootId, branch, true);
   }, [rootId, branch, load]);
 
   const items = entry && entry.branch === branch ? entry.items : [];
-  useWhileChecking(
-    items.some((pr) => pr.merge?.state === "checking"),
-    entry?.loadedAt,
-    reload,
-  );
-
   if (items.length === 0 && !expired) return null;
 
   return (

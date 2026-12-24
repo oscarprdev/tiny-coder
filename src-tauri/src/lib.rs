@@ -230,6 +230,7 @@ pub fn run() {
             commands::git::git_pull,
             commands::git::git_sync_default,
             commands::git::git_push,
+            commands::git::git_force_push,
             commands::git::git_rebase,
             commands::git::git_discard_file,
             commands::files::list_dir,

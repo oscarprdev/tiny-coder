@@ -1,87 +1,37 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowUpFromLine, FileText, GitCommitHorizontal } from "lucide-react";
+import { FileText } from "lucide-react";
 import { splitPath } from "../../lib/path";
-import type { FileDiff, Message } from "../../lib/types";
+import type { FileDiff } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
 import { useUi } from "../../store/ui";
 import { useActiveRoot } from "../../store/workspace";
-import { Button } from "../ui/Button";
 import { Collapse } from "../ui/Collapse";
 import { HoverList } from "../ui/HoverList";
 import { RollingNumber } from "../ui/RollingNumber";
 
 const VISIBLE_ROWS = 3;
-const SUBJECT_MAX = 72;
-
-/** The commit message: the first line of the thread's last prompt, capitalized and capped. */
-function commitMessage(messages: Message[]): string {
-  const prompt = [...messages].reverse().find((m) => m.role === "user")?.text ?? "";
-  const line = prompt.split("\n").find((l) => l.trim())?.trim() ?? "";
-  const subject = [...line].slice(0, SUBJECT_MAX).join("").trim();
-  return subject ? subject[0]!.toUpperCase() + subject.slice(1) : "Update";
-}
 
 /**
- * Under the last reply: the files changed and not committed, with Commit and Push
- * right there. They need a repository, a branch and something to save; `footer`, the
- * reply's Copy and time, always shows, at the end of the buttons' row when there is one.
+ * Under the last reply: the files changed and not committed, when there are any, and `footer`, the
+ * reply's Copy and time. Committing them is the git island's (`GitIsland`).
  */
-export function TurnActions({ messages, footer = null }: { messages: Message[]; footer?: ReactNode }) {
+export function TurnActions({ footer = null }: { footer?: ReactNode }) {
   const root = useActiveRoot();
   const rootId = root?.id ?? null;
   const git = useGitProject(rootId);
   const refresh = useGit((s) => s.refresh);
-  const commit = useGit((s) => s.commit);
-  const push = useGit((s) => s.push);
-  const [busy, setBusy] = useState<"commit" | "push" | null>(null);
 
   // The turn that just ended may have edited files.
   useEffect(() => {
     if (rootId) void refresh(rootId);
   }, [rootId, refresh]);
 
-  const branch = git.overview?.branch ?? null;
-  const ahead = git.overview?.ahead ?? 0;
-  if (!rootId || !branch || git.error || (git.working.length === 0 && ahead === 0)) return footer;
-
-  const run = async (kind: "commit" | "push") => {
-    setBusy(kind);
-    try {
-      if (kind === "commit") await commit(rootId, branch, commitMessage(messages));
-      else await push(rootId, branch);
-    } finally {
-      setBusy(null);
-    }
-  };
+  if (!rootId || git.error || git.working.length === 0) return footer;
 
   return (
     <div className="turn-actions">
-      {git.working.length > 0 && <ChangesCard rootId={rootId} files={git.working} />}
-      <div className="turn-buttons">
-        {git.working.length > 0 && (
-          <Button
-            className="chip-btn"
-            icon={<GitCommitHorizontal size={14} />}
-            busy={busy === "commit"}
-            disabled={busy !== null}
-            onClick={() => void run("commit")}
-          >
-            Commit
-          </Button>
-        )}
-        {ahead > 0 && (
-          <Button
-            className="chip-btn"
-            icon={<ArrowUpFromLine size={14} />}
-            busy={busy === "push"}
-            disabled={busy !== null}
-            onClick={() => void run("push")}
-          >
-            Push
-          </Button>
-        )}
-        {footer}
-      </div>
+      <ChangesCard rootId={rootId} files={git.working} />
+      {footer}
     </div>
   );
 }

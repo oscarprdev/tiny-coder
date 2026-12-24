@@ -566,7 +566,18 @@ export interface GitSnapshot {
   branch: FileDiff[] | null;
   /** Files git does not track yet. They belong to both lists. */
   untracked: FileDiff[];
+  /** The merge or rebase git was left halfway through in this checkout. */
+  operation: GitOperation | null;
+  /** The default branch, when HEAD's commits conflict with what was last fetched of it. */
+  conflictsWith: string | null;
+  /** Rebased or amended after it was pushed, so a plain push would be refused. */
+  rewritten: boolean;
+  /** Commits of `origin/<branch>` that HEAD lacks, as last fetched. */
+  behind: number;
 }
+
+/** What git stops halfway on conflicts. */
+export type GitOperation = "merge" | "rebase";
 
 /** A pull request opened from a branch. */
 export interface PullRequest {
@@ -581,6 +592,10 @@ export interface PullRequest {
   merge: Mergeability | null;
   /** What was written on it. Null when signed out and when it can't be read. */
   messages: MessageCount | null;
+  /** Its last commit. */
+  headSha: string | null;
+  /** It has something the checkout lacks: someone else pushed. Only told of listed open and draft ones. */
+  newer: boolean;
 }
 
 /** How many messages a pull request has. */

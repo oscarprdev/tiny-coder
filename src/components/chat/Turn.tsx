@@ -1,7 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { formatClock, formatDuration, skillsUsed, subAgents, type TurnItem } from "../../lib/turns";
-import type { Message } from "../../lib/types";
 import { Collapse } from "../ui/Collapse";
 import { AgentCards } from "./AgentCards";
 import { AgentStack } from "./AgentStack";
@@ -15,9 +14,9 @@ import { TurnActions } from "./TurnActions";
 /**
  * One finished turn of the agent: its skills, its work folded under "Worked for 57s", its
  * answer, its sub-agents and when it finished. The turn that is still running is `LiveTurn`.
- * `thread`: the thread's messages, for the last turn only, which offers Commit and Push.
+ * `last`: the last turn, which alone shows what is not committed.
  */
-export const Turn = memo(function Turn({ item, thread }: { item: TurnItem; thread: Message[] | null }) {
+export const Turn = memo(function Turn({ item, last }: { item: TurnItem; last: boolean }) {
   const [open, setOpen] = useState(false);
   const { blocks, tasks } = item.work;
   const agents = useMemo(() => subAgents(item.work), [item.work]);
@@ -55,7 +54,7 @@ export const Turn = memo(function Turn({ item, thread }: { item: TurnItem; threa
       ) : (
         agents.length === 1 && <AgentCards agents={agents} />
       )}
-      {thread ? <TurnActions messages={thread} footer={footer} /> : footer}
+      {last ? <TurnActions footer={footer} /> : footer}
     </div>
   );
 });

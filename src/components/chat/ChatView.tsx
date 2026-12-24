@@ -12,6 +12,7 @@ import { NO_THREAD } from "../../store/composerDrafts";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
+import { usePullsSync } from "../pulls/usePullsSync";
 import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { TextSelectionLayer } from "../ui/TextSelectionLayer";
@@ -20,6 +21,7 @@ import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
 import { FreshThreadCard } from "./FreshThreadCard";
 import { GhostKeys } from "./GhostKeys";
+import { GitIsland } from "./GitIsland";
 import { CanOpenFiles } from "./InlineCode";
 import { LiveRun } from "./LiveRun";
 import { LiveTail } from "./LiveTail";
@@ -54,6 +56,7 @@ export function ChatView() {
   const queue = useWorkspace((s) => (thread ? s.queued[thread.id] : undefined)) ?? NO_QUEUE;
   /** An agent is at work here: on the thread's turn, or on a message run in parallel. */
   const working = sending || runs.length > 0;
+  usePullsSync(root?.id ?? null, working);
   const openProject = useWorkspace((s) => s.openProject);
   const panelOpen = useUi((s) => s.panelOpen);
   const openProjectKey = useShortcutLabel("openProject");
@@ -178,7 +181,7 @@ export function ChatView() {
                       return (
                         <Fragment key={item.id}>
                           {answers && <ReplyTo message={answers} onJump={letGo} />}
-                          <Turn item={item} thread={actionable && row === lastRow ? messages : null} />
+                          <Turn item={item} last={actionable && row === lastRow} />
                         </Fragment>
                       );
                     }
@@ -192,7 +195,7 @@ export function ChatView() {
                       </Fragment>
                     );
                   })}
-                  {actionable && lastRow?.kind !== "turn" && <TurnActions messages={messages} />}
+                  {actionable && lastRow?.kind !== "turn" && <TurnActions />}
                   {tail && <LiveTail threadId={thread.id} asked={asked} onJump={letGo} />}
                   <QueuedMessages threadId={thread.id} queue={queue} running={sending} />
                   <TextSelectionLayer />
@@ -207,7 +210,14 @@ export function ChatView() {
           )}
           {/* The sub-agents at work have this place while they are. */}
           {thread && root && !working && (
-            <FreshThreadCard key={`fresh-${thread.id}`} rootId={root.id} projectId={thread.projectId} />
+            <GitIsland
+              key={`git-${thread.id}`}
+              rootId={root.id}
+              thread={thread}
+              messages={actionable && messages.length > 0 ? messages : null}
+            >
+              <FreshThreadCard rootId={root.id} projectId={thread.projectId} />
+            </GitIsland>
           )}
           {project && (
             <div className="composer-slot" ref={slotRef}>
