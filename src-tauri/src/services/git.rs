@@ -1812,6 +1812,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn tells_what_origin_has_that_the_checkout_lacks() {
+        let repo = Repo::new();
+        let behind = || snapshot(&repo.root()).expect("snapshot").behind;
+        assert_eq!(behind(), 0);
+        repo.add_origin();
+        assert_eq!(behind(), 0);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        repo.git(&["push", "-q", "origin", "main"]);
+        repo.git(&["reset", "-q", "--hard", "HEAD~1"]);
+        assert_eq!(behind(), 1);
+        repo.git(&["switch", "-q", "--detach"]);
+        assert_eq!(behind(), 0);
+    }
+
+    #[test]
+    fn only_a_full_id_of_a_commit_not_here_is_lacked() {
+        let repo = Repo::new();
+        let head = head_sha(&repo.root()).expect("head");
+        assert!(!lacks_commit(&repo.root(), &head));
+        assert!(lacks_commit(&repo.root(), &"0".repeat(40)));
+        assert!(!lacks_commit(&repo.root(), "--all"));
+    }
+
+    #[test]
     fn only_leftovers_of_removed_worktrees_are_swept() {
         let repo = Repo::new();
         let dir = repo.dir.join("worktrees");
