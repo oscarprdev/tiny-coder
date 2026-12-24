@@ -1199,8 +1199,8 @@ button.status-chip:hover:not(:disabled) {
   display: flex;
 }
 
-/* The messages take what the sub-agent cards and the composer leave. A sub-agent's window lies
-   over the messages, in the same row. An empty thread has the composer in the middle instead. */
+/* The messages take what the island and the composer leave. A sub-agent's backdrop lies over the
+   messages, in the same row. An empty thread has the composer in the middle instead. */
 .chat-column {
   flex: 1;
   min-width: 0;
@@ -2160,9 +2160,9 @@ button.status-chip:hover:not(:disabled) {
   text-wrap: pretty;
 }
 
-/* Sub-agents: the action island above the composer while their turn runs, a card each in its
-   message once it ended, and the window a card opens. */
-/* Over a sub-agent's window, which the island's fan can reach. */
+/* The action island (`components/chat/ActionIsland.tsx`), the one thing over the composer: a chip, cards
+   tucked behind it until they fan out above it, and a panel it grows into. */
+/* Over a sub-agent's backdrop. */
 .agent-dock {
   position: relative;
   z-index: 11;
@@ -2170,25 +2170,81 @@ button.status-chip:hover:not(:disabled) {
   /* Over the composer also while one that leaves still takes its room. */
   align-self: end;
   --dock-gap: 8px;
-  padding: 0 40px var(--dock-gap);
+  /* Less of a side in a narrow column, so a panel stays usable. */
+  padding: 0 clamp(8px, calc((100% - 420px) / 2), 40px) var(--dock-gap);
 }
 .chat-column.is-centered .agent-dock {
   grid-row: 4;
   align-self: start;
 }
-/* The action island (`components/chat/ActionIsland.tsx`): a chip, and cards tucked behind it until
-   they fan out above it, the motion of `.agent-stack`. Cards only move by transform and opacity. */
 .island-slot {
   display: flex;
   justify-content: center;
   max-width: 780px;
   margin: 0 auto;
 }
+/* As wide as the closed chip, and as tall as what it takes of the column: the shell hangs from its
+   bottom and may be far larger. Each state has the transition into it, so a press half way turns it
+   round. */
 .island {
+  --island-time: 260ms;
+  --island-ease: var(--ease-draw);
   position: relative;
   flex: none;
   isolation: isolate;
+  width: var(--chip-w);
+  height: var(--dock-h);
   animation: menu-in var(--t-move) var(--ease);
+  transition:
+    width var(--island-time) var(--island-ease),
+    height var(--island-time) var(--island-ease);
+}
+.island[data-state="open"] {
+  --island-time: 380ms;
+  --island-ease: cubic-bezier(0.3, 1.2, 0.5, 1);
+}
+/* The one box. `clip`, not `hidden`: focusing what is still cut off must not scroll it. */
+.island-shell {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+  width: var(--shell-w);
+  height: var(--shell-h);
+  overflow: clip;
+  background-color: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 2px 8px var(--shadow-edge);
+  transition:
+    width var(--island-time) var(--island-ease),
+    height var(--island-time) var(--island-ease),
+    border-radius var(--island-time) var(--island-ease),
+    background-color var(--island-time) var(--island-ease),
+    border-color var(--t-fast) var(--ease),
+    box-shadow var(--island-time) var(--island-ease),
+    scale var(--t-fast) var(--ease);
+}
+.island[data-state="fan"] > .island-shell {
+  border-color: var(--border-hover);
+}
+.island[data-state="open"] > .island-shell {
+  border-color: var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
+}
+/* A transcript reads on the chat's own background. */
+.island[data-state="open"][data-room="over"] > .island-shell {
+  background-color: var(--bg);
+}
+/* The next step, done by the chip: over its own background, as the chat would show through the hover. */
+.island.is-button:not([data-state="open"], .is-row) > .island-shell:has(.island-chip:hover:not([aria-disabled="true"])) {
+  background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
+  border-color: var(--border-hover);
+}
+/* It answers the press at once. */
+.island:not([data-state="open"], .is-row) > .island-shell:has(.island-chip:active:not([aria-disabled="true"])) {
+  scale: 0.97;
 }
 /* A veil of the background so the cards read over the chat, faded at its edges. */
 .island-cover {
@@ -2205,7 +2261,7 @@ button.status-chip:hover:not(:disabled) {
   pointer-events: none;
   transition: opacity 400ms ease;
 }
-.island.is-open > .island-cover {
+.island[data-state="fan"] > .island-cover {
   opacity: 1;
   pointer-events: auto;
 }
@@ -2217,28 +2273,8 @@ button.status-chip:hover:not(:disabled) {
   left: 50%;
   translate: -50% 0;
 }
-.island-chip {
-  position: relative;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  height: 100%;
-  padding: 0 10px;
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 2px 8px var(--shadow-edge);
-  font-size: 12px;
-  white-space: nowrap;
-  transition: border-color var(--t-fast) var(--ease);
-}
-.island.is-open > .island-chip {
-  border-color: var(--border-hover);
-}
 /* The tucked cards peek above the chip: over them the pointer opens the fan too. */
-.island-chip::before {
+.island.has-items[data-state="closed"]::before {
   content: "";
   position: absolute;
   right: 8px;
@@ -2246,31 +2282,224 @@ button.status-chip:hover:not(:disabled) {
   left: 8px;
   height: 8px;
 }
-.island:is(.is-open, .is-bare) > .island-chip::before {
-  content: none;
+.island-head {
+  position: relative;
+  height: calc(var(--chip-h) - 2px);
+  transition: height var(--island-time) var(--island-ease);
 }
-/* The next step, done by the chip. */
-.island.is-button > .island-chip:hover:not([aria-disabled="true"]) {
-  /* Over its own background: the chat would show through the hover alone. */
-  background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-raised);
-  border-color: var(--border-hover);
+/* `HEAD_HEIGHT` in `lib/islandLayout.ts`. */
+.island[data-state="open"] > .island-shell > .island-head {
+  height: 40px;
+}
+/* Its left padding is what centres it in the chip, so it slides to the panel's left with no jump. */
+.island-chip {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 0 0 var(--face-pad);
+  border-radius: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  transition: padding-left var(--island-time) var(--island-ease);
+}
+.island-chip:focus-visible,
+.island-segment:focus-visible {
+  outline-offset: -2px;
+}
+.island-face {
+  display: block;
+  width: max-content;
+  max-width: var(--face-max);
+}
+.island-face-content,
+.island-segment {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.island-face-content {
+  animation: island-face-in 160ms ease-out;
+}
+@keyframes island-face-in {
+  from {
+    opacity: 0;
+  }
 }
 .island-icon {
+  flex: none;
   display: inline-flex;
 }
 .island-title {
+  flex: 0 1 auto;
+  min-width: 0;
   font-weight: 500;
 }
 .island-detail {
+  /* Gives way first. */
+  flex: 0 100 auto;
+  min-width: 0;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+/* A sub-agent's type and time. */
+.island-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+/* A card as the chip: the icon beside two lines. */
+.island.is-tall:not([data-state="open"]) .island-face-content {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  /* Rows as close as a card's in the fan. */
+  gap: 0 8px;
+  line-height: 1.3;
+}
+.island.is-tall:not([data-state="open"]) .island-detail {
+  grid-column: 2;
+  font-size: 11px;
+}
+/* A row of actions: each segment is painted on its own, and the shell's corners round the ends. */
+/* From the left, so the first one keeps its place in the shell as others come and go. */
+.island.is-row:not([data-state="open"]) > .island-shell > .island-head {
+  display: flex;
+}
+.island.is-row:not([data-state="open"]) .island-chip {
+  flex: none;
+  justify-content: center;
+  width: auto;
+  padding: 0 var(--face-pad);
+  border-radius: calc(var(--radius) - 1px) 0 0 calc(var(--radius) - 1px);
+}
+.island.is-row:not([data-state="open"]) .island-face {
+  width: auto;
+  max-width: none;
+  min-width: 0;
+}
+.island-beside {
+  display: flex;
+  height: 100%;
+  transition: opacity 180ms ease-out 60ms;
+}
+/* The open panel's header has the chip's place only. */
+.island[data-state="open"] .island-beside {
+  position: absolute;
+  top: 0;
+  right: 0;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 80ms ease-out,
+    visibility 80ms;
+}
+.island-segment {
+  flex: none;
+  justify-content: center;
+  height: 100%;
+  padding: 0 10px;
+  border-left: 1px solid var(--border);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.island-segment:last-child {
+  border-radius: 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0;
+}
+.island.is-row:not([data-state="open"]) :is(.island-chip, .island-segment):hover:not([aria-disabled="true"]) {
+  background: var(--bg-hover);
+}
+.island.is-row:not([data-state="open"]) :is(.island-chip, .island-segment):active:not([aria-disabled="true"]) {
+  background: var(--bg-active);
+}
+.island.is-row :is(.island-chip, .island-segment)[aria-disabled="true"] {
+  cursor: default;
+}
+.island.is-row:not([data-state="open"]) :is(.island-chip, .island-segment).is-dim .island-face-content,
+.island-segment.is-dim > * {
+  opacity: 0.5;
+}
+/* Details give way first, then titles are cut; icons stay. */
+.island.no-details:not([data-state="open"]) .island-detail {
+  flex: none;
+  max-width: 0;
+  margin-left: -6px;
+}
+.island.is-tight:not([data-state="open"]) :is(.island-chip, .island-segment) {
+  flex: 0 1 auto;
+  min-width: 32px;
+}
+.island.is-tight:not([data-state="open"]) .island-beside {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.island-aside,
+.island-extras {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  height: 100%;
+}
+.island-extras {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 100ms ease-out,
+    visibility 100ms;
+}
+.island[data-state="open"] .island-extras {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity 180ms ease-out 100ms,
+    visibility 0s;
+}
+.island-extras > .chip-btn {
+  flex: none;
+  height: 28px;
+}
+/* Laid out at its final size from the start, centred: the shell only uncovers it. */
+.island-panel {
+  position: absolute;
+  top: 40px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  border-top: 1px solid var(--border);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 80ms ease-out;
+}
+/* Fades in once there is room for it. */
+.island[data-state="open"] .island-panel {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 180ms ease-out 100ms;
+}
+/* One that takes another's place fades in too. */
+@starting-style {
+  .island[data-state="open"] .island-panel:not(.is-leaving) {
+    opacity: 0;
+  }
+}
+.island .island-panel.is-leaving {
+  opacity: 1;
+  pointer-events: none;
+  transition: none;
+  animation: fade-out 100ms ease-out forwards;
 }
 .island-fan {
   display: contents;
 }
 .island-card {
   position: absolute;
-  top: 0;
   left: 50%;
   overflow: hidden;
   background: var(--bg-raised);
@@ -2282,7 +2511,8 @@ button.status-chip:hover:not(:disabled) {
     opacity 400ms ease,
     border-color var(--t-fast) var(--ease);
 }
-.island-card.is-buried {
+.island-card.is-buried,
+.island[data-state="open"] .island-card {
   opacity: 0;
 }
 /* A new one fades in. */
@@ -2291,12 +2521,7 @@ button.status-chip:hover:not(:disabled) {
     opacity: 0;
   }
 }
-/* Back on the page to leave (`useLeave`), they are not new. */
-.agent-dock.is-leaving .island-card {
-  transition: none;
-}
-.island-card:hover,
-.island-card:has([aria-expanded="true"]) {
+.island-card:hover {
   border-color: var(--border-hover);
 }
 .island-card-content {
@@ -2306,16 +2531,8 @@ button.status-chip:hover:not(:disabled) {
   opacity: 0;
   transition: opacity 400ms ease;
 }
-.island.is-open .island-card-content,
-.island.is-solo .island-card-content {
+.island[data-state="fan"] .island-card-content {
   opacity: 1;
-}
-/* A lone card, with no chip: it fills the island. */
-.island.is-solo {
-  max-width: 100%;
-}
-.island.is-solo > .island-card {
-  inset: 0;
 }
 .island-card-content > .icon-btn {
   margin-right: 6px;
@@ -2354,21 +2571,11 @@ button.status-chip:hover:not(:disabled) {
   border-radius: var(--radius-lg);
   font-size: 12px;
 }
-/* One that only tells the count. */
-span.island-card-more {
-  display: grid;
-  place-items: center;
-}
-/* A git action that can't be taken now; what it says why stays readable. */
-.island-card-main[aria-disabled="true"] {
-  cursor: default;
-}
-.island-card-main[aria-disabled="true"] > :not(.island-card-status) {
-  opacity: 0.5;
-}
-/* The forms of the git island's requests (`components/chat/FixConflictsForm.tsx`), in a menu. */
+/* The forms of the git island's requests (`components/chat/FixConflictsForm.tsx`, `MergeForm`). */
 .conflicts-form {
-  padding: 4px;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
   outline: none;
 }
 .conflicts-form > form,
@@ -2420,7 +2627,11 @@ span.island-card-more {
   display: flex;
   align-items: center;
 }
-/* `CONFLICTS_TALLEST` counts this height. */
+.island-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
 .conflicts-form .menu-scroll {
   max-height: min(208px, 50vh);
 }
@@ -2444,8 +2655,7 @@ span.island-card-more {
     background-color var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
 }
-/* Only above the composer and in the running turn: opening a thread must not animate its whole history. */
-.agent-dock .agent-card,
+/* Only in the running turn: opening a thread must not animate its whole history. */
 .skill-cards.is-live .skill-card {
   animation: menu-in var(--t-move) var(--ease);
 }
@@ -2470,9 +2680,6 @@ span.island-card-more {
   white-space: nowrap;
 }
 .agent-card-title {
-  /* As wide as its text, which is what travels into the window. */
-  justify-self: start;
-  max-width: 100%;
   align-self: end;
   font-weight: 500;
 }
@@ -2606,134 +2813,20 @@ span.island-card-more {
 .skill-card-icon {
   color: var(--text-3);
 }
-/* The same card with a button of its own, as wide as the composer: a new thread once the branch is merged. */
-.fresh-card {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  max-width: 780px;
-  margin: 0 auto;
-}
-.fresh-card:hover {
-  border-color: var(--border);
-}
-.fresh-card .agent-card-status {
-  grid-area: 2 / 2;
-}
-.fresh-card .btn {
-  grid-area: 1 / 3 / 3 / 4;
-}
-/* What the agent asks (`components/chat/QuestionIsland.tsx`): a form over the island's chip, which
-   grows out of it as a bubble and goes back into it. `--grow-x` and `--grow-y`, 0 the chip and 1 the
-   card, are all that moves the shape and its clip. Each state has the transition into it. */
-@property --grow-x {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-@property --grow-y {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-/* Only the room it takes grows: the card keeps its place over the chip. */
-.question-fold {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 0fr;
-  pointer-events: none;
-  transition: grid-template-rows 280ms var(--ease-draw);
-}
-.question-fold.is-open {
-  grid-template-rows: 1fr;
-  pointer-events: auto;
-  transition: grid-template-rows 360ms var(--ease);
-}
-/* Not clipped: the bubble reaches down behind the chip. */
-.question-fold-inner {
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-  min-height: 0;
-}
-.question-card {
-  --gap: 6px;
-  position: relative;
-  flex: 0 1 780px;
-  min-width: 0;
-  /* A margin, not padding, so the folded room really is none. */
-  margin-bottom: var(--gap);
-  transition:
-    --grow-x 240ms var(--ease-draw),
-    --grow-y 280ms var(--ease-draw);
-}
-.question-fold.is-open .question-card {
-  --grow-x: 1;
-  --grow-y: 1;
-  transition:
-    --grow-x 440ms cubic-bezier(0.3, 1.25, 0.5, 1),
-    --grow-y 360ms cubic-bezier(0.3, 1.2, 0.5, 1);
-}
-/* Folded it is the chip's box: 132 by 28 (`lib/islandLayout.ts`), `--gap` under the card. */
-.question-bubble,
-.question-content {
-  --x: calc(1 - var(--grow-x));
-  --y: calc(1 - var(--grow-y));
-  --side: calc((50% - 66px) * var(--x));
-  --top: calc((100% + var(--gap)) * var(--y));
-  /* Rounder while small. */
-  --round: calc(var(--radius-lg) + 24px * var(--x));
-}
-.question-bubble {
-  position: absolute;
-  top: var(--top);
-  right: var(--side);
-  bottom: calc(-34px * var(--y));
-  left: var(--side);
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--round);
-}
-/* Fades in once there is room for it. */
-.question-content {
-  position: relative;
+/* What the agent asks (`components/chat/QuestionForm.tsx`), in the island. */
+.question-form {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  /* 12px inside the bubble's border. */
-  padding: 13px;
-  clip-path: inset(var(--top) var(--side) 0 round var(--round));
-  opacity: 0;
-  transform: scale(0.97);
-  transform-origin: 50% 100%;
-  transition:
-    opacity 100ms ease-out,
-    transform 240ms var(--ease-draw);
-}
-.question-fold.is-open .question-content {
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity 180ms ease-out 110ms,
-    transform 360ms var(--ease);
-}
-/* The first showing grows too. */
-@starting-style {
-  .question-fold.is-open {
-    grid-template-rows: 0fr;
-  }
-  .question-fold.is-open .question-card {
-    --grow-x: 0;
-    --grow-y: 0;
-  }
-  .question-fold.is-open .question-content {
-    opacity: 0;
-    transform: scale(0.97);
-  }
+  min-height: 0;
+  padding: 12px;
 }
 .question-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 12px;
+  min-height: 0;
   max-height: min(320px, 40vh);
   overflow-y: auto;
 }
@@ -2789,37 +2882,7 @@ span.island-card-more {
   justify-content: flex-end;
   gap: 6px;
 }
-/* A long folded question ellipsizes instead of overflowing. */
-.question-dock .island {
-  flex: 0 1 auto;
-  max-width: 100%;
-}
-.question-dock .island-title {
-  flex: none;
-}
-/* The folded chip's question. Its room opens and closes with the card, the chip's gap included:
-   that one is taken back and put inside, where it is clipped away. */
-.question-dock .island-detail {
-  margin-left: -6px;
-}
-.question-detail {
-  display: grid;
-  grid-template-columns: 0fr;
-  transition: grid-template-columns 360ms var(--ease);
-}
-.question-detail.is-shown {
-  grid-template-columns: 1fr;
-  transition: grid-template-columns 280ms var(--ease-draw);
-}
-.question-detail > span {
-  min-width: 0;
-}
-.question-detail > span::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-}
-/* Fades the history back while a window is open. A veil of the background, so it has no visible
+/* Fades the history back while a sub-agent is open. A veil of the background, so it has no visible
    edge next to the composer. */
 .agent-backdrop {
   grid-area: 1 / 1;
@@ -2832,35 +2895,6 @@ span.island-card-more {
 .agent-backdrop.is-open {
   opacity: 1;
   pointer-events: auto;
-}
-.agent-window {
-  grid-area: 1 / 1;
-  align-self: end;
-  justify-self: center;
-  z-index: 10;
-  width: min(780px, 100% - 80px);
-  height: min(560px, 100% - 16px);
-  margin-bottom: 8px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  border-radius: 14px;
-  box-shadow: 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
-  animation: menu-in var(--t-overlay) ease-out;
-}
-.agent-window-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 42px;
-  padding: 0 10px 0 14px;
-  border-bottom: 1px solid var(--border);
-}
-.agent-window-title {
-  font-weight: 500;
 }
 /* The one colour that says no status: each type has its own. A tag, unlike the round status chips. */
 .agent-type {
@@ -2875,78 +2909,29 @@ span.island-card-more {
   font-size: 11px;
   line-height: 18px;
 }
-.agent-window-head > .chip-btn {
-  flex: none;
-  height: 28px;
-}
-.agent-window-pick {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: 28px;
-  margin: 0 -6px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  transition: background-color var(--t-fast) var(--ease);
-}
-.agent-window-pick:hover,
-.agent-window-pick[aria-expanded="true"] {
-  background: var(--bg-hover);
-}
-.agent-window-pick > svg {
-  flex: none;
-  color: var(--text-3);
-}
-/* A card growing into the window (`lib/morph.ts`): the frame stands for the window's edges, which
-   are clipped meanwhile, and what the card didn't have fades in. */
-.morph-frame {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 10;
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
-  pointer-events: none;
-}
-.agent-window[data-morphed]:not(.is-leaving) {
-  animation: none;
-}
-.agent-window.is-morphing :is(.agent-window-scroll, .agent-window-pick > svg, .agent-type, .step-meta, .chip-btn, .icon-btn) {
-  animation: morph-rest 320ms ease-out;
-}
-@keyframes morph-rest {
-  0%,
-  25% {
-    opacity: 0;
-  }
-}
-/* One cell, so the thread that leaves and the one that comes share it. */
-.agent-window-body {
+/* A sub-agent's thread in the island (`components/chat/AgentPanel.tsx`). One cell, so the thread
+   that leaves and the one that comes share it. */
+.agent-panel {
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
 }
-.agent-window-scroll {
+.agent-panel-scroll {
   grid-area: 1 / 1;
   min-height: 0;
   overflow-y: auto;
   padding: 16px 16px 24px;
   outline-offset: -2px;
 }
-/* Another sub-agent in the open window: both threads move as one strip, `--slide` the way (1: the
-   new one comes from the right). A variable, so turning midway doesn't start the old one again. */
-.agent-window[data-slide] > .agent-window-body > .agent-window-scroll {
+/* Another sub-agent: both threads move as one strip, `--slide` the way (1: the new one comes from
+   the right). A variable, so turning midway doesn't start the old one again. */
+.agent-panel[data-slide] > .agent-panel-scroll {
   animation: agent-slide-in 320ms var(--ease);
 }
-.agent-window[data-slide] > .agent-window-body > .agent-window-scroll.is-leaving {
+.agent-panel[data-slide] > .agent-panel-scroll.is-leaving {
   animation: agent-slide-out 320ms var(--ease) forwards;
-}
-.agent-window[data-slide] > .agent-window-head :is(.agent-icon, .agent-window-title, .agent-type, .step-meta) {
-  animation: agent-part-in 320ms var(--ease);
 }
 @keyframes agent-slide-in {
   from {
@@ -2956,12 +2941,6 @@ span.island-card-more {
 @keyframes agent-slide-out {
   to {
     transform: translateX(calc(var(--slide) * -100%));
-  }
-}
-@keyframes agent-part-in {
-  from {
-    opacity: 0;
-    transform: translateX(calc(var(--slide) * 24px));
   }
 }
 
@@ -5691,8 +5670,7 @@ button.run-report-file:hover {
   animation: none !important;
 }
 .menu.is-leaving,
-.skill-popover.is-leaving,
-.agent-window.is-leaving {
+.skill-popover.is-leaving {
   animation: menu-out var(--t-overlay) ease-out forwards;
 }
 .tooltip.is-leaving,
@@ -5706,38 +5684,32 @@ button.run-report-file:hover {
 .agent-dock.is-leaving {
   animation: fade-out var(--t-overlay) ease-out forwards;
 }
-/* The questions go back into their chip, then fade. Its entrance must not play again, and the
-   chat follows the room it gives up. */
-.question-dock.is-leaving :is(.question-fold, .question-card, .question-content, .question-detail) {
-  transition: none;
+/* An open island shrinks back into its chip, then fades. Nothing transitions as it is put back. */
+.agent-dock.is-leaving * {
+  transition: none !important;
 }
-.agent-dock.question-dock.is-leaving {
-  animation: fade-out 100ms ease-out 200ms forwards;
+.agent-dock.is-leaving:has([data-state="open"]) {
+  animation: fade-out 120ms ease-out 140ms forwards;
 }
-.question-dock.is-leaving .question-fold {
-  animation: question-fold-out 280ms var(--ease-draw) forwards !important;
+.agent-dock.is-leaving .island[data-state="open"] {
+  animation: island-lower 240ms var(--ease-draw) forwards !important;
 }
-.question-dock.is-leaving .question-card {
-  animation:
-    question-narrow 240ms var(--ease-draw) forwards,
-    question-lower 280ms var(--ease-draw) forwards !important;
+.agent-dock.is-leaving .island[data-state="open"] > .island-shell {
+  animation: island-shrink 240ms var(--ease-draw) forwards !important;
 }
-.question-dock.is-leaving .question-content {
+.agent-dock.is-leaving .island[data-state="open"] .island-panel {
   animation: fade-out 100ms ease-out forwards !important;
 }
-@keyframes question-fold-out {
+@keyframes island-lower {
   to {
-    grid-template-rows: 0fr;
+    height: var(--chip-h);
   }
 }
-@keyframes question-narrow {
+@keyframes island-shrink {
   to {
-    --grow-x: 0;
-  }
-}
-@keyframes question-lower {
-  to {
-    --grow-y: 0;
+    width: var(--chip-w);
+    height: var(--chip-h);
+    border-radius: var(--radius);
   }
 }
 /* The overlay fades both; the dialog only moves. */
@@ -9277,17 +9249,20 @@ button.stage-bubble:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-window[data-slide] > .agent-window-body > .agent-window-scroll,
-  .agent-window[data-slide] > .agent-window-head :is(.agent-icon, .agent-window-title, .agent-type, .step-meta) {
+  .agent-panel[data-slide] > .agent-panel-scroll,
+  .island-face-content {
     animation: none;
   }
+  .island,
+  .island-shell,
+  .island-head,
+  .island-chip,
+  .island .island-beside,
+  .island .island-extras,
+  .island .island-panel,
   .island-cover,
   .island-card,
   .island-card-content,
-  .question-fold,
-  .question-card,
-  .question-content,
-  .question-detail,
   .agent-stack,
   .agent-stack-item,
   .agent-stack-content,
@@ -9526,11 +9501,11 @@ button.stage-bubble:hover {
 }
 /* The chat's text does too (`ui/TextSelectionLayer.tsx`). */
 .messages,
-.agent-window .agent-thread {
+.agent-panel .agent-thread {
   position: relative;
 }
-:is(.messages, .agent-window .agent-thread)::selection,
-:is(.messages, .agent-window .agent-thread) ::selection {
+:is(.messages, .agent-panel .agent-thread)::selection,
+:is(.messages, .agent-panel .agent-thread) ::selection {
   background: transparent;
 }
 /* And the composer's text (`chat/ComposerSelectionLayer.tsx`). */

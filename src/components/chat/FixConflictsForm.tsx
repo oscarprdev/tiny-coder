@@ -17,9 +17,6 @@ const HOW: { id: How; label: string }[] = [
   { id: "merge", label: "Merge" },
 ];
 
-/** The most its popover takes, with the branches open: `.conflicts-form` and the menu around it. */
-export const CONFLICTS_TALLEST = 254;
-
 export interface ConflictsTarget {
   /** A merge or rebase left halfway through: then there is nothing to choose. */
   operation: GitOperation | null;
@@ -138,7 +135,7 @@ interface BranchesProps {
 }
 
 function Branches({ choices, current, onPick, onBack }: BranchesProps) {
-  // Back to the form first, then the popover closes.
+  // Back to the form first, then the panel closes.
   useEscape(onBack);
 
   return (

@@ -10,6 +10,9 @@ interface QuestionAnswersState {
   /** The options picked and not sent, for each question. */
   picked: Record<string, string[][]>;
   setPicked: (id: string, picked: string[][]) => void;
+  /** The replies whose questions the user folded into their chip, in memory. */
+  folded: string[];
+  setFolded: (id: string, folded: boolean) => void;
   /** The replies whose questions the user won't answer, the latest last. Saved: an old run's question
    *  would else come back at each launch. */
   dismissed: string[];
@@ -21,6 +24,9 @@ export const useQuestionAnswers = create<QuestionAnswersState>()(
     (set) => ({
       picked: {},
       setPicked: (id, picked) => set((s) => ({ picked: { ...s.picked, [id]: picked } })),
+      folded: [],
+      setFolded: (id, folded) =>
+        set((s) => ({ folded: folded ? [...s.folded.filter((f) => f !== id), id] : s.folded.filter((f) => f !== id) })),
       dismissed: [],
       dismiss: (id) => set((s) => ({ dismissed: [...s.dismissed.filter((d) => d !== id), id].slice(-KEPT) })),
     }),

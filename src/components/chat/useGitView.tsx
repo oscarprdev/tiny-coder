@@ -1,20 +1,8 @@
-import { Suspense, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { gitConversation, gitPipeline } from "../../lib/commands";
-import {
-  addressCommentsMessage,
-  commitMessage,
-  fixChecksMessage,
-  fixConflictsMessage,
-  gitActions,
-  type ConflictFix,
-  type GitAction,
-} from "../../lib/gitActions";
-import { MAX_REFERENCES } from "../../lib/messageQueue";
+import { Suspense, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { commitMessage, fixConflictsMessage, gitActions, type ConflictFix, type GitAction } from "../../lib/gitActions";
 import { isBelow, permissionName } from "../../lib/permission";
 import { providerOf } from "../../lib/providers";
-import { commentSelection } from "../../lib/references";
-import type { CommentSelection, Message, Permission, PullRequestPlan, ThreadSummary } from "../../lib/types";
-import { useLeave } from "../../lib/useLeave";
+import type { Message, Permission, PullRequestPlan, ThreadSummary } from "../../lib/types";
 import { useGithub, useGitlab } from "../../store/connections";
 import { useForge } from "../../store/forge";
 import { useGit, useGitProject } from "../../store/git";
@@ -25,16 +13,17 @@ import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { CreatePullRequestDialog } from "../Dialogs";
+import { MergeForm } from "../git/MergeDialog";
 import { usePullRequestCheck } from "../git/usePullRequestCheck";
 import { usePullActions } from "../pulls/usePullActions";
-import { Menu } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
-import { ActionIsland, type Fold, type IslandPress } from "./ActionIsland";
-import { CONFLICTS_TALLEST, FixConflictsForm, RaiseAccessForm, type ConflictsTarget } from "./FixConflictsForm";
+import { FixConflictsForm, RaiseAccessForm, type ConflictsTarget } from "./FixConflictsForm";
+import { checksRequest, commentsRequest, type AgentMessage } from "./gitRequests";
 import { gitStep, type GitFacts, type GitStep } from "./gitSteps";
+import type { IslandPanel, IslandView } from "./islandTypes";
 import { permissionFor, useFullAccessGate } from "./PermissionPicker";
 
-const FORM_WIDTH = 260;
+const FORM_WIDTH = 320;
 
 /** The actions the agent does with one click, and the access each takes. */
 const REQUESTS = {
@@ -42,37 +31,34 @@ const REQUESTS = {
   comments: { level: "edit", title: "Address comments", why: "to edit the code" },
 } as const;
 
-/** What an action asks before it goes, over the chip. */
-type Popover = { anchor: DOMRect } & (
+/** What an action asks before it goes, in the island's panel. */
+type Form = { icon: ReactNode } & (
   | { action: "conflicts" | "sync" | "update"; title: string; target: ConflictsTarget }
   | { action: keyof typeof REQUESTS }
+  | { action: "merge"; number: number }
 );
 
-/** A message for the agent. */
-interface AgentMessage {
-  text: string;
-  comments?: CommentSelection[];
-  /** Runs once it is saved. */
-  onSaved?: () => void;
-}
-
-interface GitIslandProps {
+interface GitViewInput {
   /** The folder of the open thread: a project or a worktree id. */
   rootId: string;
   thread: ThreadSummary;
   /** The thread's messages, once there is an answer to act on; else there are no actions. */
   messages: Message[] | null;
-  /** What has this place when there is nothing to do. */
-  children: ReactNode;
+  /** No agent works nor asks: else nothing is read, and what was open is dropped. */
+  quiet: boolean;
+  /** A sub-agent is open over it. */
+  covered: boolean;
 }
 
 /**
- * The next step of the folder's branch in the action island over the composer (`gitActions`): the
- * chip does it, and the other steps possible now fan out. What they open is kept here, outside the
- * island, whose handlers would reach it through React and break the form, and so that it stays as
- * the actions change.
+ * The next steps of the folder's branch (`gitActions`): the chip does the first, the others possible
+ * now sit beside it in a row, and one that asks first grows the chip into its form. `dialogs` go outside the
+ * island, whose handlers would reach them through React.
  */
-export function GitIsland({ rootId, thread, messages, children }: GitIslandProps) {
+export function useGitView({ rootId, thread, messages, quiet, covered }: GitViewInput): {
+  view: IslandView | null;
+  dialogs: ReactNode;
+} {
   const git = useGitProject(rootId);
   const commit = useGit((s) => s.commit);
   const pull = useGit((s) => s.pull);
@@ -93,7 +79,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const running = useGit((s) => s.running[rootId] ?? null);
   const setRunning = useGit((s) => s.setRunning);
   const [creating, setCreating] = useState<{ branch: string; plan: PullRequestPlan } | null>(null);
-  const [popover, setPopover] = useState<Popover | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
 
   const overview = git.overview;
   const branch = overview?.branch ?? null;
@@ -103,7 +89,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const changed = git.working.length;
   const ahead = overview?.ahead ?? 0;
   // The changes are only known once the folder was read in full.
-  const known = messages !== null && !git.error && git.loadedAt > 0;
+  const known = quiet && messages !== null && !git.error && git.loadedAt > 0;
 
   const branchPulls = pulls?.branch === branch ? pulls : undefined;
   const open =
@@ -158,8 +144,19 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
       }).map((action) => (action === "pull" && !hasUpstream ? "sync" : action))
     : [];
 
-  // The form speaks of the branch and state it was opened with.
-  useEffect(() => setPopover(null), [branch, git.operation]);
+  // A form speaks of the branch and state it was opened with.
+  useEffect(() => setForm(null), [branch, git.operation]);
+  // Nothing comes back by surprise after an agent's turn, a sub-agent, or what it was about.
+  const stale =
+    form !== null && (!quiet || covered || actions.length === 0 || (form.action === "merge" && (form.number !== open?.number || !open?.merge)));
+  useEffect(() => {
+    if (stale) setForm(null);
+  }, [stale]);
+  useEffect(() => {
+    if (quiet) return;
+    setCreating(null);
+    full.cancel();
+  }, [quiet]);
 
   const run = async (action: GitAction, work: () => Promise<unknown>) => {
     setRunning(rootId, action);
@@ -172,8 +169,8 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
     }
   };
 
-  // The island only asks for these two changes.
-  const { act: changePull, dialogs } = usePullActions(rootId, open, () => reloadPulls(rootId), (action, work) =>
+  // The island asks for these two changes, and asks about a merge itself.
+  const changes = usePullActions(rootId, open, () => reloadPulls(rootId), (action, work) =>
     run(action === "merge" ? "merge" : "ready", work),
   );
 
@@ -195,74 +192,31 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   };
 
   const fix = (action: GitAction, how: ConflictFix) => {
-    setPopover(null);
+    setForm(null);
     ask("full", action, async () => ({ text: fixConflictsMessage(how) }));
   };
 
-  /** The failed jobs are named when they can be read. */
-  const checksRequest = async (): Promise<AgentMessage | null> => {
-    if (!open?.headSha) return null;
-    const groups = await gitPipeline(rootId, open.number, open.headSha).catch(() => []);
-    const failed = groups.flatMap((group) => group.stages.flat()).filter((job) => job.status === "failed");
-    return { text: fixChecksMessage(forge.ref(open.number), failed.slice(0, 10)) };
-  };
-
-  /** The unresolved conversations the agent was not sent yet go with it. */
-  const commentsRequest = async (): Promise<AgentMessage | null> => {
-    if (!open || !branch) return null;
-    const { number } = open;
-    const { items } = await gitConversation(rootId, number);
-    // As it is now, after the read.
-    const store = usePulls.getState();
-    const known = store.addressed[rootId];
-    const sent = known?.number === number ? known.ids : [];
-    const unresolved = items.filter((item) => item.resolvable && !item.resolved);
-    const picked = unresolved
-      .filter((item) => !sent.includes(item.id))
-      .flatMap((item) => {
-        const comment = commentSelection(forge.id, number, branch, item);
-        return comment ? [{ id: item.id, comment }] : [];
-      })
-      .slice(0, MAX_REFERENCES);
-    const mark = () =>
-      store.markAddressed(
-        rootId,
-        number,
-        picked.map((p) => p.id),
-        unresolved.map((item) => item.id),
-      );
-    if (picked.length === 0) {
-      mark();
-      showPull(rootId, number, "messages");
-      return null;
-    }
-    return { text: addressCommentsMessage(forge.ref(number)), comments: picked.map((p) => p.comment), onSaved: mark };
-  };
-
   const request = (action: keyof typeof REQUESTS) => {
-    setPopover(null);
-    ask(REQUESTS[action].level, action, action === "checks" ? checksRequest : commentsRequest);
+    setForm(null);
+    ask(REQUESTS[action].level, action, async () => {
+      if (!open) return null;
+      if (action === "checks") return checksRequest(rootId, forge, open);
+      if (!branch) return null;
+      return commentsRequest(rootId, forge, branch, open, () => showPull(rootId, open.number, "messages"));
+    });
   };
 
-  const pick = (action: GitAction, step: GitStep, e: MouseEvent<HTMLButtonElement>, fold: Fold) => {
+  const pick = (action: GitAction, step: GitStep, e: MouseEvent<HTMLButtonElement>) => {
     // By the second click of a double click, the next action may be under the pointer.
     if (e.detail > 1 || !messages) return;
-    // Read before folding tucks the cards away.
-    const island = e.currentTarget.closest(".island")?.getBoundingClientRect();
-    if (!island) return;
-    // Centred over the chip.
-    const anchor = new DOMRect(island.x + (island.width - FORM_WIDTH) / 2, island.y, FORM_WIDTH, island.height);
-    // Before something opens: the focus goes to the chip, which gets it back on closing, as the card is inert by then.
-    const opens = () => fold(true);
-    const form = (action: "conflicts" | "sync" | "update", operation: ConflictsTarget["operation"], base: string | null) => {
-      opens();
+    const conflicts = (action: "conflicts" | "sync" | "update", operation: ConflictsTarget["operation"], base: string | null) => {
       const { defaultBranch = null, branches = [] } = overview ?? {};
       const target = { operation, branch, base, defaultBranch, branches };
-      setPopover({ anchor, action, title: step.title, target });
+      setForm({ icon: step.icon, action, title: step.title, target });
     };
 
     // A rebase halfway detaches HEAD: fixing it is the one thing that needs no branch.
-    if (action === "conflicts") return form(action, git.operation, conflictsWith);
+    if (action === "conflicts") return conflicts(action, git.operation, conflictsWith);
     if (!branch) return;
 
     switch (action) {
@@ -273,29 +227,25 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
       case "push":
         return void run(action, () => (git.rewritten ? forcePush : push)(rootId, branch));
       case "sync":
-        return form(action, null, `origin/${branch}`);
+        return conflicts(action, null, `origin/${branch}`);
       case "update":
-        return form(action, null, open?.merge ? `origin/${open.merge.base}` : null);
+        return conflicts(action, null, open?.merge ? `origin/${open.merge.base}` : null);
       case "checks":
       case "comments":
         if (!isBelow(permission, REQUESTS[action].level)) return request(action);
-        opens();
-        return setPopover({ anchor, action });
+        return setForm({ icon: step.icon, action });
       case "ready":
-        return changePull("ready");
+        return changes.act("ready");
       case "merge":
-        opens();
-        return changePull("merge");
+        if (!open?.merge) return;
+        return setForm({ icon: step.icon, action, number: open.number });
       case "connect":
-        opens();
         return openSettings("git");
       case "create":
-        opens();
         return check.plan && setCreating({ branch, plan: check.plan });
       case "view":
       case "resolve": {
         if (!open) return;
-        opens();
         const tab = open.checks === "failed" || open.checks === "running" ? "pipeline" : "description";
         return showPull(rootId, open.number, action === "resolve" ? "messages" : tab);
       }
@@ -320,100 +270,104 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const [next, ...others] = steps;
   const waiting = running !== null;
 
-  return (
-    <>
-      {next ? (
-        <Island
-          chip={{
-            icon: waiting ? <Spinner size={12} /> : next.step.icon,
-            title: next.step.title,
-            detail: next.step.detail,
-            hint: next.step.hint,
-          }}
-          press={{ off: waiting || Boolean(next.step.off), onClick: (e, fold) => pick(next.action, next.step, e, fold) }}
-          cards={others.map(({ action, step }) => ({
-            id: action,
-            content: (fold) => {
-              const disabled = step.off || waiting;
-              return (
-                <button
-                  type="button"
-                  className="island-card-main"
-                  title={step.hint}
-                  // Not `disabled`, which would drop the focus.
-                  aria-disabled={disabled}
-                  onClick={(e) => !disabled && pick(action, step, e, fold)}
-                >
-                  <span className="island-icon" aria-hidden>
-                    {running === action ? <Spinner size={12} /> : step.icon}
-                  </span>
-                  <span className="island-card-title truncate">{step.title}</span>
-                  <span className="island-card-status truncate">{step.status}</span>
-                </button>
-              );
-            },
-          }))}
+  const panelOf = (form: Form): IslandPanel | undefined => {
+    let title: string;
+    let detail: string | null = null;
+    let content: ReactNode;
+    if (form.action === "merge") {
+      if (!open?.merge) return;
+      title = "Merge";
+      detail = forge.ref(form.number);
+      content = (
+        <MergeForm
+          forge={forge}
+          pr={open}
+          merge={open.merge}
+          unpushed={changes.unpushed}
+          busy={changes.busy === "merge"}
+          onMerge={(method) => void changes.merge(method).then(() => setForm((now) => (now?.action === "merge" ? null : now)))}
+          onClose={() => setForm(null)}
         />
-      ) : (
-        children
-      )}
-      {popover && (
-        <Menu
-          anchor={popover.anchor}
-          width={FORM_WIDTH}
-          className="chat-menu"
-          formLabel={"title" in popover ? popover.title : REQUESTS[popover.action].title}
-          tallest={"title" in popover ? CONFLICTS_TALLEST : undefined}
-          onClose={() => setPopover(null)}
-        >
-          {"title" in popover ? (
-            <FixConflictsForm
-              {...popover.target}
-              title={popover.title}
-              raisesAccess={permission !== "full"}
-              onSubmit={(how) => fix(popover.action, how)}
-            />
-          ) : (
-            <RaiseAccessForm
-              title={REQUESTS[popover.action].title}
-              note={`Switches this thread to ${permissionName(REQUESTS[popover.action].level)}, ${REQUESTS[popover.action].why}.`}
-              onSubmit={() => request(popover.action)}
-            />
-          )}
-        </Menu>
-      )}
+      );
+    } else if ("title" in form) {
+      title = form.title;
+      content = (
+        <FixConflictsForm
+          {...form.target}
+          title={form.title}
+          raisesAccess={permission !== "full"}
+          onSubmit={(how) => fix(form.action, how)}
+        />
+      );
+    } else {
+      const { level, why } = REQUESTS[form.action];
+      title = REQUESTS[form.action].title;
+      content = (
+        <RaiseAccessForm
+          title={title}
+          note={`Switches this thread to ${permissionName(level)}, ${why}.`}
+          onSubmit={() => request(form.action)}
+        />
+      );
+    }
+    return {
+      id: `git:${form.action}`,
+      label: title,
+      face: { key: `form:${form.action}`, icon: form.icon, title, detail },
+      room: "flow",
+      width: FORM_WIDTH,
+      content,
+      onClose: () => setForm(null),
+      byUser: true,
+      outside: true,
+    };
+  };
+
+  /** One action of the row: the chip's, or one beside it. */
+  const segment = ({ action, step }: (typeof steps)[number]) => {
+    // What runs spins in its own place; the first one does when what runs is offered no more.
+    const spins = running === action || (waiting && action === next?.action && !actions.includes(running));
+    return {
+      icon: spins ? <Spinner size={12} /> : step.icon,
+      off: waiting || Boolean(step.off),
+      dim: Boolean(step.off),
+      onClick: (e: MouseEvent<HTMLButtonElement>) => pick(action, step, e),
+    };
+  };
+  // In a row, a tooltip says what there may be no room for.
+  const hintOf = (step: GitStep) => (others.length > 0 ? (step.hint ?? step.status) : step.hint);
+
+  let view: IslandView | null = null;
+  if (next) {
+    const { icon, ...press } = segment(next);
+    view = {
+      label: "Git actions",
+      face: { key: next.action, icon, title: next.step.title, detail: next.step.detail },
+      hint: hintOf(next.step),
+      press,
+      beside: others.map((other) => ({
+        ...segment(other),
+        id: other.action,
+        title: other.step.title,
+        detail: other.step.detail,
+        hint: hintOf(other.step),
+      })),
+      items: [],
+      panel: form && !stale ? panelOf(form) : undefined,
+    };
+  }
+
+  const dialogs = (
+    <>
       {creating && (
         <Suspense fallback={null}>
           <CreatePullRequestDialog rootId={rootId} {...creating} onClose={() => setCreating(null)} />
         </Suspense>
       )}
-      {dialogs}
+      {changes.dialogs}
       {full.dialog}
     </>
   );
-}
 
-interface IslandProps {
-  chip: { icon: ReactNode; title: string; detail: ReactNode; hint?: string };
-  press: IslandPress;
-  cards: { id: GitAction; content: (fold: Fold) => ReactNode }[];
-}
-
-/** Mounted only while there is something to do, so it fades as it goes. */
-function Island({ chip, press, cards }: IslandProps) {
-  const dock = useRef<HTMLDivElement>(null);
-  useLeave(dock);
-
-  return (
-    <div ref={dock} className="agent-dock">
-      <ActionIsland
-        label="Git actions"
-        {...chip}
-        press={press}
-        items={cards.map((card, rank) => ({ ...card, rank }))}
-        // Only a very short window hides one.
-        more={(hidden) => <span className="island-card-more">{hidden} more</span>}
-      />
-    </div>
-  );
+  return { view, dialogs };
 }

@@ -43,6 +43,8 @@ export function useFullAccessGate() {
       if (permission === "full" && !fullAccessAck) setPending(() => apply);
       else apply();
     },
+    /** Takes the question back, unanswered. */
+    cancel: () => setPending(null),
     dialog: pending && (
       <ConfirmDialog
         title="Allow full access?"

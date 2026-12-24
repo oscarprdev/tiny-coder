@@ -23,9 +23,9 @@ import { Spinner } from "../ui/Spinner";
 export interface GitStep {
   icon: ReactNode;
   title: string;
-  /** Short, beside the title on the chip. */
+  /** Short, beside the title on the chip or its segment. */
   detail: ReactNode;
-  /** The second line of its card. */
+  /** Its tooltip in a row, when it has no `hint`. */
   status: string;
   /** It can't be taken now. */
   off?: boolean;

@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CARD_HEIGHT, COLUMN_CARD_WIDTH, GAP, islandLayout } from "./islandLayout.ts";
+import {
+  CARD_HEIGHT,
+  CHIP_HEIGHT,
+  CHIP_WIDTH,
+  COLUMN_CARD_WIDTH,
+  GAP,
+  HEAD_HEIGHT,
+  islandLayout,
+  rowSize,
+  shellSize,
+  showsDetail,
+} from "./islandLayout.ts";
 
 const ROW = CARD_HEIGHT + GAP;
 const places = (count: number, width = 780, room = 1000) => {
@@ -78,4 +89,63 @@ test("a narrow column takes what it has", () => {
 test("none and one", () => {
   assert.deepEqual([islandLayout(0, 780, 1000).shown, islandLayout(0, 780, 1000).height], [0, 0]);
   assert.deepEqual(places(1), [{ x: 0, y: -ROW }]);
+});
+
+const closed = { slot: 780, room: 900, content: 60, tall: false, panel: null };
+
+test("a closed chip is as wide as its face, never under the chip's width", () => {
+  const small = shellSize(closed);
+  assert.deepEqual([small.width, small.height, small.dockHeight], [CHIP_WIDTH, CHIP_HEIGHT, CHIP_HEIGHT]);
+  // Centred: the face and both paddings fill it, border apart.
+  assert.equal(small.pad, 35);
+  assert.equal(shellSize({ ...closed, content: 201 }).width, 224);
+  assert.equal(shellSize({ ...closed, content: 2000 }).width, 780);
+});
+
+test("a two line chip is a card", () => {
+  const card = shellSize({ ...closed, tall: true });
+  assert.deepEqual([card.width, card.height, card.pad], [COLUMN_CARD_WIDTH, CARD_HEIGHT, 10]);
+  assert.equal(shellSize({ ...closed, tall: true, slot: 200 }).width, 200);
+});
+
+test("a panel in the flow takes its own height, and the chat moves with it", () => {
+  const open = shellSize({ ...closed, panel: { room: "flow", width: 320, height: 100 } });
+  assert.deepEqual([open.width, open.height, open.dockHeight], [320, HEAD_HEIGHT + 102, HEAD_HEIGHT + 102]);
+  // The closed size stays known, to shrink back into.
+  assert.deepEqual([open.chipWidth, open.chipHeight], [CHIP_WIDTH, CHIP_HEIGHT]);
+  assert.equal(shellSize({ ...closed, room: 90, panel: { room: "flow", width: 320, height: 400 } }).height, 90);
+});
+
+test("a panel over the chat takes the room, and the dock keeps the chip's height", () => {
+  const panel = { room: "over", width: 780, height: 0 } as const;
+  const open = shellSize({ ...closed, panel });
+  assert.deepEqual([open.width, open.height, open.dockHeight], [780, 560, CHIP_HEIGHT]);
+  assert.equal(shellSize({ ...closed, room: 300, panel }).height, 284);
+  assert.equal(shellSize({ ...closed, room: 0, panel }).height, HEAD_HEIGHT + 2);
+  assert.equal(shellSize({ ...closed, slot: 401, panel }).width, 402);
+});
+
+test("two actions both say their detail, more only the first", () => {
+  assert.deepEqual([0, 1].map((i) => showsDetail(i, 2)), [true, true]);
+  assert.deepEqual([0, 1, 2].map((i) => showsDetail(i, 3)), [true, false, false]);
+});
+
+const ACTIONS = [
+  { title: 45, detail: 40 },
+  { title: 30, detail: 0 },
+];
+
+test("a row is as wide as its segments", () => {
+  // Two segments of 39 and their titles, one detail with its gap, a hairline and two borders.
+  assert.deepEqual(rowSize(ACTIONS, 780), { width: 202, details: true, tight: false });
+});
+
+test("a narrow row drops the details first, then cuts the titles, never past the slot", () => {
+  assert.deepEqual(rowSize(ACTIONS, 180), { width: 156, details: false, tight: false });
+  assert.deepEqual(rowSize(ACTIONS, 120), { width: 120, details: false, tight: true });
+});
+
+test("a row is the chip's closed size", () => {
+  const row = shellSize({ ...closed, row: 202 });
+  assert.deepEqual([row.width, row.chipWidth, row.height, row.pad], [202, 202, CHIP_HEIGHT, 10]);
 });

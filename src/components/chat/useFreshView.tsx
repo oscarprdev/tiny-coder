@@ -5,19 +5,14 @@ import { useGit, useGitProject } from "../../store/git";
 import { useMergedPull } from "../../store/pulls";
 import { useToasts } from "../../store/toasts";
 import { isWorking, placeLabel, useWorkspace } from "../../store/workspace";
-import { Button } from "../ui/Button";
-
-interface FreshThreadCardProps {
-  /** The folder of the open thread: a project or a worktree id. */
-  rootId: string;
-  projectId: string;
-}
+import { Spinner } from "../ui/Spinner";
+import type { IslandView } from "./islandTypes";
 
 /**
- * Above the composer once the folder's branch is merged: brings the default branch up to date
- * with origin and opens a new thread on it.
+ * Once the folder's branch is merged: the chip brings the default branch up to date with origin and
+ * opens a new thread on it.
  */
-export function FreshThreadCard({ rootId, projectId }: FreshThreadCardProps) {
+export function useFreshView(rootId: string, projectId: string): IslandView | null {
   const merged = useMergedPull(rootId);
   const { overview } = useGitProject(rootId);
   const forge = useForge(rootId);
@@ -32,22 +27,24 @@ export function FreshThreadCard({ rootId, projectId }: FreshThreadCardProps) {
     setBusy(false);
   };
 
-  return (
-    <div className="agent-dock">
-      <div className="agent-card fresh-card" role="group" aria-label="Branch merged">
+  return {
+    label: "Branch merged",
+    face: {
+      key: "fresh",
+      icon: busy ? (
+        <Spinner size={12} />
+      ) : (
         <span className="agent-icon is-merged">
-          <GitMerge size={16} />
+          <GitMerge size={12} />
         </span>
-        <span className="agent-card-title">Open a new thread in sync with {main}</span>
-        <span className="agent-card-status" title={branch}>
-          {forge.ref(merged)} merged {branch}
-        </span>
-        <Button className="btn btn-sm btn-primary" busy={busy} onClick={() => void open()}>
-          Open
-        </Button>
-      </div>
-    </div>
-  );
+      ),
+      title: "New thread",
+      detail: `in sync with ${main}`,
+    },
+    hint: `${forge.ref(merged)} merged ${branch}`,
+    press: { off: busy, onClick: () => void open() },
+    items: [],
+  };
 }
 
 async function openFreshThread(rootId: string, projectId: string, main: string) {

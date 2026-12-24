@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEve
 import { byFinish, tallyParts } from "../../lib/agentTally";
 import { formatDuration, type StepNode } from "../../lib/turns";
 import { useEscape } from "../../lib/useEscape";
-import { openAgentFrom, useAgentWindow } from "../../store/agentWindow";
+import { useAgentWindow } from "../../store/agentWindow";
 import { RollingNumber } from "../ui/RollingNumber";
 import { AgentIcon } from "./AgentCards";
 
@@ -39,6 +39,8 @@ function roomAround(element: HTMLElement) {
 export function AgentStack({ agents }: { agents: StepNode[] }) {
   const openId = useAgentWindow((s) => s.openId);
   const close = useAgentWindow((s) => s.close);
+  const openAgent = useAgentWindow((s) => s.open);
+  const toggle = useAgentWindow((s) => s.toggle);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [down, setDown] = useState(false);
@@ -144,14 +146,13 @@ export function AgentStack({ agents }: { agents: StepNode[] }) {
         aria-expanded={active}
         onMouseDown={(e) => e.preventDefault()}
         onKeyDown={onArrow}
-        data-morph="box"
-        onClick={(e) => {
+        onClick={() => {
           if (active) return close();
-          openAgentFrom(e.currentTarget, held[0]!.step.id, () => fold(false));
+          openAgent(held[0]!.step.id);
+          fold(false);
         }}
       >
-        {/* It stands for all of them, so only the box grows into the window. */}
-        <AgentIcon node={face} live={false} morph={false} />
+        <AgentIcon node={face} live={false} />
         <span className="agent-card-title">Sub-agents completed</span>
         <span className="agent-card-status">
           {tallyParts(agents).map((part, i) =>
@@ -165,17 +166,16 @@ export function AgentStack({ agents }: { agents: StepNode[] }) {
           <button
             key={id}
             {...item(i + 1)}
-            data-morph="box"
             title={target || "Sub-agent"}
             aria-expanded={id === openId}
             onClick={(e) => {
-              const keyboard = e.detail === 0;
-              openAgentFrom(e.currentTarget, id, () => fold(keyboard));
+              fold(e.detail === 0);
+              toggle(id);
             }}
           >
             <span className="agent-stack-content">
               <AgentIcon node={node} live={false} />
-              <span className="agent-stack-title truncate" data-morph="title">
+              <span className="agent-stack-title truncate">
                 {target || "Sub-agent"}
               </span>
               {durationMs != null && <span className="agent-stack-time">{formatDuration(durationMs)}</span>}
@@ -186,10 +186,9 @@ export function AgentStack({ agents }: { agents: StepNode[] }) {
       {more > 0 && (
         <button
           {...item(count)}
-          data-morph="box"
           onClick={(e) => {
-            const keyboard = e.detail === 0;
-            openAgentFrom(e.currentTarget, held[MAX]!.step.id, () => fold(keyboard));
+            fold(e.detail === 0);
+            toggle(held[MAX]!.step.id);
           }}
         >
           <span className="agent-stack-content">{more} more</span>
