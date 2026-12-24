@@ -5,7 +5,7 @@ import { sameJson } from "../lib/equal";
 import { toAppError, type AppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
 import { readQueue } from "../lib/readQueue";
-import type { FileDiff, GitOverview, NewPullRequest } from "../lib/types";
+import type { FileDiff, GitOperation, GitOverview, NewPullRequest } from "../lib/types";
 import { reportError, useToasts } from "./toasts";
 import { activeRootId, placeLabel } from "./workspace";
 
@@ -16,6 +16,12 @@ export interface GitProjectState {
   working: FileDiff[];
   additions: number;
   deletions: number;
+  /** A merge or rebase left halfway through. */
+  operation: GitOperation | null;
+  /** The default branch, when the branch's commits conflict with it. */
+  conflictsWith: string | null;
+  /** The pushed branch was rewritten, so only a forced push goes. */
+  rewritten: boolean;
   loading: boolean;
   error: AppError | null;
   /** When it was last read on request; a watched change leaves it. */
@@ -60,6 +66,9 @@ const empty: GitProjectState = {
   working: [],
   additions: 0,
   deletions: 0,
+  operation: null,
+  conflictsWith: null,
+  rewritten: false,
   loading: false,
   error: null,
   loadedAt: 0,
@@ -94,11 +103,18 @@ export const useGit = create<GitState>((set, get) => {
       // Without commits of its own the branch's list is the uncommitted one.
       const working = next.branch ? reuseFiles(known.working, [...next.working, ...next.untracked]) : files;
       const overview = sameJson(known.overview, next.overview) ? known.overview : next.overview;
+      const { operation, conflictsWith, rewritten } = next;
       // A folder that is not open keeps no diffs, also when its read ends after the user left it.
       const open = projectId === activeRootId();
       const loud = isLoud();
       // A watched change that git sees no difference in renders nothing.
-      const same = overview === known.overview && files === known.files && working === known.working;
+      const same =
+        overview === known.overview &&
+        files === known.files &&
+        working === known.working &&
+        operation === known.operation &&
+        conflictsWith === known.conflictsWith &&
+        rewritten === known.rewritten;
       if (!loud && open && same && known.loadedAt && !known.loading && !known.error) return;
       patch(projectId, {
         overview,
@@ -106,6 +122,9 @@ export const useGit = create<GitState>((set, get) => {
         working: open ? working : [],
         additions: files.reduce((n, f) => n + f.additions, 0),
         deletions: files.reduce((n, f) => n + f.deletions, 0),
+        operation,
+        conflictsWith,
+        rewritten,
         error: null,
         loading: false,
         loadedAt: !open ? 0 : loud ? Date.now() : known.loadedAt || Date.now(),

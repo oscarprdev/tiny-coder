@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    BranchChanges, DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOverview,
-    GitSnapshot,
+    BranchChanges, DiffHunk, DiffLine, DiffLineKind, FileChangeStatus, FileDiff, GitOperation,
+    GitOverview, GitSnapshot,
 };
 use crate::services::files::{is_binary, resolve_existing, validate_relative};
 
@@ -786,6 +786,16 @@ pub fn sweep_removed(dir: &Path) {
     }
 }
 
+/// The copies of the default branch there are to compare HEAD with, origin's first.
+fn base_candidates(default: &DefaultBranch) -> impl Iterator<Item = String> {
+    [
+        (default.remote, format!("origin/{}", default.name)),
+        (default.local, default.name.clone()),
+    ]
+    .into_iter()
+    .filter_map(|(exists, name)| exists.then_some(name))
+}
+
 /// The commit the Changes view compares against: where HEAD left the default branch
 /// (`origin/<default>` when it exists, else the local one). On the default branch that is
 /// HEAD itself, or an older commit when it has unpushed work. `head` when there is no default
@@ -794,12 +804,8 @@ fn diff_base(root: &Path, checkout: &Checkout, head: &str) -> String {
     let Some(default) = &checkout.default else {
         return head.to_string();
     };
-    let candidates = [
-        (default.remote, format!("origin/{}", default.name)),
-        (default.local, default.name.clone()),
-    ];
-    for (_, name) in candidates.iter().filter(|(exists, _)| *exists) {
-        if let Ok(out) = git(root, &["merge-base", "HEAD", name]) {
+    for name in base_candidates(default) {
+        if let Ok(out) = git(root, &["merge-base", "HEAD", &name]) {
             let sha = out.trim();
             if !sha.is_empty() {
                 return sha.to_string();
@@ -807,6 +813,53 @@ fn diff_base(root: &Path, checkout: &Checkout, head: &str) -> String {
         }
     }
     head.to_string()
+}
+
+/// The merge or rebase git was left halfway through, told by what it keeps meanwhile.
+fn operation(root: &Path) -> Option<GitOperation> {
+    let dir = git_dirs(root).ok()?.git;
+    if dir.join("MERGE_HEAD").exists() {
+        return Some(GitOperation::Merge);
+    }
+    ["rebase-merge", "rebase-apply"]
+        .iter()
+        .any(|name| dir.join(name).is_dir())
+        .then_some(GitOperation::Rebase)
+}
+
+/// The default branch, when merging it into HEAD would conflict. It compares with what was
+/// last fetched, and touches neither the files nor the index. `None` also when git can't tell
+/// (too old for `merge-tree`, no shared history).
+fn conflicts_with(root: &Path, checkout: &Checkout) -> Option<String> {
+    checkout.commit.as_ref()?;
+    let base = base_candidates(checkout.default.as_ref()?)
+        .find(|name| checkout.branch.as_ref() != Some(name))?;
+    let args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", &base];
+    // 1 says there are conflicts; 0 that there are none; anything else is a failure.
+    let conflicts = command(root, &args).output().ok()?.status.code() == Some(1);
+    conflicts.then_some(base)
+}
+
+/// Whether the checked-out branch was rebased or amended after it was pushed: origin's copy is
+/// not part of it, yet this machine had that commit, as the branch's reflog tells. One someone
+/// else pushed is not there. Never the default branch, nor a detached HEAD.
+fn rewritten(root: &Path, checkout: &Checkout) -> bool {
+    let Some(branch) = checkout.branch.as_deref() else {
+        return false;
+    };
+    if checkout.default.as_ref().is_some_and(|d| d.name == branch) {
+        return false;
+    }
+    let remote = format!("refs/remotes/origin/{branch}");
+    if is_within(root, &remote, "HEAD") != Some(false) {
+        return false;
+    }
+    let Ok(pushed) = git(root, &["rev-parse", "--verify", "--quiet", &remote]) else {
+        return false;
+    };
+    let local = format!("refs/heads/{branch}");
+    git(root, &["reflog", "show", "--format=%H", &local])
+        .is_ok_and(|log| log.lines().any(|id| id == pushed.trim()))
 }
 
 /// The checkout's overview and everything it changed. The parts do not depend on each other,
@@ -817,8 +870,14 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
         Some((id, _)) => id.clone(),
         None => EMPTY_TREE.to_string(),
     };
-    let (unpushed, untracked, working, branch) = thread::scope(|scope| {
+    let (unpushed, untracked, working, branch, stopped, rewritten) = thread::scope(|scope| {
         let unpushed = scope.spawn(|| unpushed(root, &checkout));
+        // Halfway through one, its own conflicts are what there is to tell.
+        let stopped = scope.spawn(|| match operation(root) {
+            Some(operation) => (Some(operation), None),
+            None => (None, conflicts_with(root, &checkout)),
+        });
+        let rewritten = scope.spawn(|| rewritten(root, &checkout));
         let untracked = scope.spawn(|| untracked_files(root));
         let working = scope.spawn(|| tracked_diff(root, &head));
         let base = match checkout.commit {
@@ -827,14 +886,19 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
         };
         // On the default branch with nothing unpushed both diffs are the same one.
         let branch = (base != head).then(|| tracked_diff(root, &base));
-        (unpushed.join(), untracked.join(), working.join(), branch)
+        (unpushed.join(), untracked.join(), working.join(), branch, stopped.join(), rewritten.join())
     });
     let panicked = |_| AppError::internal("a git thread panicked");
+    let (operation, conflicts_with) = stopped.map_err(panicked)?;
+    let rewritten = rewritten.map_err(panicked)?;
     Ok(GitSnapshot {
         overview: overview_of(checkout, unpushed.map_err(panicked)?),
         working: working.map_err(panicked)??,
         branch: branch.transpose()?,
         untracked: untracked.map_err(panicked)??,
+        operation,
+        conflicts_with,
+        rewritten,
     })
 }
 

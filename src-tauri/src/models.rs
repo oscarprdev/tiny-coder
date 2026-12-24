@@ -1351,6 +1351,20 @@ pub struct GitSnapshot {
     pub branch: Option<Vec<FileDiff>>,
     /// Files git does not track yet. They belong to both lists.
     pub untracked: Vec<FileDiff>,
+    /// The merge or rebase git was left halfway through in this checkout.
+    pub operation: Option<GitOperation>,
+    /// The default branch, when HEAD's commits conflict with what was last fetched of it.
+    pub conflicts_with: Option<String>,
+    /// Rebased or amended after it was pushed, so a plain push would be refused.
+    pub rewritten: bool,
+}
+
+/// What git stops halfway on conflicts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GitOperation {
+    Merge,
+    Rebase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
