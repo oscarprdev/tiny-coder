@@ -327,11 +327,17 @@ fn require_head(root: &Path, branch: &str) -> AppResult<()> {
 fn has_conflict_markers(root: &Path) -> AppResult<bool> {
     let args = ["diff", "--name-only", "--diff-filter=U", "-z", "--relative"];
     let paths = git(root, &args)?;
-    Ok(paths.split('\0').filter(|path| !path.is_empty()).any(|path| {
-        fs::read(root.join(path)).is_ok_and(|bytes| {
-            !is_binary(&bytes) && bytes.split(|b| *b == b'\n').any(|line| line.starts_with(b"<<<<<<< "))
-        })
-    }))
+    Ok(paths
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .any(|path| {
+            fs::read(root.join(path)).is_ok_and(|bytes| {
+                !is_binary(&bytes)
+                    && bytes
+                        .split(|b| *b == b'\n')
+                        .any(|line| line.starts_with(b"<<<<<<< "))
+            })
+        }))
 }
 
 /// Stages everything under `root` and commits it.
