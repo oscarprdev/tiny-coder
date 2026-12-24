@@ -2,8 +2,8 @@
 import { neededPermission, type AutomationTemplate } from "./automationTemplates.ts";
 import { isBelow } from "./permission.ts";
 import { providerOf } from "./providers.ts";
-import { DEFAULT_SCHEDULE, fromCron, toCron, type Schedule } from "./schedule.ts";
-import type { Automation, AutomationBranch, AutomationCategory, AutomationEvent, AutomationInput, AutomationRun, AutomationTarget, Permission } from "./types";
+import { DEFAULT_SCHEDULE, fromCron, timeUntil, toCron, type Schedule } from "./schedule.ts";
+import type { Automation, AutomationBranch, AutomationEvent, AutomationInput, AutomationRun, AutomationTarget, Permission } from "./types";
 
 export type AutomationState = "running" | "failed" | "stopped" | "scheduled";
 export type AutomationFilter = "all" | "running" | "failed";
@@ -132,6 +132,13 @@ export function automationState(a: Automation): AutomationState {
   return last === "failed" || last === "stopped" ? last : "scheduled";
 }
 
+/** How long until its next run, or why there is none to wait for. */
+export function timeLeft(a: Automation, now: number): string {
+  if (runningRun(a)) return "Running";
+  if (a.paused) return "Draft";
+  return a.nextRunAt === null ? "Not scheduled" : timeUntil(a.nextRunAt, now);
+}
+
 /** What stands for the places of an automation: the first, how many more, and all of them. */
 export function placesLabel([name = "", ...rest]: string[]) {
   return { name, more: rest.length > 0 ? `+${rest.length}` : "", all: [name, ...rest].join(", ") };
@@ -149,10 +156,7 @@ export function hasWords(text: string, query: string): boolean {
   return query.toLowerCase().split(/\s+/).every((word) => within.includes(word));
 }
 
-/** A category as a search finds it: all are featured until they are moved, so that one says nothing. */
-export const categoryWords = (category: AutomationCategory) => (category === "featured" ? "" : category);
-
-/** Those of a filter that have every word of `query` in their name, prompt, category or a `place`. */
+/** Those of a filter that have every word of `query` in their name, prompt or a `place`. */
 export function shownAutomations(
   list: Automation[],
   filter: AutomationFilter,
@@ -163,7 +167,7 @@ export function shownAutomations(
     if (filter === "running" && !runningRun(a)) return false;
     if (filter === "failed" && lastOutcome(a) !== "failed") return false;
     const places = targetsOf(a).map(place).join("\n");
-    return hasWords(`${a.name}\n${a.prompt}\n${categoryWords(a.category)}\n${places}`, query);
+    return hasWords(`${a.name}\n${a.prompt}\n${places}`, query);
   });
 }
 
@@ -214,7 +218,6 @@ export function newForm(defaults: FormDefaults): AutomationForm {
   return {
     name: "",
     prompt: "",
-    category: "featured",
     paused: true,
     schedule: DEFAULT_SCHEDULE,
     reuseThread: false,
@@ -227,8 +230,8 @@ export function newForm(defaults: FormDefaults): AutomationForm {
 }
 
 /** What a template says of a form. */
-export function templateFields({ name, cron, category }: AutomationTemplate) {
-  return { name, category, schedule: fromCron(cron) };
+export function templateFields({ name, cron }: AutomationTemplate) {
+  return { name, schedule: fromCron(cron) };
 }
 
 /** Never Read only: that is Claude's plan mode, which is for plans rather than reports. */
@@ -245,10 +248,10 @@ export function templateForm(blank: AutomationForm, template: AutomationTemplate
 }
 
 export function formOf(a: Automation): AutomationForm {
-  const { name, prompt, category, paused, timezone, projectId, worktreeId, reuseThread, branch, threadId, model, effort, permission, notify } = a;
+  const { name, prompt, paused, timezone, projectId, worktreeId, reuseThread, branch, threadId, model, effort, permission, notify } = a;
   const schedule = fromCron(a.cron);
   const moreTargets = a.moreTargets ?? [];
-  return { name, prompt, category, paused, schedule, timezone, projectId, worktreeId, reuseThread, branch, threadId, moreTargets, model, effort, permission, notify };
+  return { name, prompt, paused, schedule, timezone, projectId, worktreeId, reuseThread, branch, threadId, moreTargets, model, effort, permission, notify };
 }
 
 /**

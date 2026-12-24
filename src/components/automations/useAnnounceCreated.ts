@@ -8,10 +8,11 @@ import { useUi } from "../../store/ui";
 export function useAnnounceCreated() {
   const openPanel = useUi((s) => s.openAutomationsPanel);
   const showToast = useToasts((s) => s.show);
-  const setGallery = useAutomations((s) => s.setGallery);
+  const resetGallery = useAutomations((s) => s.resetGallery);
   return (created: Automation) => {
     if (created.paused) {
-      setGallery("all");
+      // Newest first there, while All could have it pages away.
+      resetGallery("draft");
       return showToast("Created as draft");
     }
     openPanel("upcoming");

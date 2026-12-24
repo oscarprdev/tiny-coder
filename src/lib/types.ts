@@ -249,9 +249,6 @@ export interface AutomationRun {
   detail: string | null;
 }
 
-/** Where the gallery shows an automation. */
-export type AutomationCategory = "featured" | "quality" | "maintenance" | "reports" | "security";
-
 /** A folder an automation runs in: a project's own, or one of its worktrees. */
 export interface AutomationTarget {
   projectId: string;
@@ -266,7 +263,6 @@ export type AutomationBranch = "current" | "new";
 export interface AutomationInput {
   name: string;
   prompt: string;
-  category: AutomationCategory;
   /** Five fields: minute, hour, day of month, month, day of week. */
   cron: string;
   /** The IANA name of the zone the schedule is read in. */

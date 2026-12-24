@@ -229,7 +229,6 @@ impl AutomationStore {
                 id: old.map_or_else(new_id, |a| a.id.clone()),
                 name,
                 prompt: prompt.clone(),
-                category: input.category,
                 next_run_at: match paused {
                     true => None,
                     false => schedule::next_after(&cron, &input.timezone, now),
@@ -648,7 +647,6 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::*;
-    use crate::models::AutomationCategory;
     use crate::services::provider::Permission;
 
     fn fields() -> Value {
@@ -902,48 +900,21 @@ mod tests {
     }
 
     #[test]
-    fn one_saved_with_an_icon_before_categories_or_by_a_later_build_is_still_read() {
+    fn one_saved_with_an_icon_or_a_category_is_still_read() {
         let dir = std::env::temp_dir().join(format!("tiny-coder-automations-{}", new_id()));
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("automations.json");
         let own = json!({
             "id": "a", "paused": false, "createdAt": 1, "updatedAt": 1, "nextRunAt": null, "runs": [],
         });
-        let later = json!({ "id": "b", "category": "fromALaterBuild", "icon": "bolt" });
+        let old = json!({ "id": "b", "category": "reports", "icon": "bolt" });
         let saved = with(fields(), own);
-        fs::write(
-            &file,
-            json!([saved.clone(), with(saved, later)]).to_string(),
-        )
-        .unwrap();
+        fs::write(&file, json!([saved.clone(), with(saved, old)]).to_string()).unwrap();
 
         let store = AutomationStore::load(file, 2).unwrap();
         for id in ["a", "b"] {
-            let read = store.get(id).unwrap();
-            assert_eq!(read.category, AutomationCategory::Featured);
-            assert!(!read.paused);
+            assert!(!store.get(id).unwrap().paused);
         }
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn the_category_is_the_one_last_saved() {
-        let dir = std::env::temp_dir().join(format!("tiny-coder-automations-{}", new_id()));
-        let file = dir.join("automations.json");
-        let store = AutomationStore::load(file.clone(), 1).unwrap();
-        let reports = || input(json!({ "category": "reports" }));
-        let id = store.save(None, reports(), 1).unwrap().id;
-
-        let kept = store.save(Some(&id), reports(), 2).unwrap();
-        assert_eq!(kept.category, AutomationCategory::Reports);
-        store
-            .save(Some(&id), input(json!({ "category": "security" })), 3)
-            .unwrap();
-        // A change of status leaves it alone.
-        store.set_paused(&id, true, 4).unwrap();
-
-        let read = AutomationStore::load(file, 5).unwrap().get(&id).unwrap();
-        assert_eq!(read.category, AutomationCategory::Security);
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SCHEDULE, describeSchedule, formatWhen, fromCron, timeUntil, toCron } from "./schedule.ts";
+import { DEFAULT_SCHEDULE, describeSchedule, formatWhen, fromCron, shortSchedule, timeUntil, toCron } from "./schedule.ts";
 
 test("what the form can say comes back the same from its cron", () => {
   for (const cron of ["15 * * * *", "0 9 * * *", "30 18 * * mon", "0 9 * * mon,tue,wed,thu,fri", "5 0 * * sat,sun"]) {
@@ -32,11 +32,54 @@ test("a schedule in words", () => {
   assert.equal(describeSchedule("0 0 * * mon-sun"), "Every day at 00:00");
 });
 
+test("a schedule in a word or two, without the time", () => {
+  const short = {
+    "5 * * * *": "Hourly",
+    "0 9 * * *": "Daily",
+    "0 9 * * mon-sun": "Daily",
+    "0 9 * * 1-5": "Weekdays",
+    "0 9 * * sun,sat": "Weekends",
+    "0 9 * * mon": "Mon",
+    "30 8 * * thu,sun,mon": "Mon, Thu, Sun",
+    "0 9 1 * *": "Monthly",
+    "0 9 28 * *": "Monthly",
+    "0 9 1 6 *": "Yearly",
+    "0 9 31 DEC *": "Yearly",
+    "*/15 * * * *": "Every 15m",
+    "0 */2 * * *": "Every 2h",
+    "0 */1 * * *": "Hourly",
+  };
+  for (const [cron, words] of Object.entries(short)) assert.equal(shortSchedule(cron), words, cron);
+});
+
+test("what a word can't say truly is custom", () => {
+  for (const cron of [
+    "*/7 * * * *", // starts over each hour
+    "*/90 * * * *",
+    "0 */5 * * *", // starts over each day
+    "*/15 */2 * * *",
+    "*/15 9 * * *",
+    "*/15 * * * mon",
+    "0 9 31 * *", // not every month has it
+    "0 9 29 2 *", // nor every year
+    "0 9 31 4 *",
+    "0 9 1 * mon",
+    "0 9 * 6 *",
+    "0 9 1,15 * *",
+    "0 9 1 6,12 *",
+    "0 9,18 * * *",
+    "nonsense",
+  ]) {
+    assert.equal(shortSchedule(cron), "Custom", cron);
+  }
+});
+
 test("how long until a run", () => {
   assert.equal(timeUntil(20_000, 0), "now");
   assert.equal(timeUntil(59 * 60_000, 0), "in 59m");
   assert.equal(timeUntil(3 * 3_600_000, 0), "in 3h");
-  assert.equal(timeUntil(48 * 3_600_000, 0), "in 2d");
+  assert.equal(timeUntil(24 * 3_600_000, 0), "in 1 day");
+  assert.equal(timeUntil(48 * 3_600_000, 0), "in 2 days");
 });
 
 test("another zone than the Mac's is named", () => {

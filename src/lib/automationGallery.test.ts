@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { automationsOf, removedCount, searchTemplates, templatesOf, toggled, type GalleryMarks } from "./automationGallery.ts";
-import { shownAutomations } from "./automations.ts";
+import {
+  galleryItems,
+  galleryProjects,
+  galleryView,
+  PAGE_SIZE,
+  pageOf,
+  removedCount,
+  templatesLeft,
+  toggled,
+  type GalleryMarks,
+  type GalleryView,
+} from "./automationGallery.ts";
 import { TEMPLATES } from "./automationTemplates.ts";
 import type { Automation } from "./types";
 
@@ -11,7 +21,31 @@ const marks = (given: Partial<GalleryMarks> = {}): GalleryMarks => ({
   removedTemplates: [],
   ...given,
 });
-const ids = (list: { id: string }[]) => list.map((t) => t.id);
+const automation = (id: string, given: Partial<Automation> = {}) =>
+  ({ id, name: id, prompt: "", paused: false, createdAt: 0, nextRunAt: null, projectId: "p", worktreeId: null, runs: [], ...given }) as Automation;
+
+interface Shows {
+  view?: Partial<GalleryView>;
+  list?: Automation[];
+  marks?: Partial<GalleryMarks>;
+  registered?: string[] | null;
+}
+
+/** The ids of what shows, a template's with a `#`. */
+function shows({ view, list = [], marks: given, registered = [] }: Shows) {
+  const all: GalleryView = { filter: "all", projectId: null, query: "", ...view };
+  return galleryItems(all, list, marks(given), registered, (f) => `${f.projectId}-name`).map((item) =>
+    item.kind === "automation" ? item.automation.id : `#${item.template.id}`,
+  );
+}
+
+const list = [
+  automation("oldDraft", { paused: true, createdAt: 1 }),
+  automation("later", { createdAt: 2, nextRunAt: 20 }),
+  automation("newDraft", { paused: true, createdAt: 3, projectId: "q" }),
+  automation("never", { createdAt: 4 }),
+  automation("sooner", { createdAt: 5, nextRunAt: 10, moreTargets: [{ projectId: "q", worktreeId: "w", threadId: null }] }),
+];
 
 test("toggling adds an id once and takes it away again", () => {
   assert.deepEqual(toggled(["a"], "b"), ["a", "b"]);
@@ -19,74 +53,66 @@ test("toggling adds an id once and takes it away again", () => {
 });
 
 test("All has every automation and no template: the ready ones by next run, then the drafts, newest first", () => {
-  const list = [
-    { id: "oldDraft", paused: true, createdAt: 1, nextRunAt: null },
-    { id: "later", paused: false, createdAt: 2, nextRunAt: 20 },
-    { id: "newDraft", paused: true, createdAt: 3, nextRunAt: null },
-    { id: "never", paused: false, createdAt: 4, nextRunAt: null },
-    { id: "sooner", paused: false, createdAt: 5, nextRunAt: 10 },
-  ] as Automation[];
-  assert.deepEqual(ids(automationsOf("all", list, marks())), ["sooner", "later", "never", "newDraft", "oldDraft"]);
+  assert.deepEqual(shows({ list }), ["sooner", "later", "never", "newDraft", "oldDraft"]);
   assert.equal(list[0]?.id, "oldDraft");
-  assert.deepEqual(templatesOf("all", marks()), []);
 });
 
-test("every template is in the tab of its category", () => {
-  const tabs = ["quality", "maintenance", "reports", "security"] as const;
-  assert.deepEqual(tabs.flatMap((tab) => ids(templatesOf(tab, marks()))).sort(), ids(TEMPLATES).sort());
-  assert.ok(templatesOf("featured", marks()).every((t) => t.featured));
+test("Ready and Draft are by status, Bookmarked has what is marked, each in the same order", () => {
+  assert.deepEqual(shows({ view: { filter: "ready" }, list }), ["sooner", "later", "never"]);
+  assert.deepEqual(shows({ view: { filter: "draft" }, list }), ["newDraft", "oldDraft"]);
+  const given = { bookmarkedAutomations: ["oldDraft", "later", "gone"], bookmarkedTemplates: ["fixTests"] };
+  assert.deepEqual(shows({ view: { filter: "bookmarked" }, list, marks: given }), ["later", "oldDraft", "#fixTests"]);
 });
 
-test("an automation is in the tab of its category, and in the bookmarks once it is one", () => {
-  const list = [
-    { id: "a", category: "featured" },
-    { id: "b", category: "security" },
-    { id: "c", category: "security" },
-  ] as Automation[];
-  const bookmarked = marks({ bookmarkedAutomations: ["c", "gone"] });
-  assert.deepEqual(ids(automationsOf("featured", list, bookmarked)), ["a"]);
-  assert.deepEqual(ids(automationsOf("security", list, bookmarked)), ["b", "c"]);
-  assert.deepEqual(ids(automationsOf("reports", list, bookmarked)), []);
-  assert.deepEqual(ids(automationsOf("bookmarked", list, bookmarked)), ["c"]);
+test("Templates has the templates and no automation", () => {
+  assert.deepEqual(shows({ view: { filter: "templates" }, list }), TEMPLATES.map((t) => `#${t.id}`));
 });
 
-test("an automation of a featured template is in Featured and in its own category", () => {
-  const list = [
-    { id: "a", category: "quality", template: "fixTests" },
-    { id: "b", category: "quality", template: "fixTypes" },
-  ] as Automation[];
-  assert.deepEqual(ids(automationsOf("featured", list, marks())), ["a"]);
-  assert.deepEqual(ids(automationsOf("quality", list, marks())), ["a", "b"]);
+test("a project takes what has any of its folders, and no template", () => {
+  assert.deepEqual(shows({ view: { projectId: "q" }, list }), ["sooner", "newDraft"]);
+  assert.deepEqual(shows({ view: { projectId: "q", filter: "draft" }, list }), ["newDraft"]);
+  assert.deepEqual(shows({ view: { projectId: "q", query: "tests" }, list }), []);
+  assert.deepEqual(shows({ view: { projectId: "q", filter: "templates" }, list }), []);
 });
 
-test("a template is found by its category", () => {
-  assert.ok(ids(searchTemplates("quality", marks())).includes("fixTests"));
+test("a search has to match every word, in any order and case, and adds the templates to All", () => {
+  const own = [automation("mine", { name: "Nightly tests", prompt: "Fix the failing ones" })];
+  const found = (query: string) => shows({ view: { query }, list: own });
+  assert.deepEqual(found("  TESTS  failing ").slice(0, 2), ["mine", "#fixTests"]);
+  assert.deepEqual(found("nightly p-name"), ["mine"]);
+  assert.deepEqual(found("failing nothinglikeit"), []);
+  assert.deepEqual(shows({ view: { query: "tests", filter: "ready" }, list: own }), ["mine"]);
 });
 
-test("a removed template leaves its category, the bookmarks and the search until it is restored", () => {
-  const all = marks({ bookmarkedTemplates: ["fixTests"] });
-  const without = { ...all, removedTemplates: ["fixTests", "goneInThisVersion"] };
-  assert.deepEqual(ids(templatesOf("bookmarked", all)), ["fixTests"]);
-  assert.deepEqual(templatesOf("bookmarked", without), []);
-  assert.ok(!ids(templatesOf("quality", without)).includes("fixTests"));
-  assert.ok(ids(searchTemplates("failing tests", all)).includes("fixTests"));
-  assert.ok(!ids(searchTemplates("failing tests", without)).includes("fixTests"));
-  assert.equal(removedCount(without), 1);
+test("a removed or registered template is not listed, and a removed one is counted", () => {
+  const removed = { removedTemplates: ["fixTests", "goneInThisVersion"] };
+  assert.ok(!shows({ view: { filter: "templates" }, marks: removed }).includes("#fixTests"));
+  assert.ok(!shows({ view: { query: "failing tests" }, marks: removed }).includes("#fixTests"));
+  assert.ok(!shows({ view: { filter: "templates" }, registered: ["standup"] }).includes("#standup"));
+  assert.equal(removedCount(marks(removed)), 1);
+  assert.equal(templatesLeft(marks(removed), ["standup"]).length, TEMPLATES.length - 2);
+  // Until it is read which have an automation, none shows rather than one that has.
+  assert.deepEqual(templatesLeft(marks(), null), []);
 });
 
-test("a search has to match every word, in any order and case", () => {
-  assert.ok(ids(searchTemplates("  TESTS  failing ", marks())).includes("fixTests"));
-  assert.deepEqual(searchTemplates("failing nothinglikeit", marks()), []);
+test("the projects to filter by are those some automation runs in, when there are two", () => {
+  const projects = [{ id: "p" }, { id: "q" }, { id: "idle" }];
+  assert.deepEqual(galleryProjects(list, projects), [{ id: "p" }, { id: "q" }]);
+  assert.deepEqual(galleryProjects([automation("a")], projects), []);
 });
 
-test("an automation is found by its name, its prompt or its place", () => {
-  const automation = { id: "a", name: "Nightly", prompt: "Run the audit", category: "reports", paused: false, runs: [] as Automation["runs"] } as Automation;
-  const found = (query: string) => shownAutomations([automation], "all", query, () => "tiny / docs").length === 1;
-  assert.ok(found("nightly docs AUDIT"));
-  assert.ok(found("reports"));
-  assert.ok(found("  "));
-  assert.ok(!found("nightly weekly"));
-  // The category all start with is no word to find one by.
-  automation.category = "featured";
-  assert.ok(!found("feature"));
+test("a filter or a project that is gone reads as all of them", () => {
+  const projects = [{ id: "p" }, { id: "q" }];
+  assert.deepEqual(galleryView("templates", "q", true, projects), { filter: "templates", projectId: "q" });
+  assert.deepEqual(galleryView("templates", "gone", false, projects), { filter: "all", projectId: null });
+  assert.deepEqual(galleryView("draft", "p", false, []), { filter: "draft", projectId: null });
+});
+
+test("a page has six, and one past the end is the last", () => {
+  const items = Array.from({ length: 14 }, (_, i) => i);
+  assert.equal(PAGE_SIZE, 6);
+  assert.deepEqual(pageOf(items, 0), { shown: [0, 1, 2, 3, 4, 5], page: 0, pages: 3 });
+  assert.deepEqual(pageOf(items, 2), { shown: [12, 13], page: 2, pages: 3 });
+  assert.deepEqual(pageOf(items, 7), { shown: [12, 13], page: 2, pages: 3 });
+  assert.deepEqual(pageOf([], 1), { shown: [], page: 0, pages: 1 });
 });

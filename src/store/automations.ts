@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { applyEvent, endedRuns, runningRuns, runNotice, runTitle, withRunFolders, type AutomationFilter, type AutomationForm } from "../lib/automations";
-import type { GalleryTab } from "../lib/automationGallery";
+import type { GalleryFilter } from "../lib/automationGallery";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
@@ -33,9 +33,14 @@ interface AutomationsState {
   /** The panel's list. */
   query: string;
   filter: AutomationFilter;
-  /** The gallery's, which has a search of its own. A search is over all of it, whatever the tab. */
-  gallery: GalleryTab;
+  /** The gallery's, which has a search of its own. Its filters and search combine. */
+  gallery: GalleryFilter;
+  galleryProject: string | null;
   galleryQuery: string;
+  /** Counted from 0. */
+  galleryPage: number;
+  /** How many times a page was turned, for the cards to know it from a change under them. */
+  galleryTurn: number;
   /** What each is waiting on. */
   busy: Record<string, "run" | "status" | "delete">;
   /** The runs each was last told to stop. It is stopping while one of those still runs. */
@@ -52,9 +57,15 @@ interface AutomationsState {
   closeReport: () => void;
   setQuery: (query: string) => void;
   setFilter: (filter: AutomationFilter) => void;
-  /** Ends a search. */
-  setGallery: (tab: GalleryTab) => void;
+  /** These three go back to the first page. */
+  setGallery: (filter: GalleryFilter) => void;
+  setGalleryProject: (projectId: string | null) => void;
   setGalleryQuery: (query: string) => void;
+  turnGalleryPage: (page: number) => void;
+  /** Keeps to the last page once the one on screen is gone. */
+  clampGalleryPage: (page: number) => void;
+  /** No project nor search, from the first page: all of them, else those of `filter`. */
+  resetGallery: (filter?: GalleryFilter) => void;
   setDraft: (key: string, form: AutomationForm | null) => void;
   /** Throws what Rust refuses, for the form to show. */
   save: (id: string | null, input: AutomationInput, draft?: string) => Promise<Automation>;
@@ -160,7 +171,10 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     query: "",
     filter: "all",
     gallery: "all",
+    galleryProject: null,
     galleryQuery: "",
+    galleryPage: 0,
+    galleryTurn: 0,
     busy: {},
     stopping: {},
 
@@ -190,8 +204,12 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     closeReport: () => set({ report: null }),
     setQuery: (query) => set({ query }),
     setFilter: (filter) => set({ filter }),
-    setGallery: (gallery) => set({ gallery, galleryQuery: "" }),
-    setGalleryQuery: (galleryQuery) => set({ galleryQuery }),
+    setGallery: (gallery) => set({ gallery, galleryPage: 0 }),
+    setGalleryProject: (galleryProject) => set({ galleryProject, galleryPage: 0 }),
+    setGalleryQuery: (galleryQuery) => set({ galleryQuery, galleryPage: 0 }),
+    turnGalleryPage: (galleryPage) => set((s) => ({ galleryPage, galleryTurn: s.galleryTurn + 1 })),
+    clampGalleryPage: (galleryPage) => set({ galleryPage }),
+    resetGallery: (gallery = "all") => set({ gallery, galleryProject: null, galleryQuery: "", galleryPage: 0 }),
     setDraft: (key, form) => set((s) => ({ drafts: form ? { ...s.drafts, [key]: form } : omit(s.drafts, [key]) })),
 
     save: async (id, input, draft = draftKey(id)) => {

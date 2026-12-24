@@ -354,9 +354,6 @@ pub struct Automation {
     pub id: String,
     pub name: String,
     pub prompt: String,
-    /// Absent in those saved before there were categories.
-    #[serde(default)]
-    pub category: AutomationCategory,
     /// Five fields: minute, hour, day of month, month, day of week.
     pub cron: String,
     /// The IANA name of the zone the schedule is read in.
@@ -465,20 +462,6 @@ fn default_paused() -> bool {
     true
 }
 
-/// Where the gallery shows it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AutomationCategory {
-    Quality,
-    Maintenance,
-    Reports,
-    Security,
-    /// Also one that only a later build knows, so its file is still read. serde wants it last.
-    #[default]
-    #[serde(other)]
-    Featured,
-}
-
 /// Which ended runs the user is notified of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -533,8 +516,6 @@ pub struct AutomationRun {
 pub struct AutomationInput {
     pub name: String,
     pub prompt: String,
-    #[serde(default)]
-    pub category: AutomationCategory,
     pub cron: String,
     pub timezone: String,
     pub project_id: String,

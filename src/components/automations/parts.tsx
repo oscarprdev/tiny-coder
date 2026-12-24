@@ -26,21 +26,20 @@ export function StateMark({ state }: { state: AutomationState }) {
   return <StatusMark {...STATES[state]} />;
 }
 
-/** What an automation runs with: its model, effort and permission. */
-export function AutomationSetup({ automation }: { automation: Automation }) {
+/** What an automation runs with, a line each: its model, effort and permission. */
+export function AutomationModel({ automation }: { automation: Automation }) {
   const model = useAi((s) => s.models.find((m) => m.id === automation.model));
   const mark = markOf(automation.model);
-  const text = [
-    // A model that is no longer listed goes by its id.
-    model?.name ?? automation.model.replace(/^[a-z]*:/, ""),
-    effortLevels(model).length > 0 && effortName(effortFor(automation.effort, model)),
-    permissionName(permissionFor(automation.permission, providerOf(automation.model))),
-  ];
   return (
-    <span className="automation-setup">
-      {mark && <ProviderIcon provider={mark} size={12} />}
-      <span className="truncate">{text.filter(Boolean).join(" · ")}</span>
-    </span>
+    <>
+      <span className="automation-model">
+        {mark && <ProviderIcon provider={mark} size={12} />}
+        {/* A model that is no longer listed goes by its id. */}
+        <span className="truncate">{model?.name ?? automation.model.replace(/^[a-z]*:/, "")}</span>
+      </span>
+      {effortLevels(model).length > 0 && <span className="truncate">{effortName(effortFor(automation.effort, model))}</span>}
+      <span className="truncate">{permissionName(permissionFor(automation.permission, providerOf(automation.model)))}</span>
+    </>
   );
 }
 

@@ -85,16 +85,59 @@ export function describeSchedule(cron: string): string {
   const at = `at ${clockOf(hour, minute)}`;
   if (frequency === "daily" || days.length === 7) return `Every day ${at}`;
   if (days.join() === "1,2,3,4,5") return `Weekdays ${at}`;
-  return `${WEEK.filter((d) => days.includes(d)).map((d) => DAY_NAMES[d]).join(", ")} ${at}`;
+  return `${listed(days)} ${at}`;
 }
 
-/** How long until `ms`: "in 3h", "in 2d", "now". */
+/** The n of a step that stays even: one that divides what it starts over at. */
+function evenStep(field: string, every: number): number | null {
+  const n = Number(/^\*\/(\d{1,2})$/.exec(field)?.[1]);
+  return n > 0 && n < every && every % n === 0 ? n : null;
+}
+
+const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** What each month has every year. */
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+const listed = (days: number[]) => WEEK.filter((d) => days.includes(d)).map((d) => DAY_NAMES[d]).join(", ");
+
+/** How often it comes round, in a word or two and without the time; "Custom" when they would not be true. */
+export function shortSchedule(cron: string): string {
+  const { frequency, days } = fromCron(cron);
+  if (frequency === "hourly") return "Hourly";
+  if (frequency === "daily" || (frequency === "weekly" && days.length === 7)) return "Daily";
+  if (frequency === "weekly") {
+    if (days.join() === "1,2,3,4,5") return "Weekdays";
+    return days.join() === "0,6" ? "Weekends" : listed(days);
+  }
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5) return "Custom";
+  const [m, h, dom, month, dow] = fields as [string, string, string, string, string];
+  if (dow !== "*") return "Custom";
+  if (dom === "*" && month === "*") {
+    const minutes = h === "*" ? evenStep(m, 60) : null;
+    if (minutes) return `Every ${minutes}m`;
+    const hours = within(m, 59) === null ? null : evenStep(h, 24);
+    if (hours) return hours === 1 ? "Hourly" : `Every ${hours}h`;
+    return "Custom";
+  }
+  const date = within(dom, 31);
+  if (within(m, 59) === null || within(h, 23) === null || !date) return "Custom";
+  // The 29th to the 31st are not in every month.
+  if (month === "*") return date <= 28 ? "Monthly" : "Custom";
+  const named = MONTH_NAMES.indexOf(month.toLowerCase());
+  const monthDays = MONTH_DAYS[named >= 0 ? named : (within(month, 12) ?? 0) - 1];
+  return monthDays !== undefined && date <= monthDays ? "Yearly" : "Custom";
+}
+
+/** How long until `ms`: "in 3h", "in 2 days", "now". */
 export function timeUntil(ms: number, now: number): string {
   const minutes = Math.round((ms - now) / 60_000);
   if (minutes < 1) return "now";
   if (minutes < 60) return `in ${minutes}m`;
   const hours = Math.round(minutes / 60);
-  return hours < 24 ? `in ${hours}h` : `in ${Math.round(hours / 24)}d`;
+  if (hours < 24) return `in ${hours}h`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "in 1 day" : `in ${days} days`;
 }
 
 export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

@@ -1,11 +1,10 @@
 import { CalendarClock } from "lucide-react";
 import { upcomingAutomations, type UpcomingWindow } from "../../lib/automations";
-import { formatWhen, timeUntil } from "../../lib/schedule";
 import { useAutomations } from "../../store/automations";
 import { useUi } from "../../store/ui";
 import { FadeScroll } from "../ui/FadeScroll";
 import { Segmented } from "../ui/Segmented";
-import { AutomationRow, usePendingList } from "./AutomationList";
+import { AutomationRows, usePendingList } from "./AutomationList";
 import { useMinute } from "./parts";
 
 const WINDOWS: { id: UpcomingWindow; label: string }[] = [
@@ -14,12 +13,13 @@ const WINDOWS: { id: UpcomingWindow; label: string }[] = [
   { id: "month", label: "30 days" },
 ];
 
-/** Those that run within the window picked, soonest first, each with when. */
+/** Those that run within the window picked, soonest first. */
 export function UpcomingList() {
   const list = useAutomations((s) => s.list);
   const within = useUi((s) => s.upcomingWindow);
   const setWithin = useUi((s) => s.setUpcomingWindow);
-  const pending = usePendingList();
+  const expanded = useUi((s) => s.automationsExpanded);
+  const pending = usePendingList(expanded);
   const now = useMinute();
   const shown = upcomingAutomations(list ?? [], within, now);
 
@@ -34,17 +34,7 @@ export function UpcomingList() {
         </div>
       );
     }
-    return (
-      <ul className="automation-rows list-section">
-        {shown.map((automation) => (
-          <AutomationRow
-            key={automation.id}
-            automation={automation}
-            next={`${formatWhen(automation.nextRunAt, automation.timezone)} · ${timeUntil(automation.nextRunAt, now)}`}
-          />
-        ))}
-      </ul>
-    );
+    return <AutomationRows automations={shown} now={now} upcoming />;
   };
 
   return (

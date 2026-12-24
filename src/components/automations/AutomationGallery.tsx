@@ -1,53 +1,101 @@
-import { useMemo, type ReactNode } from "react";
-import { SquarePen, X } from "lucide-react";
-import { automationsOf, removedCount, searchTemplates, templatesOf, type GalleryTab } from "../../lib/automationGallery";
-import { automationState, shownAutomations, targetsOf } from "../../lib/automations";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type AnimationEvent, type CSSProperties } from "react";
+import { ChevronDown, SquarePen, X } from "lucide-react";
+import {
+  galleryItems,
+  galleryProjects,
+  galleryView,
+  pageOf,
+  removedCount,
+  templatesLeft,
+  type GalleryFilter,
+  type GalleryItem,
+} from "../../lib/automationGallery";
+import { automationState, targetsOf } from "../../lib/automations";
 import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { focusBeside } from "../../lib/focusBeside";
-import { describeSchedule } from "../../lib/schedule";
-import type { Automation } from "../../lib/types";
+import { describeSchedule, shortSchedule } from "../../lib/schedule";
+import type { Automation, Project } from "../../lib/types";
+import { useLeave } from "../../lib/useLeave";
 import { useAutomationPrefs } from "../../store/automationPrefs";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
-import { MenuItem, MenuSeparator } from "../ui/Menu";
+import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { BookmarkItem, BookmarkMark, useMoreMenu } from "../ui/MoreMenu";
+import { Pager } from "../ui/Pager";
 import { ReadError } from "../ui/ReadError";
 import { SearchField } from "../ui/SearchField";
 import { Segmented } from "../ui/Segmented";
 import { Loading, Skeleton } from "../ui/Skeleton";
+import { useTooltip } from "../ui/Tooltip";
 import { useAutomationMenu } from "./AutomationMenu";
-import { CATEGORIES, CATEGORY_IDS } from "./CategoryPicker";
 import { StateMark, usePlace } from "./parts";
 import { ProjectChip } from "./ProjectChip";
 import { StatusBadge } from "./StatusBadge";
 import { TemplateDialog } from "./TemplateDialog";
 
-const TABS: { id: GalleryTab; label: string }[] = [
+const FILTERS: { id: GalleryFilter; label: string }[] = [
   { id: "all", label: "All" },
+  { id: "ready", label: "Ready" },
+  { id: "draft", label: "Draft" },
   { id: "bookmarked", label: "Bookmarked" },
-  ...CATEGORY_IDS.map((id) => ({ id, label: CATEGORIES[id] })),
+  { id: "templates", label: "Templates" },
 ];
 
 interface GalleryProps {
   onPick: (template: AutomationTemplate) => void;
 }
 
-/**
- * Under the composer: all the user's automations, then they and the templates by category and those
- * bookmarked, and a search over all of them.
- */
+/** Under the composer: the user's automations and the templates, filtered, searched and a page at a time. */
 export function AutomationGallery({ onPick }: GalleryProps) {
-  const tab = useAutomations((s) => s.gallery);
-  const setTab = useAutomations((s) => s.setGallery);
+  const filter = useAutomations((s) => s.gallery);
+  const setFilter = useAutomations((s) => s.setGallery);
+  const project = useAutomations((s) => s.galleryProject);
+  const setProject = useAutomations((s) => s.setGalleryProject);
   const query = useAutomations((s) => s.galleryQuery);
   const setQuery = useAutomations((s) => s.setGalleryQuery);
-  const searching = query.trim() !== "";
+  const page = useAutomations((s) => s.galleryPage);
+  const turn = useAutomations((s) => s.galleryTurn);
+  const turnPage = useAutomations((s) => s.turnGalleryPage);
+  const clampPage = useAutomations((s) => s.clampGalleryPage);
+  const reset = useAutomations((s) => s.resetGallery);
+  const registered = useAutomations((s) => s.registered);
+  const error = useAutomations((s) => s.error);
+  const load = useAutomations((s) => s.load);
+  const marks = useAutomationPrefs();
+  const list = useAutomationsRead();
+  const projects = useWorkspace((s) => s.projects);
+  const place = usePlace();
+
+  const hasTemplates = templatesLeft(marks, registered).length > 0;
+  const options = useMemo(() => galleryProjects(list ?? [], projects), [list, projects]);
+  const view = galleryView(filter, project, hasTemplates, options);
+  const items = galleryItems({ ...view, query }, list ?? [], marks, registered, place);
+  const { shown, page: at, pages } = pageOf(items, page);
+  // The templates don't wait for the automations.
+  const waiting = list === null && view.filter !== "templates";
+
+  useEffect(() => {
+    if (!waiting && at !== page) clampPage(at);
+  }, [waiting, at, page, clampPage]);
+
+  const content = () => {
+    if (waiting) return error ? <ReadError message={error} onRetry={() => void load()} /> : <Waiting />;
+    if (shown.length === 0) return <Empty view={view} query={query} onClear={reset} />;
+    // A new key is a new grid: the old one fades out as this one fades in. Typing keeps it.
+    return <Grid key={`${view.filter}|${view.projectId}|${turn}`} items={shown} onPick={onPick} />;
+  };
 
   return (
     <section className="automation-gallery" aria-label="Automations and templates" data-focus-area>
       <div className="gallery-bar">
-        {/* A search is over all of it, so no tab is in effect. */}
-        <Segmented scrolls label="Show" options={TABS} value={searching ? null : tab} onChange={setTab} />
+        <Segmented
+          scrolls
+          label="Show"
+          options={hasTemplates ? FILTERS : FILTERS.filter((f) => f.id !== "templates")}
+          value={view.filter}
+          onChange={setFilter}
+        />
+        {options.length > 0 && <ProjectFilter projects={options} value={view.projectId} onPick={setProject} />}
         <SearchField
           label="Search automations and templates"
           placeholder="Search"
@@ -56,50 +104,76 @@ export function AutomationGallery({ onPick }: GalleryProps) {
           onKeyDown={(e) => e.key === "Escape" && setQuery("")}
         />
       </div>
-      {searching ? (
-        <Results query={query} onPick={onPick} onClear={() => setQuery("")} />
-      ) : (
-        <Shelf key={tab} tab={tab} onPick={onPick} />
-      )}
-      <Removed />
+      <div className="gallery-area">{content()}</div>
+      <div className="gallery-footer">
+        <Removed />
+        <Pager page={at} pages={pages} onTurn={turnPage} />
+      </div>
     </section>
   );
 }
 
-/** What a tab has: the user's automations, then the templates. */
-function Shelf({ tab, onPick }: GalleryProps & { tab: GalleryTab }) {
-  const marks = useAutomationPrefs();
-  const list = useAutomationsRead();
-  const error = useAutomations((s) => s.error);
-  const registered = useAutomations((s) => s.registered);
-  const automations = automationsOf(tab, list ?? [], marks);
-  // Until it is read which have an automation, none shows rather than one that has.
-  const templates = registered ? templatesOf(tab, marks, registered) : [];
-  const isEmpty = automations.length + templates.length === 0;
-  // The templates don't wait for them, only what is known to have some or can't be read.
-  const waiting =
-    list === null && (registered === null || (tab === "bookmarked" ? marks.bookmarkedAutomations.length > 0 : error !== null || isEmpty));
+interface ProjectFilterProps {
+  projects: Project[];
+  value: string | null;
+  onPick: (projectId: string | null) => void;
+}
 
-  if (!waiting && isEmpty) return <Empty tab={tab} />;
+function ProjectFilter({ projects, value, onPick }: ProjectFilterProps) {
+  const menu = useMenuAnchor();
+  const button = useRef<HTMLButtonElement>(null);
+  const name = projects.find((p) => p.id === value)?.name ?? "All projects";
+  const close = () => {
+    menu.close();
+    button.current?.focus();
+  };
+  const item = (id: string | null, label: string) => (
+    <MenuItem
+      key={id ?? ""}
+      label={label}
+      checked={id === value}
+      onSelect={() => {
+        close();
+        onPick(id);
+      }}
+    />
+  );
+
   return (
     <>
-      {waiting && <Waiting />}
-      {!isEmpty && (
-        <Grid>
-          {automations.map((automation) => (
-            <AutomationCard key={automation.id} automation={automation} />
-          ))}
-          {templates.map((template) => (
-            <TemplateCard key={template.id} template={template} onPick={onPick} />
-          ))}
-        </Grid>
+      <button
+        ref={button}
+        type="button"
+        className="btn btn-sm gallery-project"
+        aria-label={`Project: ${name}`}
+        aria-haspopup="menu"
+        aria-expanded={menu.anchor !== null}
+        onClick={(e) => (menu.anchor ? menu.close() : menu.openAt(e))}
+      >
+        <span className="truncate">{name}</span>
+        <ChevronDown size={11} />
+      </button>
+      {menu.anchor && (
+        <Menu anchor={menu.anchor} width={200} className="chat-menu" onClose={close}>
+          <div className="menu-scroll">
+            {item(null, "All projects")}
+            {projects.map((p) => item(p.id, p.name))}
+          </div>
+        </Menu>
       )}
     </>
   );
 }
 
-function Empty({ tab }: { tab: GalleryTab }) {
-  if (tab === "all") {
+interface EmptyProps {
+  view: { filter: GalleryFilter; projectId: string | null };
+  query: string;
+  onClear: () => void;
+}
+
+function Empty({ view: { filter, projectId }, query, onClear }: EmptyProps) {
+  const isUnfiltered = projectId === null && query.trim() === "";
+  if (isUnfiltered && filter === "all") {
     return (
       <div className="gallery-empty">
         <p className="text-2">No automations yet</p>
@@ -107,58 +181,29 @@ function Empty({ tab }: { tab: GalleryTab }) {
       </div>
     );
   }
-  if (tab !== "bookmarked") return <p className="gallery-empty text-2">Nothing in {CATEGORIES[tab]}</p>;
-  return (
-    <div className="gallery-empty">
-      <p className="text-2">No bookmarks yet</p>
-      <p className="text-3">Add one from the 3 dots of an automation or a template.</p>
-    </div>
-  );
-}
-
-function Results({ query, onPick, onClear }: GalleryProps & { query: string; onClear: () => void }) {
-  const marks = useAutomationPrefs();
-  const list = useAutomationsRead();
-  const place = usePlace();
-  const automations = useMemo(() => shownAutomations(list ?? [], "all", query, place), [list, query, place]);
-  const registered = useAutomations((s) => s.registered);
-  const templates = registered ? searchTemplates(query, marks, registered) : [];
-
-  if (list !== null && automations.length + templates.length === 0) {
+  if (isUnfiltered && filter === "bookmarked") {
     return (
       <div className="gallery-empty">
-        <p className="text-2">Nothing matches “{query.trim()}”</p>
-        <button type="button" className="btn btn-sm" onClick={onClear}>
-          Clear
-        </button>
+        <p className="text-2">No bookmarks yet</p>
+        <p className="text-3">Add one from the 3 dots of an automation or a template.</p>
       </div>
     );
   }
   return (
-    <>
-      {(list === null || automations.length > 0) && (
-        <Group title="My automations">
-          {list === null ? (
-            <Waiting />
-          ) : (
-            <Grid>
-              {automations.map((automation) => (
-                <AutomationCard key={automation.id} automation={automation} />
-              ))}
-            </Grid>
-          )}
-        </Group>
-      )}
-      {templates.length > 0 && (
-        <Group title="Templates">
-          <Grid>
-            {templates.map((template) => (
-              <TemplateCard key={template.id} template={template} onPick={onPick} />
-            ))}
-          </Grid>
-        </Group>
-      )}
-    </>
+    <div className="gallery-empty">
+      <p className="text-2">{query.trim() ? `Nothing matches “${query.trim()}”` : "Nothing matches"}</p>
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={(e) => {
+          // The button goes once something matches.
+          window.setTimeout(focusBeside(e.currentTarget));
+          onClear();
+        }}
+      >
+        Clear
+      </button>
+    </div>
   );
 }
 
@@ -169,77 +214,112 @@ function useAutomationsRead(): Automation[] | null {
   return loaded ? list : null;
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+/** The cards of a page. Those it starts with fade in one after the other, later ones at once. */
+function Grid({ items, onPick }: GalleryProps & { items: GalleryItem[] }) {
+  const ref = useRef<HTMLUListElement>(null);
+  useLeave(ref);
+  const [entered, setEntered] = useState(false);
+  useEffect(() => setEntered(true), []);
+
   return (
-    <section className="gallery-group" aria-label={title}>
-      <h2>{title}</h2>
-      {children}
-    </section>
+    <ul ref={ref} className="gallery-grid">
+      {items.map((item, index) =>
+        item.kind === "automation" ? (
+          <AutomationCard key={item.automation.id} automation={item.automation} index={index} late={entered} />
+        ) : (
+          <TemplateCard key={item.template.id} template={item.template} index={index} late={entered} onPick={onPick} />
+        ),
+      )}
+    </ul>
   );
 }
 
-const Grid = ({ children }: { children: ReactNode }) => <ul className="gallery-grid fade-list">{children}</ul>;
+interface Enters {
+  /** Its place in reading order, which the fades follow. */
+  index: number;
+  /** It came after its grid did, so it waits for none. */
+  late: boolean;
+}
 
-/** In the place of the user's automations while they are read, or when they can't be. */
+/**
+ * What both cards share. The fade one comes in with is played once: an element that is moved plays its
+ * animations again, and a run can reorder the cards. One that goes leaves the focus to its neighbour.
+ */
+function useCard({ index, late }: Enters) {
+  const [wasLate] = useState(late);
+  const [isIn, setIn] = useState(false);
+  const ref = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    const card = ref.current;
+    return () => {
+      // Its status can take it out of the filter with the focus still on its badge.
+      if (card?.contains(document.activeElement)) window.setTimeout(focusBeside(card));
+    };
+  }, []);
+  return {
+    ref,
+    className: `gallery-card${wasLate ? " is-late" : ""}${isIn ? " is-in" : ""}`,
+    style: { "--i": index } as CSSProperties,
+    onAnimationEnd: (e: AnimationEvent) => e.target === e.currentTarget && setIn(true),
+  };
+}
+
 function Waiting() {
-  const error = useAutomations((s) => s.error);
-  const load = useAutomations((s) => s.load);
-  if (error) return <ReadError message={error} onRetry={() => void load()} />;
   return (
     <Loading label="Loading automations" className="gallery-grid">
-      {[130, 170].map((width) => (
+      {[130, 170, 150, 110].map((width) => (
         <div key={width} className="gallery-card">
-          <div className="gallery-open">
-            <span className="gallery-lead">
-              <Skeleton width={70} height={22} round />
-            </span>
-            <span className="gallery-title skeleton-line">
-              <Skeleton width={width} />
-            </span>
-            <span className="gallery-about skeleton-line">
-              <Skeleton width={width + 60} />
-            </span>
-            <span className="gallery-foot skeleton-line">
-              <Skeleton width={110} />
-              <Skeleton width={70} height={20} round />
-            </span>
-          </div>
+          <span className="gallery-open skeleton-line">
+            <Skeleton width={width} />
+          </span>
+          <span className="gallery-about skeleton-line">
+            <Skeleton width={width + 60} />
+          </span>
+          <span className="gallery-foot">
+            <Skeleton width={70} height={22} round />
+            <Skeleton width={70} height={20} round />
+            <Skeleton width={50} />
+          </span>
         </div>
       ))}
     </Loading>
   );
 }
 
-const When = ({ cron }: { cron: string }) => <span className="truncate">{describeSchedule(cron)}</span>;
+/** How often it comes round, the whole schedule in its tooltip. A click on it is one on the card. */
+function When({ cron, onOpen }: { cron: string; onOpen: () => void }) {
+  const { handlers, tooltip } = useTooltip(describeSchedule(cron));
+  return (
+    <span className="gallery-time truncate" {...handlers} onClick={onOpen}>
+      {shortSchedule(cron)}
+      {tooltip}
+    </span>
+  );
+}
 
-function AutomationCard({ automation }: { automation: Automation }) {
-  const { id, paused, permission } = automation;
+function AutomationCard({ automation, ...enters }: Enters & { automation: Automation }) {
+  const { id, name, prompt, cron, paused, permission } = automation;
   const openDialog = useAutomations((s) => s.openDialog);
   const busy = useAutomations((s) => s.busy[id] === "status");
   const setPaused = useAutomations((s) => s.setPaused);
   const { bookmarked, onContextMenu, more, dialog } = useAutomationMenu(automation);
+  const card = useCard(enters);
+  const open = () => openDialog(id);
 
   return (
-    <li className="gallery-card" onContextMenu={onContextMenu}>
-      <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={() => openDialog(id)}>
-        {/* The badge's room: a button can't hold another, so it lies over the card. */}
-        <span className="gallery-lead" aria-hidden />
-        <span className="gallery-title">
-          <span className="gallery-name">{automation.name}</span>
-        </span>
-        <span className="gallery-about">
-          <span className="gallery-prompt">{automation.prompt}</span>
-        </span>
-        <span className="gallery-foot">
-          <StateMark state={automationState(automation)} />
-          <When cron={automation.cron} />
-          <span className="gallery-places">
-            <ProjectChip folders={targetsOf(automation)} />
-          </span>
-        </span>
+    <li {...card} onContextMenu={onContextMenu}>
+      {/* Its hit area is the whole card; what has its own lies over it. */}
+      <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={open}>
+        <span className="truncate">{name}</span>
+        <StateMark state={automationState(automation)} />
       </button>
-      <span className="gallery-badge">
+      <span className="gallery-about truncate">{prompt}</span>
+      <span className="gallery-foot">
         <StatusBadge paused={paused} permission={permission} busy={busy} onChange={(to) => void setPaused(id, to)} />
+        <span className="gallery-places" onClick={open}>
+          <ProjectChip folders={targetsOf(automation)} />
+        </span>
+        <When cron={cron} onOpen={open} />
       </span>
       <span className="gallery-corner">
         {bookmarked && <BookmarkMark />}
@@ -250,7 +330,7 @@ function AutomationCard({ automation }: { automation: Automation }) {
   );
 }
 
-function TemplateCard({ template, onPick }: GalleryProps & { template: AutomationTemplate }) {
+function TemplateCard({ template, onPick, ...enters }: GalleryProps & Enters & { template: AutomationTemplate }) {
   const { id, name, description, cron } = template;
   const bookmarked = useAutomationPrefs((s) => s.bookmarkedTemplates.includes(id));
   const toggleBookmark = useAutomationPrefs((s) => s.toggleTemplate);
@@ -266,18 +346,18 @@ function TemplateCard({ template, onPick }: GalleryProps & { template: Automatio
       <MenuItem icon={<X size={14} />} label="Remove" onSelect={pick(() => remove(id))} />
     </>
   ));
+  const card = useCard(enters);
+  const open = () => openTemplate(id);
 
   return (
-    <li className="gallery-card" onContextMenu={onContextMenu}>
-      <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={() => openTemplate(id)}>
-        <span className="gallery-title">
-          <span className="gallery-name">{name}</span>
-        </span>
-        <span className="gallery-about">{description}</span>
-        <span className="gallery-foot">
-          <When cron={cron} />
-        </span>
+    <li {...card} onContextMenu={onContextMenu}>
+      <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={open}>
+        <span className="truncate">{name}</span>
       </button>
+      <span className="gallery-about truncate">{description}</span>
+      <span className="gallery-foot">
+        <When cron={cron} onOpen={open} />
+      </span>
       <span className="gallery-corner">
         {bookmarked && <BookmarkMark />}
         {more}

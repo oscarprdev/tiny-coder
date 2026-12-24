@@ -1,6 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { automationState, deleteNotice, errorField, formOf, hasIdleTarget, inputOf, asSaved, lastOutcome, nameFrom, newForm, placesLabel, runFolder, runTitle, shownAutomations, targetsOf, toggleTarget, withPrompt, withTargets, onBranch, tellsFolders, withRunFolders, pastRuns, upcomingAutomations, executionsOf, templateForm } from "./automations.ts";
+import {
+  automationState,
+  deleteNotice,
+  errorField,
+  formOf,
+  hasIdleTarget,
+  inputOf,
+  asSaved,
+  lastOutcome,
+  nameFrom,
+  newForm,
+  placesLabel,
+  runFolder,
+  runTitle,
+  shownAutomations,
+  targetsOf,
+  toggleTarget,
+  withPrompt,
+  withTargets,
+  onBranch,
+  tellsFolders,
+  withRunFolders,
+  pastRuns,
+  upcomingAutomations,
+  executionsOf,
+  templateForm,
+  timeLeft,
+} from "./automations.ts";
 import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
 import { fromCron, toCron } from "./schedule.ts";
 import type { Automation } from "./types";
@@ -32,12 +59,10 @@ test("a template's name stays while the prompt still starts as it did", () => {
   assert.equal(withPrompt(form, "").name, "");
 });
 
-test("a new automation is a featured draft, and a saved one keeps its own status", () => {
+test("a new automation is a draft, and a saved one keeps its own status", () => {
   const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
-  assert.equal(form.category, "featured");
   assert.equal(form.paused, true);
-  const saved = { ...inputOf({ ...form, projectId: "p", category: "reports", paused: false }), id: "a" } as Automation;
-  assert.equal(formOf(saved).category, "reports");
+  const saved = { ...inputOf({ ...form, projectId: "p", paused: false }), id: "a" } as Automation;
   assert.equal(formOf(saved).paused, false);
 });
 
@@ -112,7 +137,7 @@ test("the running filter shows those with a run going, drafts too", () => {
   const list = [
     { id: "going", paused: true, runs: [{ status: "running" }] },
     { id: "idle", paused: false, runs: [{ status: "completed" }] },
-  ].map((a) => ({ name: a.id, prompt: "", category: "featured", ...a }) as unknown as Automation);
+  ].map((a) => ({ name: a.id, prompt: "", ...a }) as unknown as Automation);
   assert.deepEqual(shownAutomations(list, "running", "", () => "").map((a) => a.id), ["going"]);
 });
 
@@ -131,7 +156,6 @@ const twoFolders = (...runs: string[]) =>
   ({
     name: "Nightly",
     prompt: "",
-    category: "featured",
     paused: false,
     ...at("p"),
     moreTargets: [at("q")],
@@ -290,7 +314,6 @@ test("a template's form has what the template says, where and with what a new on
   assert.equal(form.name, picked.name);
   assert.equal(form.prompt, picked.prompt);
   assert.equal(form.paused, true);
-  assert.equal(form.category, picked.category);
   assert.equal(toCron(form.schedule), picked.cron);
   assert.equal(form.projectId, "p");
   assert.equal(form.model, "sonnet");
@@ -301,4 +324,12 @@ test("a template's form has the permission it needs, Full access only once allow
   assert.equal(templateForm(blank, template("fixTests"), false).permission, "edit");
   // What reads git's history needs more than Edit with Claude, and nothing gets more than it needs.
   assert.equal(templateForm({ ...blank, permission: "full" }, template("reviewCommits"), true).permission, "editShell");
+});
+
+test("a row says how long until its next run, or why there is none", () => {
+  const of = (a: Partial<Automation>) => timeLeft({ paused: false, nextRunAt: 3 * 3_600_000, runs: [], ...a } as unknown as Automation, 0);
+  assert.equal(of({}), "in 3h");
+  assert.equal(of({ paused: true, nextRunAt: null }), "Draft");
+  assert.equal(of({ nextRunAt: null }), "Not scheduled");
+  assert.equal(of({ paused: true, runs: [{ status: "running" }] as Automation["runs"] }), "Running");
 });

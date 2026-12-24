@@ -4236,8 +4236,8 @@ pre code.hljs {
   color: var(--text-3);
   font-size: 12px;
 }
-/* One row at any width: `useFoldingBar` says in `data-fold` how much of it is only icons, 1 for where,
-   when and what, 2 for the model too. */
+/* One row at any width: `useFoldingBar` says in `data-fold` how much of it is only icons, 1 for where
+   and when, 2 for the model too. */
 .automation-composer .composer-meta {
   gap: 4px;
 }
@@ -4404,8 +4404,10 @@ pre code.hljs {
   background: var(--bg-active);
 }
 
-/* The templates, the bookmarks and what a search finds. */
+/* The automations and the templates, a page at a time. */
 .automation-gallery {
+  --gallery-card-h: 100px;
+  --gallery-gap: 10px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -4420,23 +4422,30 @@ pre code.hljs {
 .gallery-bar > .search-field {
   flex: 0 1000 180px;
   min-width: 130px;
-  margin-left: auto;
+  margin: 0 0 0 auto;
 }
-.gallery-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+/* As tall as the tabs' track beside it. */
+.gallery-bar > .gallery-project {
+  flex: 0 1 auto;
+  min-width: 70px;
+  max-width: 160px;
+  height: 26px;
+  border-radius: 999px;
 }
-.gallery-group > h2 {
-  margin: 0;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 500;
+.gallery-project > svg {
+  flex: none;
+}
+/* Always as tall as a full page, so what is under it never moves. */
+.gallery-area {
+  position: relative;
+  height: calc(3 * var(--gallery-card-h) + 2 * var(--gallery-gap));
 }
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-auto-rows: var(--gallery-card-h);
+  align-content: start;
+  gap: var(--gallery-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -4445,29 +4454,111 @@ pre code.hljs {
   .gallery-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .gallery-area {
+    height: calc(6 * var(--gallery-card-h) + 5 * var(--gallery-gap));
+  }
 }
 .gallery-card {
   position: relative;
   display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 11px 14px;
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  line-height: 18px;
   transition: border-color var(--t-fast) var(--ease);
 }
 .gallery-card:hover {
   border-color: var(--border-hover);
 }
-/* All of the card but its corner, which lies over it. */
+/* One just after the other, in reading order: the old page's out, then the new one's in. */
+.gallery-grid > li {
+  animation: gallery-in 170ms var(--ease) calc(150ms + var(--i) * 22ms) backwards;
+}
+.gallery-grid > li.is-late {
+  animation-delay: 0ms;
+}
+/* Played: moving it must not play it again. */
+.gallery-grid > li.is-in {
+  animation: none;
+}
+/* Over the new one, for as long as the last of its cards takes. */
+.gallery-grid.is-leaving {
+  position: absolute;
+  inset: 0;
+  animation: gallery-leave 180ms forwards;
+}
+.gallery-grid.is-leaving > li {
+  animation: gallery-out 100ms ease-in calc(var(--i) * 16ms) forwards !important;
+}
+@keyframes gallery-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@keyframes gallery-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes gallery-leave {
+  to {
+    visibility: hidden;
+  }
+}
+/* The name. Its hit area is the whole card. */
 .gallery-open {
-  flex: 1;
-  min-width: 0;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 14px;
-  border-radius: inherit;
-  line-height: 18px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 22px;
+  /* Room for the corner. */
+  padding-right: 44px;
+  font-weight: 500;
   text-align: left;
+}
+.gallery-open > .status-mark {
+  flex: none;
+}
+.gallery-open::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: var(--radius-lg);
+}
+.gallery-open:focus-visible {
+  outline: none;
+}
+.gallery-open:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.gallery-about {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.gallery-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 22px;
+  margin-top: auto;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.gallery-foot > :is(.status-badge, .gallery-places, .gallery-time) {
+  position: relative;
+  z-index: 1;
+}
+.gallery-places {
+  display: flex;
+  min-width: 0;
 }
 /* A bit smaller than a pull request's pill. */
 .status-chip.status-badge {
@@ -4475,69 +4566,6 @@ pre code.hljs {
   height: 22px;
   padding: 0 8px 0 3px;
   font-size: 11px;
-}
-/* As tall as the status badge, which lies over it. */
-.gallery-lead {
-  flex: none;
-  height: 22px;
-  margin: -2px 0 10px;
-}
-.gallery-badge {
-  position: absolute;
-  top: 12px;
-  left: 14px;
-  display: flex;
-}
-.gallery-title {
-  display: flex;
-  max-width: 100%;
-}
-/* Without a badge over it, a title is level with the corner. */
-.gallery-title:first-child {
-  padding-right: 44px;
-}
-.gallery-name {
-  min-width: 0;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.gallery-about {
-  margin: 2px 0 12px;
-  color: var(--text-2);
-  font-size: 12.5px;
-  text-wrap: pretty;
-}
-.gallery-prompt {
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-/* At the bottom, so those of a row line up. */
-.gallery-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 20px;
-  margin-top: auto;
-  color: var(--text-3);
-  font-size: 12px;
-}
-/* At the card's end, below the schedule once they don't fit beside it. */
-.gallery-places,
-.gallery-foot > .skeleton + .skeleton {
-  margin-left: auto;
-}
-.gallery-places {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-  min-width: 0;
-  max-width: 100%;
 }
 /* How many more places: never cut, the name gives way. */
 .project-more,
@@ -4559,23 +4587,28 @@ pre code.hljs {
   font-size: 12px;
   line-height: 20px;
 }
-/* Level with the badge at the card's top. */
+/* Level with the name. */
 .gallery-corner {
   position: absolute;
-  top: 12px;
+  z-index: 1;
+  top: 11px;
   right: 10px;
   display: flex;
   align-items: center;
   gap: 4px;
+  height: 22px;
 }
 .gallery-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  height: 100%;
   margin: 0;
-  padding: 28px 16px;
+  padding: 0 16px;
   text-align: center;
+  animation: gallery-in 170ms var(--ease) 150ms backwards;
 }
 .gallery-empty > p {
   margin: 0;
@@ -4583,13 +4616,36 @@ pre code.hljs {
 .gallery-empty > .btn {
   margin-top: 4px;
 }
+/* As tall with the note as without. */
+.gallery-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+}
 .gallery-removed {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   margin: 0;
   color: var(--text-3);
   font-size: 12px;
+  white-space: nowrap;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.pager-count {
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pager > .icon-btn[aria-disabled="true"]:active {
+  transform: none;
 }
 .bookmark-mark {
   flex: none;
@@ -4688,23 +4744,7 @@ pre code.hljs {
   flex: 0 1 auto;
   max-width: 50%;
 }
-/* The second line of an execution's row, shut unless the panel is expanded. Hidden too, so it is not read. */
-.automation-more {
-  display: grid;
-  grid-template-rows: 0fr;
-  visibility: hidden;
-  transition: grid-template-rows var(--t-move) var(--ease), visibility var(--t-move);
-}
-.panel.is-expanded .automation-more {
-  grid-template-rows: 1fr;
-  visibility: visible;
-}
-.automation-more > .automation-details {
-  min-height: 0;
-  margin-top: 0;
-  overflow: hidden;
-}
-/* One line, however much is on it. What it runs with gives way first. */
+/* The second line of a History row. */
 .automation-details {
   display: flex;
   align-items: center;
@@ -4713,30 +4753,108 @@ pre code.hljs {
   min-height: 20px;
   margin-top: 2px;
 }
-.automation-meta,
-.automation-live {
+.automation-meta {
   color: var(--text-2);
   font-size: 12.5px;
 }
-.automation-live {
+/* A row of Executions and Upcoming. The name's hit area is the whole of it, and it gives way first. */
+.automation-open.is-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+.automation-open.is-row:focus-visible {
+  outline: none;
+}
+.automation-open.is-row:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.automation-row > :is(.automation-places, .automation-actions),
+.automation-cell > .automation-places {
+  position: relative;
+  z-index: 1;
+}
+.automation-places {
   display: flex;
-  gap: 8px;
   min-width: 0;
 }
-.automation-live > :not(.truncate) {
+.automation-row > .automation-places {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+.automation-left {
+  flex: none;
+  margin: 0 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.automation-table {
   flex: none;
 }
-.automation-setup {
-  display: flex;
-  flex: 0 1000 auto;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+/* Expanded: the header and the rows share the columns, and only space tells them apart. Nothing wraps,
+   so the panel can slide to its width. */
+.automation-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) 70px;
+  column-gap: 12px;
+  padding-right: 8px;
+}
+.automation-head {
+  padding-block: 4px;
+  padding-left: 10px;
   color: var(--text-3);
   font-size: 12px;
 }
-.automation-setup > svg {
+.automation-head > :last-child {
+  text-align: right;
+}
+.automation-row.automation-columns {
+  align-items: start;
+}
+.automation-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-block: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+.automation-cell:first-child {
+  color: inherit;
+}
+.automation-cell > .automation-open {
   flex: none;
+  padding: 0 0 0 10px;
+  line-height: 20px;
+}
+.automation-cell > .automation-places {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--list-gap);
+}
+.automation-places > .project-chip {
+  max-width: 100%;
+}
+.automation-live,
+.automation-model {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.automation-live > :not(.truncate),
+.automation-model > svg {
+  flex: none;
+}
+/* The buttons sit level with the first line. */
+.automation-columns > .automation-actions {
+  height: 36px;
+  justify-content: flex-end;
 }
 .automation-actions {
   display: flex;
@@ -8530,7 +8648,6 @@ button.stage-bubble:hover {
   .agent-stack-item,
   .agent-stack-content,
   .composer,
-  .automation-more,
   .tree-collapse,
   .tree-collapse > .tree-collapse-inner > .tree > .tree-item {
     transition: none !important;
@@ -8570,7 +8687,9 @@ button.stage-bubble:hover {
   .sheet-overlay.is-closing > .dialog.sheet-dialog {
     animation-duration: 1ms;
   }
-  .fade-list > * {
+  .fade-list > *,
+  .gallery-grid > li,
+  .gallery-empty {
     animation-delay: 0ms !important;
   }
   .shimmer {

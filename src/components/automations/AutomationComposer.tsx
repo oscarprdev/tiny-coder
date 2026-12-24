@@ -22,7 +22,6 @@ import { useComposerTokens } from "../chat/useComposerTokens";
 import { useFolderBranch } from "../sidebar/CheckoutTree";
 import { MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
 import { ProviderIcon } from "../ui/ProviderIcon";
-import { CategoryPicker } from "./CategoryPicker";
 import { usePlace } from "./parts";
 import { Picker } from "./Picker";
 import { SCHEDULE_TALLEST, ScheduleFields } from "./ScheduleFields";
@@ -53,7 +52,7 @@ interface AutomationComposerProps extends FormProps {
   children?: ReactNode;
 }
 
-/** An automation as a message: its prompt, and under it where, when, what for and how it runs. */
+/** An automation as a message: its prompt, and under it where, when and how it runs. */
 export function AutomationComposer({ form, update, problem, isNew = false, saved, onSubmit, field, autoFocus, children }: AutomationComposerProps) {
   const box = useRef<HTMLDivElement>(null);
   const own = useRef<ComposerFieldHandle>(null);
@@ -110,7 +109,6 @@ export function AutomationComposer({ form, update, problem, isNew = false, saved
         <div className="composer-meta automation-picks">
           <WherePicker form={form} update={update} invalid={problem?.field === "folder"} />
           <SchedulePicker form={form} update={update} invalid={problem?.field === "schedule"} />
-          <CategoryPicker category={form.category} onPick={(category) => update({ category })} />
           <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} />
           {saved ? (
             <SavedStatus automation={saved} />

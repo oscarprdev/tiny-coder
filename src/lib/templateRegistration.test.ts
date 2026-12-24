@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { searchTemplates, templatesOf, type GalleryMarks } from "./automationGallery.ts";
+import { galleryItems, type GalleryMarks } from "./automationGallery.ts";
 import { TEMPLATES } from "./automationTemplates.ts";
 import { coalesced, eachOf, linkedTo, movedBookmarks, templateInput, unregistered } from "./templateRegistration.ts";
 import type { Automation } from "./types";
@@ -19,7 +19,6 @@ test("a template is saved as its filled form would be, in the project's own fold
   assert.deepEqual(templateInput(template("standup"), defaults), {
     name: "Stand-up notes",
     prompt: template("standup").prompt,
-    category: "reports",
     cron: "30 8 * * mon,tue,wed,thu,fri",
     timezone: "Europe/Madrid",
     projectId: "p",
@@ -59,13 +58,14 @@ test("neither a registered template nor a removed one is registered", () => {
   assert.ok(!pending.includes("standup") && !pending.includes("changelog"));
 });
 
-test("a registered template has no card, in its tabs nor in a search", () => {
+test("a registered template has no card, under no filter nor in a search", () => {
   const bookmarked = marks({ bookmarkedTemplates: ["fixTests"] });
-  for (const tab of ["featured", "quality", "bookmarked"] as const) {
-    assert.ok(ids(templatesOf(tab, bookmarked)).includes("fixTests"));
-    assert.ok(!ids(templatesOf(tab, bookmarked, ["fixTests"])).includes("fixTests"));
+  const has = (filter: "all" | "bookmarked" | "templates", query: string, registered: string[]) =>
+    galleryItems({ filter, projectId: null, query }, [], bookmarked, registered, () => "").some((i) => i.kind === "template" && i.template.id === "fixTests");
+  for (const [filter, query] of [["templates", ""], ["bookmarked", ""], ["all", "failing tests"]] as const) {
+    assert.ok(has(filter, query, []));
+    assert.ok(!has(filter, query, ["fixTests"]));
   }
-  assert.ok(!ids(searchTemplates("failing tests", bookmarked, ["fixTests"])).includes("fixTests"));
 });
 
 test("a template's bookmark moves to its automation, once", () => {
