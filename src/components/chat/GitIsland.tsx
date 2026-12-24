@@ -167,8 +167,8 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
     create: { icon: <GitPullRequest size={12} />, title: "Pushed", detail: `No ${forge.noun}` },
   };
 
-  // Git does not start a rebase nor a merge over uncommitted changes.
-  const blocked = !git.operation && changed > 0;
+  // Git does not start a rebase nor a merge over uncommitted changes to tracked files.
+  const blocked = !git.operation && git.working.some((file) => file.status !== "untracked");
   const cards: Record<GitAction, IslandCard> = {
     conflicts: {
       icon: chips.conflicts.icon,
