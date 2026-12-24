@@ -182,6 +182,8 @@ export interface Message {
   model?: string | null;
   /** The parallel run it belongs to: the message the user ran in parallel, and all that run saved. */
   run?: string | null;
+  /** On a user message run in parallel: the run whose question it answers. */
+  continues?: string | null;
 }
 
 /** A file picked for the message being written; Rust keeps it until the message is sent. */

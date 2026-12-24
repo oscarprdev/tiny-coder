@@ -88,6 +88,23 @@ export function subAgents({ blocks }: TurnWork): StepNode[] {
   return blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])).filter((n) => n.step.kind === "agent");
 }
 
+/** The sub-agents of the runs that run `id` goes on from, the first one first. */
+export function earlierRuns(items: ChatItem[], id: string): StepNode[] {
+  const continues = (run: string) =>
+    items.flatMap((i) => (i.kind === "message" && i.message.run === run ? (i.message.continues ?? []) : []))[0];
+  const agentOf = (run: string) =>
+    items.flatMap((i) => (i.kind === "turn" && i.run === run ? subAgents(i.work) : [])).find((n) => n.step.id === run);
+  const seen = new Set([id]);
+  const earlier: StepNode[] = [];
+  // A file edited by hand may make a circle.
+  for (let run = continues(id); run && !seen.has(run); run = continues(run)) {
+    seen.add(run);
+    const agent = agentOf(run);
+    if (agent) earlier.unshift(agent);
+  }
+  return earlier;
+}
+
 /** A skill a turn used. `loading` with the turn over means it was cut off. */
 export interface SkillUse {
   name: string;

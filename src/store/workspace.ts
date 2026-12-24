@@ -17,6 +17,7 @@ import {
 import { once } from "../lib/once";
 import { omit } from "../lib/omit";
 import { hasProvider, providerOf, PROVIDERS } from "../lib/providers";
+import { isAnswered } from "../lib/questions";
 import { mergeSaved, replaceInPlace } from "../lib/threadMessages";
 import type {
   AttachmentInfo,
@@ -112,6 +113,11 @@ interface WorkspaceState {
   sendNow: (threadId: string, messageId: string) => Promise<void>;
   /** Gives a queued message to a second agent, which works next to the thread's turn like a sub-agent. */
   runInParallel: (threadId: string, messageId: string) => Promise<void>;
+  /**
+   * Answers what a parallel run asked, in its conversation, as a run of its own. It starts at once
+   * and is never queued: false when it was not saved, so the question is still pending.
+   */
+  answerRun: (threadId: string, run: string, text: string) => Promise<boolean>;
   removeQueued: (threadId: string, messageId: string) => void;
   /** Takes a queued message back to the thread's composer, ahead of what is there, to change it. */
   updateQueued: (threadId: string, messageId: string) => void;
@@ -529,8 +535,21 @@ export function releaseFollowed(threadId: string) {
   if (followed.has(threadId)) endFollowedTurn(threadId, null, [], false);
 }
 
-/** Runs a message next to the thread's turn. False when it was not saved. */
-async function deliverRun(id: string, message: QueuedMessage): Promise<boolean> {
+/** A message made now, to be sent or queued. */
+function newMessage(
+  text: string,
+  attachments: AttachmentInfo[] = [],
+  references: CodeSelection[] = [],
+  comments: CommentSelection[] = [],
+  onSaved = () => {},
+): QueuedMessage {
+  const createdAt = Date.now();
+  const id = `pending-${createdAt}-${++messageSeq}`;
+  return { id, text: text.trim(), attachments, references, comments, createdAt, sending: false, held: false, onSaved };
+}
+
+/** Runs a message next to the thread's turn. False when it was not saved. `continues`: the run it answers. */
+async function deliverRun(id: string, message: QueuedMessage, continues: string | null = null): Promise<boolean> {
   const set = useWorkspace.setState;
   let reached = false;
   const markSaved = once(() => {
@@ -552,17 +571,21 @@ async function deliverRun(id: string, message: QueuedMessage): Promise<boolean> 
   set((s) => ({
     runs: { ...s.runs, [id]: [...(s.runs[id] ?? []), run] },
     finished: { ...s.finished, [id]: false },
-    messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), { ...shownMessage(message, run), createdAt: Date.now() }] },
+    messages: {
+      ...s.messages,
+      [id]: [...(s.messages[id] ?? []), { ...shownMessage(message, run), createdAt: Date.now(), continues }],
+    },
   }));
   beginTurn(run);
   const runOver = track(run);
   try {
-    const result = await api.runParallel(request, run, (event) => {
+    const result = await api.runParallel(request, run, continues, (event) => {
       markSaved();
       pushTurnEvent(run, event);
     });
     markSaved();
-    useUi.getState().touchModel(request.model);
+    // An answer runs with the model of the conversation it goes on in, which was not picked now.
+    if (!continues) useUi.getState().touchModel(request.model);
     set((s) => ({
       ...settle(s, result.messages),
       finished: { ...s.finished, [id]: true },
@@ -1030,18 +1053,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // The user stays where they were, so a thread made for the message keeps the side panel.
     const threadId = get().activeThreadId ?? (await get().createThread(undefined, { keepLayout: true }))?.id;
     if (!threadId) return false;
-    const createdAt = Date.now();
-    const message: QueuedMessage = {
-      id: `pending-${createdAt}-${++messageSeq}`,
-      text: text.trim(),
-      attachments,
-      references,
-      comments,
-      createdAt,
-      sending: false,
-      held: false,
-      onSaved,
-    };
+    const message = newMessage(text, attachments, references, comments, onSaved);
     if (settlingNow(threadId)) {
       useToasts.getState().show("Wait for the agent to stop");
       return false;
@@ -1069,6 +1081,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (!message || !inflight.has(threadId) || settlingNow(threadId)) return;
     setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
     if (!(await deliverRun(threadId, message))) requeue(threadId, message);
+  },
+
+  answerRun: async (threadId, run, text) => {
+    if (settlingNow(threadId)) {
+      useToasts.getState().show("Wait for the agent to stop");
+      return false;
+    }
+    // Submitted twice: the first one is on its way.
+    if (isAnswered(get().messages[threadId] ?? [], run, get().runs[threadId] ?? [])) return false;
+    return deliverRun(threadId, newMessage(text), run);
   },
 
   removeQueued: (threadId, messageId) => {

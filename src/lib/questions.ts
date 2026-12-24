@@ -59,24 +59,63 @@ export function withoutOpenQuestion(text: string): string {
   return text.replace(OPEN_BLOCK, "").replace(OPENING_FENCE, "");
 }
 
-/** What the user has yet to answer: the questions of the thread's last reply. Parallel runs and the
- *  notes after a reply don't count. */
-export function pendingQuestions(messages: Message[]): { id: string; questions: AgentQuestion[] } | null {
-  const said = messages.filter((m) => !m.run && m.role !== "activity");
-  const last = said[said.length - 1];
-  if (last?.role !== "assistant") return null;
-  const questions = readQuestions(last.text);
-  return questions.length > 0 ? { id: last.id, questions } : null;
+/** Who asks what the user has yet to answer: the thread's own agent (`run` null) or a parallel run. */
+export interface Asker {
+  /** The message that asks. */
+  id: string;
+  run: string | null;
+  questions: AgentQuestion[];
+}
+
+/**
+ * Whether run `run` has an answer that counts: a run that continues it, while it works (in
+ * `running`), and after if it completed or was stopped. One that failed, or saved no reply, leaves
+ * the question to be answered again. The same rule as `check_continues` in Rust.
+ */
+export function isAnswered(messages: Message[], run: string, running: readonly string[]): boolean {
+  return messages.some((m) => m.continues === run && Boolean(m.run) && counts(messages, m.run!, running));
+}
+
+/** A run that continues another, by its own id. */
+const counts = (messages: Message[], run: string, running: readonly string[]) =>
+  running.includes(run) || messages.some((m) => m.step?.id === run && !m.step.isError);
+
+/**
+ * The oldest first. The thread's own agent asks in its last reply, which parallel runs and the notes
+ * after it don't change. A run asks in its last reply once it is over, until it is answered. A
+ * failed attempt at answering asks nothing of its own.
+ */
+export function pendingAskers(messages: Message[], running: readonly string[]): Asker[] {
+  const own = messages.filter((m) => !m.run && m.role !== "activity").pop();
+  const spent = new Set(running);
+  for (const { run, continues } of messages) {
+    if (!run || !continues) continue;
+    if (counts(messages, run, running)) spent.add(continues);
+    else spent.add(run);
+  }
+  const replies = new Map<string, Message>();
+  for (const m of messages) if (m.run && m.role === "assistant" && !spent.has(m.run)) replies.set(m.run, m);
+  return [...(own?.role === "assistant" ? [own] : []), ...replies.values()]
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .flatMap(({ id, run, text }) => {
+      const questions = readQuestions(text);
+      return questions.length > 0 ? [{ id, run: run ?? null, questions }] : [];
+    });
 }
 
 /** The replies the user answered from the island: their questions show in that message. */
-export function answeredQuestions(messages: Message[]): Set<string> {
+export function answeredQuestions(messages: Message[], running: readonly string[]): Set<string> {
   const said = messages.filter((m) => !m.run && (m.role === "user" || m.role === "assistant"));
-  const answered = said.filter((m, i) => {
+  const own = said.filter((m, i) => {
     const next = said[i + 1];
     return m.role === "assistant" && next?.role === "user" && isAnswers(next.text);
   });
-  return new Set(answered.map((m) => m.id));
+  const ofRuns = messages.flatMap(({ continues }) =>
+    continues && isAnswered(messages, continues, running)
+      ? messages.filter((m) => m.run === continues && m.role === "assistant").slice(-1)
+      : [],
+  );
+  return new Set([...own, ...ofRuns].map((m) => m.id));
 }
 
 /** The message that answers: each question, then a line for each option picked. */

@@ -180,8 +180,9 @@ const sendArgs = (request: SendRequest, onEvent: (event: TurnEvent) => void) => 
 export const sendMessage = (request: SendRequest, onEvent: (event: TurnEvent) => void) =>
   call<SendMessageResult>("send_message", sendArgs(request, onEvent));
 /** The same next to the thread's turn, by an agent of its own; `runId` is new in the thread. */
-export const runParallel = (request: SendRequest, runId: string, onEvent: (event: TurnEvent) => void) =>
-  call<SendMessageResult>("run_parallel", { ...sendArgs(request, onEvent), runId });
+/** `continues`: the run whose question the message answers. */
+export const runParallel = (request: SendRequest, runId: string, continues: string | null, onEvent: (event: TurnEvent) => void) =>
+  call<SendMessageResult>("run_parallel", { ...sendArgs(request, onEvent), runId, continues });
 
 // Automations
 export const listAutomations = () => call<Automation[]>("list_automations");
