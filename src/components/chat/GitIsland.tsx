@@ -68,10 +68,12 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   }, [rootId, branch, pushed, loadPulls]);
 
   const branchPulls = pulls?.branch === branch ? pulls : undefined;
-  // GitHub may know a newer base than the last fetch. With commits not pushed it speaks of the old ones.
-  const stuck = ahead === 0 ? branchPulls?.items.find((pr) => pr.merge?.state === "conflicts") : undefined;
+  // GitHub may know a newer base than the last fetch. Its answer counts only about the commit checked
+  // out: an old one would bring back conflicts already fixed.
+  const head = overview?.headShort;
+  const stuck = branchPulls?.items.find((pr) => pr.merge?.state === "conflicts" && head && pr.merge.headSha.startsWith(head));
   const conflictsWith = git.conflictsWith ?? (stuck?.merge ? `origin/${stuck.merge.base}` : null);
-  const check = usePullRequestCheck(rootId, branch, pushed && overview?.headShort);
+  const check = usePullRequestCheck(rootId, branch, pushed && head);
   const canCreate = pushed && check.plan !== null && branchPulls !== undefined;
 
   const actions = known
