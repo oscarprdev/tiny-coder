@@ -141,8 +141,20 @@ impl AutomationStore {
         found.ok_or_else(unknown)
     }
 
+    /// The automation as it runs: a linked one in its workflow's place, see `placed`.
+    pub fn placed(&self, id: &str) -> AppResult<Automation> {
+        let list = self.lock();
+        let found = list.iter().find(|a| a.id == id).ok_or_else(unknown)?;
+        Ok(placed(&list, found))
+    }
+
+    /// Whether it runs where the workflow it is linked in does, not in its own folders.
+    pub fn is_linked(&self, id: &str) -> bool {
+        root_of(&self.lock(), id).is_some()
+    }
+
     /// Creates an automation when there is no `id`, else changes that one, which keeps its
-    /// history and its status, whatever `input` says of it.
+    /// history and its status, whatever `input` says of it, and a linked one its own place too.
     pub fn save(
         &self,
         id: Option<&str>,
@@ -179,17 +191,10 @@ impl AutomationStore {
         template: Option<&str>,
         now: i64,
     ) -> AppResult<Option<Automation>> {
-        // Every new branch is a new folder, so there is no thread to go on in.
-        input.reuse_thread &= input.branch == AutomationBranch::Current;
         let name = clean_name(&input.name)?;
         let prompt = clean_prompt(&input.prompt)?;
         if let Some(template) = &input.template {
             check_template(template)?;
-        }
-        let mut targets = input.targets();
-        check_targets(&targets)?;
-        if input.branch == AutomationBranch::New && targets.iter().any(|t| t.worktree_id.is_some()) {
-            return Err(invalid("A new branch needs a project, not a worktree"));
         }
         let cron = input.cron.trim().to_string();
         schedule::validate(&cron, &input.timezone)?;
@@ -215,6 +220,16 @@ impl AutomationStore {
                 Some(id) => Some(list.iter().find(|a| a.id == id).ok_or_else(unknown)?),
                 None => None,
             };
+            // What a linked one keeps for when it no longer is, which its form doesn't show.
+            if let Some(a) = old.filter(|a| root_of(list, &a.id).is_some()) {
+                input.set_targets(a.targets());
+                input.branch = a.branch;
+                input.reuse_thread = a.reuse_thread;
+            }
+            // Every new branch is a new folder, so there is no thread to go on in.
+            input.reuse_thread &= input.branch == AutomationBranch::Current;
+            let mut targets = input.targets();
+            check_targets(&targets, input.branch)?;
             let had = old.map_or_else(Vec::new, Automation::targets);
             for target in &mut targets {
                 // The first run may have made the thread while the form was open.
@@ -327,13 +342,13 @@ impl AutomationStore {
     pub fn take_due(&self, now: i64) -> AppResult<Vec<(String, AutomationRun)>> {
         self.change(|list| {
             let going = going_workflows(list);
+            let places: Vec<_> = list.iter().map(|a| placed(list, a).targets()).collect();
             let mut taken = Vec::new();
-            for a in list.iter_mut() {
+            for (a, targets) in list.iter_mut().zip(places) {
                 let Some(due) = a.next_run_at.filter(|due| !a.paused && *due <= now) else {
                     continue;
                 };
-                let runs: Vec<_> = a
-                    .targets()
+                let runs: Vec<_> = targets
                     .iter()
                     .map(|target| {
                         let (status, detail) = if now - due > LATE_LIMIT {
@@ -357,7 +372,7 @@ impl AutomationStore {
 
     /// Starts the runs the user asked for, one for each folder that is free; the others are
     /// recorded as skipped. Refused when none is. `busy` are the projects whose kept thread is
-    /// at work. The schedule does not move.
+    /// at work. The schedule does not move. The automation comes back as `placed`.
     pub fn start_manual(
         &self,
         id: &str,
@@ -366,9 +381,10 @@ impl AutomationStore {
     ) -> AppResult<(Automation, Vec<AutomationRun>)> {
         self.change(|list| {
             let going = going_workflows(list);
-            let a = find(list, id)?;
-            let runs: Vec<_> = a
-                .targets()
+            let at = list.iter().position(|a| a.id == id).ok_or_else(unknown)?;
+            let targets = placed(list, &list[at]).targets();
+            let a = &mut list[at];
+            let runs: Vec<_> = targets
                 .iter()
                 .map(|target| {
                     let (status, detail) = if is_running_in(a, &target.project_id, &going) {
@@ -389,14 +405,16 @@ impl AutomationStore {
                 }));
             }
             push_runs(a, runs.clone(), &going);
-            Ok((a.clone(), runs))
+            Ok((placed(list, &list[at]), runs))
         })
     }
 
     /// Notes the thread a run goes on in, which later runs in that folder continue when it
-    /// reuses one and still runs there. `false` when the run is gone: its automation was deleted.
+    /// reuses one and still runs there, but not of a linked one, whose own place it is not in.
+    /// `false` when the run is gone: its automation was deleted.
     pub fn set_thread(&self, id: &str, run_id: &str, thread_id: &str) -> AppResult<bool> {
         self.change(|list| {
+            let is_linked = root_of(list, id).is_some();
             let Some(a) = list.iter_mut().find(|a| a.id == id) else {
                 return Ok(false);
             };
@@ -404,7 +422,7 @@ impl AutomationStore {
                 return Ok(false);
             };
             run.thread_id = Some(thread_id.to_string());
-            if a.reuse_thread {
+            if a.reuse_thread && !is_linked {
                 let run = run.clone();
                 let folder = a.target_of(&run);
                 let mut targets = a.targets();
@@ -448,58 +466,134 @@ impl AutomationStore {
         })
     }
 
-    /// Takes a removed project out of the automations, deleting those that ran nowhere else.
+    /// Takes a removed project out of the automations, deleting those that ran nowhere else. A
+    /// linked one takes the place of its workflow instead, while there is one left.
     pub fn forget_project(&self, project_id: &str) -> AppResult<Forgotten> {
         self.change(|list| {
             let mut forgotten = Forgotten::default();
-            let mut left = Vec::new();
-            for mut a in std::mem::take(list) {
+            let is_gone = |t: &AutomationTarget| t.project_id == project_id;
+            // One at a time, a workflow's first one before those linked in it: without it they may
+            // follow another, which has a place left for them.
+            while let Some(at) = list.iter().position(|a| {
+                a.targets().iter().all(is_gone) && root_of(list, &a.id).is_none()
+            }) {
+                forgotten.removed.push(list.remove(at));
+            }
+            let homes = homes_without(list, is_gone);
+            for (a, home) in list.iter_mut().zip(homes) {
                 let mut targets = a.targets();
                 let before = targets.len();
-                targets.retain(|t| t.project_id != project_id);
-                if targets.is_empty() {
-                    forgotten.removed.push(a);
-                    continue;
-                }
-                let gone = running_threads(&a, |project, _| project == project_id);
+                targets.retain(|t| !is_gone(t));
+                let gone = running_threads(a, |project, _| project == project_id);
                 forgotten.stopped.extend(gone);
                 if targets.len() < before {
-                    a.runs = stamped_runs(&a);
-                    a.set_targets(targets);
+                    a.runs = stamped_runs(a);
+                    match home {
+                        Some(home) if targets.is_empty() => settle(a, home),
+                        _ => a.set_targets(targets),
+                    }
                     forgotten.changed.push(a.clone());
                 }
-                left.push(a);
             }
-            *list = left;
             Ok(forgotten)
         })
     }
 
-    /// Takes a removed worktree out of the automations, making drafts of those that ran nowhere else.
+    /// Takes a removed worktree out of the automations, making drafts of those that ran nowhere
+    /// else. A linked one runs where its workflow does, and takes that place if it loses its own.
     pub fn forget_worktree(&self, worktree_id: &str) -> AppResult<Forgotten> {
+        let is_gone = |t: &AutomationTarget| t.worktree_id.as_deref() == Some(worktree_id);
         self.change(|list| {
             let mut forgotten = Forgotten::default();
-            for a in list.iter_mut() {
+            let homes = homes_without(list, is_gone);
+            for (a, home) in list.iter_mut().zip(homes) {
                 let gone = running_threads(a, |_, worktree| worktree == Some(worktree_id));
                 forgotten.stopped.extend(gone);
+                let before = a.clone();
                 let mut targets = a.targets();
-                let before = targets.len();
-                targets.retain(|t| t.worktree_id.as_deref() != Some(worktree_id));
-                if targets.len() == before {
-                    continue;
-                }
-                if targets.is_empty() {
+                targets.retain(|t| !is_gone(t));
+                if home.as_ref().map_or(&targets, |home| &home.targets).is_empty() {
                     a.paused = true;
                     a.next_run_at = None;
-                } else {
-                    a.runs = stamped_runs(a);
-                    a.set_targets(targets);
                 }
-                forgotten.changed.push(a.clone());
+                if targets.len() < before.targets().len() {
+                    a.runs = stamped_runs(a);
+                    match home {
+                        Some(home) if targets.is_empty() => settle(a, home),
+                        _ => a.set_targets(targets),
+                    }
+                }
+                if *a != before {
+                    forgotten.changed.push(a.clone());
+                }
             }
             Ok(forgotten)
         })
     }
+}
+
+/// The first automation of the workflow `id` is linked in: the one that links it, or that one's
+/// own, up to one that nothing links. `None` when nothing links it, or they go round in a circle.
+fn root_of<'a>(list: &'a [Automation], id: &str) -> Option<&'a Automation> {
+    let parent = |id: &str| list.iter().find(|a| a.links.iter().any(|link| link == id));
+    let mut root = parent(id)?;
+    let mut seen = HashSet::from([id, root.id.as_str()]);
+    while let Some(next) = parent(&root.id) {
+        if !seen.insert(&next.id) {
+            return None;
+        }
+        root = next;
+    }
+    Some(root)
+}
+
+/// Where a workflow runs, for those linked in it. The threads kept there are its first one's.
+struct Home {
+    targets: Vec<AutomationTarget>,
+    branch: AutomationBranch,
+}
+
+/// `None` when it is not linked, so it runs in its own place.
+fn home_of(list: &[Automation], id: &str) -> Option<Home> {
+    let root = root_of(list, id)?;
+    let mut targets = root.targets();
+    for target in &mut targets {
+        target.thread_id = None;
+    }
+    let branch = root.branch;
+    Some(Home { targets, branch })
+}
+
+/// The home of each automation, without the folders that are `gone`.
+fn homes_without(
+    list: &[Automation],
+    gone: impl Fn(&AutomationTarget) -> bool,
+) -> Vec<Option<Home>> {
+    let homes = list.iter().map(|a| {
+        let mut home = home_of(list, &a.id)?;
+        home.targets.retain(|t| !gone(t));
+        Some(home)
+    });
+    homes.collect()
+}
+
+/// Makes a home the automation's own place.
+fn settle(automation: &mut Automation, home: Home) {
+    automation.set_targets(home.targets);
+    automation.branch = home.branch;
+    automation.reuse_thread &= home.branch == AutomationBranch::Current;
+}
+
+/// The automation as it runs: a linked one in the folders and on the branch of its workflow, with
+/// a new thread each time. The saved one keeps its own, which it has back once nothing links it.
+fn placed(list: &[Automation], automation: &Automation) -> Automation {
+    let mut placed = automation.clone();
+    if let Some(home) = home_of(list, &automation.id) {
+        placed.runs = stamped_runs(automation);
+        settle(&mut placed, home);
+        placed.reuse_thread = false;
+    }
+    placed
 }
 
 /// Takes the automations that are gone out of every workflow.
@@ -654,12 +748,15 @@ fn same_folder(a: &AutomationTarget, b: &AutomationTarget) -> bool {
     a.project_id == b.project_id && a.worktree_id == b.worktree_id
 }
 
-fn check_targets(targets: &[AutomationTarget]) -> AppResult<()> {
+fn check_targets(targets: &[AutomationTarget], branch: AutomationBranch) -> AppResult<()> {
     let mut seen = HashSet::new();
-    match targets.iter().all(|t| seen.insert(&t.project_id)) {
-        true => Ok(()),
-        false => Err(invalid("Pick one folder per project")),
+    if !targets.iter().all(|t| seen.insert(&t.project_id)) {
+        return Err(invalid("Pick one folder per project"));
     }
+    if branch == AutomationBranch::New && targets.iter().any(|t| t.worktree_id.is_some()) {
+        return Err(invalid("A new branch needs a project, not a worktree"));
+    }
+    Ok(())
 }
 
 fn new_run(
@@ -1392,13 +1489,12 @@ mod tests {
             &many.iter().map(String::as_str).collect::<Vec<_>>()
         ));
         assert!(store.get(&head).unwrap().links.is_empty());
-        let gone = input(json!({ "projectId": "gone", "paused": true }));
-        let gone = store.save(None, gone, 0).unwrap().id;
+        let gone = step(&store, "Gone");
         link_to(&store, &head, &[&a, &gone, &b]);
 
         let saved = store.save(Some(&head), input(json!({})), 2).unwrap();
         assert_eq!(saved.links, [a.clone(), gone.clone(), b.clone()]);
-        store.forget_project("gone").unwrap();
+        store.delete(&gone).unwrap();
         store.delete(&a).unwrap();
         assert_eq!(store.get(&head).unwrap().links, std::slice::from_ref(&b));
 
@@ -1431,6 +1527,162 @@ mod tests {
         assert_eq!(cut.runs[0].status, RunStatus::Stopped);
         assert!(cut.runs[0].workflow_run_id.is_some());
         assert!(store.start_manual(&head, &[], 4).is_ok());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A ready one of the project "own", which runs in it until it is linked.
+    fn ready(store: &AutomationStore) -> String {
+        let fields = input(json!({ "projectId": "own" }));
+        store.save(None, fields, 0).unwrap().id
+    }
+
+    #[test]
+    fn a_linked_one_runs_where_its_workflow_does_until_it_is_unlinked() {
+        let (dir, store) = temp();
+        let after = ready(&store);
+        let middle = step(&store, "Middle");
+        let head = store
+            .save(None, AutomationInput { paused: true, ..two() }, 0)
+            .unwrap()
+            .id;
+        link_to(&store, &head, &[&middle]);
+        // Of a workflow in a workflow: the first one's place is everyone's.
+        link_to(&store, &middle, &[&after]);
+
+        let due = store.take_due(store.next_due().unwrap()).unwrap();
+        let folders: Vec<_> = due
+            .iter()
+            .map(|(id, run)| {
+                assert_eq!(id, &after);
+                (run.project_id.as_deref(), run.worktree_id.as_deref())
+            })
+            .collect();
+        assert_eq!(folders, [(Some("p"), None), (Some("q"), Some("w"))]);
+        for (id, run) in &due {
+            store
+                .finish_run(id, &run.id, RunStatus::Completed, None, 1)
+                .unwrap();
+        }
+        let (by_hand, started) = store.start_manual(&after, &[], 2).unwrap();
+        assert_eq!(started.len(), 2);
+        assert_eq!(projects(&by_hand), ["p", "q"]);
+        assert_eq!(projects(&store.get(&after).unwrap()), ["own"]);
+        for run in &started {
+            store
+                .finish_run(&after, &run.id, RunStatus::Completed, None, 3)
+                .unwrap();
+        }
+
+        link_to(&store, &middle, &[]);
+        let (_, started) = store.start_manual(&after, &[], 4).unwrap();
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].project_id.as_deref(), Some("own"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn those_linked_in_a_circle_run_in_their_own_place() {
+        let (dir, store) = temp();
+        let head = store.save(None, input(json!({})), 0).unwrap().id;
+        let after = step(&store, "After");
+        let last = step(&store, "Last");
+        link_to(&store, &head, &[&after, &last]);
+        link_to(&store, &after, &[&head]);
+        for id in [&head, &after, &last] {
+            assert!(!store.is_linked(id));
+            assert_eq!(store.placed(id).unwrap(), store.get(id).unwrap());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_linked_one_keeps_its_own_place_when_saved_and_its_own_thread_when_run() {
+        let (dir, store) = temp();
+        let own = json!({ "projectId": "own", "reuseThread": true });
+        let after = store.save(None, input(own), 0).unwrap().id;
+        let run = start(&store, &after);
+        store.set_thread(&after, &run, "own thread").unwrap();
+        complete(&store, &after, &run);
+        // Its workflow is in the same folder, on new branches.
+        let head = input(json!({ "projectId": "own", "branch": "new" }));
+        let head = store.save(None, head, 0).unwrap().id;
+        link_to(&store, &head, &[&after]);
+
+        let placed = store.placed(&after).unwrap();
+        assert_eq!(placed.branch, AutomationBranch::New);
+        assert!(!placed.reuse_thread);
+        assert_eq!(placed.thread_id, None);
+        let run = start(&store, &after);
+        store.set_thread(&after, &run, "another").unwrap();
+
+        let elsewhere = json!({ "name": "Renamed", "branch": "new" });
+        let saved = store.save(Some(&after), input(elsewhere), 2).unwrap();
+        assert_eq!(saved.name, "Renamed");
+        assert_eq!(projects(&saved), ["own"]);
+        assert_eq!(saved.branch, AutomationBranch::Current);
+        assert!(saved.reuse_thread);
+        assert_eq!(saved.thread_id.as_deref(), Some("own thread"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_linked_one_that_loses_its_project_takes_its_workflows_place() {
+        let (dir, store) = temp();
+        let after = ready(&store);
+        let head = store.save(None, two(), 0).unwrap().id;
+        link_to(&store, &head, &[&after]);
+
+        let forgotten = store.forget_project("own").unwrap();
+        assert!(forgotten.removed.is_empty());
+        let kept = store.get(&after).unwrap();
+        assert_eq!(forgotten.changed, std::slice::from_ref(&kept));
+        assert_eq!(projects(&kept), ["p", "q"]);
+        assert!(!kept.paused);
+
+        store.forget_project("p").unwrap();
+        assert_eq!(projects(&store.get(&after).unwrap()), ["q"]);
+        assert_eq!(store.forget_project("q").unwrap().removed.len(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_removed_project_leaves_those_that_still_follow_one_with_a_place() {
+        let (dir, store) = temp();
+        // Before those it follows, as the order they were made in must not matter.
+        let last = store.save(None, input(json!({})), 0).unwrap().id;
+        let middle = ready(&store);
+        let head = store.save(None, input(json!({})), 0).unwrap().id;
+        link_to(&store, &head, &[&middle]);
+        link_to(&store, &middle, &[&last]);
+
+        let removed = store.forget_project("p").unwrap().removed;
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].id, head);
+        assert_eq!(projects(&store.get(&middle).unwrap()), ["own"]);
+        assert_eq!(projects(&store.get(&last).unwrap()), ["own"]);
+        assert_eq!(store.get(&middle).unwrap().links, [last]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_linked_one_is_a_draft_once_its_workflow_has_no_worktree_left() {
+        let (dir, store) = temp();
+        let own = json!({ "projectId": "own", "worktreeId": "mine" });
+        let after = store.save(None, input(own), 0).unwrap().id;
+        let head = input(json!({ "projectId": "q", "worktreeId": "w" }));
+        let head = store.save(None, head, 0).unwrap().id;
+        link_to(&store, &head, &[&after]);
+
+        assert_eq!(store.forget_worktree("mine").unwrap().changed.len(), 1);
+        let kept = store.get(&after).unwrap();
+        assert!(!kept.paused);
+        assert_eq!(kept.worktree_id.as_deref(), Some("w"));
+
+        store.save(Some(&head), input(json!({ "projectId": "q", "worktreeId": "v" })), 1).unwrap();
+        assert_eq!(store.forget_worktree("v").unwrap().changed.len(), 2);
+        for id in [&head, &after] {
+            assert!(store.get(id).unwrap().paused);
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 }

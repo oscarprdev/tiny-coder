@@ -137,7 +137,7 @@ fn tick(app: &AppHandle) {
             notify(app, &id, &run.id, run.status, run.detail.as_deref());
             continue;
         }
-        match store.get(&id) {
+        match store.placed(&id) {
             Ok(automation) => launch(app, automation, run),
             // Deleted just now.
             Err(e) => log::info!("a due automation is gone: {e}"),
@@ -145,7 +145,7 @@ fn tick(app: &AppHandle) {
     }
 }
 
-/// Runs a recorded run on a thread of its own.
+/// Runs a recorded run on a thread of its own. The automation is as `AutomationStore::placed`.
 pub fn launch(app: &AppHandle, automation: Automation, run: AutomationRun) {
     let (handle, id, run_id) = (app.clone(), automation.id.clone(), run.id.clone());
     let spawned = std::thread::Builder::new()
@@ -200,7 +200,7 @@ fn end(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Optio
 /// Tells the user how a run ended, if they asked to know and are not looking at the app, which
 /// shows it itself.
 fn notify(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Option<&str>) {
-    let Ok(automation) = app.state::<Arc<AutomationStore>>().get(id) else {
+    let Ok(automation) = app.state::<Arc<AutomationStore>>().placed(id) else {
         return;
     };
     let headline = match (status, automation.notify) {
