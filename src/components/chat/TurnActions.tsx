@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpFromLine, FileText, GitCommitHorizontal } from "lucide-react";
+import { commitMessage } from "../../lib/gitActions";
 import { splitPath } from "../../lib/path";
 import type { FileDiff, Message } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
@@ -11,15 +12,6 @@ import { HoverList } from "../ui/HoverList";
 import { RollingNumber } from "../ui/RollingNumber";
 
 const VISIBLE_ROWS = 3;
-const SUBJECT_MAX = 72;
-
-/** The commit message: the first line of the thread's last prompt, capitalized and capped. */
-function commitMessage(messages: Message[]): string {
-  const prompt = [...messages].reverse().find((m) => m.role === "user")?.text ?? "";
-  const line = prompt.split("\n").find((l) => l.trim())?.trim() ?? "";
-  const subject = [...line].slice(0, SUBJECT_MAX).join("").trim();
-  return subject ? subject[0]!.toUpperCase() + subject.slice(1) : "Update";
-}
 
 /**
  * Under the last reply: the files changed and not committed, with Commit and Push
