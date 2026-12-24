@@ -1779,10 +1779,6 @@ button.status-chip:hover:not(:disabled) {
   color: var(--text-3);
   font-size: 13px;
 }
-/* After Commit and Push, not at the edge of the text. */
-.turn-buttons > .turn-footer {
-  margin-left: 0;
-}
 
 /* Markdown replies: block elements carry the spacing, so no pre-wrap. */
 .message-assistant {
@@ -1841,7 +1837,7 @@ button.status-chip:hover:not(:disabled) {
 .md ::marker {
   color: var(--text-3);
 }
-/* The files a turn left uncommitted, with Commit and Push under it. */
+/* The files a turn left uncommitted, over the reply's Copy and time. */
 .turn-actions {
   display: flex;
   flex-direction: column;
@@ -1900,11 +1896,6 @@ button.status-chip:hover:not(:disabled) {
 }
 .changes-card-list > .collapse .list-section {
   padding-top: var(--list-gap);
-}
-.turn-buttons {
-  display: flex;
-  justify-content: flex-start;
-  gap: 8px;
 }
 .chip-btn {
   display: inline-flex;
@@ -2348,6 +2339,75 @@ button.status-chip:hover:not(:disabled) {
   height: 100%;
   border-radius: var(--radius-lg);
   font-size: 12px;
+}
+/* One that only tells the count. */
+span.island-card-more {
+  display: grid;
+  place-items: center;
+}
+/* A git action that can't be taken now; what it says why stays readable. */
+.island-card-main[aria-disabled="true"] {
+  cursor: default;
+}
+.island-card-main[aria-disabled="true"] > :not(.island-card-status) {
+  opacity: 0.5;
+}
+/* The form of "Fix conflicts" (`components/chat/FixConflictsForm.tsx`), in a menu. */
+.conflicts-form {
+  padding: 4px;
+  outline: none;
+}
+.conflicts-form > form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.conflicts-form .scope-toggle {
+  align-self: flex-start;
+}
+.conflicts-form .btn {
+  justify-content: center;
+}
+.conflicts-base {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.conflicts-base:hover {
+  border-color: var(--border-hover);
+}
+.conflicts-base > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.conflicts-line {
+  margin: 0;
+  font-size: 13px;
+}
+.conflicts-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  text-wrap: pretty;
+}
+.conflicts-head {
+  display: flex;
+  align-items: center;
+}
+/* `CONFLICTS_TALLEST` counts this height. */
+.conflicts-form .menu-scroll {
+  max-height: min(208px, 50vh);
 }
 .agent-cards {
   display: grid;

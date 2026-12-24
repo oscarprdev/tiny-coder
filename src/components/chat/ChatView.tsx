@@ -20,6 +20,7 @@ import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
 import { FreshThreadCard } from "./FreshThreadCard";
 import { GhostKeys } from "./GhostKeys";
+import { GitIsland } from "./GitIsland";
 import { CanOpenFiles } from "./InlineCode";
 import { LiveRun } from "./LiveRun";
 import { LiveTail } from "./LiveTail";
@@ -178,7 +179,7 @@ export function ChatView() {
                       return (
                         <Fragment key={item.id}>
                           {answers && <ReplyTo message={answers} onJump={letGo} />}
-                          <Turn item={item} thread={actionable && row === lastRow ? messages : null} />
+                          <Turn item={item} last={actionable && row === lastRow} />
                         </Fragment>
                       );
                     }
@@ -192,7 +193,7 @@ export function ChatView() {
                       </Fragment>
                     );
                   })}
-                  {actionable && lastRow?.kind !== "turn" && <TurnActions messages={messages} />}
+                  {actionable && lastRow?.kind !== "turn" && <TurnActions />}
                   {tail && <LiveTail threadId={thread.id} asked={asked} onJump={letGo} />}
                   <QueuedMessages threadId={thread.id} queue={queue} running={sending} />
                   <TextSelectionLayer />
@@ -207,7 +208,14 @@ export function ChatView() {
           )}
           {/* The sub-agents at work have this place while they are. */}
           {thread && root && !working && (
-            <FreshThreadCard key={`fresh-${thread.id}`} rootId={root.id} projectId={thread.projectId} />
+            <GitIsland
+              key={`git-${thread.id}`}
+              rootId={root.id}
+              thread={thread}
+              messages={actionable && messages.length > 0 ? messages : null}
+            >
+              <FreshThreadCard rootId={root.id} projectId={thread.projectId} />
+            </GitIsland>
           )}
           {project && (
             <div className="composer-slot" ref={slotRef}>

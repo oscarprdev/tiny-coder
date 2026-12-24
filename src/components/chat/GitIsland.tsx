@@ -1,0 +1,264 @@
+import { Suspense, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { ArrowUpFromLine, GitCommitHorizontal, GitPullRequest, TriangleAlert } from "lucide-react";
+import { commitMessage, fixConflictsMessage, gitActions, type ConflictFix, type GitAction } from "../../lib/gitActions";
+import { providerOf } from "../../lib/providers";
+import type { Message, PullRequestPlan, ThreadSummary } from "../../lib/types";
+import { useLeave } from "../../lib/useLeave";
+import { useForge } from "../../store/forge";
+import { useGit, useGitProject } from "../../store/git";
+import { useModelFor } from "../../store/models";
+import { useMergedPull, usePulls } from "../../store/pulls";
+import { useUi } from "../../store/ui";
+import { useWorkspace } from "../../store/workspace";
+import { CreatePullRequestDialog } from "../Dialogs";
+import { usePullRequestCheck } from "../git/usePullRequestCheck";
+import { Menu } from "../ui/Menu";
+import { RollingNumber } from "../ui/RollingNumber";
+import { Spinner } from "../ui/Spinner";
+import { ActionIsland, type Fold } from "./ActionIsland";
+import { CONFLICTS_TALLEST, FixConflictsForm, type ConflictsTarget } from "./FixConflictsForm";
+import { permissionFor, useFullAccessGate } from "./PermissionPicker";
+
+const FORM_WIDTH = 260;
+
+interface GitIslandProps {
+  /** The folder of the open thread: a project or a worktree id. */
+  rootId: string;
+  thread: ThreadSummary;
+  /** The thread's messages, once there is an answer to act on; else there are no actions. */
+  messages: Message[] | null;
+  /** What has this place when there is nothing to do. */
+  children: ReactNode;
+}
+
+/**
+ * The git actions of the folder in the action island over the composer: solve conflicts, commit,
+ * push, then open a pull request. What they open is kept here, outside the island, whose handlers
+ * would reach it through React and break the form, and so that it stays as the actions change.
+ */
+export function GitIsland({ rootId, thread, messages, children }: GitIslandProps) {
+  const git = useGitProject(rootId);
+  const commit = useGit((s) => s.commit);
+  const push = useGit((s) => s.push);
+  const forcePush = useGit((s) => s.forcePush);
+  const pulls = usePulls((s) => s.byRoot[rootId]);
+  const loadPulls = usePulls((s) => s.load);
+  const merged = useMergedPull(rootId);
+  const forge = useForge(rootId);
+  const lastPermission = useUi((s) => s.lastPermission);
+  const permission = permissionFor(thread.permission ?? lastPermission, providerOf(useModelFor(thread)));
+  const full = useFullAccessGate();
+  const [running, setRunning] = useState<GitAction | null>(null);
+  const [creating, setCreating] = useState<{ rootId: string; branch: string; plan: PullRequestPlan } | null>(null);
+  const [fixing, setFixing] = useState<(ConflictsTarget & { anchor: DOMRect }) | null>(null);
+
+  const overview = git.overview;
+  const branch = overview?.branch ?? null;
+  const changed = git.working.length;
+  const ahead = overview?.ahead ?? 0;
+  // The changes are only known once the folder was read in full.
+  const known = messages !== null && !git.error && git.loadedAt > 0;
+  const pushed =
+    known && changed === 0 && ahead === 0 && branch !== null && Boolean(overview?.hasUpstream) && branch !== overview?.defaultBranch;
+
+  useEffect(() => {
+    if (pushed && branch) void loadPulls(rootId, branch);
+  }, [rootId, branch, pushed, loadPulls]);
+
+  const branchPulls = pulls?.branch === branch ? pulls : undefined;
+  // GitHub may know a newer base than the last fetch. With commits not pushed it speaks of the old ones.
+  const stuck = ahead === 0 ? branchPulls?.items.find((pr) => pr.merge?.state === "conflicts") : undefined;
+  const conflictsWith = git.conflictsWith ?? (stuck?.merge ? `origin/${stuck.merge.base}` : null);
+  const check = usePullRequestCheck(rootId, branch, pushed && overview?.headShort);
+  const canCreate = pushed && check.plan !== null && branchPulls !== undefined && merged === null;
+
+  const actions = known
+    ? gitActions({ operation: git.operation, branch, conflictsWith, changed, ahead, canCreate })
+    : [];
+
+  const run = async (action: "commit" | "push") => {
+    if (!branch || !messages) return;
+    setRunning(action);
+    try {
+      if (action === "commit") await commit(rootId, branch, commitMessage(messages));
+      else if (await (git.rewritten ? forcePush : push)(rootId, branch)) void loadPulls(rootId, branch, true);
+    } finally {
+      setRunning(null);
+    }
+  };
+
+  const pick = (action: GitAction, e: MouseEvent<HTMLButtonElement>, fold: Fold) => {
+    if (action === "commit" || action === "push") return void run(action);
+    // Read before folding tucks the cards away.
+    const island = e.currentTarget.closest(".island")?.getBoundingClientRect();
+    fold(e.detail === 0);
+    if (action === "create") {
+      if (branch && check.plan) setCreating({ rootId, branch, plan: check.plan });
+    } else if (island) {
+      setFixing({
+        // Centred over the chip.
+        anchor: new DOMRect(island.x + (island.width - FORM_WIDTH) / 2, island.y, FORM_WIDTH, island.height),
+        operation: git.operation,
+        branch,
+        base: conflictsWith,
+        defaultBranch: overview?.defaultBranch ?? null,
+        branches: overview?.branches ?? [],
+      });
+    }
+  };
+
+  /** Sends the request as a message of the user's, with the access git needs. */
+  const fix = (request: ConflictFix) => {
+    setFixing(null);
+    const send = async () => {
+      if (permission !== "full") await useWorkspace.getState().setThreadPermission(thread.id, "full");
+      const now = useWorkspace.getState();
+      // A failure was reported; and the message must not go to another thread.
+      const raised = permission === "full" || now.threads.find((t) => t.id === thread.id)?.permission === "full";
+      if (raised && now.activeThreadId === thread.id) void now.sendMessage(fixConflictsMessage(request));
+    };
+    full.ask("full", () => void send());
+  };
+
+  const files = changed === 1 ? "file" : "files";
+  const commits = ahead === 1 ? "commit" : "commits";
+  const bare = conflictsWith?.replace(/^origin\//, "");
+
+  const chips: Record<GitAction, IslandChip> = {
+    conflicts: {
+      icon: (
+        <span className="agent-icon is-failed">
+          <TriangleAlert size={12} />
+        </span>
+      ),
+      title: "Conflicts",
+      detail: git.operation ? `${git.operation} in progress` : `with ${bare}`,
+    },
+    commit: {
+      icon: <GitCommitHorizontal size={12} />,
+      title: "Changes",
+      detail: (
+        <>
+          <RollingNumber key={rootId} value={changed} /> {files}
+        </>
+      ),
+    },
+    push: {
+      icon: <ArrowUpFromLine size={12} />,
+      title: "Unpushed",
+      detail: (
+        <>
+          <RollingNumber key={rootId} value={ahead} /> {commits}
+        </>
+      ),
+    },
+    create: { icon: <GitPullRequest size={12} />, title: "Pushed", detail: `No ${forge.noun}` },
+  };
+
+  // Git does not start a rebase nor a merge over uncommitted changes.
+  const blocked = !git.operation && changed > 0;
+  const cards: Record<GitAction, IslandCard> = {
+    conflicts: {
+      icon: chips.conflicts.icon,
+      title: "Fix conflicts",
+      status: blocked ? "Commit your changes first" : git.operation ? `${git.operation} in progress` : `with ${conflictsWith}`,
+      off: blocked,
+    },
+    commit: { icon: chips.commit.icon, title: "Commit", status: `${changed} ${files}` },
+    push: {
+      icon: chips.push.icon,
+      title: git.rewritten ? "Force push" : "Push",
+      status: git.rewritten ? "Rewritten since the last push" : `${ahead} ${commits}`,
+    },
+    create: { icon: chips.create.icon, title: `Create ${forge.noun}`, status: `from ${branch}` },
+  };
+
+  const first = actions[0];
+
+  return (
+    <>
+      {first ? (
+        <Island
+          chip={chips[first]}
+          actions={actions}
+          card={(action, fold) => {
+            const { icon, title, status, off } = cards[action];
+            const disabled = off || running !== null;
+            return (
+              <button
+                type="button"
+                className="island-card-main"
+                // Not `disabled`, which would drop the focus.
+                aria-disabled={disabled}
+                onClick={(e) => !disabled && pick(action, e, fold)}
+              >
+                <span className="island-icon" aria-hidden>
+                  {running === action ? <Spinner size={12} /> : icon}
+                </span>
+                <span className="island-card-title truncate">{title}</span>
+                <span className="island-card-status truncate">{status}</span>
+              </button>
+            );
+          }}
+        />
+      ) : (
+        children
+      )}
+      {fixing && (
+        <Menu
+          anchor={fixing.anchor}
+          width={FORM_WIDTH}
+          className="chat-menu"
+          formLabel="Fix conflicts"
+          tallest={CONFLICTS_TALLEST}
+          onClose={() => setFixing(null)}
+        >
+          <FixConflictsForm {...fixing} raisesAccess={permission !== "full"} onSubmit={fix} />
+        </Menu>
+      )}
+      {creating && (
+        <Suspense fallback={null}>
+          <CreatePullRequestDialog {...creating} onClose={() => setCreating(null)} />
+        </Suspense>
+      )}
+      {full.dialog}
+    </>
+  );
+}
+
+interface IslandChip {
+  icon: ReactNode;
+  title: string;
+  detail: ReactNode;
+}
+
+interface IslandCard {
+  icon: ReactNode;
+  title: string;
+  status: string;
+  off?: boolean;
+}
+
+interface IslandProps {
+  chip: IslandChip;
+  actions: GitAction[];
+  card: (action: GitAction, fold: Fold) => ReactNode;
+}
+
+/** Mounted only while there is something to do, so it fades as it goes. */
+function Island({ chip, actions, card }: IslandProps) {
+  const dock = useRef<HTMLDivElement>(null);
+  useLeave(dock);
+
+  return (
+    <div ref={dock} className="agent-dock">
+      <ActionIsland
+        label="Git actions"
+        {...chip}
+        items={actions.map((action, rank) => ({ id: action, rank, content: (fold) => card(action, fold) }))}
+        // Only a very short window hides one.
+        more={(hidden) => <span className="island-card-more">{hidden} more</span>}
+      />
+    </div>
+  );
+}
