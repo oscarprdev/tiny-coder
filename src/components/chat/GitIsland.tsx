@@ -102,7 +102,8 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
     if (action === "commit" || action === "push") return void run(action);
     // Read before folding tucks the cards away.
     const island = e.currentTarget.closest(".island")?.getBoundingClientRect();
-    fold(e.detail === 0);
+    // The focus goes to the chip, which gets it back on closing: the card is inert by then.
+    fold(true);
     if (action === "create") {
       if (branch && check.plan) setCreating({ rootId, branch, plan: check.plan });
     } else if (island) {
