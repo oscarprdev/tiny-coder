@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { gitMergePullRequest, gitPullRequestAction } from "../../lib/commands";
 import type { ForgeWords } from "../../lib/forge";
 import type { Mergeability, MergeMethod, PullAction, PullRequest } from "../../lib/types";
@@ -50,23 +50,33 @@ export function usePullActions(
   /** `head`, when known, tells whether the folder's unpushed commits are its own. */
   pr: (PullRequest & { head?: string }) | undefined,
   reload: () => Promise<void>,
+  /** Sees each change the forge is asked for, from start to end. */
+  track: (action: BusyAction, work: () => Promise<void>) => Promise<void> = (_, work) => work(),
 ): PullActions {
   const overview = useGitProject(rootId).overview;
   const forge = useForge(rootId);
   const [busy, setBusy] = useState<BusyAction | null>(null);
-  const [asking, setAsking] = useState<"close" | "merge" | null>(null);
+  const [asked, setAsked] = useState<{ action: "close" | "merge"; number: number } | null>(null);
+  // A question is about one pull request: it goes with it and never comes back for another.
+  const stale = asked !== null && asked.number !== pr?.number;
+  useEffect(() => {
+    if (stale) setAsked(null);
+  }, [stale]);
+  const asking = stale ? null : (asked?.action ?? null);
 
   const run = async (action: PullAction) => {
     if (!pr || busy) return;
     setBusy(action);
     const where = placeLabel(rootId, forge.ref(pr.number));
-    try {
-      await gitPullRequestAction(rootId, pr.number, action);
-      useToasts.getState().show(forge.actions[action].done, where);
-    } catch (e) {
-      reportError(e, `${forge.actions[action].failed} · ${where}`);
-    }
-    await reload();
+    await track(action, async () => {
+      try {
+        await gitPullRequestAction(rootId, pr.number, action);
+        useToasts.getState().show(forge.actions[action].done, where);
+      } catch (e) {
+        reportError(e, `${forge.actions[action].failed} · ${where}`);
+      }
+      await reload();
+    });
     setBusy(null);
   };
 
@@ -74,19 +84,24 @@ export function usePullActions(
     if (!pr?.merge || busy) return;
     setBusy("merge");
     const where = placeLabel(rootId, forge.ref(pr.number));
-    try {
-      await gitMergePullRequest(rootId, pr.number, method, pr.merge.headSha);
-      useToasts.getState().show(forge.merged, where);
-    } catch (e) {
-      reportError(e, `Merge failed · ${where}`);
-    }
-    // Also after a refusal: what the app shows is old by then.
-    await reload();
+    const { headSha } = pr.merge;
+    await track("merge", async () => {
+      try {
+        await gitMergePullRequest(rootId, pr.number, method, headSha);
+        useToasts.getState().show(forge.merged, where);
+      } catch (e) {
+        reportError(e, `Merge failed · ${where}`);
+      }
+      // Also after a refusal: what the app shows is old by then.
+      await reload();
+    });
     setBusy(null);
   };
 
   const act = (action: BusyAction) => {
-    if (action === "merge" || action === "close") setAsking(action);
+    if (action === "merge" || action === "close") {
+      if (pr) setAsked({ action, number: pr.number });
+    }
     else void run(action);
   };
 
@@ -101,10 +116,10 @@ export function usePullActions(
           confirmLabel={forge.actions.close.label}
           danger
           onConfirm={() => {
-            setAsking(null);
+            setAsked(null);
             void run("close");
           }}
-          onClose={() => setAsking(null)}
+          onClose={() => setAsked(null)}
         />
       )}
       {asking === "merge" && pr.merge && (
@@ -114,8 +129,8 @@ export function usePullActions(
           merge={pr.merge}
           unpushed={unpushed}
           busy={busy === "merge"}
-          onMerge={(method) => void merge(method).then(() => setAsking(null))}
-          onClose={() => setAsking(null)}
+          onMerge={(method) => void merge(method).then(() => setAsked(null))}
+          onClose={() => setAsked(null)}
         />
       )}
     </>

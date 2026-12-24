@@ -22,6 +22,8 @@ export interface PullState {
   state: "open" | "draft";
   /** What was read of it is about the commit checked out. */
   current: boolean;
+  /** Its forge is signed in, which changing it takes. */
+  signedIn: boolean;
   /** Its last commit has something the checkout lacks. */
   newer: boolean;
   checks: ChecksState | null;
@@ -64,7 +66,7 @@ export interface GitActionState {
  *   then, once all of it is on origin and off the default branch:
  *     no pull request -> connect or create
  *     pull request    -> checks, comments, update branch
- *                        draft: ready
+ *                        draft: ready (signed out: connect or view)
  *                        open:  merge, else view (with why it can't be)
  *                        resolve, once every comment was sent to the agent
  *                        view, to rerun failed checks
@@ -88,11 +90,12 @@ export function gitActions(state: GitActionState): GitAction[] {
   if (!pull) return state.create ? [...actions, state.create] : actions;
   // What it said is about another commit: it is being read again.
   if (!pull.current) return [...actions, "view"];
-  return [...actions, ...pullActions(pull, Boolean(conflictsWith))];
+  return [...actions, ...pullActions(pull, Boolean(conflictsWith), state.create === "connect")];
 }
 
 /** What a pull request still needs, once the branch is on origin as it is here. */
-function pullActions({ state, checks, unresolved, addressed, merge }: PullState, conflicts: boolean): GitAction[] {
+function pullActions(pull: PullState, conflicts: boolean, connect: boolean): GitAction[] {
+  const { state, signedIn, checks, unresolved, addressed, merge } = pull;
   const actions: GitAction[] = [];
   const failed = checks === "failed";
   const waiting = unresolved > addressed;
@@ -102,14 +105,14 @@ function pullActions({ state, checks, unresolved, addressed, merge }: PullState,
   if (behind) actions.push("update");
   const resolve = unresolved > 0 && !waiting;
   const mergeable = state === "open" && (merge === "ready" || merge === "unstable");
-  if (state === "draft") actions.push("ready");
+  if (state === "draft") actions.push(signedIn ? "ready" : connect ? "connect" : "view");
   else if (mergeable) {
     // Running checks come first: merging now would not wait for them.
     if (checks === "running") actions.push("view");
     actions.push("merge");
   } else if (!(conflicts || failed || waiting || behind || resolve)) actions.push("view");
   if (resolve) actions.push("resolve");
-  if (failed) actions.push("view");
+  if (failed && !actions.includes("view")) actions.push("view");
   return actions;
 }
 

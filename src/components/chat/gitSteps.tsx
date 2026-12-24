@@ -106,8 +106,10 @@ export function gitStep(action: GitAction, facts: GitFacts): GitStep {
         detail: "Both sides changed",
         ...needsCommit("Both sides changed"),
       };
-    case "connect":
-      return { icon: <Plug size={12} />, title: `Connect ${forge.name}`, detail: null, status: `To open a ${forge.noun}` };
+    case "connect": {
+      const status = pull ? `To change ${ref}` : `To open a ${forge.noun}`;
+      return { icon: <Plug size={12} />, title: `Connect ${forge.name}`, detail: null, status };
+    }
     case "create":
       return { icon: <GitPullRequest size={12} />, title: `Create ${forge.noun}`, detail: null, status: `from ${branch}` };
     case "checks":
@@ -147,9 +149,11 @@ export function gitStep(action: GitAction, facts: GitFacts): GitStep {
 /** Opening the pull request, named after what is being waited for or what stops it. */
 function viewStep({ forge, pull, current }: GitFacts, ref: string): GitStep {
   const open = { icon: <PullRequestIcon state={pull?.state ?? "open"} size={12} />, detail: ref, status: ref };
-  const waiting = { ...open, icon: <Spinner size={12} /> };
+  // Only signed in is it read again by itself (`usePullsSync`): else nothing is being waited for.
+  const signedIn = pull !== undefined && pull.messages !== null;
+  const waiting = signedIn ? { ...open, icon: <Spinner size={12} /> } : open;
   const merge = pull?.merge?.state;
-  if (!current || merge === "checking") return { ...waiting, title: "Checking" };
+  if (!current || merge === "checking") return { ...waiting, title: signedIn ? "Checking" : `Open ${forge.noun}` };
   if (pull?.checks === "running") return { ...waiting, title: "Checks running" };
   if (pull?.checks === "failed") return { ...open, title: "See checks" };
   if (pull?.state === "open" && (merge === "blocked" || merge === "behind" || merge === "conflicts")) {

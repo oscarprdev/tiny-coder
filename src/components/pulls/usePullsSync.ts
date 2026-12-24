@@ -5,8 +5,8 @@ import { usePulls } from "../../store/pulls";
 
 /** After a push the forge registers checks late, and can still answer about the old commit. */
 const AFTER_PUSH = [8_000, 30_000];
-/** How often running checks are looked at. */
-const CHECKS_EVERY = 30_000;
+/** How often a pull request that is being waited on is looked at. */
+const WAITING_EVERY = 30_000;
 
 /**
  * Keeps the pull requests of the folder's branch right, for the overview's list and the git island.
@@ -55,17 +55,25 @@ export function usePullsSync(rootId: string | null, working: boolean) {
   }, [rootId, branch, head, ahead, reload]);
 
   const items = entry && entry.branch === branch ? entry.items : [];
+  // With nothing left to push, what is known should be about HEAD: else the read failed or the
+  // forge is slow.
+  const settled = ahead === 0 && git.behind === 0 && !rewritten && head !== null;
   // Only while signed in, which `messages` tells: signed out, reads are scarce.
-  const running = items.some(
-    (pr) => (pr.state === "open" || pr.state === "draft") && pr.checks === "running" && pr.messages !== null,
+  const waiting = items.some(
+    (pr) =>
+      (pr.state === "open" || pr.state === "draft") &&
+      pr.messages !== null &&
+      (pr.checks === "running" ||
+        pr.merge?.state === "checking" ||
+        (settled && (entry?.head !== head || !pr.headSha?.startsWith(head)))),
   );
   useEffect(() => {
-    if (!running) return;
+    if (!waiting) return;
     const timer = window.setInterval(() => {
       if (document.hasFocus()) void reload();
-    }, CHECKS_EVERY);
+    }, WAITING_EVERY);
     return () => window.clearInterval(timer);
-  }, [running, reload]);
+  }, [waiting, reload]);
 
   useWhileChecking(
     items.some((pr) => pr.merge?.state === "checking"),

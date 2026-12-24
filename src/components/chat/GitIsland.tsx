@@ -90,7 +90,8 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const lastPermission = useUi((s) => s.lastPermission);
   const permission = permissionFor(thread.permission ?? lastPermission, providerOf(useModelFor(thread)));
   const full = useFullAccessGate();
-  const [running, setRunning] = useState<GitAction | null>(null);
+  const running = useGit((s) => s.running[rootId] ?? null);
+  const setRunning = useGit((s) => s.setRunning);
   const [creating, setCreating] = useState<{ branch: string; plan: PullRequestPlan } | null>(null);
   const [popover, setPopover] = useState<Popover | null>(null);
 
@@ -126,7 +127,8 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const check = usePullRequestCheck(rootId, branch, pushed && !open && head);
   const connection = overview?.forge === "github" ? github : overview?.forge === "gitlab" ? gitlab : undefined;
   const signedOut = connection === "disconnected" || connection === "expired";
-  const create = !pushed || open ? null : signedOut ? "connect" : fresh && check.plan ? "create" : null;
+  // With a draft open, "connect" is what it takes to mark it ready.
+  const create = !pushed ? null : signedOut ? "connect" : !open && fresh && check.plan ? "create" : null;
 
   // Pull needs an upstream to take from; without one the agent brings the branch up to date.
   const actions = known
@@ -145,6 +147,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
           ? {
               state: open.state === "draft" ? "draft" : "open",
               current,
+              signedIn: open.messages !== null,
               newer: fresh && open.newer,
               checks: open.checks,
               unresolved: open.messages?.unresolved ?? 0,
@@ -158,33 +161,35 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   // The form speaks of the branch and state it was opened with.
   useEffect(() => setPopover(null), [branch, git.operation]);
 
-  const { busy, act: changePull, dialogs } = usePullActions(rootId, open, () => reloadPulls(rootId));
-
   const run = async (action: GitAction, work: () => Promise<unknown>) => {
-    setRunning(action);
+    setRunning(rootId, action);
     try {
       await work();
     } catch (e) {
       reportError(e);
     } finally {
-      setRunning(null);
+      setRunning(rootId, null);
     }
   };
 
+  // The island only asks for these two changes.
+  const { act: changePull, dialogs } = usePullActions(rootId, open, () => reloadPulls(rootId), (action, work) =>
+    run(action === "merge" ? "merge" : "ready", work),
+  );
+
   /** Sends a request as a message of the user's, with the access it needs. */
   const ask = (level: Permission, action: GitAction, prepare: () => Promise<AgentMessage | null>) => {
+    const isActive = () => useWorkspace.getState().activeThreadId === thread.id;
     const send = () =>
       run(action, async () => {
+        const request = await prepare();
+        // Neither the message nor the access must go to another thread.
+        if (!request || !isActive()) return;
         if (isBelow(permission, level)) await useWorkspace.getState().setThreadPermission(thread.id, level);
         const own = useWorkspace.getState().threads.find((t) => t.id === thread.id)?.permission;
         // A failure to raise it was reported.
-        if (isBelow(permission, level) && own !== level) return;
-        const request = await prepare();
-        const now = useWorkspace.getState();
-        // The message must not go to another thread.
-        if (request && now.activeThreadId === thread.id) {
-          void now.sendMessage(request.text, [], [], request.comments, request.onSaved);
-        }
+        if (!isActive() || (isBelow(permission, level) && own !== level)) return;
+        void useWorkspace.getState().sendMessage(request.text, [], [], request.comments, request.onSaved);
       });
     full.ask(level, () => void send());
   };
@@ -241,7 +246,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
 
   const pick = (action: GitAction, step: GitStep, e: MouseEvent<HTMLButtonElement>, fold: Fold) => {
     // By the second click of a double click, the next action may be under the pointer.
-    if (e.detail > 1 || !branch || !messages) return;
+    if (e.detail > 1 || !messages) return;
     // Read before folding tucks the cards away.
     const island = e.currentTarget.closest(".island")?.getBoundingClientRect();
     if (!island) return;
@@ -256,6 +261,10 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
       setPopover({ anchor, action, title: step.title, target });
     };
 
+    // A rebase halfway detaches HEAD: fixing it is the one thing that needs no branch.
+    if (action === "conflicts") return form(action, git.operation, conflictsWith);
+    if (!branch) return;
+
     switch (action) {
       case "commit":
         return void run(action, () => commit(rootId, branch, commitMessage(messages)));
@@ -263,8 +272,6 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
         return void run(action, () => pull(rootId, branch));
       case "push":
         return void run(action, () => (git.rewritten ? forcePush : push)(rootId, branch));
-      case "conflicts":
-        return form(action, git.operation, conflictsWith);
       case "sync":
         return form(action, null, `origin/${branch}`);
       case "update":
@@ -311,7 +318,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   };
   const steps = actions.map((action) => ({ action, step: gitStep(action, facts) }));
   const [next, ...others] = steps;
-  const waiting = running !== null || busy !== null;
+  const waiting = running !== null;
 
   return (
     <>
@@ -338,7 +345,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
                   onClick={(e) => !disabled && pick(action, step, e, fold)}
                 >
                   <span className="island-icon" aria-hidden>
-                    {running === action || busy === action ? <Spinner size={12} /> : step.icon}
+                    {running === action ? <Spinner size={12} /> : step.icon}
                   </span>
                   <span className="island-card-title truncate">{step.title}</span>
                   <span className="island-card-status truncate">{step.status}</span>

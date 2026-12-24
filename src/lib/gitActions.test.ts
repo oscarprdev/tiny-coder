@@ -28,6 +28,7 @@ const clean: GitActionState = {
 const open: PullState = {
   state: "open",
   current: true,
+  signedIn: true,
   newer: false,
   checks: "passed",
   unresolved: 0,
@@ -60,6 +61,14 @@ const FLOW: [string, Partial<GitActionState>, GitAction[]][] = [
   ["dirty and pushed", { create: "create", changed: 1 }, ["commit", "create"]],
   ["a draft", draft(), ["ready"]],
   ["a draft with failed checks", draft({ checks: "failed" }), ["checks", "ready", "view"]],
+  ["a signed-out draft", { ...draft({ signedIn: false }), create: "connect" }, ["connect"]],
+  ["a signed-out draft, the sign-in not known", draft({ signedIn: false }), ["view"]],
+  ["a signed-out draft with failed checks", draft({ signedIn: false, checks: "failed" }), ["checks", "view"]],
+  [
+    "a signed-out draft with failed checks to connect",
+    { ...draft({ signedIn: false, checks: "failed" }), create: "connect" },
+    ["checks", "connect", "view"],
+  ],
   ["a ready one", withPull({}), ["merge"]],
   ["running checks", withPull({ checks: "running", merge: "unstable" }), ["view", "merge"]],
   ["failed checks that are not required", withPull({ checks: "failed", merge: "unstable" }), ["checks", "merge", "view"]],

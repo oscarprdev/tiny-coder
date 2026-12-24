@@ -2,6 +2,7 @@ import { create } from "zustand";
 import * as api from "../lib/commands";
 import { FORGES } from "../lib/forge";
 import { sameJson } from "../lib/equal";
+import type { GitAction } from "../lib/gitActions";
 import { toAppError, type AppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
 import { readQueue } from "../lib/readQueue";
@@ -32,6 +33,9 @@ export interface GitProjectState {
 
 interface GitState {
   byProject: Record<string, GitProjectState>;
+  /** The git island's action still under way in each folder, which all its threads show. */
+  running: Record<string, GitAction>;
+  setRunning: (rootId: string, action: GitAction | null) => void;
   /** Reads the branch and every change. */
   refresh: (projectId: string) => Promise<void>;
   /**
@@ -174,6 +178,10 @@ export const useGit = create<GitState>((set, get) => {
     byProject: {},
     reread,
 
+    running: {},
+    setRunning: (rootId, action) =>
+      set((s) => ({ running: action ? { ...s.running, [rootId]: action } : omit(s.running, [rootId]) })),
+
     release: (projectId) => {
       if (get().byProject[projectId]) patch(projectId, { files: [], working: [], loadedAt: 0 });
     },
@@ -185,7 +193,7 @@ export const useGit = create<GitState>((set, get) => {
         window.clearTimeout(scheduled.get(id));
         scheduled.delete(id);
       }
-      set((s) => ({ byProject: omit(s.byProject, rootIds) }));
+      set((s) => ({ byProject: omit(s.byProject, rootIds), running: omit(s.running, rootIds) }));
     },
 
     refresh: (projectId) => {
