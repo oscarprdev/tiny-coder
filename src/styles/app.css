@@ -2246,10 +2246,10 @@ button.status-chip:hover:not(:disabled) {
   left: 8px;
   height: 8px;
 }
-.island:is(.is-open, .is-button) > .island-chip::before {
+.island:is(.is-open, .is-bare) > .island-chip::before {
   content: none;
 }
-/* The only action there is, done by the chip. */
+/* The next step, done by the chip. */
 .island.is-button > .island-chip:hover:not([aria-disabled="true"]) {
   /* Over its own background: the chat would show through the hover alone. */
   background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-raised);
