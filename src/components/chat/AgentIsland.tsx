@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { CircleCheck, CirclePause, Square, TriangleAlert } from "lucide-react";
 import { byStatus, islandTally } from "../../lib/agentTally";
+import { CARD_HEIGHT, COLUMN_CARD_WIDTH } from "../../lib/islandLayout";
 import { runState } from "../../lib/runControl";
 import type { StepNode } from "../../lib/turns";
 import { useLeave } from "../../lib/useLeave";
@@ -27,6 +28,32 @@ export function AgentIsland({ agents, threadId }: AgentIslandProps) {
   const order = byStatus(agents);
   // Every one still at work is paused: nothing is moving.
   const paused = useLive((s) => working > 0 && agents.every((n) => n.step.output != null || s.turns[n.step.id]?.paused));
+
+  // A lone one needs no chip to fan out of: its card shows at once.
+  const lone = agents.length === 1 ? agents[0] : undefined;
+  if (lone) {
+    return (
+      <div ref={dock} className="agent-dock">
+        <div className="island-slot">
+          <div
+            className="island is-solo"
+            style={{ width: COLUMN_CARD_WIDTH, height: CARD_HEIGHT }}
+            role="group"
+            aria-label={label}
+            // The composer keeps the focus.
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <div className="island-card" data-morph="box">
+              <div className="island-card-content">
+                {/* Nothing to fold: it is never tucked away. */}
+                <IslandCard node={lone} threadId={threadId} fold={() => {}} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div ref={dock} className="agent-dock">

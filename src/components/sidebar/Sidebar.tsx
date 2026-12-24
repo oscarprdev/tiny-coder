@@ -255,7 +255,7 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
         }}
         onContextMenu={(e) => menu.openAt(e, "pointer")}
       >
-        {open ? <FolderOpen size={16} className="row-icon" /> : <Folder size={16} className="row-icon" />}
+        {open ? <FolderOpen size={14} className="row-icon" /> : <Folder size={14} className="row-icon" />}
         <span className="row-label">{project.name}</span>
         {branch ? <span className="row-branch">{branch}</span> : null}
         {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}

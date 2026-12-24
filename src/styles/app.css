@@ -834,8 +834,7 @@ body.is-resizing .sidebar-slot {
   align-items: center;
   gap: 9px;
   height: 34px;
-  /* --depth is the nesting level: project 0, worktree and its threads 1. */
-  padding: 0 8px 0 calc(10px + var(--depth, 0) * 16px);
+  padding: 0 8px 0 10px;
   border-radius: var(--radius);
   color: var(--text);
   font-size: 13.5px;
@@ -905,9 +904,10 @@ body.is-reordering .hover-pill {
   background: var(--bg-pop);
   box-shadow: 0 6px 18px var(--shadow);
 }
-/* A thread's label lines up with the label of the row it hangs under. */
+/* A thread's label lines up with the label of the row it hangs under. --depth is 0 under a project
+   (10px + icon + gap) and 1 under a worktree, whose caret adds one more icon and gap. */
 .thread-row {
-  padding-left: calc(35px + var(--depth, 0) * 16px);
+  padding-left: calc(33px + var(--depth, 0) * 23px);
 }
 /* Names take the whole row up to the hover slot; only on overflow do they ellipsize, the branch first. */
 .thread-row .row-label {
@@ -2280,8 +2280,16 @@ button.status-chip:hover:not(:disabled) {
   opacity: 0;
   transition: opacity 400ms ease;
 }
-.island.is-open .island-card-content {
+.island.is-open .island-card-content,
+.island.is-solo .island-card-content {
   opacity: 1;
+}
+/* A lone card, with no chip: it fills the island. */
+.island.is-solo {
+  max-width: 100%;
+}
+.island.is-solo > .island-card {
+  inset: 0;
 }
 .island-card-content > .icon-btn {
   margin-right: 6px;
