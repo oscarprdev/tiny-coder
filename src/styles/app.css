@@ -2273,8 +2273,16 @@ button.status-chip:hover:not(:disabled) {
   opacity: 0;
   transition: opacity 400ms ease;
 }
-.island.is-open .island-card-content {
+.island.is-open .island-card-content,
+.island.is-solo .island-card-content {
   opacity: 1;
+}
+/* A lone card, with no chip: it fills the island. */
+.island.is-solo {
+  max-width: 100%;
+}
+.island.is-solo > .island-card {
+  inset: 0;
 }
 .island-card-content > .icon-btn {
   margin-right: 6px;
