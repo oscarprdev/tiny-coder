@@ -98,6 +98,9 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
     }
   };
 
+  // The form speaks of the branch and state it was opened with.
+  useEffect(() => setFixing(null), [branch, git.operation]);
+
   const pick = (action: GitAction, e: MouseEvent<HTMLButtonElement>, fold: Fold) => {
     if (action === "commit" || action === "push") return void run(action);
     // Read before folding tucks the cards away.
