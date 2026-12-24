@@ -52,7 +52,7 @@ export function useTooltip(label: string, shortcut?: string, { over, side, keepO
   const tooltip: ReactNode = anchor ? (
     <Tooltip anchor={anchor} label={label} shortcut={shortcut} wide={Boolean(over)} side={side} />
   ) : null;
-  return { handlers, tooltip, open };
+  return { handlers, tooltip, open, show, hide };
 }
 
 /** Whether what `el` says is cut: itself, or the part of it that truncates. */

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
-  ChevronRight,
   Ellipsis,
+  Folder,
   FolderOpen,
   GitBranchPlus,
   PanelLeft,
@@ -30,6 +30,7 @@ import { type Reorder, useReorder } from "../../lib/useReorder";
 import { sortBy, useOrder } from "../../store/order";
 import { AutomationsRow } from "./AutomationsRow";
 import { CheckoutThreads, MergedMark, TreeCollapse, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
+import { useRowTooltip } from "./useRowTooltip";
 
 export function Sidebar() {
   const projects = useWorkspace((s) => s.projects);
@@ -199,6 +200,7 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
   const isActiveFolder = useWorkspace((s) => s.activeProjectId === project.id && s.activeWorktreeId === null);
   const newThreadKey = useShortcutLabel("newThread");
   const menu = useMenuAnchor();
+  const tip = useRowTooltip(branch ?? project.path, menu.anchor !== null);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -246,28 +248,35 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
       <div
         className={`sidebar-row hover-item project-row${isActive ? " is-selected" : ""}`}
         {...reorder.grab(project.id)}
+        {...tip.row}
         onClick={() => {
           selectProject(project.id);
           toggleProject(project.id);
         }}
         onContextMenu={(e) => menu.openAt(e, "pointer")}
-        title={project.path}
       >
-        <ChevronRight size={16} className={`row-icon chevron${open ? " is-open" : ""}`} />
+        {open ? <FolderOpen size={16} className="row-icon" /> : <Folder size={16} className="row-icon" />}
         <span className="row-label">{project.name}</span>
         {branch ? <span className="row-branch">{branch}</span> : null}
         {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
         <MergedMark rootId={project.id} />
-        <div className="row-actions">
+        <div className="row-actions" {...tip.actions}>
           <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
             <Ellipsis size={14} />
           </IconButton>
         </div>
       </div>
+      {tip.tooltip}
 
       <TreeCollapse open={open}>
         <div className="tree">
-          <CheckoutThreads rootId={project.id} threads={ownThreads} depth={0} reorderable={query.length === 0} />
+          <CheckoutThreads
+            rootId={project.id}
+            branch={branch}
+            threads={ownThreads}
+            depth={0}
+            reorderable={query.length === 0}
+          />
           {orderedWorktrees.map((worktree, i) => (
             <WorktreeGroup
               key={worktree.id}

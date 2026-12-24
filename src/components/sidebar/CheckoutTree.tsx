@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { Ellipsis, FolderOpen, GitMerge, SquarePen, Trash2 } from "lucide-react";
+import { Ellipsis, FolderOpen, GitBranch, GitMerge, SquarePen, Trash2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
 import { type Reorder, useReorder } from "../../lib/useReorder";
@@ -13,8 +13,10 @@ import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
+import { depthStyle } from "./depth";
 import { RemoveWorktreeDialog } from "./RemoveWorktreeDialog";
 import { ThreadRow } from "./ThreadRow";
+import { useRowTooltip } from "./useRowTooltip";
 
 /** Where a row sits in its list: its entrance is staggered by it when the folder opens. */
 export const indexStyle = (i: number) => ({ "--i": i }) as CSSProperties;
@@ -34,6 +36,8 @@ export function TreeCollapse({ open, children }: { open: boolean; children: Reac
 interface CheckoutThreadsProps {
   /** The folder the threads belong to: a project or a worktree id. */
   rootId: string;
+  /** The folder's branch, which each thread's tooltip says. */
+  branch: string | null;
   threads: ThreadSummary[];
   /** Depth of the row this hangs under; thread labels line up with that row's label. */
   depth: number;
@@ -45,7 +49,7 @@ interface CheckoutThreadsProps {
  * The threads of one folder (a project folder or a worktree), each in its own tree item, in the
  * order the user gave them, else newest first. They only move among themselves.
  */
-export function CheckoutThreads({ rootId, threads, depth, reorderable }: CheckoutThreadsProps) {
+export function CheckoutThreads({ rootId, branch, threads, depth, reorderable }: CheckoutThreadsProps) {
   const saved = useOrder((s) => s.threads[rootId]);
   const setThreadOrder = useOrder((s) => s.setThreads);
   const ordered = useMemo(() => sortBy(threads, saved, true), [threads, saved]);
@@ -65,7 +69,7 @@ export function CheckoutThreads({ rootId, threads, depth, reorderable }: Checkou
           style={indexStyle(i)}
           {...reorder.grab(thread.id)}
         >
-          <ThreadRow thread={thread} depth={depth} />
+          <ThreadRow thread={thread} branch={branch} depth={depth} />
         </div>
       ))}
     </>
@@ -74,7 +78,8 @@ export function CheckoutThreads({ rootId, threads, depth, reorderable }: Checkou
 
 /**
  * The branch a folder (a project or a worktree) has checked out, loaded the first time it is
- * needed. Every thread in the folder works on it, so only the folder's row shows it.
+ * needed. Every thread in the folder works on it, so only the folder's row shows it, and its
+ * threads' rows say it in their tooltip.
  */
 export function useFolderBranch(rootId: string): string | null {
   const known = useGit((s) => s.byProject[rootId] !== undefined);
@@ -104,7 +109,7 @@ export function MergedMark({ rootId }: { rootId: string }) {
   if (merged === null) return null;
   return (
     <span className="row-status is-merged" role="img" aria-label={`Merged in ${forge.ref(merged)}`}>
-      <GitMerge size={9} />
+      <GitMerge size={8} strokeWidth={2.5} />
     </span>
   );
 }
@@ -120,7 +125,7 @@ interface WorktreeGroupProps {
   reorderable: boolean;
 }
 
-/** A worktree under its project and its threads, with threads of its own; the tree line stands in for an icon. */
+/** A worktree, one level in under its project and after its threads, with threads of its own. */
 export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, reorderable }: WorktreeGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[worktree.id] ?? true);
   const inThreadView = useUi((s) => s.mainView === "thread");
@@ -135,6 +140,7 @@ export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, re
   const newThreadKey = useShortcutLabel("newThread");
   const menu = useMenuAnchor();
   const [removing, setRemoving] = useState(false);
+  const tip = useRowTooltip(branch ?? worktree.path, menu.anchor !== null);
   const open = expanded || forceOpen;
   const newThread = () => void createThread({ projectId: worktree.projectId, worktreeId: worktree.id });
 
@@ -142,33 +148,42 @@ export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, re
     <>
       <div
         ref={reorder.register(worktree.id)}
-        className={`tree-item is-worktree${reorder.classes(worktree.id)}`}
+        className={`tree-item${reorder.classes(worktree.id)}`}
         style={indexStyle(index)}
       >
         <div
           className={`sidebar-row hover-item worktree-row${isActive ? " is-selected" : ""}`}
+          style={depthStyle(1)}
           {...reorder.grab(worktree.id)}
+          {...tip.row}
           onClick={() => {
             selectWorktree(worktree.id);
             toggleGroup(worktree.id);
           }}
           onContextMenu={(e) => menu.openAt(e, "pointer")}
-          title={worktree.path}
         >
+          <GitBranch size={16} className="row-icon" />
           <span className="row-label">{worktree.name}</span>
           {branch ? <span className="row-branch">{branch}</span> : null}
           {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
           <MergedMark rootId={worktree.id} />
-          <div className="row-actions">
+          <div className="row-actions" {...tip.actions}>
             <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
               <Ellipsis size={14} />
             </IconButton>
           </div>
         </div>
+        {tip.tooltip}
 
         <TreeCollapse open={open}>
           <div className="tree">
-            <CheckoutThreads rootId={worktree.id} threads={threads} depth={1} reorderable={reorderable} />
+            <CheckoutThreads
+              rootId={worktree.id}
+              branch={branch}
+              threads={threads}
+              depth={1}
+              reorderable={reorderable}
+            />
           </div>
         </TreeCollapse>
       </div>

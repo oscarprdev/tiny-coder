@@ -863,36 +863,6 @@ body.is-resizing .sidebar-slot {
 .tree:not(:empty) {
   padding-top: var(--list-gap);
 }
-/* Tree lines only tie a project to its worktrees: a guide down from the folder, past the project's
-   own threads, with an elbow into each worktree. Without worktrees there is no line. */
-.tree-item {
-  position: relative;
-}
-.tree-item:has(~ .is-worktree)::before,
-.tree-item.is-worktree::before,
-.tree-item.is-worktree::after {
-  content: "";
-  position: absolute;
-  left: 18px;
-  background: var(--border-strong);
-  pointer-events: none;
-}
-.tree-item:has(~ .is-worktree)::before,
-.tree-item.is-worktree::before {
-  top: calc(-1 * var(--list-gap));
-  bottom: 0;
-  width: 1px;
-}
-.tree-item.is-worktree::after {
-  top: 17px;
-  width: 11px;
-  height: 1px;
-}
-/* The last worktree's guide stops at its own elbow. */
-.tree-item.is-worktree:not(:has(~ .is-worktree))::before {
-  bottom: auto;
-  height: calc(17px + var(--list-gap));
-}
 /* Children slide open and shut; each row fades in a little after the one above it. */
 .tree-collapse {
   display: grid;
@@ -933,10 +903,6 @@ body.is-reordering .hover-pill {
   border-radius: var(--radius);
   background: var(--bg-pop);
   box-shadow: 0 6px 18px var(--shadow);
-}
-/* A worktree has no icon: its label starts where a thread's does. */
-.worktree-row {
-  padding-left: 35px;
 }
 /* A thread's label lines up with the label of the row it hangs under. */
 .thread-row {
@@ -989,15 +955,16 @@ body.is-reordering .hover-pill {
   color: var(--text-2);
   pointer-events: none;
 }
-/* A finished thread has the sub-agent cards' tick; a merged folder a ring of that same size. */
+/* Status marks are about 12px here: a finished thread has the sub-agent cards' tick, smaller, and
+   a merged folder a ring of that same size. */
 .row-status.is-done {
   color: var(--done);
 }
 .row-status.is-merged {
-  width: 15px;
-  height: 15px;
-  right: 11.5px;
-  margin-top: -7.5px;
+  width: 12px;
+  height: 12px;
+  right: 13px;
+  margin-top: -6px;
   border: 1px solid currentColor;
   border-radius: 50%;
   color: var(--merged);

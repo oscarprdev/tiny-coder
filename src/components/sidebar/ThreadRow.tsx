@@ -8,14 +8,17 @@ import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { depthStyle } from "./depth";
+import { useRowTooltip } from "./useRowTooltip";
 
 interface ThreadRowProps {
   thread: ThreadSummary;
+  /** Its folder's branch, for the tooltip. */
+  branch: string | null;
   /** The depth of the row the thread sits under; its label lines up with that row's label. */
   depth: number;
 }
 
-export function ThreadRow({ thread, depth }: ThreadRowProps) {
+export function ThreadRow({ thread, branch, depth }: ThreadRowProps) {
   const inThreadView = useUi((s) => s.mainView === "thread");
   const isActive = useWorkspace((s) => s.activeThreadId === thread.id) && inThreadView;
   const working = useWorkspace((s) => isWorking(s, thread.id));
@@ -29,6 +32,7 @@ export function ThreadRow({ thread, depth }: ThreadRowProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const menu = useMenuAnchor();
+  const tip = useRowTooltip(branch, editing || menu.anchor !== null);
 
   const commitRename = (value: string) => {
     setEditing(false);
@@ -46,6 +50,7 @@ export function ThreadRow({ thread, depth }: ThreadRowProps) {
       <div
         className={`sidebar-row hover-item thread-row${isActive ? " is-selected" : ""}${draft ? " has-draft" : ""}`}
         style={depthStyle(depth)}
+        {...tip.row}
         onClick={() => void selectThread(thread.id)}
         onDoubleClick={() => setEditing(true)}
         onContextMenu={(e) => menu.openAt(e, "pointer")}
@@ -75,22 +80,23 @@ export function ThreadRow({ thread, depth }: ThreadRowProps) {
         {/* Where the actions appear on hover: a spinner while the agent works, a tick once it is done. */}
         {!editing && working && (
           <span className="row-status">
-            <Spinner size={13} />
+            <Spinner size={12} />
           </span>
         )}
         {!editing && !working && finished && (
           <span className="row-status is-done" role="img" aria-label="Finished">
-            <CircleCheck size={16} />
+            <CircleCheck size={13} />
           </span>
         )}
         {!editing && (
-          <div className="row-actions">
+          <div className="row-actions" {...tip.actions}>
             <IconButton label="More" size="sm" onClick={(e) => menu.openAt(e)}>
               <Ellipsis size={14} />
             </IconButton>
           </div>
         )}
       </div>
+      {tip.tooltip}
 
       {menu.anchor && (
         <Menu anchor={menu.anchor} onClose={closeMenu}>
