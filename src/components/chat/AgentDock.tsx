@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Pause, Play, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
+import { byStatus } from "../../lib/agentTally";
 import { runState } from "../../lib/runControl";
 import { fadeClasses } from "../../lib/scrollFade";
 import { stickToBottom } from "../../lib/stickToBottom";
 import { buildWork, formatDuration, subAgents, type ChatItem, type StepNode } from "../../lib/turns";
-import { useCardFlight } from "../../lib/useCardFlight";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
 import { useScrollFades } from "../../lib/useScrollFade";
@@ -16,8 +16,9 @@ import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { TextSelectionLayer } from "../ui/TextSelectionLayer";
-import { AgentCards, AgentIcon } from "./AgentCards";
-import { AgentStack } from "./AgentStack";
+import { AgentIcon } from "./AgentCards";
+import { AgentIsland } from "./AgentIsland";
+import { AgentTypeBadge } from "./AgentTypeBadge";
 import { RunPaused } from "./runPaused";
 import { onSelectionEnd } from "./SelectionTooltip";
 import { agentNow, AgentThread, StepMeta } from "./Steps";
@@ -38,8 +39,9 @@ interface AgentDockProps {
 }
 
 /**
- * The sub-agents of the running turn and the parallel runs above the composer (once over they
- * show in their message, see `Turn`), and the window over the chat that any sub-agent card opens.
+ * The sub-agents of the running turn and the parallel runs in the island above the composer (once
+ * over they show in their message, see `Turn`), and the window over the chat that any sub-agent
+ * card opens.
  */
 export function AgentDock({ threadId, items, live, runs }: AgentDockProps) {
   const turns = useLive(useShallow((s) => [...(live ? [threadId] : []), ...runs].map((id) => s.turns[id]?.messages)));
@@ -73,27 +75,8 @@ export function AgentDock({ threadId, items, live, runs }: AgentDockProps) {
       {/* Always mounted, to fade both ways. */}
       <div ref={backdrop} className={`agent-backdrop${open ? " is-open" : ""}`} aria-hidden onClick={close} />
       {open && <AgentWindow threadId={threadId} node={open.node} agents={open.agents} live={open.live} onClose={close} />}
-      {running.length > 0 && (
-        <div className="agent-dock">
-          <AgentRow threadId={threadId} agents={running} />
-        </div>
-      )}
+      {running.length > 0 && <AgentIsland agents={running} threadId={threadId} />}
     </>
-  );
-}
-
-/** The sub-agents at work: those finished as a stack, on the left of those still at it. */
-function AgentRow({ threadId, agents }: { threadId: string; agents: StepNode[] }) {
-  const row = useRef<HTMLDivElement>(null);
-  useCardFlight(row);
-  // One alone keeps its card: there is nothing to stack it with.
-  const stacked = agents.length > 1 && agents.some((n) => n.step.output != null);
-  const cards = stacked ? agents.filter((n) => n.step.output == null) : agents;
-  return (
-    <div className="agent-row" ref={row}>
-      {stacked && <AgentStack agents={agents} live />}
-      {cards.length > 0 && <AgentCards agents={cards} live threadId={threadId} />}
-    </div>
   );
 }
 
@@ -115,7 +98,7 @@ function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps
   const section = useRef<HTMLElement>(null);
   useLeave(section);
   useEscape(onClose);
-  const choices = agents.filter((n) => n.step.output != null || n.step.id === step.id);
+  const choices = byStatus(agents);
   const title = step.target || "Sub-agent";
   // The side the next thread slides in from: the right for a later sub-agent of the turn.
   const index = agents.findIndex((n) => n.step.id === step.id);
@@ -125,7 +108,7 @@ function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       // The backdrop closes on click: closed on pointer down, the click would reach what is under it.
-      const within = ".agent-window, .agent-cards, .agent-stack, .agent-backdrop, .menu";
+      const within = ".agent-window, .agent-cards, .agent-stack, .island, .agent-backdrop, .menu";
       if (!(e.target as Element).closest(within)) onClose();
     };
     window.addEventListener("pointerdown", onPointerDown);
@@ -133,7 +116,7 @@ function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps
   }, [onClose]);
 
   return (
-    <section ref={section} className="agent-window" role="dialog" aria-label={title}>
+    <section ref={section} className="agent-window" role="dialog" aria-label={title} data-morph="box">
       <header className="agent-window-head">
         <AgentIcon node={node} live={live} />
         {choices.length > 1 ? (
@@ -144,13 +127,18 @@ function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps
             aria-expanded={menu.anchor !== null}
             onClick={menu.openAt}
           >
-            <span className="agent-card-title">{title}</span>
+            <span className="agent-window-title truncate" data-morph="title">
+              {title}
+            </span>
             <ChevronDown size={14} />
           </button>
         ) : (
-          <span className="agent-card-title">{title}</span>
+          <span className="agent-window-title truncate" data-morph="title">
+            {title}
+          </span>
         )}
-        <StepMeta node={node} running={false} />
+        {step.detail && <AgentTypeBadge type={step.detail} />}
+        <StepMeta node={node} running={false} type={false} />
         <div className="flex-1" />
         <PauseRun key={step.id} threadId={threadId} node={node} />
         <IconButton label="Close" size="sm" onClick={onClose}>

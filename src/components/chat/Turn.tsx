@@ -51,9 +51,9 @@ export const Turn = memo(function Turn({ item, thread }: { item: TurnItem; threa
         </div>
       ))}
       {agents.length > 1 ? (
-        <AgentStack agents={agents} live={false} />
+        <AgentStack agents={agents} />
       ) : (
-        agents.length === 1 && <AgentCards agents={agents} live={false} />
+        agents.length === 1 && <AgentCards agents={agents} />
       )}
       {thread ? <TurnActions messages={thread} footer={footer} /> : footer}
     </div>

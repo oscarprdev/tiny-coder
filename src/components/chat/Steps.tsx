@@ -279,13 +279,21 @@ function StepFile({ path }: { path: string }) {
   );
 }
 
+interface StepMetaProps {
+  node: StepNode;
+  running: boolean;
+  id?: string;
+  /** Says a sub-agent's type; off where a badge already does. */
+  type?: boolean;
+}
+
 /** The muted end of a row: how much a sub-agent did and how long the step took, or is taking. */
-export function StepMeta({ node: { step, startedAt }, running, id }: { node: StepNode; running: boolean; id?: string }) {
+export function StepMeta({ node: { step, startedAt }, running, id, type = true }: StepMetaProps) {
   // A thought already says it in its verb.
   if (step.kind === "thought") return null;
   const parts: string[] = [];
   if (step.kind === "agent") {
-    if (step.detail) parts.push(step.detail);
+    if (type && step.detail) parts.push(step.detail);
     if (step.progress) {
       const { toolUses, tokens } = step.progress;
       parts.push(`${toolUses} ${toolUses === 1 ? "tool" : "tools"}`);

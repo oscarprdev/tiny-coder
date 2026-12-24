@@ -45,6 +45,9 @@
   --done: #59d499;
   /* A merged pull request: GitHub's purple, the same in every palette. */
   --merged: #a371f7;
+  /* A sub-agent type's badge: its hue is its own (`lib/agentType.ts`), these keep it readable. */
+  --type-l: 0.8;
+  --type-c: 0.11;
   /* The light behind the Merge button, in the order it passes. */
   --glow-cool: #8b6cff;
   --glow-warm: #ff6a3d;
@@ -195,6 +198,8 @@
   --amber: #9a6700;
   --done: #2fa070;
   --merged: #8250df;
+  --type-l: 0.43;
+  --type-c: 0.12;
   --glow-cool: #6a3df5;
   --glow-warm: #ff4f1a;
   --glow-soft: #ffae4a;
@@ -2166,50 +2171,184 @@ button.status-chip:hover:not(:disabled) {
   text-wrap: pretty;
 }
 
-/* Sub-agents: a card each, above the composer while their turn runs and in its message once it
-   ended, and the window a card opens. */
-/* Over a sub-agent's window, which the stack's fan can reach. */
+/* Sub-agents: the action island above the composer while their turn runs, a card each in its
+   message once it ended, and the window a card opens. */
+/* Over a sub-agent's window, which the island's fan can reach. */
 .agent-dock {
   position: relative;
   z-index: 11;
-  grid-row: 2;
+  grid-area: 2 / 1;
   padding: 0 40px 8px;
-}
-/* The finished stack, then the running cards. Held by the bottom, the edge that stays as rows go. */
-.agent-row {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  max-width: 780px;
-  margin: 0 auto;
 }
 .chat-column.is-centered .agent-dock {
   grid-row: 4;
   align-self: start;
 }
+/* The action island (`components/chat/ActionIsland.tsx`): a chip, and cards tucked behind it until
+   they fan out above it, the motion of `.agent-stack`. Cards only move by transform and opacity. */
+.island-slot {
+  display: flex;
+  justify-content: center;
+  max-width: 780px;
+  margin: 0 auto;
+}
+.island {
+  position: relative;
+  flex: none;
+  isolation: isolate;
+  animation: menu-in var(--t-move) var(--ease);
+}
+/* A veil of the background so the cards read over the chat, faded at its edges. */
+.island-cover {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  translate: -50% 0;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  mask-image:
+    linear-gradient(to right, transparent, black 24px, black calc(100% - 24px), transparent),
+    linear-gradient(to bottom, transparent, black 24px);
+  mask-composite: intersect;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 400ms ease;
+}
+.island.is-open > .island-cover {
+  opacity: 1;
+  pointer-events: auto;
+}
+.island-chip {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px minmax(0, auto);
+  justify-content: center;
+  align-content: center;
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 2px 8px var(--shadow-edge);
+  line-height: 1.3;
+  text-align: left;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.island.is-open > .island-chip {
+  border-color: var(--border-hover);
+}
+/* The tucked cards peek above the chip: over them the pointer opens the fan too. */
+.island-chip::before {
+  content: "";
+  position: absolute;
+  right: 8px;
+  bottom: 100%;
+  left: 8px;
+  height: 12px;
+}
+.island.is-open > .island-chip::before {
+  content: none;
+}
+.island-icon {
+  display: inline-flex;
+}
+.island-title {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.island-detail {
+  grid-column: 2;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.island-fan {
+  display: contents;
+}
+.island-card {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  overflow: hidden;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  transform-origin: top center;
+  transition:
+    transform 400ms ease,
+    opacity 400ms ease,
+    border-color var(--t-fast) var(--ease);
+}
+.island-card.is-buried {
+  opacity: 0;
+}
+/* A new one fades in. */
+@starting-style {
+  .island-card {
+    opacity: 0;
+  }
+}
+/* Back on the page to leave (`useLeave`), they are not new. */
+.agent-dock.is-leaving .island-card {
+  transition: none;
+}
+.island-card:hover,
+.island-card:has([aria-expanded="true"]) {
+  border-color: var(--border-hover);
+}
+.island-card-content {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+.island.is-open .island-card-content {
+  opacity: 1;
+}
+.island-card-content > .icon-btn {
+  margin-right: 6px;
+}
+.island-card-content button:focus-visible {
+  outline-offset: -2px;
+}
+.island-card-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  column-gap: 8px;
+  height: 100%;
+  padding: 0 10px;
+  border-radius: var(--radius-lg);
+  line-height: 1.3;
+  text-align: left;
+}
+.island-card-title {
+  justify-self: start;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+}
+.island-card-status {
+  grid-column: 2;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.island-card-more {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-lg);
+  font-size: 12px;
+}
 .agent-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
   gap: 6px;
-}
-.agent-row > .agent-cards {
-  flex: 1;
-  min-width: 0;
-  /* Three rows; more than that scrolls. */
-  max-height: 172px;
-  overflow: hidden auto;
-}
-/* A card on the move is not cut at the edge of its list (`useCardFlight`). */
-.agent-row[data-flying] > .agent-cards {
-  overflow: visible;
-}
-.agent-row > .agent-stack {
-  flex: 0 1 230px;
-  /* Its title, whole. */
-  min-width: 210px;
-  /* A card on its way in passes over the running ones. */
-  z-index: 1;
 }
 .agent-card {
   display: grid;
@@ -2226,13 +2365,12 @@ button.status-chip:hover:not(:disabled) {
     background-color var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
 }
-/* Only in the dock and the running turn: opening a thread must not animate its whole history. */
+/* Only above the composer and in the running turn: opening a thread must not animate its whole history. */
 .agent-dock .agent-card,
 .skill-cards.is-live .skill-card {
   animation: menu-in var(--t-move) var(--ease);
 }
 .agent-card:hover,
-.agent-card-slot:hover > .agent-card,
 .agent-card.is-active {
   border-color: var(--border-hover);
 }
@@ -2253,6 +2391,9 @@ button.status-chip:hover:not(:disabled) {
   white-space: nowrap;
 }
 .agent-card-title {
+  /* As wide as its text, which is what travels into the window. */
+  justify-self: start;
+  max-width: 100%;
   align-self: end;
   font-weight: 500;
 }
@@ -2261,45 +2402,17 @@ button.status-chip:hover:not(:disabled) {
   color: var(--text-3);
   font-size: 12px;
 }
-/* A card, and over its corner the Stop of a parallel run, which shows on hover and focus. */
-.agent-card-slot {
-  position: relative;
-  display: grid;
-  /* A long title is cut, not one that widens its column. */
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-}
-.agent-card-slot > .agent-card-stop {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  opacity: 0;
-}
-.agent-card-slot:hover > .agent-card-stop,
-.agent-card-slot:has(:focus-visible) > .agent-card-stop,
-.agent-card-slot > .agent-card-stop[aria-busy="true"] {
-  opacity: 1;
-}
-/* The title gives it room. */
-.agent-card-slot.is-stoppable:is(:hover, :has(:focus-visible)) .agent-card-title {
-  padding-right: 20px;
-}
 /* Finished sub-agents: one card in front, the rest tucked behind it until it fans out (`AgentStack`).
    Its own stacking context; the open one also lies over what comes after it in the chat. */
 .agent-stack {
   position: relative;
   isolation: isolate;
-  align-self: flex-start;
   width: 230px;
   max-width: 100%;
   /* Kept until the cards are back. */
   transition: z-index 0s 400ms;
 }
-.agent-row > .agent-stack {
-  align-self: flex-end;
-}
-.agent-stack.is-open,
-.agent-row > .agent-stack.is-open {
+.agent-stack.is-open {
   z-index: 2;
   transition-delay: 0s;
 }
@@ -2359,8 +2472,8 @@ button.status-chip:hover:not(:disabled) {
 .agent-stack.is-open .agent-stack-content {
   opacity: 1;
 }
-.agent-stack-content > .truncate {
-  flex: 1;
+.agent-stack-title {
+  margin-right: auto;
 }
 .agent-stack-time {
   flex: none;
@@ -2469,8 +2582,21 @@ button.status-chip:hover:not(:disabled) {
   padding: 0 10px 0 14px;
   border-bottom: 1px solid var(--border);
 }
-.agent-window-head .agent-card-title {
-  align-self: auto;
+.agent-window-title {
+  font-weight: 500;
+}
+/* The one colour that says no status: each type has its own. A tag, unlike the round status chips. */
+.agent-type {
+  --type-color: oklch(var(--type-l) var(--type-c) var(--type-hue));
+  flex: 0 1 auto;
+  max-width: 160px;
+  height: 18px;
+  padding: 0 6px;
+  background: color-mix(in srgb, var(--type-color) 12%, transparent);
+  border-radius: 6px;
+  color: var(--type-color);
+  font-size: 11px;
+  line-height: 18px;
 }
 .agent-window-head > .chip-btn {
   flex: none;
@@ -2494,6 +2620,56 @@ button.status-chip:hover:not(:disabled) {
 .agent-window-pick > svg {
   flex: none;
   color: var(--text-3);
+}
+/* A card growing into the window (`lib/morph.ts`). Only what is named moves: the rest of the page
+   stays live under it. */
+:root {
+  view-transition-name: none;
+}
+.agent-window[data-morphed]:not(.is-leaving) {
+  animation: none;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(*) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease);
+}
+::view-transition-group(morph-box) {
+  overflow: clip;
+  background: var(--bg);
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--border-strong), 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
+}
+::view-transition-group(morph-icon),
+::view-transition-group(morph-title) {
+  z-index: 1;
+}
+/* Never stretched while the box grows: the card stays as it was, the window shows from its top. */
+::view-transition-old(morph-box),
+::view-transition-new(morph-box) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+}
+::view-transition-old(morph-box) {
+  object-position: top left;
+}
+::view-transition-new(morph-box) {
+  object-position: top center;
+}
+::view-transition-old(morph-box),
+::view-transition-old(morph-title),
+::view-transition-old(morph-icon) {
+  animation-duration: 100ms;
+}
+::view-transition-old(morph-title),
+::view-transition-new(morph-title),
+::view-transition-old(morph-icon),
+::view-transition-new(morph-icon) {
+  width: auto;
+  height: 100%;
 }
 /* One cell, so the thread that leaves and the one that comes share it. */
 .agent-window-body {
@@ -5078,7 +5254,8 @@ button.run-report-file:hover {
 .dialog-overlay.is-leaving,
 .settings-overlay.is-leaving,
 .search-overlay.is-leaving,
-.agent-backdrop.is-leaving {
+.agent-backdrop.is-leaving,
+.agent-dock.is-leaving {
   animation: fade-out var(--t-overlay) ease-out forwards;
 }
 /* The overlay fades both; the dialog only moves. */
@@ -8602,6 +8779,9 @@ button.stage-bubble:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .island-cover,
+  .island-card,
+  .island-card-content,
   .agent-stack,
   .agent-stack-item,
   .agent-stack-content,
