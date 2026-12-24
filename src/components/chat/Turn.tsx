@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { questionsAsMarkdown } from "../../lib/questions";
 import { formatClock, formatDuration, skillsUsed, subAgents, type TurnItem } from "../../lib/turns";
 import { Collapse } from "../ui/Collapse";
 import { AgentCards } from "./AgentCards";
@@ -63,7 +64,7 @@ export const Turn = memo(function Turn({ item, last }: { item: TurnItem; last: b
 function TurnFooter({ text, time }: { text: string; time: number }) {
   return (
     <div className="turn-footer">
-      <CopyButton text={text} label="Copy reply" />
+      <CopyButton text={questionsAsMarkdown(text)} label="Copy reply" />
       <span>{formatClock(time)}</span>
     </div>
   );
