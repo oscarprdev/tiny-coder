@@ -35,6 +35,8 @@ export interface IslandItem {
 export interface IslandPress {
   /** It can't be pressed now. */
   off: boolean;
+  /** It shows and hides something: whether that shows now. */
+  expanded?: boolean;
   onClick: (e: MouseEvent<HTMLButtonElement>, fold: Fold) => void;
 }
 
@@ -177,7 +179,7 @@ export function ActionIsland({ label, icon, title, detail, items, more, press, h
           type="button"
           className="island-chip"
           style={{ zIndex: cells + 2 }}
-          aria-expanded={fans ? expanded : undefined}
+          aria-expanded={fans ? expanded : press?.expanded}
           aria-controls={fans ? fanId : undefined}
           title={hint}
           // Not `disabled`, which would drop the focus.

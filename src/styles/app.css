@@ -366,7 +366,6 @@ kbd {
    it sits at the top, in a box as tall as the title's line. A mark taller than that line is pulled
    level by its own rule, and one as tall as the whole text only starts at its top. */
 .agent-card > .agent-icon,
-.question-option > input,
 .search-row:has(.search-snippet) > svg,
 .settings-nav-item:has(.settings-nav-hint) > svg,
 .task-row > .step-icon,
@@ -2641,7 +2640,10 @@ span.island-card-more {
 }
 .question-option > input {
   flex: none;
-  margin: 0;
+  width: 14px;
+  height: 14px;
+  /* Level with the first line. */
+  margin: 3px 0 0;
   accent-color: var(--text);
 }
 .question-option > input:focus-visible {

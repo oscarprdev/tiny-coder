@@ -10,6 +10,7 @@ import { useComposerGlide } from "../../lib/useComposerGlide";
 import { useScrollFades } from "../../lib/useScrollFade";
 import { useAi } from "../../store/ai";
 import { NO_THREAD } from "../../store/composerDrafts";
+import { useQuestionAnswers } from "../../store/questionAnswers";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
@@ -90,6 +91,8 @@ export function ChatView() {
   const actionable = !working && !(lastRow?.kind === "message" && lastRow.message.role === "user");
   /** What the last reply asks and nobody answered yet. */
   const pending = useMemo(() => pendingQuestions(messages), [messages]);
+  const dismissed = useQuestionAnswers((s) => (pending ? pending.id in s.dismissed : false));
+  const asking = dismissed ? null : pending;
   // The running turn goes under its own message: one run in parallel may have come after it.
   const asked = sending
     ? items.reduce<Message | null>(
@@ -130,17 +133,6 @@ export function ChatView() {
     if (lastSent) stickRef.current = true;
   }, [lastSent]);
   useEffect(followEnd, [messages.length, queue.length, working, thread?.id, followEnd]);
-
-  const gitIsland = thread && root && (
-    <GitIsland
-      key={`git-${thread.id}`}
-      rootId={root.id}
-      thread={thread}
-      messages={actionable && messages.length > 0 ? messages : null}
-    >
-      <FreshThreadCard rootId={root.id} projectId={thread.projectId} />
-    </GitIsland>
-  );
 
   return (
     <main className="chat">
@@ -224,12 +216,17 @@ export function ChatView() {
             </CanOpenFiles>
           )}
           {/* The sub-agents at work have this place while they are. */}
-          {thread && root && !working && !pending && gitIsland}
-          {thread && root && !working && pending && (
-            <QuestionIsland key={pending.id} questions={pending.questions}>
-              {gitIsland}
-            </QuestionIsland>
+          {thread && root && !working && !asking && (
+            <GitIsland
+              key={`git-${thread.id}`}
+              rootId={root.id}
+              thread={thread}
+              messages={actionable && messages.length > 0 ? messages : null}
+            >
+              <FreshThreadCard rootId={root.id} projectId={thread.projectId} />
+            </GitIsland>
           )}
+          {asking && !working && <QuestionIsland key={asking.id} {...asking} />}
           {project && (
             <div className="composer-slot" ref={slotRef}>
               {/* By thread, so it only fades where the first message was sent, not when another thread opens. */}
