@@ -414,6 +414,21 @@ pub fn push(root: &Path, branch: &str) -> AppResult<()> {
     git_remote(root, &["push", "-u", "origin", branch]).map(|_| ())
 }
 
+/// Puts a rebased or amended branch over origin's copy of it. Only when `rewritten` says so,
+/// so never on the default branch, and refused when origin has something this machine didn't see.
+pub fn force_push(root: &Path, branch: &str) -> AppResult<()> {
+    ensure_repo(root)?;
+    require_head(root, branch)?;
+    if !rewritten(root, &read_checkout(root)?) {
+        return Err(AppError::InvalidInput(format!(
+            "“{branch}” was not rewritten since it was pushed"
+        )));
+    }
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let args = ["push", "--force-with-lease", "--force-if-includes", "origin", &refspec];
+    git_remote(root, &args).map(|_| ())
+}
+
 /// What a pull request from the checked-out branch depends on.
 pub struct BranchFacts {
     pub default_branch: Option<String>,

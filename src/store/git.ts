@@ -54,6 +54,8 @@ interface GitState {
   commit: (rootId: string, branch: string, message: string) => Promise<boolean>;
   pull: (rootId: string, branch: string) => Promise<boolean>;
   push: (rootId: string, branch: string) => Promise<boolean>;
+  /** For a branch rewritten since it was pushed. */
+  forcePush: (rootId: string, branch: string) => Promise<boolean>;
   /** Checks out the default `branch`, up to date with origin. */
   syncDefault: (rootId: string, branch: string) => Promise<boolean>;
   rebase: (rootId: string, branch: string, onto: string) => Promise<boolean>;
@@ -244,6 +246,8 @@ export const useGit = create<GitState>((set, get) => {
       act(rootId, branch, () => api.gitCommit(rootId, branch, message), "Committed", "Commit failed"),
     pull: (rootId, branch) => act(rootId, branch, () => api.gitPull(rootId, branch), "Pulled", "Pull failed"),
     push: (rootId, branch) => act(rootId, branch, () => api.gitPush(rootId, branch), "Pushed", "Push failed"),
+    forcePush: (rootId, branch) =>
+      act(rootId, branch, () => api.gitForcePush(rootId, branch), "Force pushed", "Push failed"),
     syncDefault: (rootId, branch) =>
       act(rootId, branch, () => api.gitSyncDefault(rootId), "Synced with origin", "Sync failed"),
     rebase: (rootId, branch, onto) =>
