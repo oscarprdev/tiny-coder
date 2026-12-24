@@ -8,11 +8,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::services::provider::{Permission, Session};
 use crate::models::{
-    Message, MessageRole, Project, Provider, Thread, ThreadSummary, Workspace,
+    Message, MessageRole, Project, Provider, RunSession, Thread, ThreadSummary, Workspace,
     Worktree,
 };
+use crate::services::parallel;
+use crate::services::provider::{Permission, Session};
 
 pub const DEFAULT_THREAD_TITLE: &str = "New thread";
 const MAX_TITLE_LEN: usize = 120;
@@ -44,6 +45,7 @@ pub fn new_message(role: MessageRole, text: String) -> Message {
         duration_ms: None,
         model: None,
         run: None,
+        continues: None,
     }
 }
 
@@ -260,6 +262,7 @@ impl WorkspaceStore {
             session_tokens: None,
             turn_model: None,
             untold: Vec::new(),
+            run_sessions: Default::default(),
         };
         let summary = ThreadSummary::from(&thread);
         self.data.threads.push(thread);
@@ -402,21 +405,32 @@ impl WorkspaceStore {
     }
 
     /// Saves what a parallel run did under the message it started with, and remembers that the
-    /// thread's own agent has to be told. `false` when that message is gone (a cleaned thread):
-    /// then nothing is saved.
+    /// thread's own agent has to be told. Its `session` is kept to answer what it asked. A run that
+    /// `continues` another takes that one's place, and its session when none came back, unless it
+    /// failed: then that one keeps its own, to be answered again. `false` when that message is gone
+    /// (a cleaned thread): then nothing is saved.
     pub fn finish_run(
         &mut self,
         thread_id: &str,
         anchor: &str,
         run: &str,
         reply: Vec<Message>,
+        session: Option<RunSession>,
+        continues: Option<&str>,
     ) -> AppResult<(ThreadSummary, bool)> {
         let thread = self.thread_mut(thread_id)?;
         let Some(at) = place_under(&thread.messages, anchor) else {
             return Ok((ThreadSummary::from(&*thread), false));
         };
+        let failed = continues.is_some() && !parallel::ended_well(&reply, run);
         thread.messages.splice(at..at, reply);
         thread.untold.push(run.to_string());
+        if !failed {
+            let before = continues.and_then(|old| thread.run_sessions.remove(old));
+            if let Some(session) = session.or(before) {
+                thread.run_sessions.insert(run.to_string(), session);
+            }
+        }
         self.touch(thread_id).map(|summary| (summary, true))
     }
 
@@ -437,6 +451,7 @@ impl WorkspaceStore {
         thread.set_session(None);
         thread.turn_model = None;
         thread.untold.clear();
+        thread.run_sessions.clear();
         thread.updated_at = now_millis();
         let summary = ThreadSummary::from(&*thread);
         self.save()?;
@@ -533,6 +548,7 @@ pub(crate) fn title_from_prompt(prompt: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::{StepKind, ToolStep};
 
     fn session(id: &str) -> Session {
         id.to_string().into()
@@ -636,6 +652,7 @@ mod tests {
             duration_ms: None,
             model: Some("grok:default".into()),
             run: None,
+            continues: None,
         };
         store
             .append_messages(&id, vec![divider], "grok:default", "high", Permission::Edit, Some(session("g1")))
@@ -678,7 +695,7 @@ mod tests {
             .expect("append");
         store.start_run(&id, parallel).expect("start");
         let (_, kept) = store
-            .finish_run(&id, &run_id, "r", answer("from the run"))
+            .finish_run(&id, &run_id, "r", answer("from the run"), None, None)
             .expect("finish");
         assert!(kept);
         // A turn that never reached the agent told it nothing.
@@ -701,7 +718,7 @@ mod tests {
         // Cleaned while they ran: what they did goes with the conversation, the session too.
         store.clear_thread(&id).expect("clear");
         let (_, kept) = store
-            .finish_run(&id, &run_id, "r", answer("late"))
+            .finish_run(&id, &run_id, "r", answer("late"), None, None)
             .expect("finish");
         assert!(!kept);
         assert!(!finish(&mut store, "late", Some(session("s2"))));
@@ -710,6 +727,71 @@ mod tests {
         let thread = store.thread(&id).expect("thread");
         assert!(thread.messages.is_empty() && thread.untold.is_empty());
         assert_eq!((&thread.session_id, &thread.turn_model), (&None, &None));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_runs_session_is_kept_moved_carried_over_and_cleared() {
+        let dir = std::env::temp_dir().join(format!("tiny-coder-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("workspace.json");
+        let mut store = WorkspaceStore::load(file.clone()).expect("store");
+        let project = store.add_project(&dir).expect("project");
+        let id = store.create_thread(&project.id, None).expect("thread").id;
+        let kept = |id: &str| RunSession::new(session(id), "sonnet");
+        // `failed`: none when nothing came of it.
+        let finish =
+            |store: &mut WorkspaceStore, run: &str, session, continues, failed: Option<bool>| {
+                let ask = Message {
+                    run: Some(run.into()),
+                    ..new_message(MessageRole::User, run.into())
+                };
+                let anchor = ask.id.clone();
+                store.start_run(&id, ask).expect("start");
+                let reply = failed.map(|is_error| Message {
+                    step: Some(ToolStep {
+                        is_error,
+                        ..ToolStep::new(run.into(), StepKind::Agent, "Agent".into(), String::new())
+                    }),
+                    ..new_message(MessageRole::Step, String::new())
+                });
+                let reply = reply.into_iter().collect();
+                store
+                    .finish_run(&id, &anchor, run, reply, session, continues)
+                    .expect("finish");
+                let sessions = &store.thread(&id).expect("thread").run_sessions;
+                sessions.clone().into_iter().collect::<Vec<_>>()
+            };
+
+        assert_eq!(
+            finish(&mut store, "a", Some(kept("s1")), None, Some(true)),
+            [("a".to_string(), kept("s1"))]
+        );
+        // Left where it was by one that failed, or saved nothing.
+        for failed in [Some(true), None] {
+            assert_eq!(
+                finish(&mut store, "f", Some(kept("s9")), Some("a"), failed),
+                [("a".to_string(), kept("s1"))]
+            );
+        }
+        // Moved on by the run that continues it.
+        assert_eq!(
+            finish(&mut store, "b", Some(kept("s2")), Some("a"), Some(false)),
+            [("b".to_string(), kept("s2"))]
+        );
+        // Carried over when none came back.
+        assert_eq!(
+            finish(&mut store, "c", None, Some("b"), Some(false)),
+            [("c".to_string(), kept("s2"))]
+        );
+        // As saved, and the thread's own session is another thing.
+        let mut store = WorkspaceStore::load(file).expect("store");
+        let thread = store.thread(&id).expect("thread");
+        assert_eq!(thread.run_sessions.get("c"), Some(&kept("s2")));
+        assert_eq!(thread.session_id, None);
+        store.clear_thread(&id).expect("clear");
+        assert!(store.thread(&id).expect("thread").run_sessions.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -733,6 +815,7 @@ mod tests {
             duration_ms: None,
             model: None,
             run: None,
+            continues: None,
         };
         store
             .append_messages(&id, vec![hello], "sonnet", "high", Permission::Edit, Some(session("s1")))
@@ -770,6 +853,7 @@ mod tests {
             duration_ms: None,
             model: None,
             run: None,
+            continues: None,
         };
         let divider = message(MessageRole::Summary, "Summarizing thread...");
         let divider_id = divider.id.clone();

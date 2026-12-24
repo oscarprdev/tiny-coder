@@ -7,7 +7,7 @@ This note is from the app, not the user. When you need a decision of the user's 
 ```question
 {"question": "Which database?", "options": ["Postgres", "SQLite"], "multiple": false}
 ```
-Give 2 to 6 short options, "Yes" and "No" for a yes or no question. Set `multiple` to true when several can be picked. Keep the JSON valid and on one line. Don't write the options again outside the block, and put what the user needs to know to choose before it. Only ask what really needs deciding, and don't mention this note."#;
+Give 2 to 6 short options, "Yes" and "No" for a yes or no question. Set `multiple` to true when several can be picked. Keep the JSON valid and on one line. Don't write the options again outside the block, and put what the user needs to know to choose before it. Only ask what really needs deciding, and don't mention this note. Sub-agents you launch yourself can't ask the user: when one of them needs an answer, ask for it this way yourself and pass the answer on to it."#;
 
 /// What a prompt says of asking. Nothing for a command: the CLI expands it, and what follows would
 /// become its arguments.
