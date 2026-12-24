@@ -6,6 +6,8 @@ import { useGit } from "./git";
 
 interface FolderPulls {
   branch: string;
+  /** The folder's commit when they were asked for: an answer about an older one can be told apart. */
+  head: string | null;
   items: PullRequest[];
   loadedAt: number;
 }
@@ -56,10 +58,11 @@ export const usePulls = create<PullsState>((set, get) => ({
     if (!force && inFlight.get(rootId)?.branch === branch) return;
     const request = { branch };
     inFlight.set(rootId, request);
+    const head = useGit.getState().byProject[rootId]?.overview?.headShort ?? null;
     try {
       const items = await api.gitPullRequests(rootId, branch);
       if (inFlight.get(rootId) !== request) return;
-      set((s) => ({ byRoot: { ...s.byRoot, [rootId]: { branch, items, loadedAt: Date.now() } } }));
+      set((s) => ({ byRoot: { ...s.byRoot, [rootId]: { branch, head, items, loadedAt: Date.now() } } }));
       // Merged here or on GitHub: the sidebar and the chat show it too.
       if (items.some((pr) => pr.state === "merged")) void get().checkMerged(rootId, true);
     } catch {

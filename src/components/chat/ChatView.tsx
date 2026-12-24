@@ -12,6 +12,7 @@ import { NO_THREAD } from "../../store/composerDrafts";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
+import { usePullsSync } from "../pulls/usePullsSync";
 import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { TextSelectionLayer } from "../ui/TextSelectionLayer";
@@ -55,6 +56,7 @@ export function ChatView() {
   const queue = useWorkspace((s) => (thread ? s.queued[thread.id] : undefined)) ?? NO_QUEUE;
   /** An agent is at work here: on the thread's turn, or on a message run in parallel. */
   const working = sending || runs.length > 0;
+  usePullsSync(root?.id ?? null, working);
   const openProject = useWorkspace((s) => s.openProject);
   const panelOpen = useUi((s) => s.panelOpen);
   const openProjectKey = useShortcutLabel("openProject");

@@ -42,7 +42,6 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const push = useGit((s) => s.push);
   const forcePush = useGit((s) => s.forcePush);
   const pulls = usePulls((s) => s.byRoot[rootId]);
-  const loadPulls = usePulls((s) => s.load);
   const merged = useMergedPull(rootId);
   const forge = useForge(rootId);
   const lastPermission = useUi((s) => s.lastPermission);
@@ -63,10 +62,6 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const pushed =
     known && !done && changed === 0 && ahead === 0 &&
     branch !== null && branch !== overview?.defaultBranch && Boolean(overview?.hasUpstream);
-
-  useEffect(() => {
-    if (pushed && branch) void loadPulls(rootId, branch);
-  }, [rootId, branch, pushed, loadPulls]);
 
   // The form speaks of the branch and state it was opened with.
   useEffect(() => setFixing(null), [branch, git.operation]);
@@ -96,7 +91,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
     setRunning(action);
     try {
       if (action === "commit") await commit(rootId, branch, commitMessage(messages));
-      else if (await (git.rewritten ? forcePush : push)(rootId, branch)) void loadPulls(rootId, branch, true);
+      else await (git.rewritten ? forcePush : push)(rootId, branch);
     } finally {
       setRunning(null);
     }
