@@ -9,7 +9,7 @@ import {
   type GalleryFilter,
   type GalleryItem,
 } from "../../lib/automationGallery";
-import { automationState, stepsOf, targetsOf } from "../../lib/automations";
+import { automationState, goingRuns, stepsOf, targetsOf } from "../../lib/automations";
 import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { focusBeside } from "../../lib/focusBeside";
 import { describeSchedule, shortSchedule } from "../../lib/schedule";
@@ -291,6 +291,7 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
   const openDialog = useAutomations((s) => s.openDialog);
   const busy = useAutomations((s) => s.busy[id] === "status");
   const setPaused = useAutomations((s) => s.setPaused);
+  const list = useAutomations((s) => s.list) ?? [];
   const { onContextMenu, more, dialog } = useAutomationMenu(automation);
   const card = useCard(enters);
   const open = () => openDialog(id);
@@ -300,7 +301,7 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
       {/* Its hit area is the whole card; what has its own lies over it. */}
       <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={open}>
         <span className="truncate">{name}</span>
-        <StateMark state={automationState(automation)} />
+        <StateMark state={automationState(automation, goingRuns(automation, list))} />
       </button>
       <span className="gallery-about truncate">{prompt}</span>
       <span className="gallery-foot">

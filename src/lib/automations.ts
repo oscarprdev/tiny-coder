@@ -179,7 +179,10 @@ export const executionsOf = (list: Automation[]) => list.filter((a) => runningRu
 export function upcomingAutomations(list: Automation[], window: UpcomingWindow, now: number): (Automation & { nextRunAt: number })[] {
   const until = now + UPCOMING_MS[window];
   return list
-    .filter((a): a is Automation & { nextRunAt: number } => !a.paused && !runningRun(a) && a.nextRunAt !== null && a.nextRunAt <= until)
+    .filter(
+      (a): a is Automation & { nextRunAt: number } =>
+        !a.paused && a.nextRunAt !== null && a.nextRunAt <= until && goingRuns(a, list).length === 0,
+    )
     .sort((a, b) => a.nextRunAt - b.nextRunAt);
 }
 
@@ -209,15 +212,16 @@ export function lastOutcome(a: Automation): "completed" | "failed" | "stopped" |
   return (["failed", "stopped", "completed"] as const).find((status) => ends.includes(status)) ?? null;
 }
 
-export function automationState(a: Automation): AutomationState {
-  if (runningRun(a)) return "running";
+/** `going` are its `goingRuns`, for a head to be at work while its steps are. */
+export function automationState(a: Automation, going = runningRuns(a)): AutomationState {
+  if (going.length > 0) return "running";
   const last = lastOutcome(a);
   return last === "failed" || last === "stopped" ? last : "scheduled";
 }
 
 /** How long until its next run, or why there is none to wait for. */
-export function timeLeft(a: Automation, now: number): string {
-  if (runningRun(a)) return "Running";
+export function timeLeft(a: Automation, now: number, going = runningRuns(a)): string {
+  if (going.length > 0) return "Running";
   if (a.paused) return "Draft";
   return a.nextRunAt === null ? "Not scheduled" : timeUntil(a.nextRunAt, now);
 }

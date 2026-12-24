@@ -434,3 +434,13 @@ test("an older firing still going is not hidden by a newer one that skipped its 
   assert.equal(progress.state, "running");
   assert.equal(progress.steps[1].run?.id, "s1");
 });
+
+test("a head whose step runs is at work, and not upcoming", () => {
+  const head = linked("head", { links: ["a"], paused: false, nextRunAt: 1, runs: [ranAs("r", "completed")] });
+  const step = linked("a", { paused: true, runs: [ranAs("s", "running", "r")] });
+  const list = [head, step];
+  const going = goingRuns(head, list);
+  assert.equal(automationState(head, going), "running");
+  assert.equal(timeLeft(head, 0, going), "Running");
+  assert.deepEqual(upcomingAutomations(list, "day", 0), []);
+});

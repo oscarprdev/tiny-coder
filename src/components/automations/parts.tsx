@@ -1,7 +1,7 @@
 // What the views of an automation share.
 import { useCallback, useEffect, useState } from "react";
 import { Clock, Square } from "lucide-react";
-import { runningRun, targetsOf, timeLeft, type AutomationState } from "../../lib/automations";
+import { goingRuns, targetsOf, timeLeft, type AutomationState } from "../../lib/automations";
 import { effortName } from "../../lib/effort";
 import { effortFor } from "../../lib/models";
 import { permissionName } from "../../lib/permission";
@@ -62,9 +62,11 @@ export function runTook({ status, startedAt, endedAt }: AutomationRun): string |
 export function useScheduledRow(now: number) {
   const open = useAutomations((s) => s.open);
   const openDialog = useAutomations((s) => s.openDialog);
+  const list = useAutomations((s) => s.list);
   return (automation: Automation) => {
-    const run = runningRun(automation);
-    const left = timeLeft(automation, now);
+    const going = goingRuns(automation, list ?? []);
+    const [run] = going;
+    const left = timeLeft(automation, now, going);
     return {
       folders: targetsOf(automation),
       note: left,

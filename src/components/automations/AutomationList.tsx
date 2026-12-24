@@ -1,4 +1,4 @@
-import { automationState, executionsOf, shownAutomations, type AutomationFilter } from "../../lib/automations";
+import { automationState, executionsOf, goingRuns, shownAutomations, type AutomationFilter } from "../../lib/automations";
 import { useAutomations } from "../../store/automations";
 import { SearchField } from "../ui/SearchField";
 import { Segmented } from "../ui/Segmented";
@@ -66,7 +66,7 @@ export function AutomationList() {
         <AutomationRow
           key={automation.id}
           automation={automation}
-          mark={STATES[automationState(automation)]}
+          mark={STATES[automationState(automation, goingRuns(automation, list ?? []))]}
           {...row(automation)}
         />
       ))}
