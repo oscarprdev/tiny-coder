@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { applyEvent, endedRuns, runningRuns, runNotice, runTitle, withRunFolders, type AutomationFilter, type AutomationForm } from "../lib/automations";
+import { applyEvent, endedRuns, goingRuns, runningRuns, runNotice, runTitle, withRunFolders, type AutomationFilter, type AutomationForm } from "../lib/automations";
 import type { GalleryFilter } from "../lib/automationGallery";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
@@ -240,8 +240,9 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     // Its events tell what it does.
     runNow: (id) => act(id, "run", async () => void (await api.runAutomation(id))),
     stop: (id) => {
-      const automation = get().list?.find((a) => a.id === id);
-      const runs = automation ? runningRuns(automation) : [];
+      const list = get().list ?? [];
+      const automation = list.find((a) => a.id === id);
+      const runs = automation ? goingRuns(automation, list) : [];
       const threads = runs.flatMap((run) => run.threadId ?? []);
       if (threads.length === 0) return;
       set((s) => ({ stopping: { ...s.stopping, [id]: runs.map((run) => run.id) } }));

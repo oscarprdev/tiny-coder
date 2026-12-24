@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { deleteNotice, hasIdleTarget, runningRuns } from "../../lib/automations";
+import { deleteNotice, goingRuns, hasIdleTarget } from "../../lib/automations";
 import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
@@ -9,7 +9,9 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 /** What can be done with an automation, for its menu and its dialog. `dialog` is what some of it asks. */
 export function useAutomationActions(automation: Automation) {
   const { id, name, paused, permission } = automation;
-  const running = runningRuns(automation);
+  const list = useAutomations((s) => s.list);
+  // With the steps of its workflow: they keep it running, and Stop is for them too.
+  const running = goingRuns(automation, list ?? []);
   const busy = useAutomations((s) => s.busy[id]);
   const runNow = useAutomations((s) => s.runNow);
   const setPaused = useAutomations((s) => s.setPaused);
@@ -27,7 +29,7 @@ export function useAutomationActions(automation: Automation) {
     busy,
     running: running.length > 0,
     /** Some folder of it is free, though others may be at work. */
-    canRun: hasIdleTarget(automation),
+    canRun: hasIdleTarget(automation, running),
     paused,
     canStop,
     stopping,

@@ -84,9 +84,62 @@ export const runningRuns = (a: Automation) => a.runs.filter((r) => r.status === 
 
 export const runningRun = (a: Automation) => a.runs.find((r) => r.status === "running") ?? null;
 
-/** Whether a folder of it has no run going, so there is something to start. */
-export const hasIdleTarget = (a: Automation) => {
-  const busy = runningRuns(a).map((run) => runFolder(a, run).projectId);
+/** The automations that run after `head`, in order, of those still there. */
+export const stepsOf = (head: Automation, list: Automation[]): Automation[] =>
+  (head.links ?? []).flatMap((id) => list.find((a) => a.id === id) ?? []);
+
+/** The heads of workflows: those with a step. */
+export const workflowsOf = (list: Automation[]) => list.filter((a) => stepsOf(a, list).length > 0);
+
+/** Its runs going, and those of the steps that follow its runs: what keeps it at work. */
+export function goingRuns(a: Automation, list: Automation[]): AutomationRun[] {
+  const own = new Set(a.runs.map((run) => run.id));
+  const steps = list.flatMap((other) =>
+    runningRuns(other).filter((run) => run.workflowRunId !== undefined && own.has(run.workflowRunId)),
+  );
+  return [...runningRuns(a), ...steps];
+}
+
+/** How a part of a workflow went, the worst first: that one speaks for several folders. */
+const RUN_STATES = ["running", "failed", "stopped", "completed"] as const;
+export type RunState = (typeof RUN_STATES)[number];
+
+export interface StepProgress {
+  automation: Automation;
+  /** Null while it was not reached. */
+  state: RunState | null;
+  run: AutomationRun | null;
+}
+
+export interface WorkflowProgress {
+  state: RunState | null;
+  /** The head first, then its steps in order. */
+  steps: StepProgress[];
+}
+
+function progressOf(automation: Automation, runs: AutomationRun[]): StepProgress {
+  for (const state of RUN_STATES) {
+    const run = runs.find((r) => r.status === state);
+    if (run) return { automation, state, run };
+  }
+  return { automation, state: null, run: null };
+}
+
+/** How the last firing of a workflow went, over all its folders. */
+export function workflowProgress(head: Automation, list: Automation[]): WorkflowProgress {
+  // Its own firings: not those where it ran as a step, nor those that never ran.
+  const ran = head.runs.filter((r) => r.workflowRunId === undefined && RUN_STATES.some((state) => state === r.status));
+  const fired = ran.filter((r) => r.startedAt === ran[0]?.startedAt);
+  const ids = new Set(fired.map((r) => r.id));
+  const followed = (step: Automation) => step.runs.filter((r) => r.workflowRunId !== undefined && ids.has(r.workflowRunId));
+  const steps = [progressOf(head, fired), ...stepsOf(head, list).map((step) => progressOf(step, followed(step)))];
+  const state = RUN_STATES.find((known) => steps.some((step) => step.state === known)) ?? null;
+  return { state, steps };
+}
+
+/** Whether a folder of it has no run going, so there is something to start. `going` are its `goingRuns`. */
+export const hasIdleTarget = (a: Automation, going = runningRuns(a)) => {
+  const busy = going.map((run) => runFolder(a, run).projectId);
   return targetsOf(a).some((t) => !busy.includes(t.projectId));
 };
 
