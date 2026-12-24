@@ -24,6 +24,7 @@ use crate::services::model_catalog::is_known_effort;
 use crate::services::parallel::{self, RunLog};
 use crate::services::process::Pause;
 use crate::services::provider::{Permission, Providers};
+use crate::services::questions;
 use crate::services::references::{self, ReferenceInput};
 use crate::services::skills;
 use crate::services::turns::{run_key, Turn, TurnRegistry};
@@ -377,6 +378,9 @@ struct Work {
     mcp: Arc<Mcp>,
     /// The MCP servers the thread's messages name, this one or those before.
     servers: Vec<String>,
+    /// The user is there to answer: not in an automation, nor in a parallel run, whose conversation
+    /// goes on nowhere.
+    attended: bool,
 }
 
 impl Work {
@@ -400,7 +404,11 @@ impl Work {
             false => Vec::new(),
         };
         let suffix = mcp::prompt_suffix(&self.text, &self.servers, &targets);
-        let prompt = format!("{}{suffix}", self.prompt);
+        let asking = match self.attended {
+            true => questions::prompt_suffix(&self.text, !requested.is_empty()),
+            false => "",
+        };
+        let prompt = format!("{}{suffix}{asking}", self.prompt);
         self.agent.respond(
             AgentRequest {
                 project: &self.project,
@@ -504,6 +512,7 @@ fn prepare(
         builtins: builtins.of(provider).list(),
         mcp: mcp.clone(),
         servers,
+        attended: false,
     };
     Ok((message, work))
 }
@@ -645,7 +654,7 @@ pub async fn send_message(
     builtins: State<'_, Arc<BuiltinSkills>>,
     mcp: State<'_, Arc<Mcp>>,
 ) -> AppResult<SendMessageResult> {
-    let (turn, started) = start_turn(
+    let (turn, mut started) = start_turn(
         request,
         &workspace,
         &agent,
@@ -655,6 +664,7 @@ pub async fn send_message(
         &mcp,
         |thread_id| turns.begin(thread_id),
     )?;
+    started.work.attended = true;
     let (cancel, pause) = (turn.cancel.clone(), turn.pause.clone());
     let (started, reply) = blocking(move || {
         // A closed channel only means nobody is watching; the turn still finishes.
