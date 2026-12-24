@@ -90,9 +90,11 @@ export function ActionIsland({ label, icon, title, detail, items, more, press }:
     const at = document.activeElement;
     fold(at !== chip.current && (island.current?.contains(at) ?? false));
   }, expanded);
-  // A focused card that goes away says nothing of it.
+  // A focused card that goes away says nothing of it. When the chip took its place, the focus goes there.
   useEffect(() => {
-    if (focused && !island.current?.contains(document.activeElement)) setFocused(false);
+    if (!focused || island.current?.contains(document.activeElement)) return;
+    if (press && document.activeElement === document.body) chip.current?.focus();
+    else setFocused(false);
   });
 
   /** The room is read as the fan opens. */
@@ -176,6 +178,8 @@ export function ActionIsland({ label, icon, title, detail, items, more, press }:
           aria-controls={press ? undefined : fanId}
           // Not `disabled`, which would drop the focus.
           aria-disabled={press?.off}
+          // Holding Enter must not go on to the next action, which the chip takes up at once.
+          onKeyDown={(e) => press && e.repeat && e.preventDefault()}
           onClick={(e) => {
             if (press) return press.off ? undefined : press.onClick(e);
             const keyboard = e.detail === 0;
