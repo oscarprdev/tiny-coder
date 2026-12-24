@@ -6,10 +6,16 @@ import { AutomationList } from "./AutomationList";
 import { AutomationTabs } from "./AutomationTabs";
 import { HistoryList } from "./HistoryList";
 import { UpcomingList } from "./UpcomingList";
+import { WorkflowList } from "./WorkflowList";
 
 const HIDE_PANEL_ID = "hide-automations-panel";
 
-const VIEWS: Record<AutomationsTab, () => ReactNode> = { mine: AutomationList, upcoming: UpcomingList, history: HistoryList };
+const VIEWS: Record<AutomationsTab, () => ReactNode> = {
+  mine: AutomationList,
+  upcoming: UpcomingList,
+  history: HistoryList,
+  workflows: WorkflowList,
+};
 
 /** The Automations view's side panel. It slides, expands and is as wide as the thread's. */
 export function AutomationsPanel() {

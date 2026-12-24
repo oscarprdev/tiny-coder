@@ -5091,6 +5091,37 @@ body.is-reordering .step-line-item::after {
   max-width: 40%;
 }
 
+/* A workflow's steps, under its head's row, their marks below its name. */
+.workflow-steps {
+  padding-left: 30px;
+}
+.workflow-steps .step-line-item {
+  padding-right: 0;
+}
+.workflow-step {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-block: -3px;
+  padding: 3px 8px;
+  border-radius: var(--radius);
+  text-align: left;
+  font-size: 13px;
+  line-height: 22px;
+}
+.workflow-step-took {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+/* Four tabs fit the default width; narrower, they scroll. */
+.automations-tabs .panel-tab {
+  padding: 0 11px;
+}
+
 /* One automation's dialog: a `Sheet` on its own. */
 .automation-dialog-head {
   display: flex;
