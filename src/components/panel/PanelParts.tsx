@@ -13,13 +13,15 @@ interface PanelTabButtonProps {
   /** Beside the label, when there is any. */
   count?: number;
   shortcut?: string;
+  /** Puts a dot on the tab; a screen reader hears these words after the label. */
+  notice?: string;
   /** Turns the tab off and says why. */
   disabledReason?: string;
   onClick: () => void;
 }
 
 /** The tooltip names the tab's shortcut. A disabled tab says why instead. */
-export function PanelTabButton({ label, icon, active, count = 0, shortcut, disabledReason, onClick }: PanelTabButtonProps) {
+export function PanelTabButton({ label, icon, active, count = 0, shortcut, notice, disabledReason, onClick }: PanelTabButtonProps) {
   const tip = useTooltip(label, shortcut);
   const tipped = Boolean(shortcut) && !disabledReason;
   return (
@@ -28,6 +30,7 @@ export function PanelTabButton({ label, icon, active, count = 0, shortcut, disab
         type="button"
         role="tab"
         aria-selected={active}
+        aria-label={notice && `${label}, ${notice}`}
         className={`panel-tab${active ? " is-active" : ""}`}
         disabled={Boolean(disabledReason)}
         title={disabledReason}
@@ -37,6 +40,7 @@ export function PanelTabButton({ label, icon, active, count = 0, shortcut, disab
         {icon}
         <span>{label}</span>
         {count > 0 && <span className="panel-tab-count">{count}</span>}
+        {notice && <span className="panel-tab-dot" aria-hidden />}
       </button>
       {tipped && tip.tooltip}
     </>

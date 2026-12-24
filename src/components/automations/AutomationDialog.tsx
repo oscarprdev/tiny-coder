@@ -22,7 +22,7 @@ export function AutomationDialog() {
   const close = useAutomations((s) => s.close);
   if (!automation) return null;
   return (
-    <Sheet key={automation.id} label={automation.name} under="nothing" onClose={close}>
+    <Sheet key={automation.id} label={automation.name} first onClose={close}>
       {(fade) => <Content automation={automation} close={fade} />}
     </Sheet>
   );

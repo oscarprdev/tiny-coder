@@ -1,24 +1,12 @@
 import { useCallback, useState } from "react";
-import { Square } from "lucide-react";
 import { lastOutcome, runFolder, runningRuns, tellsFolders, type Folder } from "../../lib/automations";
 import { formatWhen, timeUntil } from "../../lib/schedule";
-import { buildWork, formatDuration, workStatus } from "../../lib/turns";
-import type { Automation, AutomationRun, RunStatus } from "../../lib/types";
-import { useLive } from "../../store/live";
+import type { Automation, AutomationRun } from "../../lib/types";
 import { useWorkspace } from "../../store/workspace";
-import { Elapsed } from "../chat/Elapsed";
 import { HoverList } from "../ui/HoverList";
-import { StatusMark, type Status } from "../ui/StatusMark";
+import { StatusMark } from "../ui/StatusMark";
+import { RunProgress, RUNS, runTook } from "./parts";
 import { ProjectChip } from "./ProjectChip";
-
-export const RUNS: Record<RunStatus, Status & { label: string }> = {
-  running: { tone: "none", label: "Running", running: true },
-  completed: { tone: "good", label: "Completed" },
-  failed: { tone: "bad", label: "Failed" },
-  stopped: { tone: "none", label: "Stopped", icon: Square },
-  missed: { tone: "none", label: "Missed" },
-  skipped: { tone: "none", label: "Skipped" },
-};
 
 /** What an automation is doing, or when it will next, in a line. */
 export function StateNow({ automation, now }: { automation: Automation; now: number }) {
@@ -41,17 +29,6 @@ function RunningNow({ run }: { run: AutomationRun }) {
     <p className="automation-state">
       <RunProgress run={run} />
     </p>
-  );
-}
-
-/** What a run is on, and for how long. It renders at each step of the agent. */
-export function RunProgress({ run }: { run: AutomationRun }) {
-  const turn = useLive((s) => (run.threadId ? s.turns[run.threadId] : undefined));
-  return (
-    <>
-      <span className="truncate">{turn ? (turn.notice ?? workStatus(buildWork(turn.messages))) : "Running"}</span>
-      <Elapsed since={run.startedAt} />
-    </>
   );
 }
 
@@ -92,12 +69,6 @@ interface RunProps extends Opens {
   /** Where it was, told when the automation runs in several places. */
   folder: Folder | null;
   timezone: string;
-}
-
-/** How long a run that went to an end took; null for one going, or that never ran. */
-export function runTook({ status, startedAt, endedAt }: AutomationRun): string | null {
-  const ran = status === "completed" || status === "failed" || status === "stopped";
-  return ran && endedAt !== null ? formatDuration(endedAt - startedAt) : null;
 }
 
 function Run({ run, folder, timezone, onOpenThread, onOpenReport }: RunProps) {

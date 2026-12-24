@@ -17,6 +17,7 @@ const TABS: { id: AutomationsTab; label: string; Icon: LucideIcon }[] = [
 export function AutomationTabs() {
   const tab = useUi((s) => s.automationsTab);
   const openPanel = useUi((s) => s.openAutomationsPanel);
+  const running = useAutomations((s) => s.list?.some((a) => runningRun(a) !== null) ?? false);
 
   return (
     <div className="pill-group panel-tabs">
@@ -27,6 +28,7 @@ export function AutomationTabs() {
             label={label}
             icon={<Icon size={15} />}
             active={tab === id}
+            notice={id === "mine" && tab !== id && running ? "running" : undefined}
             onClick={() => openPanel(id)}
           />
         ))}

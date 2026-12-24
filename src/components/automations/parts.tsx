@@ -1,29 +1,78 @@
 // What the views of an automation share.
 import { useCallback, useEffect, useState } from "react";
-import { Square } from "lucide-react";
-import type { AutomationState } from "../../lib/automations";
+import { Clock, Square } from "lucide-react";
+import { runningRun, targetsOf, timeLeft, type AutomationState } from "../../lib/automations";
 import { effortName } from "../../lib/effort";
 import { effortFor } from "../../lib/models";
 import { permissionName } from "../../lib/permission";
 import { markOf, providerOf } from "../../lib/providers";
-import type { Automation } from "../../lib/types";
+import { describeSchedule } from "../../lib/schedule";
+import { buildWork, formatDuration, workStatus } from "../../lib/turns";
+import type { Automation, AutomationRun, RunStatus } from "../../lib/types";
 import { useAi } from "../../store/ai";
+import { useAutomations } from "../../store/automations";
+import { useLive } from "../../store/live";
 import { useWorkspace } from "../../store/workspace";
 import { effortLevels } from "../chat/EffortPicker";
+import { Elapsed } from "../chat/Elapsed";
 import { permissionFor } from "../chat/PermissionPicker";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { StatusMark, type Status } from "../ui/StatusMark";
 
-const STATES: Record<Exclude<AutomationState, "scheduled">, Status> = {
+export const STATES: Record<AutomationState, Status> = {
   running: { tone: "none", label: "Running", running: true },
   failed: { tone: "bad", label: "Last run failed" },
   stopped: { tone: "none", label: "Last run stopped", icon: Square },
+  scheduled: { tone: "none", label: "Scheduled", icon: Clock },
+};
+
+export const RUNS: Record<RunStatus, Status> = {
+  running: { tone: "none", label: "Running", running: true },
+  completed: { tone: "good", label: "Completed" },
+  failed: { tone: "bad", label: "Failed" },
+  stopped: { tone: "none", label: "Stopped", icon: Square },
+  missed: { tone: "none", label: "Missed" },
+  skipped: { tone: "none", label: "Skipped" },
 };
 
 /** What is out of the ordinary with its runs. One that only waits has no mark. */
 export function StateMark({ state }: { state: AutomationState }) {
   if (state === "scheduled") return null;
   return <StatusMark {...STATES[state]} />;
+}
+
+/** What a run is on, and for how long. It renders at each step of the agent. */
+export function RunProgress({ run }: { run: AutomationRun }) {
+  const turn = useLive((s) => (run.threadId ? s.turns[run.threadId] : undefined));
+  return (
+    <>
+      <span className="truncate">{turn ? (turn.notice ?? workStatus(buildWork(turn.messages))) : "Running"}</span>
+      <Elapsed since={run.startedAt} />
+    </>
+  );
+}
+
+/** How long a run that went to an end took; null for one going, or that never ran. */
+export function runTook({ status, startedAt, endedAt }: AutomationRun): string | null {
+  const ran = status === "completed" || status === "failed" || status === "stopped";
+  return ran && endedAt !== null ? formatDuration(endedAt - startedAt) : null;
+}
+
+/** What the panel's row of an automation says in Executions and Upcoming; it opens the dialog. */
+export function useScheduledRow(now: number) {
+  const open = useAutomations((s) => s.open);
+  const openDialog = useAutomations((s) => s.openDialog);
+  return (automation: Automation) => {
+    const run = runningRun(automation);
+    const left = timeLeft(automation, now);
+    return {
+      folders: targetsOf(automation),
+      note: left,
+      detail: run ? <RunProgress run={run} /> : `${describeSchedule(automation.cron)} · ${left}`,
+      selected: open === automation.id,
+      onOpen: () => openDialog(automation.id),
+    };
+  };
 }
 
 /** What an automation runs with, on one line: its model, effort and permission. */

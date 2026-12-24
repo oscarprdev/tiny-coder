@@ -24,9 +24,9 @@ import { ReadError } from "../ui/ReadError";
 import { Sheet } from "../ui/Sheet";
 import { Loading, SkeletonText } from "../ui/Skeleton";
 import { StatusMark } from "../ui/StatusMark";
+import { RUNS, runTook } from "./parts";
 import { ProjectChip } from "./ProjectChip";
 import { useOpenThread } from "./RowActions";
-import { RUNS, runTook } from "./RunHistory";
 
 /** A finished run, to read: what it was asked, what it answered and what it did. */
 export function RunReport() {
@@ -35,7 +35,7 @@ export function RunReport() {
   const close = useAutomations((s) => s.closeReport);
   if (!report || !automation) return null;
   return (
-    <Sheet key={report.run.id} label={`${automation.name} run`} under="nothing" onClose={close}>
+    <Sheet key={report.run.id} label={`${automation.name} run`} onClose={close}>
       {(fade) => <Content automation={automation} run={report.run} close={fade} />}
     </Sheet>
   );

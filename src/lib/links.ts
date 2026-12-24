@@ -1,4 +1,4 @@
-import { relativePath } from "./path";
+import { relativePath } from "./path.ts";
 
 /** What a GitHub link points at. Mirrors the shapes `services::link_info` accepts. */
 export type GithubTarget =
@@ -63,8 +63,8 @@ export function parseFileHref(href: string, rootPath: string): FileTarget | null
 }
 
 /** "21m ago", "3d ago"; an absolute date after a month. Empty for a bad date. */
-export function timeAgo(iso: string, now = Date.now()): string {
-  const then = Date.parse(iso);
+export function timeAgo(at: string | number, now = Date.now()): string {
+  const then = typeof at === "number" ? at : Date.parse(at);
   if (Number.isNaN(then)) return "";
   const seconds = Math.max(0, (now - then) / 1000);
   if (seconds < 60) return "just now";

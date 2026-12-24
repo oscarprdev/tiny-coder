@@ -15,7 +15,7 @@ import { useAutomationForm, useNewForm } from "./useAutomationForm";
 /** A template opened to edit it, then create the automation. */
 export function TemplateDialog({ template, onClose }: { template: AutomationTemplate; onClose: () => void }) {
   return (
-    <Sheet label={template.name} under="nothing" onClose={onClose}>
+    <Sheet label={template.name} first onClose={onClose}>
       {(fade) => <Content template={template} close={fade} />}
     </Sheet>
   );

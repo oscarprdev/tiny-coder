@@ -338,14 +338,10 @@ interface SettingsSheetProps {
   children: (close: () => void) => ReactNode;
 }
 
-/** A second dialog over Settings, or one on its own without it. All it holds sits in one centred column. */
+/** A second dialog over Settings, or over what is open without it. All it holds sits in one centred column. */
 export function SettingsSheet({ title, lead, onClose, top, children }: SettingsSheetProps) {
-  // As it was when it opened: Settings opened later lies on top.
-  const [under] = useState<"settings" | "nothing">(() =>
-    useUi.getState().settings !== null ? "settings" : "nothing",
-  );
   return (
-    <Sheet label={title} onClose={onClose} under={under}>
+    <Sheet label={title} onClose={onClose}>
       {(close) => (
         <>
           <header className="settings-sheet-head">

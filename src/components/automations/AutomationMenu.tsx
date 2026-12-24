@@ -1,10 +1,10 @@
 import { MessageSquare, Play, Square, SquarePen, Trash2 } from "lucide-react";
 import { runToOpen } from "../../lib/runThread";
-import type { Automation } from "../../lib/types";
+import type { Automation, AutomationRun } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
 import { MenuItem, MenuSeparator } from "../ui/Menu";
-import { useMoreMenu } from "../ui/MoreMenu";
+import { useMoreMenu, type PickItem } from "../ui/MoreMenu";
 import { useOpenThread } from "./RowActions";
 import { DRAFT, READY } from "./StatusBadge";
 import { useAutomationActions } from "./useAutomationActions";
@@ -13,21 +13,12 @@ import { useAutomationActions } from "./useAutomationActions";
 export function useAutomationMenu(automation: Automation) {
   const actions = useAutomationActions(automation);
   const openDialog = useAutomations((s) => s.openDialog);
-  const openThread = useOpenThread();
-  const run = useWorkspace((s) => runToOpen(automation.runs, (id) => s.threads.some((t) => t.id === id)));
-  const threadId = run?.threadId;
   // The status the menu would give it.
   const OtherStatus = (actions.paused ? READY : DRAFT).icon;
   const { onContextMenu, more } = useMoreMenu((pick) => (
     <>
       <MenuItem icon={<SquarePen size={14} />} label="Edit" onSelect={pick(() => openDialog(automation.id))} />
-      {threadId && (
-        <MenuItem
-          icon={<MessageSquare size={14} />}
-          label={run.status === "running" ? "Open thread" : "Open last run"}
-          onSelect={pick(() => openThread(threadId))}
-        />
-      )}
+      <OpenRun runs={automation.runs} pick={pick} />
       {actions.running && (
         <MenuItem icon={<Square size={14} />} label="Stop" disabled={!actions.canStop} onSelect={pick(actions.stop)} />
       )}
@@ -45,4 +36,19 @@ export function useAutomationMenu(automation: Automation) {
     </>
   ));
   return { onContextMenu, more, dialog: actions.dialog };
+}
+
+/** Its own component, so that only an open menu looks for the thread, not each row. */
+function OpenRun({ runs, pick }: { runs: AutomationRun[]; pick: PickItem }) {
+  const openThread = useOpenThread();
+  const run = useWorkspace((s) => runToOpen(runs, (id) => s.threads.some((t) => t.id === id)));
+  const threadId = run?.threadId;
+  if (!threadId) return null;
+  return (
+    <MenuItem
+      icon={<MessageSquare size={14} />}
+      label={run.status === "running" ? "Open thread" : "Open last run"}
+      onSelect={pick(() => openThread(threadId))}
+    />
+  );
 }

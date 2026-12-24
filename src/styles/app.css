@@ -364,7 +364,6 @@ kbd {
 .search-row:has(.search-snippet) > svg,
 .settings-nav-item:has(.settings-nav-hint) > svg,
 .task-row > .step-icon,
-.automation-open > .automation-mark,
 .menu-item:has(.file-choice) > .menu-item-icon {
   align-self: flex-start;
   align-items: center;
@@ -605,13 +604,16 @@ body.is-resizing .sidebar-slot {
   background: var(--bg-active);
   border-color: var(--border-hover);
 }
-.activity-dot {
+.activity-dot,
+.panel-tab-dot {
   position: absolute;
   top: 5px;
+  border-radius: 50%;
+}
+.activity-dot {
   right: 5px;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
   background: var(--green);
   box-shadow: 0 0 0 2px var(--bg);
 }
@@ -3326,6 +3328,7 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
   min-width: 0;
 }
 .panel-tab {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -3352,6 +3355,19 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
 }
 .panel-tab.is-active svg {
   color: var(--text);
+}
+/* At the icon's corner, out of the flow, so the tab keeps its width. */
+.panel-tab-dot {
+  left: 25px;
+  width: 6px;
+  height: 6px;
+  background: var(--wait);
+  animation: panel-tab-dot-in var(--t-fast) var(--ease);
+}
+@keyframes panel-tab-dot-in {
+  from {
+    opacity: 0;
+  }
 }
 .tab-indicator {
   position: absolute;
@@ -4697,10 +4713,13 @@ pre code.hljs {
   padding: 0;
   list-style: none;
 }
+/* One line. Nothing wraps, so the panel can slide to its width, and what gives way first has the far
+   larger shrink: model, schedule, name, project. */
 .automation-row {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 8px;
   padding-right: 8px;
   border-radius: var(--radius);
 }
@@ -4709,72 +4728,34 @@ pre code.hljs {
   color: var(--text-selected);
 }
 .automation-open {
-  flex: 1;
-  min-width: 0;
+  flex: 0 100 auto;
+  min-width: 56px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 8px 8px 10px;
+  padding: 8px 0 8px 10px;
   border-radius: var(--radius);
   text-align: left;
   font-size: 13.5px;
   line-height: 20px;
 }
-.automation-mark {
-  display: flex;
-  flex: none;
-}
-.automation-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.automation-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.automation-title > .project-chip {
-  flex: 0 1 auto;
-  max-width: 50%;
-}
-/* The second line of a History row. */
-.automation-details {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 20px;
-  margin-top: 2px;
-}
-.automation-meta {
-  color: var(--text-2);
-  font-size: 12.5px;
-}
-/* A row of Executions and Upcoming: one line. Nothing wraps, so the panel can slide to its width, and
-   what gives way first has the far larger shrink: model, schedule, name, project. */
-.automation-row.is-line {
-  gap: 8px;
-}
-.automation-open.is-row {
-  flex: 0 100 auto;
-  min-width: 56px;
-  padding-right: 0;
-}
 /* The name's hit area is the whole row. */
-.automation-open.is-row::after {
+.automation-open::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: var(--radius);
 }
-.automation-open.is-row:focus-visible {
+.automation-open:focus-visible {
   outline: none;
 }
-.automation-open.is-row:focus-visible::after {
+.automation-open:focus-visible::after {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+.automation-mark {
+  display: flex;
+  flex: none;
 }
 .automation-row > :is(.automation-places, .automation-actions) {
   position: relative;
@@ -4813,12 +4794,7 @@ pre code.hljs {
 .automation-model > svg {
   flex: none;
 }
-/* The free space is before these. */
-.automation-left,
-.automation-model + .automation-actions {
-  margin-left: auto;
-}
-.automation-left {
+.automation-aside {
   flex: none;
   color: var(--text-2);
   font-size: 12.5px;
@@ -4830,6 +4806,8 @@ pre code.hljs {
   flex: none;
   align-items: center;
   gap: 2px;
+  /* The free space is before them. */
+  margin-left: auto;
 }
 .automation-model + .automation-actions {
   gap: 4px;
@@ -6215,8 +6193,8 @@ button.run-report-file:hover {
   font-size: 9px;
 }
 
-/* A commit or a pipeline, over the pull request's dialog: that one's corner stays in sight, 24px up and to the
-   left, so it reads as a second sheet. Its size follows `.dialog.pull-dialog`. */
+/* What shows more over an open dialog, such as a commit over the pull request's: that one's corner stays in
+   sight, 24px up and to the left, so it reads as a second sheet. Its size follows `.dialog.pull-dialog`. */
 .dialog-overlay.sheet-overlay {
   --below-w: min(960px, 100vw - 48px);
   --below-h: min(760px, 100vh - 80px);
@@ -6239,12 +6217,12 @@ button.run-report-file:hover {
   animation: sheet-in var(--t-move) var(--ease);
 }
 /* Over Settings it follows `.settings`, at the same size, moved the same 24px. On its own
-   (`.is-alone`) it keeps that size. */
-.dialog-overlay.sheet-overlay:is(.is-over-settings, .is-alone) {
+   (`.is-alone`) it keeps that size, and so does one over an automation's, which is such a dialog. */
+.dialog-overlay.sheet-overlay:is(.is-over-settings, .is-over-automation, .is-alone) {
   --below-w: min(max(50vw, 720px), 100vw - 48px);
   --below-h: min(max(75vh, 480px), 100vh - 48px);
 }
-:is(.is-over-settings, .is-alone) > .dialog.sheet-dialog {
+:is(.is-over-settings, .is-over-automation, .is-alone) > .dialog.sheet-dialog {
   width: min(var(--below-w), 100vw - var(--left) - 16px);
   height: min(var(--below-h), 100vh - 80px);
 }
