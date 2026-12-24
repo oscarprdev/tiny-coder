@@ -5036,9 +5036,6 @@ pre code.hljs {
   flex-direction: column;
   gap: var(--settings-section-gap);
 }
-.link-step-line .automation-model {
-  flex: 0 100 auto;
-}
 .link-step {
   flex: 1;
   min-width: 0;
@@ -5049,9 +5046,6 @@ pre code.hljs {
   gap: 10px;
   min-width: 0;
   line-height: 22px;
-}
-.link-step-line > .truncate {
-  flex: 0 1 auto;
 }
 .link-when {
   flex: none;
@@ -5093,7 +5087,6 @@ pre code.hljs {
   flex: 1;
 }
 .link-candidate > .project-chip {
-  flex: 0 1 auto;
   max-width: 40%;
 }
 

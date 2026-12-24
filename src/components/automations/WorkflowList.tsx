@@ -5,7 +5,7 @@ import { useAutomations } from "../../store/automations";
 import { StatusMark } from "../ui/StatusMark";
 import { AutomationRow } from "./AutomationRow";
 import { AutomationRows } from "./AutomationRows";
-import { RunProgress, RUNS, runTook, STATES, useMinute, useScheduledRow } from "./parts";
+import { RUNS, runTook, STATES, useMinute, useScheduledRow } from "./parts";
 import { useOpenThread } from "./RowActions";
 import { DRAFT } from "./StatusBadge";
 import { Step, StepLine, StepNumber } from "./StepLine";
@@ -31,7 +31,6 @@ export function WorkflowList() {
       {workflowsOf(list).map((head) => {
         const progress = workflowProgress(head, list);
         const label = stepLabel(progress);
-        const running = progress.steps.find((s) => s.state === "running")?.run;
         const scheduled = row(head);
         const { state } = progress;
         const idle = head.paused ? DRAFT : STATES.scheduled;
@@ -44,10 +43,10 @@ export function WorkflowList() {
               {...scheduled}
               note={label ?? scheduled.note}
               detail={
-                label && running ? (
+                label ? (
                   <>
                     <span>{label}</span>
-                    <RunProgress run={running} />
+                    {scheduled.detail}
                   </>
                 ) : (
                   scheduled.detail
