@@ -26,8 +26,9 @@ const WITH_LIMITS = PROVIDER_IDS.filter((id) => PROVIDERS[id].planLimits);
 const EITHER = new Intl.ListFormat("en", { type: "disjunction" }).format(WITH_LIMITS.map((id) => PROVIDERS[id].name));
 
 /**
- * This week's split by model of the providers that tell it, on top, then the limits of every
- * connected provider, each under its name. `compact` is only the limit bars.
+ * This week's split by model of the providers that tell it, as a ring on top and a row per
+ * model at the bottom. Between them, the limits of every connected provider, each under its
+ * name. `compact` is only the limit bars.
  */
 export function PlanView({ compact = false }: { compact?: boolean }) {
   const providers = useAi((s) => s.providers);
@@ -41,11 +42,14 @@ export function PlanView({ compact = false }: { compact?: boolean }) {
   const connected = PROVIDER_IDS.filter((id) => providers[id].status?.state === "connected");
   const plans = connected.filter((id) => PROVIDERS[id].planLimits);
   const asking = WITH_LIMITS.some((id) => providers[id].checking);
+  const splits = compact ? [] : plans.filter((id) => PROVIDERS[id].planSplit);
   const ProviderPlan = compact ? CompactPlan : FullPlan;
 
   return (
     <>
-      {!compact && plans.filter((id) => PROVIDERS[id].planSplit).map((id) => <Split key={id} provider={id} />)}
+      {splits.map((id) => (
+        <SplitRing key={id} provider={id} />
+      ))}
       {plans.map((id) => (
         <ProviderPlan key={id} provider={id} />
       ))}
@@ -65,6 +69,9 @@ export function PlanView({ compact = false }: { compact?: boolean }) {
               {PROVIDERS[id].name} reports no plan limits.
             </p>
           ))}
+      {splits.map((id) => (
+        <SplitRows key={id} provider={id} />
+      ))}
     </>
   );
 }
@@ -145,10 +152,18 @@ function Plan({ usage, compact = false }: { usage: PlanUsage; compact?: boolean 
   );
 }
 
-/** This week by model, a part of its own above every provider's limits. A failed read is told below. */
-function Split({ provider }: { provider: Provider }) {
+const hasSplit = (usage: PlanUsage) => usage.models.some((m) => m.share > 0);
+
+/** This week's models, biggest first, each with its name and colour. */
+const splitModels = (provider: Provider, usage: PlanUsage) =>
+  [...usage.models]
+    .sort((a, b) => b.share - a.share)
+    .map((m, rank) => ({ ...m, name: modelLabel(m.model), color: modelColor(provider, rank) }));
+
+/** This week by model as a ring, above every provider's limits. A failed read is told by those. */
+function SplitRing({ provider }: { provider: Provider }) {
   const { usage, failed } = usePlan(provider);
-  if (usage) return usage.models.some((m) => m.share > 0) ? <SplitChart provider={provider} usage={usage} /> : null;
+  if (usage) return hasSplit(usage) ? <RingChart provider={provider} usage={usage} /> : null;
   if (failed) return null;
   return (
     <section className="plan">
@@ -159,11 +174,15 @@ function Split({ provider }: { provider: Provider }) {
   );
 }
 
-function SplitChart({ provider, usage }: { provider: Provider; usage: PlanUsage }) {
+/** The ring's models in text, below every provider's limits. */
+function SplitRows({ provider }: { provider: Provider }) {
+  const { usage } = usePlan(provider);
+  return usage && hasSplit(usage) ? <ModelRows provider={provider} usage={usage} /> : null;
+}
+
+function RingChart({ provider, usage }: { provider: Provider; usage: PlanUsage }) {
   const reveal = useReveal();
-  const models = [...usage.models]
-    .sort((a, b) => b.share - a.share)
-    .map((m, rank) => ({ ...m, name: modelLabel(m.model), color: modelColor(provider, rank) }));
+  const models = splitModels(provider, usage);
   const total = models.reduce((n, m) => n + m.share, 0);
 
   return (
@@ -184,8 +203,18 @@ function SplitChart({ provider, usage }: { provider: Provider; usage: PlanUsage 
             <span className="text-2">{models[0]!.name}</span>
           </div>
         </div>
+      </div>
+    </section>
+  );
+}
+
+function ModelRows({ provider, usage }: { provider: Provider; usage: PlanUsage }) {
+  const reveal = useReveal();
+  return (
+    <section className="plan">
+      <div className={`usage${reveal}`}>
         <ul className="usage-list">
-          {models.map((m, i) => (
+          {splitModels(provider, usage).map((m, i) => (
             <li key={m.model} data-provider={provider} style={partStyle(m.color)}>
               <Row name={m.name} detail={PROVIDERS[provider].name} value={formatPercent(m.share)}>
                 <span className="usage-icon" style={partStyle(providerColor(provider))}>
