@@ -161,12 +161,13 @@ impl BotServer {
                     let slot = Slot::take(&busy);
                     let this = this.clone();
                     // One each, so a slow tool doesn't hold another bot's.
-                    let spawned = std::thread::Builder::new()
-                        .name("bot-tool".into())
-                        .spawn(move || {
-                            let _slot = slot;
-                            this.serve(request)
-                        });
+                    let spawned =
+                        std::thread::Builder::new()
+                            .name("bot-tool".into())
+                            .spawn(move || {
+                                let _slot = slot;
+                                this.serve(request)
+                            });
                     if let Err(e) = spawned {
                         log::error!("could not answer a bot's tool call: {e}");
                     }

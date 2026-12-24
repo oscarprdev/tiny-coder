@@ -652,9 +652,9 @@ impl AppTools {
         let store = workspace.lock()?;
         let threads = store.threads_in(folder_id);
         Ok(threads.iter().any(|id| {
-            let there = store.thread(id).is_ok_and(|t| {
-                t.worktree_id.as_deref().unwrap_or(&t.project_id) == folder_id
-            });
+            let there = store
+                .thread(id)
+                .is_ok_and(|t| t.worktree_id.as_deref().unwrap_or(&t.project_id) == folder_id);
             // One of the chat's is the caller, its turn or a parallel run.
             let waiting = usize::from(bot.thread_id.as_ref() == Some(id));
             there && turns.working(id) > waiting
@@ -774,7 +774,9 @@ fn run_turn(app: &AppHandle, request: SendRequest, answer: &Sender<AppResult<()>
     });
     let stopped = turn.cancel.load(Ordering::SeqCst);
     let result = reply.and_then(|reply| started.finish(&workspace, reply));
-    let end = result.as_ref().map(|r| (r.messages.as_slice(), r.completed));
+    let end = result
+        .as_ref()
+        .map(|r| (r.messages.as_slice(), r.completed));
     project_watch::turn_ended(app, &summary, end, stopped);
     let (thread, messages, completed) = match result {
         Ok(result) => (Some(result.thread), result.messages, result.completed),

@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    ActivityEvent, ActivityKind, ChecksState, Forge, Message, MergeState, PullRequest, RunStatus,
+    ActivityEvent, ActivityKind, ChecksState, Forge, MergeState, Message, PullRequest, RunStatus,
     ThreadSummary,
 };
 use crate::scheduler;
