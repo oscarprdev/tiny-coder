@@ -293,6 +293,9 @@ function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGr
                   value={name}
                   disabled={busy}
                   placeholder="Branch name"
+                  spellCheck={false}
+                  autoCorrect="off"
+                  autoCapitalize="off"
                   onChange={(e) => setName(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void submitWorktree()}
                 />

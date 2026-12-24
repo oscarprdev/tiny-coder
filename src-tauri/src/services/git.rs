@@ -307,6 +307,14 @@ pub fn validate_branch_name(root: &Path, name: &str) -> AppResult<String> {
     Ok(name.to_string())
 }
 
+/// The branch a new worktree gets for what the user typed: lowercase, dashes for spaces.
+pub fn worktree_branch(name: &str) -> String {
+    name.to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 pub fn switch_branch(root: &Path, name: &str) -> AppResult<()> {
     ensure_repo(root)?;
     let name = validate_branch_name(root, name)?;
@@ -1735,6 +1743,14 @@ pub(crate) mod tests {
         assert!(path.join("a.txt").exists());
         assert!(!path.join("work.txt").exists());
         assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "work");
+    }
+
+    #[test]
+    fn a_worktree_branch_is_lowercase_with_dashes_for_spaces() {
+        assert_eq!(worktree_branch("Terminal work"), "terminal-work");
+        assert_eq!(worktree_branch("  Fix   The\tBug  "), "fix-the-bug");
+        assert_eq!(worktree_branch("Feat/New UI"), "feat/new-ui");
+        assert_eq!(worktree_branch("   "), "");
     }
 
     #[test]

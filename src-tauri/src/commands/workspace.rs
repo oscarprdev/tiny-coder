@@ -206,7 +206,7 @@ pub async fn create_worktree(
         store.project_root(&project_id)?
     };
     let dir = dirs.0.join(&project_id);
-    let name = name.trim().to_string();
+    let name = git::worktree_branch(&name);
     let branch = name.clone();
     let path = blocking(move || git::add_worktree(&root, &dir, &branch)).await?;
     workspace.lock()?.add_worktree(&project_id, &name, &path)
