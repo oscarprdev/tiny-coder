@@ -4607,6 +4607,9 @@ pre code.hljs {
   grid-template-columns: minmax(0, 1fr);
   min-height: calc(3 * var(--gallery-card-h) + 2 * var(--gallery-gap));
 }
+.gallery-area > .read-error {
+  align-self: start;
+}
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4654,7 +4657,8 @@ pre code.hljs {
 /* Over the new one, for as long as the last of its cards takes. */
 .gallery-grid.is-leaving {
   position: absolute;
-  inset: 0;
+  /* Its own height: a shorter page would squash its cards. */
+  inset: 0 0 auto;
   animation: gallery-leave 180ms forwards;
 }
 .gallery-grid.is-leaving > li {
@@ -4727,10 +4731,13 @@ pre code.hljs {
   display: flex;
   min-width: 0;
 }
-/* What runs after it: they make the card, and its row, as tall as they need. */
+/* What runs after it: they make the card, and its row, as tall as they need. Only as wide as the
+   names, as a click beside them is one on the card. */
 .gallery-steps {
   position: relative;
   z-index: 1;
+  align-self: flex-start;
+  max-width: 100%;
   margin: 6px 0 10px;
   padding: 0;
   color: var(--text-2);
