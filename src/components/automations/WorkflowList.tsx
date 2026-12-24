@@ -7,6 +7,7 @@ import { AutomationRow } from "./AutomationRow";
 import { AutomationRows } from "./AutomationRows";
 import { RunProgress, RUNS, runTook, STATES, useMinute, useScheduledRow } from "./parts";
 import { useOpenThread } from "./RowActions";
+import { DRAFT } from "./StatusBadge";
 import { Step, StepLine, StepNumber } from "./StepLine";
 
 /** The automations that others run after, each with its steps and how the last firing went. */
@@ -33,11 +34,13 @@ export function WorkflowList() {
         const running = progress.steps.find((s) => s.state === "running")?.run;
         const scheduled = row(head);
         const { state } = progress;
+        const idle = head.paused ? DRAFT : STATES.scheduled;
+        const mark = state === null ? idle : state === "completed" ? RUNS.completed : STATES[state];
         return (
           <Fragment key={head.id}>
             <AutomationRow
               automation={head}
-              mark={STATES[state === null || state === "completed" ? "scheduled" : state]}
+              mark={mark}
               {...scheduled}
               note={label ?? scheduled.note}
               detail={
