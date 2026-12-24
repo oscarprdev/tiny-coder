@@ -2,6 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen } from "lucide-react";
 import { layoutChat } from "../../lib/chatLayout";
 import { markOf } from "../../lib/providers";
+import { pendingQuestions } from "../../lib/questions";
 import { groupTurns } from "../../lib/turns";
 import type { QueuedMessage } from "../../lib/messageQueue";
 import type { Message } from "../../lib/types";
@@ -28,6 +29,7 @@ import { LiveTail } from "./LiveTail";
 import { LiveTurn } from "./LiveTurn";
 import { Overview } from "./Overview";
 import { OverviewButtons, OverviewSlot } from "./OverviewParts";
+import { QuestionIsland } from "./QuestionIsland";
 import { QueuedMessages } from "./QueuedMessages";
 import { ReplyTo } from "./ReplyTo";
 import { onSelectionEnd } from "./SelectionTooltip";
@@ -86,6 +88,8 @@ export function ChatView() {
   const rows = useMemo(() => layoutChat(items, runs), [items, runs]);
   const lastRow = rows[rows.length - 1];
   const actionable = !working && !(lastRow?.kind === "message" && lastRow.message.role === "user");
+  /** What the last reply asks and nobody answered yet. */
+  const pending = useMemo(() => pendingQuestions(messages), [messages]);
   // The running turn goes under its own message: one run in parallel may have come after it.
   const asked = sending
     ? items.reduce<Message | null>(
@@ -126,6 +130,17 @@ export function ChatView() {
     if (lastSent) stickRef.current = true;
   }, [lastSent]);
   useEffect(followEnd, [messages.length, queue.length, working, thread?.id, followEnd]);
+
+  const gitIsland = thread && root && (
+    <GitIsland
+      key={`git-${thread.id}`}
+      rootId={root.id}
+      thread={thread}
+      messages={actionable && messages.length > 0 ? messages : null}
+    >
+      <FreshThreadCard rootId={root.id} projectId={thread.projectId} />
+    </GitIsland>
+  );
 
   return (
     <main className="chat">
@@ -209,15 +224,11 @@ export function ChatView() {
             </CanOpenFiles>
           )}
           {/* The sub-agents at work have this place while they are. */}
-          {thread && root && !working && (
-            <GitIsland
-              key={`git-${thread.id}`}
-              rootId={root.id}
-              thread={thread}
-              messages={actionable && messages.length > 0 ? messages : null}
-            >
-              <FreshThreadCard rootId={root.id} projectId={thread.projectId} />
-            </GitIsland>
+          {thread && root && !working && !pending && gitIsland}
+          {thread && root && !working && pending && (
+            <QuestionIsland key={pending.id} questions={pending.questions}>
+              {gitIsland}
+            </QuestionIsland>
           )}
           {project && (
             <div className="composer-slot" ref={slotRef}>

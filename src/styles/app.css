@@ -366,6 +366,7 @@ kbd {
    it sits at the top, in a box as tall as the title's line. A mark taller than that line is pulled
    level by its own rule, and one as tall as the whole text only starts at its top. */
 .agent-card > .agent-icon,
+.question-option > input,
 .search-row:has(.search-snippet) > svg,
 .settings-nav-item:has(.settings-nav-hint) > svg,
 .task-row > .step-icon,
@@ -519,6 +520,7 @@ body.is-resizing .sidebar-slot {
 .settings-menu,
 .overview-list,
 .changes-card-list,
+.question-options,
 .search-results,
 .commit-tree {
   display: grid;
@@ -2579,6 +2581,84 @@ span.island-card-more {
 }
 .fresh-card .btn {
   grid-area: 1 / 3 / 3 / 4;
+}
+/* What the agent asks (`components/chat/QuestionIsland.tsx`): a form over the island's chip. */
+.question-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 780px;
+  margin: 0 auto 6px;
+  padding: 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  animation: menu-in var(--t-move) var(--ease);
+}
+.question-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+}
+.question {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.question-title {
+  padding: 0 8px 4px;
+  font-size: 13px;
+  font-weight: 500;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.question-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.question-option:hover {
+  background: var(--bg-hover);
+}
+.question-option:has(:checked) {
+  background: var(--bg-selected);
+}
+/* Inside, so the list's scrolling does not cut it. */
+.question-option:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.question-option > input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--text);
+}
+.question-option > input:focus-visible {
+  outline: none;
+}
+.question-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+/* A long folded question ellipsizes instead of overflowing. */
+.question-dock .island {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.question-dock .island-title {
+  flex: none;
 }
 /* Fades the history back while a window is open. A veil of the background, so it has no visible
    edge next to the composer. */
