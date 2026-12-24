@@ -4989,12 +4989,12 @@ pre code.hljs {
 
 /* Steps one after another (`automations/StepLine.tsx`): each one's mark, level with its title, is
    tied to the next one's by a line. */
-.step-line {
+.sequence {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.step-line-item {
+.sequence-step {
   position: relative;
   display: flex;
   align-items: flex-start;
@@ -5003,7 +5003,7 @@ pre code.hljs {
   padding: 5px 6px;
 }
 /* From under this mark to the next one. */
-.step-line-item:not(:last-child)::after {
+.sequence-step:not(:last-child)::after {
   content: "";
   position: absolute;
   left: 15px;
@@ -5013,11 +5013,11 @@ pre code.hljs {
   background: var(--border-strong);
   pointer-events: none;
 }
-.step-line-item > :first-child {
+.sequence-step > :first-child {
   flex: none;
   margin-top: 2px;
 }
-.step-number {
+.sequence-number {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5094,7 +5094,7 @@ pre code.hljs {
 .workflow-steps {
   padding-left: 30px;
 }
-.workflow-steps .step-line-item {
+.workflow-steps .sequence-step {
   padding-right: 0;
 }
 .workflow-step {
