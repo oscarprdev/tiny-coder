@@ -22,7 +22,7 @@ export interface PullState {
   state: "open" | "draft";
   /** What was read of it is about the commit checked out. */
   current: boolean;
-  /** Its last commit is not on this Mac. */
+  /** Its last commit has something the checkout lacks. */
   newer: boolean;
   checks: ChecksState | null;
   unresolved: number;

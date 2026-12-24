@@ -560,14 +560,14 @@ fn all_pages(read: impl Fn(usize) -> AppResult<Value>) -> AppResult<Value> {
     Ok(Value::Array(items))
 }
 
-/// Tells whether an open or draft one has a last commit this machine lacks.
+/// Tells whether an open or draft one has commits the checkout lacks.
 pub(crate) fn mark_newer(root: &Path, pr: PullRequest) -> PullRequest {
     let waiting = matches!(pr.state.as_str(), "open" | "draft");
     let newer = waiting
         && pr
             .head_sha
             .as_deref()
-            .is_some_and(|sha| git::lacks_commit(root, sha));
+            .is_some_and(|sha| git::has_newer_commits(root, sha));
     PullRequest { newer, ..pr }
 }
 

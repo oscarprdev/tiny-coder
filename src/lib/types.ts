@@ -594,7 +594,7 @@ export interface PullRequest {
   messages: MessageCount | null;
   /** Its last commit. */
   headSha: string | null;
-  /** That commit is not on this Mac: someone else pushed. Only told of listed open and draft ones. */
+  /** It has something the checkout lacks: someone else pushed. Only told of listed open and draft ones. */
   newer: boolean;
 }
 

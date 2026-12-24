@@ -135,9 +135,13 @@ pub fn has_commit(root: &Path, sha: &str) -> bool {
     is_sha(sha) && ref_exists(root, &format!("{sha}^{{commit}}"))
 }
 
-/// Whether `sha` is a commit this machine does not have.
-pub fn lacks_commit(root: &Path, sha: &str) -> bool {
-    is_sha(sha) && !has_commit(root, sha)
+/// Whether `sha`, a pull request's last commit, has something the checkout lacks: this machine
+/// does not have it, or HEAD is behind it. One a local rewrite left aside is not.
+pub fn has_newer_commits(root: &Path, sha: &str) -> bool {
+    let past_head = || {
+        is_within(root, "HEAD", sha) == Some(true) && is_within(root, sha, "HEAD") == Some(false)
+    };
+    is_sha(sha) && (!has_commit(root, sha) || past_head())
 }
 
 /// A commit's full id.
@@ -433,12 +437,20 @@ pub fn push(root: &Path, branch: &str) -> AppResult<()> {
     require_head(root, branch)?;
     let upstream = format!("{branch}@{{upstream}}");
     if git(root, &["rev-parse", "--verify", "--quiet", &upstream]).is_ok() {
-        return git_remote(root, &["push"]).map(|_| ());
+        return push_or_look(root, branch, &["push"]);
     }
     if git(root, &["remote", "get-url", "origin"]).is_err() {
         return Err(AppError::Git("This repo has no origin remote to push to".into()));
     }
-    git_remote(root, &["push", "-u", "origin", branch]).map(|_| ())
+    push_or_look(root, branch, &["push", "-u", "origin", branch])
+}
+
+/// Runs a push of `branch`. When it is refused, origin's copy is fetched, so the next read tells
+/// that it moved; the refusal is still the answer.
+fn push_or_look(root: &Path, branch: &str, args: &[&str]) -> AppResult<()> {
+    git_remote(root, args).map(|_| ()).inspect_err(|_| {
+        fetch_branch(root, branch);
+    })
 }
 
 /// Puts a rebased or amended branch over origin's copy of it. Only when `rewritten` says so,
@@ -453,7 +465,7 @@ pub fn force_push(root: &Path, branch: &str) -> AppResult<()> {
     }
     let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
     let args = ["push", "--force-with-lease", "--force-if-includes", "origin", &refspec];
-    git_remote(root, &args).map(|_| ())
+    push_or_look(root, branch, &args)
 }
 
 /// What a pull request from the checked-out branch depends on.
@@ -1828,12 +1840,75 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_a_full_id_of_a_commit_not_here_is_lacked() {
+    fn tells_a_head_that_has_what_the_checkout_lacks() {
         let repo = Repo::new();
-        let head = head_sha(&repo.root()).expect("head");
-        assert!(!lacks_commit(&repo.root(), &head));
-        assert!(lacks_commit(&repo.root(), &"0".repeat(40)));
-        assert!(!lacks_commit(&repo.root(), "--all"));
+        let head = || head_sha(&repo.root()).expect("head");
+        let newer = |sha: &str| has_newer_commits(&repo.root(), sha);
+        let first = head();
+        assert!(!newer(&first));
+        assert!(newer(&"0".repeat(40)));
+        assert!(!newer("--all"));
+
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        let second = head();
+        // Behind HEAD, and past it with the commit at hand.
+        assert!(!newer(&first));
+        repo.git(&["reset", "-q", "--hard", &first]);
+        assert!(newer(&second));
+
+        // A rewrite leaves the old one aside.
+        repo.git(&["reset", "-q", "--hard", &second]);
+        repo.git(&["commit", "-q", "--amend", "-m", "amended"]);
+        assert!(!newer(&second));
+    }
+
+    #[test]
+    fn a_refused_push_fetches_what_moved_without_forcing_over_it() {
+        let repo = Repo::new();
+        repo.add_origin();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("a.txt", "two\n");
+        repo.commit("second");
+        publish(&repo.root(), "feat/x").expect("pushed");
+
+        let other = repo.dir.join("other");
+        let remote = repo.dir.join("remote.git");
+        let paths = [remote.to_string_lossy(), other.to_string_lossy()];
+        repo.git(&["clone", "-q", "-b", "feat/x", &paths[0], &paths[1]]);
+        let theirs = |args: &[&str]| git(&other, args).expect("git works");
+        theirs(&["config", "user.name", "Other"]);
+        theirs(&["config", "user.email", "other@example.com"]);
+        theirs(&["config", "commit.gpgsign", "false"]);
+        let they_push = |message: &str| {
+            theirs(&["commit", "-q", "--allow-empty", "-m", message]);
+            theirs(&["push", "-q"]);
+            theirs(&["rev-parse", "HEAD"])
+        };
+        let seen = || snapshot(&repo.root()).expect("snapshot");
+
+        let pushed = they_push("theirs");
+        repo.write("a.txt", "three\n");
+        repo.commit("ours");
+        assert_eq!(seen().behind, 0);
+        assert!(push(&repo.root(), "feat/x").is_err());
+        assert_eq!(seen().behind, 1);
+        assert!(!seen().rewritten);
+        assert_eq!(repo.git(&["rev-parse", "origin/feat/x"]), pushed);
+
+        // Rewritten here, and origin moves again before the forced push.
+        repo.git(&["reset", "-q", "--hard", "origin/feat/x"]);
+        repo.git(&["commit", "-q", "--allow-empty", "--amend", "-m", "amended"]);
+        assert!(seen().rewritten);
+        let pushed = they_push("theirs again");
+        assert!(force_push(&repo.root(), "feat/x").is_err());
+        assert!(seen().behind > 0);
+        assert!(!seen().rewritten);
+        // Refused by the app now, and by git's own lease after the fetch.
+        assert!(force_push(&repo.root(), "feat/x").is_err());
+        let lease = ["push", "--force-with-lease", "--force-if-includes", "origin", "feat/x"];
+        assert!(git(&repo.root(), &lease).is_err());
+        assert_eq!(git(&remote, &["rev-parse", "feat/x"]).expect("rev"), pushed);
     }
 
     #[test]

@@ -775,7 +775,8 @@ pub struct PullRequest {
     pub messages: Option<MessageCount>,
     /// Its last commit.
     pub head_sha: Option<String>,
-    /// That commit is not on this Mac: someone else pushed. Only told of listed open and draft ones.
+    /// It has something the checkout lacks: someone else pushed. Only told of listed open and draft
+    /// ones.
     pub newer: bool,
 }
 
