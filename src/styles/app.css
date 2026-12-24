@@ -2137,6 +2137,8 @@ button.status-chip:hover:not(:disabled) {
   position: relative;
   z-index: 11;
   grid-area: 2 / 1;
+  /* Over the composer also while one that leaves still takes its room. */
+  align-self: end;
   --dock-gap: 8px;
   padding: 0 40px var(--dock-gap);
 }
@@ -2581,18 +2583,113 @@ span.island-card-more {
 .fresh-card .btn {
   grid-area: 1 / 3 / 3 / 4;
 }
-/* What the agent asks (`components/chat/QuestionIsland.tsx`): a form over the island's chip. */
+/* What the agent asks (`components/chat/QuestionIsland.tsx`): a form over the island's chip, which
+   grows out of it as a bubble and goes back into it. `--grow-x` and `--grow-y`, 0 the chip and 1 the
+   card, are all that moves the shape and its clip. Each state has the transition into it. */
+@property --grow-x {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --grow-y {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+/* Only the room it takes grows: the card keeps its place over the chip. */
+.question-fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  pointer-events: none;
+  transition: grid-template-rows 280ms var(--ease-draw);
+}
+.question-fold.is-open {
+  grid-template-rows: 1fr;
+  pointer-events: auto;
+  transition: grid-template-rows 360ms var(--ease);
+}
+/* Not clipped: the bubble reaches down behind the chip. */
+.question-fold-inner {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  min-height: 0;
+}
 .question-card {
+  --gap: 6px;
+  position: relative;
+  flex: 0 1 780px;
+  min-width: 0;
+  /* A margin, not padding, so the folded room really is none. */
+  margin-bottom: var(--gap);
+  transition:
+    --grow-x 240ms var(--ease-draw),
+    --grow-y 280ms var(--ease-draw);
+}
+.question-fold.is-open .question-card {
+  --grow-x: 1;
+  --grow-y: 1;
+  transition:
+    --grow-x 440ms cubic-bezier(0.3, 1.25, 0.5, 1),
+    --grow-y 360ms cubic-bezier(0.3, 1.2, 0.5, 1);
+}
+/* Folded it is the chip's box: 132 by 28 (`lib/islandLayout.ts`), `--gap` under the card. */
+.question-bubble,
+.question-content {
+  --x: calc(1 - var(--grow-x));
+  --y: calc(1 - var(--grow-y));
+  --side: calc((50% - 66px) * var(--x));
+  --top: calc((100% + var(--gap)) * var(--y));
+  /* Rounder while small. */
+  --round: calc(var(--radius-lg) + 24px * var(--x));
+}
+.question-bubble {
+  position: absolute;
+  top: var(--top);
+  right: var(--side);
+  bottom: calc(-34px * var(--y));
+  left: var(--side);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--round);
+}
+/* Fades in once there is room for it. */
+.question-content {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-width: 780px;
-  margin: 0 auto 6px;
-  padding: 12px;
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  animation: menu-in var(--t-move) var(--ease);
+  /* 12px inside the bubble's border. */
+  padding: 13px;
+  clip-path: inset(var(--top) var(--side) 0 round var(--round));
+  opacity: 0;
+  transform: scale(0.97);
+  transform-origin: 50% 100%;
+  transition:
+    opacity 100ms ease-out,
+    transform 240ms var(--ease-draw);
+}
+.question-fold.is-open .question-content {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 180ms ease-out 110ms,
+    transform 360ms var(--ease);
+}
+/* The first showing grows too. */
+@starting-style {
+  .question-fold.is-open {
+    grid-template-rows: 0fr;
+  }
+  .question-fold.is-open .question-card {
+    --grow-x: 0;
+    --grow-y: 0;
+  }
+  .question-fold.is-open .question-content {
+    opacity: 0;
+    transform: scale(0.97);
+  }
 }
 .question-list {
   display: grid;
@@ -2661,6 +2758,28 @@ span.island-card-more {
 }
 .question-dock .island-title {
   flex: none;
+}
+/* The folded chip's question. Its room opens and closes with the card, the chip's gap included:
+   that one is taken back and put inside, where it is clipped away. */
+.question-dock .island-detail {
+  margin-left: -6px;
+}
+.question-detail {
+  display: grid;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns 360ms var(--ease);
+}
+.question-detail.is-shown {
+  grid-template-columns: 1fr;
+  transition: grid-template-columns 280ms var(--ease-draw);
+}
+.question-detail > span {
+  min-width: 0;
+}
+.question-detail > span::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
 }
 /* Fades the history back while a window is open. A veil of the background, so it has no visible
    edge next to the composer. */
@@ -5548,6 +5667,40 @@ button.run-report-file:hover {
 .agent-backdrop.is-leaving,
 .agent-dock.is-leaving {
   animation: fade-out var(--t-overlay) ease-out forwards;
+}
+/* The questions go back into their chip, then fade. Its entrance must not play again, and the
+   chat follows the room it gives up. */
+.question-dock.is-leaving :is(.question-fold, .question-card, .question-content, .question-detail) {
+  transition: none;
+}
+.agent-dock.question-dock.is-leaving {
+  animation: fade-out 100ms ease-out 200ms forwards;
+}
+.question-dock.is-leaving .question-fold {
+  animation: question-fold-out 280ms var(--ease-draw) forwards !important;
+}
+.question-dock.is-leaving .question-card {
+  animation:
+    question-narrow 240ms var(--ease-draw) forwards,
+    question-lower 280ms var(--ease-draw) forwards !important;
+}
+.question-dock.is-leaving .question-content {
+  animation: fade-out 100ms ease-out forwards !important;
+}
+@keyframes question-fold-out {
+  to {
+    grid-template-rows: 0fr;
+  }
+}
+@keyframes question-narrow {
+  to {
+    --grow-x: 0;
+  }
+}
+@keyframes question-lower {
+  to {
+    --grow-y: 0;
+  }
 }
 /* The overlay fades both; the dialog only moves. */
 .dialog-overlay.is-leaving > .dialog {
@@ -9093,6 +9246,10 @@ button.stage-bubble:hover {
   .island-cover,
   .island-card,
   .island-card-content,
+  .question-fold,
+  .question-card,
+  .question-content,
+  .question-detail,
   .agent-stack,
   .agent-stack-item,
   .agent-stack-content,

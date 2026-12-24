@@ -232,7 +232,7 @@ export function ChatView() {
               <FreshThreadCard rootId={root.id} projectId={thread.projectId} />
             </GitIsland>
           )}
-          {asking && !working && <QuestionIsland key={asking.id} {...asking} />}
+          {asking && !working && <QuestionIsland key={asking.id} threadId={thread?.id ?? null} {...asking} />}
           {project && (
             <div className="composer-slot" ref={slotRef}>
               {/* By thread, so it only fades where the first message was sent, not when another thread opens. */}

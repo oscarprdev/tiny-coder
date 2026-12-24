@@ -1,6 +1,7 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { MessageCircleQuestion } from "lucide-react";
 import { answersText, type AgentQuestion } from "../../lib/questions";
+import { useLeave } from "../../lib/useLeave";
 import { useQuestionAnswers } from "../../store/questionAnswers";
 import { useReferences } from "../../store/references";
 import { useWorkspace } from "../../store/workspace";
@@ -12,15 +13,20 @@ interface QuestionIslandProps {
   /** The message that asks. */
   id: string;
   questions: AgentQuestion[];
+  /** The thread it asks in. */
+  threadId: string | null;
 }
 
 /** The questions the agent's last reply asks: a form over its chip, right over the composer. */
-export function QuestionIsland({ id, questions }: QuestionIslandProps) {
+export function QuestionIsland({ id, questions, threadId }: QuestionIslandProps) {
   const [open, setOpen] = useState(true);
   const saved = useQuestionAnswers((s) => s.picked[id]);
   const picked = questions.map((_, i) => saved?.[i] ?? []);
   const name = useId();
   const { focusComposer } = useReferences.getState();
+  const dock = useRef<HTMLDivElement>(null);
+  // Another thread opening takes it at once: no bubble over that one.
+  useLeave(dock, () => useWorkspace.getState().activeThreadId === threadId);
 
   const pick = (index: number, option: string, on: boolean) => {
     const others = questions[index]!.multiple ? picked[index]!.filter((o) => o !== option) : [];
@@ -40,44 +46,54 @@ export function QuestionIsland({ id, questions }: QuestionIslandProps) {
   };
 
   return (
-    <div className="agent-dock question-dock">
-      {open && (
-        <form className="question-card" aria-label="Agent questions" onSubmit={submit}>
-          <FadeScroll className="question-list">
-            {questions.map(({ question, options, multiple }, index) => (
-              <fieldset key={index} className="question">
-                <legend className="question-title">{question}</legend>
-                <div className="question-options">
-                  {options.map((option) => (
-                    <label key={option} className="question-option">
-                      <input
-                        type={multiple ? "checkbox" : "radio"}
-                        name={`${name}-${index}`}
-                        checked={picked[index]!.includes(option)}
-                        onChange={(e) => pick(index, option, e.target.checked)}
-                      />
-                      <span>{option}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            ))}
-          </FadeScroll>
-          <div className="question-actions">
-            <Button className="btn btn-sm" onClick={dismiss}>
-              Dismiss
-            </Button>
-            <Button type="submit" className="btn btn-sm btn-primary" disabled={picked.some((picks) => picks.length === 0)}>
-              Submit
-            </Button>
-          </div>
-        </form>
-      )}
+    <div ref={dock} className="agent-dock question-dock">
+      <div className={`question-fold${open ? " is-open" : ""}`}>
+        <div className="question-fold-inner" inert={!open}>
+          <form className="question-card" aria-label="Agent questions" onSubmit={submit}>
+            <span className="question-bubble" aria-hidden />
+            <div className="question-content">
+              <FadeScroll className="question-list">
+                {questions.map(({ question, options, multiple }, index) => (
+                  <fieldset key={index} className="question">
+                    <legend className="question-title">{question}</legend>
+                    <div className="question-options">
+                      {options.map((option) => (
+                        <label key={option} className="question-option">
+                          <input
+                            type={multiple ? "checkbox" : "radio"}
+                            name={`${name}-${index}`}
+                            checked={picked[index]!.includes(option)}
+                            onChange={(e) => pick(index, option, e.target.checked)}
+                          />
+                          <span>{option}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                ))}
+              </FadeScroll>
+              <div className="question-actions">
+                <Button className="btn btn-sm" onClick={dismiss}>
+                  Dismiss
+                </Button>
+                <Button type="submit" className="btn btn-sm btn-primary" disabled={picked.some((picks) => picks.length === 0)}>
+                  Submit
+                </Button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
       <ActionIsland
         label="Agent questions"
         icon={<MessageCircleQuestion size={12} />}
         title={questions.length === 1 ? "Question" : `${questions.length} questions`}
-        detail={open ? "" : questions[0]!.question}
+        detail={
+          // Always there, so the chip grows and shrinks to it rather than jumps.
+          <span className={`question-detail${open ? "" : " is-shown"}`}>
+            <span className="truncate">{questions[0]!.question}</span>
+          </span>
+        }
         items={[]}
         more={() => null}
         press={{ off: false, expanded: open, onClick: () => setOpen((v) => !v) }}
