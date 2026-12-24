@@ -322,6 +322,18 @@ fn require_head(root: &Path, branch: &str) -> AppResult<()> {
     )))
 }
 
+/// Whether a file git still lists as unmerged under `root` has its conflict markers in it. One
+/// solved by hand and not yet added has none; a file that is gone or not text can't have them.
+fn has_conflict_markers(root: &Path) -> AppResult<bool> {
+    let args = ["diff", "--name-only", "--diff-filter=U", "-z", "--relative"];
+    let paths = git(root, &args)?;
+    Ok(paths.split('\0').filter(|path| !path.is_empty()).any(|path| {
+        fs::read(root.join(path)).is_ok_and(|bytes| {
+            !is_binary(&bytes) && bytes.split(|b| *b == b'\n').any(|line| line.starts_with(b"<<<<<<< "))
+        })
+    }))
+}
+
 /// Stages everything under `root` and commits it.
 pub fn commit(root: &Path, branch: &str, message: &str) -> AppResult<()> {
     ensure_repo(root)?;
@@ -332,6 +344,10 @@ pub fn commit(root: &Path, branch: &str, message: &str) -> AppResult<()> {
     }
     if git(root, &["status", "--porcelain", "--", "."])?.trim().is_empty() {
         return Err(AppError::InvalidInput("Nothing to commit".into()));
+    }
+    // Adding everything would take a stopped cherry-pick's or stash pop's markers as solved.
+    if has_conflict_markers(root)? {
+        return Err(AppError::InvalidInput("Fix the conflicts first".into()));
     }
     git(root, &["add", "-A", "--", "."])?;
     git(root, &["commit", "-m", message]).map(|_| ())
@@ -1706,6 +1722,22 @@ pub(crate) mod tests {
         repo.write("a.txt", "mine\n");
         repo.commit("same line");
         assert_eq!(conflicts().as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn conflict_markers_are_not_committed() {
+        let repo = Repo::new();
+        repo.git(&["switch", "-q", "-c", "feat/x"]);
+        repo.write("a.txt", "theirs\n");
+        repo.commit("theirs");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("a.txt", "mine\n");
+        repo.commit("mine");
+        assert!(git(&repo.root(), &["cherry-pick", "feat/x"]).is_err());
+        let commit = || commit(&repo.root(), "main", "Picked");
+        assert!(matches!(commit(), Err(AppError::InvalidInput(_))));
+        repo.write("a.txt", "both\n");
+        commit().expect("committed");
     }
 
     #[test]
