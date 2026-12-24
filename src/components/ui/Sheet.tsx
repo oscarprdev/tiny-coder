@@ -25,7 +25,10 @@ function underClass(): string {
   if (useUi.getState().settings !== null) return " is-over-settings";
   if (usePullDialog.getState().open !== null) return "";
   const { open, template } = useAutomations.getState();
-  return open !== null || template !== null ? " is-over-automation" : " is-alone";
+  if (open === null && template === null) return " is-alone";
+  // The automation's is a sheet too: with another over it already, this one is the third.
+  const isThird = document.querySelectorAll(".sheet-overlay:not(.is-closing, .is-leaving)").length > 1;
+  return ` is-over-automation${isThird ? " is-third" : ""}`;
 }
 
 /**

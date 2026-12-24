@@ -230,6 +230,14 @@ impl AutomationStore {
             input.reuse_thread &= input.branch == AutomationBranch::Current;
             let mut targets = input.targets();
             check_targets(&targets, input.branch)?;
+            let links = match (old, template) {
+                (Some(a), _) => a.links.clone(),
+                (None, Some(_)) => Vec::new(),
+                (None, None) => {
+                    check_links(list, None, &input.links)?;
+                    input.links
+                }
+            };
             let had = old.map_or_else(Vec::new, Automation::targets);
             for target in &mut targets {
                 // The first run may have made the thread while the form was open.
@@ -261,7 +269,7 @@ impl AutomationStore {
                 branch: input.branch,
                 thread_id: None,
                 more_targets: Vec::new(),
-                links: old.map_or_else(Vec::new, |a| a.links.clone()),
+                links,
                 model: input.model,
                 effort: input.effort,
                 permission: input.permission,
@@ -309,21 +317,7 @@ impl AutomationStore {
     /// Sets the automations that run after this one, in order.
     pub fn set_links(&self, id: &str, links: Vec<String>, now: i64) -> AppResult<Automation> {
         self.change(|list| {
-            if links.len() > MAX_LINKS {
-                return Err(invalid("Link up to 10 automations"));
-            }
-            let mut seen = HashSet::new();
-            for link in &links {
-                if link == id {
-                    return Err(invalid("An automation can't follow itself"));
-                }
-                if !seen.insert(link) {
-                    return Err(invalid("Pick each automation once"));
-                }
-                if !list.iter().any(|a| &a.id == link) {
-                    return Err(unknown());
-                }
-            }
+            check_links(list, Some(id), &links)?;
             let a = find(list, id)?;
             a.links = links;
             a.updated_at = now;
@@ -755,6 +749,26 @@ fn check_targets(targets: &[AutomationTarget], branch: AutomationBranch) -> AppR
     }
     if branch == AutomationBranch::New && targets.iter().any(|t| t.worktree_id.is_some()) {
         return Err(invalid("A new branch needs a project, not a worktree"));
+    }
+    Ok(())
+}
+
+/// What may run after `id`, which a new one doesn't have yet.
+fn check_links(list: &[Automation], id: Option<&str>, links: &[String]) -> AppResult<()> {
+    if links.len() > MAX_LINKS {
+        return Err(invalid("Link up to 10 automations"));
+    }
+    let mut seen = HashSet::new();
+    for link in links {
+        if Some(link.as_str()) == id {
+            return Err(invalid("An automation can't follow itself"));
+        }
+        if !seen.insert(link) {
+            return Err(invalid("Pick each automation once"));
+        }
+        if !list.iter().any(|a| &a.id == link) {
+            return Err(unknown());
+        }
     }
     Ok(())
 }
@@ -1527,6 +1541,33 @@ mod tests {
         assert_eq!(cut.runs[0].status, RunStatus::Stopped);
         assert!(cut.runs[0].workflow_run_id.is_some());
         assert!(store.start_manual(&head, &[], 4).is_ok());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_one_is_saved_with_its_links_which_a_later_save_leaves_alone() {
+        let (dir, store) = temp();
+        let a = step(&store, "A");
+        let b = step(&store, "B");
+        let links = |links: &[&str]| input(json!({ "links": links }));
+        let many: Vec<String> = (0..11).map(|n| step(&store, &format!("{n}"))).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let count = store.list().len();
+        for refused in [&[a.as_str(), a.as_str()][..], &["gone"][..], &many[..]] {
+            assert!(store.save(None, links(refused), 1).is_err());
+        }
+        assert_eq!(store.list().len(), count);
+
+        let head = store.save(None, links(&[&b, &a]), 1).unwrap();
+        assert_eq!(head.links, [b.clone(), a.clone()]);
+        assert!(store.is_linked(&a));
+        let saved = store.save(Some(&head.id), links(&[]), 2).unwrap();
+        assert_eq!(saved.links, head.links);
+        let saved = store.save(Some(&head.id), links(&["gone"]), 3).unwrap();
+        assert_eq!(saved.links, head.links);
+
+        let made = register(&store, "standup", json!({ "links": [a] })).unwrap();
+        assert!(made.links.is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -34,7 +34,9 @@ import {
   atWork,
   placeAll,
   goingRuns,
+  MAX_LINKS,
   stepsOf,
+  toggleLink,
 } from "./automations.ts";
 import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
 import { fromCron, toCron } from "./schedule.ts";
@@ -481,6 +483,21 @@ test("linking one that failed doesn't hide its failure", () => {
   const failed = { ...placedIn("a", "own").runs[0], id: "r", status: "failed" as const, startedAt: 1, endedAt: 2, projectId: "own" };
   const [, step] = placeAll([placedIn("head", "p", { links: ["a"] }), placedIn("a", "own", { runs: [failed] })]);
   assert.equal(lastOutcome(step), "failed");
+});
+
+test("a link is picked last, taken back, and refused once there are as many as fit", () => {
+  assert.deepEqual(toggleLink(["a"], "b"), ["a", "b"]);
+  assert.deepEqual(toggleLink(["a", "b", "c"], "a"), ["b", "c"]);
+  const full = Array.from({ length: MAX_LINKS }, (_, i) => `${i}`);
+  assert.equal(toggleLink(full, "more"), full);
+  assert.equal(toggleLink(full, "0").length, MAX_LINKS - 1);
+});
+
+test("a new form's links are sent, and a saved one's form says none", () => {
+  assert.deepEqual(blank.links, []);
+  assert.deepEqual(inputOf({ ...blank, projectId: "p", links: ["a", "b"] }).links, ["a", "b"]);
+  const head = placedIn("head", "p", { cron: "0 9 * * *", links: ["a"] });
+  assert.deepEqual(formOf(head), formOf({ ...head, links: [] }));
 });
 
 test("those linked in a circle stay in their own place", () => {

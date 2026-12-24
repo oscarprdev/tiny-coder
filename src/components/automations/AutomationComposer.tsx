@@ -1,6 +1,17 @@
 import { useRef, type ReactNode, type RefObject } from "react";
-import { CalendarClock, Folder, FolderOpen, GitBranch, SlidersHorizontal } from "lucide-react";
-import { onBranch, placesLabel, targetsOf, toggleTarget, withTargets, type AutomationForm, type Folder as Target } from "../../lib/automations";
+import { CalendarClock, Folder, FolderOpen, GitBranch, Link2, SlidersHorizontal } from "lucide-react";
+import {
+  MAX_LINKS,
+  onBranch,
+  placesLabel,
+  stepsOf,
+  targetsOf,
+  toggleLink,
+  toggleTarget,
+  withTargets,
+  type AutomationForm,
+  type Folder as Target,
+} from "../../lib/automations";
 import { permissionNote } from "../../lib/automationTemplates";
 import { effortName } from "../../lib/effort";
 import { effortFor } from "../../lib/models";
@@ -26,6 +37,7 @@ import { usePlace } from "./parts";
 import { Picker } from "./Picker";
 import { SCHEDULE_TALLEST, ScheduleFields } from "./ScheduleFields";
 import { StatusPicker } from "./StatusBadge";
+import { StepNumber } from "./StepLine";
 import type { FormProblem } from "./useAutomationForm";
 
 const NOTIFY: { id: AutomationNotify; label: string }[] = [
@@ -117,6 +129,7 @@ export function AutomationComposer({ form, update, problem, isNew = false, saved
             <StatusPicker paused={form.paused} permission={provided} onChange={(paused) => update({ paused })} />
           )}
           <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} inherits={inherits} />
+          {!saved && <LinksPicker form={form} update={update} />}
         </div>
         <div className="composer-meta">
           <AgentPickers form={form} update={update} invalid={problem?.field === "model"} />
@@ -286,6 +299,54 @@ function OptionsPicker({ form, update, invalid, inherits }: PickerProps & { inhe
           </>
         );
       }}
+    </Picker>
+  );
+}
+
+/** What runs after a new one, in the order picked: an icon, with how many once there are. A saved one has its dialog for it. */
+function LinksPicker({ form, update }: FormProps) {
+  const list = useAutomations((s) => s.list) ?? [];
+  if (list.length === 0) return null;
+  const { links } = form;
+  const isFull = links.length >= MAX_LINKS;
+
+  return (
+    <Picker
+      label="Link automations"
+      tip={links.length > 0 ? stepsOf(form, list).map((a) => a.name).join(", ") : undefined}
+      className={`icon-btn icon-btn-md${links.length > 0 ? " links-badge" : ""}`}
+      width={260}
+      icon={
+        <>
+          <Link2 size={14} />
+          {links.length > 0 && <span>{links.length}</span>}
+        </>
+      }
+    >
+      {() => (
+        <div className="menu-scroll link-choices">
+          {list.map(({ id, name }) => {
+            const at = links.indexOf(id);
+            const isPicked = at >= 0;
+            return (
+              <MenuItem
+                key={id}
+                icon={isPicked ? <StepNumber n={at + 1} /> : undefined}
+                label={
+                  <>
+                    {name}
+                    {isPicked && <span className="sr-only">, number {at + 1}</span>}
+                  </>
+                }
+                checked={isPicked}
+                disabledReason={isFull && !isPicked ? `${MAX_LINKS} at most` : undefined}
+                // It stays open: several can be picked.
+                onSelect={() => update({ links: toggleLink(links, id) })}
+              />
+            );
+          })}
+        </div>
+      )}
     </Picker>
   );
 }

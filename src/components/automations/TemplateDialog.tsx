@@ -5,6 +5,7 @@ import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { useAutomations } from "../../store/automations";
 import { useUi } from "../../store/ui";
 import { Button } from "../ui/Button";
+import { useFullAccessGate } from "../chat/PermissionPicker";
 import { FadeScroll } from "../ui/FadeScroll";
 import { IconButton } from "../ui/IconButton";
 import { Sheet } from "../ui/Sheet";
@@ -25,17 +26,17 @@ function Content({ template, close }: { template: AutomationTemplate; close: () 
   const blank = useNewForm();
   // As it was on opening: allowing Full access from the picker is the picker's to apply.
   const [fullAllowed] = useState(() => useUi.getState().fullAccessAck);
-  const { form, update, submit, reset, problem, saving, hasFolder } = useAutomationForm(
+  const { form, update, submit, reset, problem, saving, hasFolder, linksFullAccess } = useAutomationForm(
     null,
     templateForm(blank, template, fullAllowed),
     `template:${template.id}`,
   );
   const announce = useAnnounceCreated();
   const closeNow = useAutomations((s) => s.close);
+  const gate = useFullAccessGate();
 
   const complete = form.prompt.trim() !== "" && hasFolder;
-  const create = async () => {
-    if (!complete) return;
+  const save = async () => {
     const created = await submit();
     if (!created) return;
     // A draft takes the gallery to All, and this dialog's card with it, so it can't wait for the fade.
@@ -43,6 +44,8 @@ function Content({ template, close }: { template: AutomationTemplate; close: () 
     else close();
     announce(created);
   };
+  // Its own Full access was asked for when it was picked.
+  const create = () => complete && gate.ask(linksFullAccess ? "full" : "edit", () => void save());
 
   return (
     <>
@@ -60,7 +63,7 @@ function Content({ template, close }: { template: AutomationTemplate; close: () 
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
             e.preventDefault();
-            void create();
+            create();
           }}
         />
         <IconButton label="Close" shortcut="Esc" onClick={close}>
@@ -69,7 +72,7 @@ function Content({ template, close }: { template: AutomationTemplate; close: () 
       </header>
       <FadeScroll className="automation-dialog-body" padding={20} top={0}>
         <div className="automation-edit">
-          <AutomationComposer form={form} update={update} problem={problem} onSubmit={() => void create()} />
+          <AutomationComposer form={form} update={update} problem={problem} onSubmit={create} />
           <footer className="automation-edit-actions">
             <button
               type="button"
@@ -81,12 +84,13 @@ function Content({ template, close }: { template: AutomationTemplate; close: () 
             >
               Cancel
             </button>
-            <Button className="btn btn-primary" busy={saving} disabled={!complete} onClick={() => void create()}>
+            <Button className="btn btn-primary" busy={saving} disabled={!complete} onClick={create}>
               Create
             </Button>
           </footer>
         </div>
       </FadeScroll>
+      {gate.dialog}
     </>
   );
 }

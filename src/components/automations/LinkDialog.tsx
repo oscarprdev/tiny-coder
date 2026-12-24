@@ -1,7 +1,7 @@
 import { useId, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUp, Info, Plus, X } from "lucide-react";
-import { asksFullAccess, hasWords, linkNote, movedBy, stepsOf } from "../../lib/automations";
+import { asksFullAccess, hasWords, linkNote, MAX_LINKS, movedBy, stepsOf } from "../../lib/automations";
 import { focusBeside } from "../../lib/focusBeside";
 import { toAppError } from "../../lib/ipc";
 import { shortSchedule } from "../../lib/schedule";
@@ -16,10 +16,8 @@ import { IconButton } from "../ui/IconButton";
 import { SearchField } from "../ui/SearchField";
 import { useTooltip } from "../ui/Tooltip";
 import { AutomationModel } from "./parts";
-import { Step, StepLine, StepNumber } from "./StepLine";
+import { Step, StepLine, StepNumber, StepStart } from "./StepLine";
 
-/** As Rust allows. */
-const MAX_LINKS = 10;
 /** With more to choose from, they can be searched. */
 const SEARCH_OVER = 6;
 
@@ -72,7 +70,7 @@ function LinkForm({ head, close }: { head: Automation; close: () => void }) {
         <div className="link-form" data-focus-area>
           <StepLine>
             <Step>
-              <StepNumber n={1} />
+              <StepStart />
               <div className="link-step">
                 <span className="truncate">{head.name}</span>
                 <span className="link-when text-3">{head.paused ? "Draft" : shortSchedule(head.cron)}</span>
@@ -82,7 +80,7 @@ function LinkForm({ head, close }: { head: Automation; close: () => void }) {
               <LinkedStep
                 key={step.id}
                 step={step}
-                n={i + 2}
+                n={i + 1}
                 note={linkNote(step, steps[i - 1] ?? head, list)}
                 isFirst={i === 0}
                 isLast={i === steps.length - 1}

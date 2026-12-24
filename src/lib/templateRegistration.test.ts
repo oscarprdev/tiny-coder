@@ -19,6 +19,7 @@ test("a template is saved as its filled form would be, in the project's own fold
     worktreeId: null,
     threadId: null,
     moreTargets: [],
+    links: [],
     reuseThread: false,
     branch: "current",
     model: "sonnet",

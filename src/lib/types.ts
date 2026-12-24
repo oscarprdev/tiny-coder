@@ -286,6 +286,11 @@ export interface AutomationInput {
   notify: AutomationNotify;
   /** What the UI calls Draft, else Ready. Counts only on create: a saved one changes it apart. */
   paused: boolean;
+  /**
+   * The automations that run after it, in order, in its thread. Absent when there are none. Count only
+   * on create: a saved one's are set apart.
+   */
+  links?: string[];
 }
 
 /** Where an automation runs. */
@@ -299,8 +304,6 @@ export interface Automation extends AutomationInput {
    * one of its own, which is what Rust saves.
    */
   own?: AutomationPlace;
-  /** The automations that run after it, in order, in its thread. Absent when there are none. */
-  links?: string[];
   createdAt: number;
   updatedAt: number;
   /** Null while a draft. */

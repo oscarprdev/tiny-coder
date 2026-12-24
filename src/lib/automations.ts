@@ -84,8 +84,8 @@ export const runningRuns = (a: Automation) => a.runs.filter((r) => r.status === 
 
 export const runningRun = (a: Automation) => a.runs.find((r) => r.status === "running") ?? null;
 
-/** The automations that run after `head`, in order, of those still there. */
-export const stepsOf = (head: Automation, list: Automation[]): Automation[] =>
+/** The automations that run after `head`, saved or a form, in order, of those still there. */
+export const stepsOf = (head: Pick<Automation, "links">, list: Automation[]): Automation[] =>
   (head.links ?? []).flatMap((id) => list.find((a) => a.id === id) ?? []);
 
 /** What `placeAll` changed, as Rust has it. */
@@ -185,6 +185,15 @@ export function linkNote(step: Automation, previous: Automation, list: Automatio
 /** Whether linking `steps` would run on a schedule something with Full access that `saved` doesn't run yet. */
 export const asksFullAccess = (saved: string[], steps: Automation[]) =>
   steps.some((step) => step.permission === "full" && !saved.includes(step.id));
+
+/** How many can be linked to one, as Rust allows. */
+export const MAX_LINKS = 10;
+
+/** `ids` without `id` when it is one of them, else with it last, while there is room. */
+export function toggleLink(ids: string[], id: string): string[] {
+  if (ids.includes(id)) return ids.filter((other) => other !== id);
+  return ids.length < MAX_LINKS ? [...ids, id] : ids;
+}
 
 /** `ids` with `id` one place up (-1) or down (1), if there is one. */
 export function movedBy(ids: string[], id: string, by: -1 | 1): string[] {
@@ -335,11 +344,13 @@ export function deleteNotice(running: boolean, threads: number): string {
 }
 
 /** What the form edits. */
-export interface AutomationForm extends Omit<AutomationInput, "cron" | "projectId" | "moreTargets"> {
+export interface AutomationForm extends Omit<AutomationInput, "cron" | "projectId" | "moreTargets" | "links"> {
   schedule: Schedule;
   /** Null until there is a project to pick. */
   projectId: string | null;
   moreTargets: AutomationTarget[];
+  /** What a new one starts with. A saved one's are not the form's, so there are none. */
+  links: string[];
 }
 
 type FormDefaults = Pick<AutomationForm, "timezone" | "projectId" | "worktreeId" | "model" | "effort" | "permission">;
@@ -355,6 +366,7 @@ export function newForm(defaults: FormDefaults): AutomationForm {
     threadId: null,
     moreTargets: [],
     notify: "all",
+    links: [],
     ...defaults,
   };
 }
@@ -382,7 +394,7 @@ export function formOf(a: Automation): AutomationForm {
   const { name, prompt, paused, timezone, model, effort, permission, notify } = a;
   const { projectId, worktreeId, reuseThread, branch, threadId, moreTargets = [] } = a.own ?? a;
   const schedule = fromCron(a.cron);
-  return { name, prompt, paused, schedule, timezone, projectId, worktreeId, reuseThread, branch, threadId, moreTargets, model, effort, permission, notify };
+  return { name, prompt, paused, schedule, timezone, projectId, worktreeId, reuseThread, branch, threadId, moreTargets, model, effort, permission, notify, links: [] };
 }
 
 /**

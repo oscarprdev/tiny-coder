@@ -1,31 +1,43 @@
 import { Play, Square, Trash2, X } from "lucide-react";
-import { formOf } from "../../lib/automations";
+import { formOf, stepsProgress } from "../../lib/automations";
 import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { Button } from "../ui/Button";
 import { FadeScroll } from "../ui/FadeScroll";
+import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { MenuItem } from "../ui/Menu";
 import { useMoreMenu } from "../ui/MoreMenu";
 import { Sheet } from "../ui/Sheet";
 import { AutomationComposer } from "./AutomationComposer";
 import { LinkItem } from "./AutomationMenu";
+import { LinkedList } from "./LinkedAutomations";
 import { useMinute } from "./parts";
 import { RunHistory, StateNow } from "./RunHistory";
 import { useAutomationActions } from "./useAutomationActions";
 import { useAutomationForm } from "./useAutomationForm";
 
-/** The automation picked in the panel: its form, what it is doing and its runs. */
+/** The automation picked: its form, what it is doing, what runs after it and its runs. One opened from it lies over it. */
 export function AutomationDialog() {
   const automation = useAutomations((s) => s.list?.find((a) => a.id === s.open));
+  const over = useAutomations((s) => s.list?.find((a) => a.id === s.openOver));
   const close = useAutomations((s) => s.close);
+  const closeOver = useAutomations((s) => s.closeOver);
   if (!automation) return null;
   return (
-    <Sheet key={automation.id} label={automation.name} first onClose={close}>
-      {(fade) => <Content automation={automation} close={fade} />}
-    </Sheet>
+    <>
+      <Sheet key={automation.id} label={automation.name} first onClose={close}>
+        {(fade) => <Content automation={automation} close={fade} />}
+      </Sheet>
+      {over && (
+        // Not a new one for each: closing it gives the focus back to what opened it, in the first.
+        <Sheet label={over.name} onClose={closeOver}>
+          {(fade) => <Content key={over.id} automation={over} close={fade} />}
+        </Sheet>
+      )}
+    </>
   );
 }
 
@@ -123,6 +135,7 @@ function Content({ automation, close }: { automation: Automation; close: () => v
             </Button>
           </footer>
         </div>
+        <LinkedSection automation={automation} />
         <RunHistory
           automation={automation}
           onOpenReport={(run) => openReport(automation.id, run)}
@@ -136,5 +149,26 @@ function Content({ automation, close }: { automation: Automation; close: () => v
       </FadeScroll>
       {actions.dialog}
     </>
+  );
+}
+
+/** What runs after it, always in sight. Without any, the way in is the menu. */
+function LinkedSection({ automation }: { automation: Automation }) {
+  const list = useAutomations((s) => s.list) ?? [];
+  const openWorkflow = useAutomations((s) => s.openWorkflow);
+  const steps = stepsProgress(automation, list);
+  if (steps.length === 0) return null;
+  return (
+    <section>
+      <div className="linked-head">
+        <h3>Linked automations</h3>
+        <button type="button" className="btn btn-sm" aria-haspopup="dialog" onClick={() => openWorkflow(automation.id)}>
+          Edit
+        </button>
+      </div>
+      <HoverList>
+        <LinkedList steps={steps} />
+      </HoverList>
+    </section>
   );
 }

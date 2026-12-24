@@ -4763,36 +4763,37 @@ pre code.hljs {
   background: var(--bg-active);
 }
 .linked-list {
-  margin: 0;
-  padding: 8px 0 0;
-  list-style: none;
+  --step-pad: 3px;
+  padding-top: 8px;
 }
 /* Under the name of its row. */
 .automation-rows .linked-list {
   padding: 2px 0 4px 28px;
 }
+/* As tall as its step. */
 .linked-item {
   display: flex;
+  flex: 1;
   align-items: center;
-  gap: 8px;
-  width: 100%;
+  gap: 10px;
   min-width: 0;
-  padding: 3px 8px;
+  margin-block: calc(-1 * var(--step-pad));
+  padding: var(--step-pad) 8px;
   border-radius: var(--radius);
   color: var(--text-2);
   font-size: 12.5px;
-  line-height: 20px;
+  line-height: 22px;
   text-align: left;
 }
 /* Inside: the fold clips what is around it. */
 .linked-item:focus-visible {
   outline-offset: -2px;
 }
-.linked-item > :is(svg, .status-mark) {
+.linked-went {
+  display: inline-flex;
   flex: none;
-}
-.linked-took {
-  flex: none;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
   color: var(--text-3);
   font-size: 12px;
@@ -5059,15 +5060,15 @@ pre code.hljs {
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
-  padding: 5px 6px;
+  padding: var(--step-pad, 5px) 6px;
 }
-/* From under this mark to the next one. */
+/* From under this bubble to the next one. */
 .sequence-step:not(:last-child)::after {
   content: "";
   position: absolute;
   left: 15px;
-  top: 27px;
-  bottom: calc(-1 * (var(--list-gap) + 5px));
+  top: calc(var(--step-pad, 5px) + 22px);
+  bottom: calc(-1 * (var(--list-gap) + var(--step-pad, 5px)));
   width: 1px;
   background: var(--border-strong);
   pointer-events: none;
@@ -5087,6 +5088,24 @@ pre code.hljs {
   color: var(--text-2);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+/* The linked ones in the composer's bar: how many, on the button, and each one's number in its menu. */
+.automation-picks > .links-badge {
+  width: auto;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--ov-2);
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.automation-picks > .icon-btn.is-open {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.chat-menu .link-choices .menu-item-icon {
+  width: 18px;
 }
 
 /* The link dialog: the sequence, then what can be added to it. */
@@ -5210,6 +5229,18 @@ pre code.hljs {
   gap: 8px;
   margin-block: 0;
   color: var(--text-2);
+}
+/* As the title of its runs, with a button. */
+.linked-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dialog .linked-head > h3 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
 }
 .run-history > p {
   margin: 0;
@@ -6519,7 +6550,8 @@ button.run-report-file:hover {
 .dialog-overlay.sheet-overlay {
   --below-w: min(960px, 100vw - 48px);
   --below-h: min(760px, 100vh - 80px);
-  --left: calc((100vw - var(--below-w)) / 2 + 24px);
+  --sheet-shift: 24px;
+  --left: calc((100vw - var(--below-w)) / 2 + var(--sheet-shift));
   display: block;
   background: var(--scrim);
   /* Its own time, not the dialogs'. */
@@ -6527,7 +6559,7 @@ button.run-report-file:hover {
 }
 .dialog.sheet-dialog {
   position: absolute;
-  top: calc((100vh - var(--below-h)) / 2 + 24px);
+  top: calc((100vh - var(--below-h)) / 2 + var(--sheet-shift));
   left: var(--left);
   gap: 12px;
   width: min(1080px, 100vw - var(--left) - 16px);
@@ -6546,6 +6578,10 @@ button.run-report-file:hover {
 :is(.is-over-settings, .is-over-automation, .is-alone) > .dialog.sheet-dialog {
   width: min(var(--below-w), 100vw - var(--left) - 16px);
   height: min(var(--below-h), 100vh - 80px);
+}
+/* Over a second dialog, as much again, so that one's corner shows too. */
+.dialog-overlay.sheet-overlay.is-third {
+  --sheet-shift: 48px;
 }
 /* With no dialog under it, it is centred and comes as any dialog does. `:where`, so closing and
    leaving, above in the file, still win. */

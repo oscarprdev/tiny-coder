@@ -543,6 +543,9 @@ pub struct AutomationInput {
     /// The built-in template a new one was made from.
     #[serde(default)]
     pub template: Option<String>,
+    /// What runs after a new one. Counts only on create: a saved one's are set apart.
+    #[serde(default)]
+    pub links: Vec<String>,
 }
 
 impl AutomationInput {

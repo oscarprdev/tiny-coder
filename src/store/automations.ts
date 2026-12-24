@@ -23,6 +23,8 @@ interface AutomationsState {
   registered: string[] | null;
   /** The one whose dialog is open. */
   open: string | null;
+  /** Another opened from that dialog, as one linked to it, in a second one over it. */
+  openOver: string | null;
   /** The template whose dialog is open. */
   template: TemplateId | null;
   /** The head of the workflow whose link dialog is open. */
@@ -49,7 +51,9 @@ interface AutomationsState {
 
   /** Listens to what Rust does, then reads the list, so nothing falls between. */
   load: () => Promise<void>;
+  /** Over the open one when there is one. Going back to that one only closes what is over it. */
   openDialog: (id: string) => void;
+  closeOver: () => void;
   openReport: (automationId: string, run: AutomationRun) => void;
   openTemplate: (id: TemplateId) => void;
   openWorkflow: (id: string) => void;
@@ -107,6 +111,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       list: s.list && withEvent(s.list, { kind: "removed", ids }),
       drafts: omit(s.drafts, ids),
       open: s.open && ids.includes(s.open) ? null : s.open,
+      openOver: [s.open, s.openOver].some((id) => id && ids.includes(id)) ? null : s.openOver,
       report: s.report && ids.includes(s.report.automationId) ? null : s.report,
       workflow: s.workflow && ids.includes(s.workflow) ? null : s.workflow,
     }));
@@ -123,7 +128,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       if (!notice || !document.hasFocus()) continue;
       const onScreen =
         useUi.getState().mainView === "automations"
-          ? get().open === after.id
+          ? [get().open, get().openOver].includes(after.id)
           : run.threadId !== null && useWorkspace.getState().activeThreadId === run.threadId;
       if (onScreen) continue;
       const title = runTitle(after, run, (id) => useWorkspace.getState().projects.find((p) => p.id === id)?.name);
@@ -177,6 +182,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     error: null,
     registered: null,
     open: null,
+    openOver: null,
     report: null,
     template: null,
     workflow: null,
@@ -210,12 +216,13 @@ export const useAutomations = create<AutomationsState>((set, get) => {
         }
       })()),
 
-    openDialog: (id) => set({ open: id }),
+    openDialog: (id) => set((s) => (s.open === null || s.open === id ? { open: id, openOver: null } : { openOver: id })),
+    closeOver: () => set({ openOver: null }),
     openReport: (automationId, run) => set({ report: { automationId, run } }),
     openTemplate: (template) => set({ template }),
     openWorkflow: (workflow) => set({ workflow }),
     closeWorkflow: () => set({ workflow: null }),
-    close: () => set({ open: null, report: null, template: null, workflow: null }),
+    close: () => set({ open: null, openOver: null, report: null, template: null, workflow: null }),
     closeReport: () => set({ report: null }),
     setQuery: (query) => set({ query }),
     setFilter: (filter) => set({ filter }),
