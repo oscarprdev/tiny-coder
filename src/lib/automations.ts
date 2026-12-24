@@ -202,6 +202,9 @@ export function lastOutcome(a: Automation): "completed" | "failed" | "stopped" |
   const ends = targetsOf(a).map(
     ({ projectId }) => a.runs.find((r) => FINISHED.includes(r.status) && runFolder(a, r).projectId === projectId)?.status,
   );
+  // A step runs in its head's folder, which may be none of its own.
+  const last = a.runs.find((r) => FINISHED.includes(r.status));
+  if (last?.workflowRunId !== undefined) ends.push(last.status);
   return (["failed", "stopped", "completed"] as const).find((status) => ends.includes(status)) ?? null;
 }
 

@@ -416,3 +416,10 @@ test("a deleted step is left out, and with none there is no workflow", () => {
   assert.deepEqual(stepsOf(head, list), [b, a]);
   assert.deepEqual(workflowsOf(list), [head]);
 });
+
+test("a step's failure in a folder that isn't its own is its last outcome until it runs again", () => {
+  const failed = ranAs("s", "failed", "r");
+  const step = linked("a", { projectId: "q", runs: [failed] });
+  assert.equal(lastOutcome(step), "failed");
+  assert.equal(lastOutcome({ ...step, runs: [{ ...ranAs("later", "completed"), projectId: "q" }, failed] }), "completed");
+});
