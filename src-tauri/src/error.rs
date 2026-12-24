@@ -37,6 +37,16 @@ impl AppError {
         AppError::Internal(e.to_string())
     }
 
+    /// What the user may be told: an internal error's detail only goes to the log.
+    pub fn public_message(&self) -> String {
+        match self {
+            AppError::Io(_) | AppError::Json(_) | AppError::Tauri(_) | AppError::Internal(_) => {
+                "Something went wrong".into()
+            }
+            said => said.to_string(),
+        }
+    }
+
     /// What to say of a read that failed: `message`, unless the error says when to try again.
     pub fn read_failure(self, message: &str) -> Self {
         match self {

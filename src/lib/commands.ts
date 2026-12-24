@@ -6,6 +6,9 @@ import type {
   CustomAction,
   AttachmentInfo,
   AttachmentPreview,
+  Automation,
+  AutomationEvent,
+  AutomationInput,
   BranchChanges,
   CodeSelection,
   CommentSelection,
@@ -112,8 +115,15 @@ export const stopCustomAction = (projectId: string, id: string) =>
 
 // Threads
 /** The thread works on whatever branch its folder or worktree has checked out. */
-export const createThread = (projectId: string, worktreeId: string | null) =>
-  call<ThreadSummary>("create_thread", { projectId, worktreeId });
+/** What a new thread starts with when it takes over a message queued in another. */
+export interface Takeover {
+  fromThreadId: string;
+  model: string;
+  effort: string;
+  permission: Permission;
+}
+export const createThread = (projectId: string, worktreeId: string | null, takeover?: Takeover) =>
+  call<ThreadSummary>("create_thread", { projectId, worktreeId, takeover });
 export const renameThread = (threadId: string, title: string) =>
   call<ThreadSummary>("rename_thread", { threadId, title });
 export const deleteThread = (threadId: string) => call<void>("delete_thread", { threadId });
@@ -128,6 +138,9 @@ export const setThreadPermission = (threadId: string, permission: Permission) =>
   call<ThreadSummary>("set_thread_permission", { threadId, permission });
 /** Stops the thread's running turn, or only its parallel run `runId`; the reply so far is saved with a "Stopped" line. */
 export const stopTurn = (threadId: string, runId: string | null = null) => call<void>("stop_turn", { threadId, runId });
+
+/** Freezes a parallel run, or lets it go on. Resolves to whether it is paused: false for one that is over. */
+export const pauseRun = (threadId: string, runId: string, paused: boolean) => call<boolean>("pause_run", { threadId, runId, paused });
 /** The `clean` command: drops the thread's messages and agent session. */
 export const cleanThread = (threadId: string) => call<ThreadSummary>("clean_thread", { threadId });
 /** The `summarize` command: runs `/compact` in the thread's session; `onEvent` gets the text as it is written. */
@@ -169,6 +182,30 @@ export const sendMessage = (request: SendRequest, onEvent: (event: TurnEvent) =>
 /** The same next to the thread's turn, by an agent of its own; `runId` is new in the thread. */
 export const runParallel = (request: SendRequest, runId: string, onEvent: (event: TurnEvent) => void) =>
   call<SendMessageResult>("run_parallel", { ...sendArgs(request, onEvent), runId });
+
+// Automations
+export const listAutomations = () => call<Automation[]>("list_automations");
+/** Creates an automation when `id` is null, else changes that one. */
+export const saveAutomation = (id: string | null, input: AutomationInput) =>
+  call<Automation>("save_automation", { id, input });
+/** Also stops its running turn. */
+/** The built-in templates that are, or were, an automation. */
+export const listRegisteredTemplates = () => call<string[]>("list_registered_templates");
+/** Null when the template was registered before, whatever became of its automation. */
+export const registerAutomationTemplate = (template: string, input: AutomationInput) =>
+  call<Automation | null>("register_automation_template", { template, input });
+/** Returns the ids of the threads it deleted, those the automation made. */
+export const deleteAutomation = (id: string) => call<string[]>("delete_automation", { id });
+export const setAutomationPaused = (id: string, paused: boolean) =>
+  call<Automation>("set_automation_paused", { id, paused });
+/** Resolves once the run is started; `stopTurn` on its thread stops it. */
+export const runAutomation = (id: string) => call<Automation>("run_automation", { id });
+/** `onEvent` hears what Rust does with automations on its own, until the next watch. */
+export const automationsWatch = (onEvent: (event: AutomationEvent) => void) => {
+  const events = new Channel<AutomationEvent>();
+  events.onmessage = onEvent;
+  return call<void>("automations_watch", { onEvent: events });
+};
 
 // Profile
 export const getProfile = () => call<Profile>("get_profile");

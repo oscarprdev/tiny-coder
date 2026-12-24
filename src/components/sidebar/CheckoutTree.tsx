@@ -9,6 +9,7 @@ import { sortBy, useOrder } from "../../store/order";
 import { useMergedPull, usePulls } from "../../store/pulls";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { reportError } from "../../store/toasts";
+import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
@@ -122,7 +123,8 @@ interface WorktreeGroupProps {
 /** A worktree under its project and its threads, with threads of its own; the tree line stands in for an icon. */
 export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, reorderable }: WorktreeGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[worktree.id] ?? true);
-  const isActive = useWorkspace((s) => s.activeWorktreeId === worktree.id && s.activeThreadId === null);
+  const inThreadView = useUi((s) => s.mainView === "thread");
+  const isActive = useWorkspace((s) => s.activeWorktreeId === worktree.id && s.activeThreadId === null) && inThreadView;
   const threadCount = useWorkspace((s) => s.threads.filter((t) => t.worktreeId === worktree.id).length);
   const selectWorktree = useWorkspace((s) => s.selectWorktree);
   const toggleGroup = useWorkspace((s) => s.toggleGroup);

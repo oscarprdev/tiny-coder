@@ -18,12 +18,19 @@ export type SettingsSection =
   | "git"
   | "mcp";
 
+/** What fills the middle of the window. */
+export type MainView = "thread" | "automations";
+
+/** The tabs of the Automations view's side panel. */
+export type AutomationsTab = "mine" | "upcoming" | "history";
+
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";
 
 /** A dialog of Settings opened on its own, from where it is wanted. */
 export type QuickSheet = { kind: "newAction" } | { kind: "models"; provider: Provider };
 
+import type { UpcomingWindow } from "../lib/automations";
 import { DEFAULT_EFFORT } from "../lib/effort";
 import { clampPanelWidth, PANEL_DEFAULT } from "../lib/layoutWidth";
 import { DEFAULT_MODEL } from "../lib/models";
@@ -45,6 +52,8 @@ export interface TerminalTab {
 }
 
 interface UiState {
+  /** Not persisted: the app starts on the thread. */
+  mainView: MainView;
   sidebarOpen: boolean;
   /** Width of the left sidebar in px; dragged from its right edge. */
   sidebarWidth: number;
@@ -53,6 +62,12 @@ interface UiState {
   panelWidth: number;
   panelTab: PanelTab;
   overviewOpen: boolean;
+  /** The Automations view has a panel of its own, as wide as the thread's. Not persisted. */
+  automationsPanelOpen: boolean;
+  automationsExpanded: boolean;
+  automationsTab: AutomationsTab;
+  /** How far ahead the Upcoming tab looks. */
+  upcomingWindow: UpcomingWindow;
   search: string | null;
   /** Open terminals across projects; only the active project's are shown. */
   terminals: TerminalTab[];
@@ -96,9 +111,16 @@ interface UiState {
   /** Width of the composer stacked (text on top, controls below), the narrowest it gets, with the chat column's padding. Null while there is no composer. */
   composerMinWidth: number | null;
 
+  /** Back to the thread view, which whatever opens a thread, a folder or the panel does. */
+  showThread: () => void;
+  /** With the composer in sight, so not behind a panel left expanded. */
+  showAutomations: () => void;
   toggleSidebar: () => void;
   setSidebarWidth: (width: number) => void;
+  /** The side panel of the view on screen. */
   togglePanel: () => void;
+  openAutomationsPanel: (tab: AutomationsTab) => void;
+  setUpcomingWindow: (window: UpcomingWindow) => void;
   toggleExpanded: () => void;
   /** Gives the chat its room back from an expanded panel, which stays open. */
   shrinkPanel: () => void;
@@ -188,6 +210,7 @@ function throttledStorage<T>(): PersistStorage<T> {
 export const useUi = create<UiState>()(
   persist(
     (set, get) => ({
+      mainView: "thread",
       sidebarOpen: true,
       sidebarWidth: SIDEBAR_DEFAULT,
       panelOpen: false,
@@ -195,6 +218,10 @@ export const useUi = create<UiState>()(
       panelWidth: PANEL_DEFAULT,
       panelTab: "changes",
       overviewOpen: true,
+      automationsPanelOpen: false,
+      automationsExpanded: false,
+      automationsTab: "mine",
+      upcomingWindow: "week",
       search: null,
       terminals: [],
       activeTerminal: {},
@@ -219,15 +246,26 @@ export const useUi = create<UiState>()(
       foldedSkills: [],
       composerMinWidth: null,
 
+      showThread: () => set({ mainView: "thread" }),
+      showAutomations: () => set({ mainView: "automations", automationsExpanded: false }),
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       setSidebarWidth: (width) => set({ sidebarWidth: Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width))) }),
-      togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
-      toggleExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded, panelOpen: true })),
+      togglePanel: () =>
+        set((s) => (s.mainView === "automations" ? { automationsPanelOpen: !s.automationsPanelOpen } : { panelOpen: !s.panelOpen })),
+      // One left expanded and shut opens beside the view, not over it.
+      openAutomationsPanel: (automationsTab) =>
+        set((s) => ({ automationsPanelOpen: true, automationsTab, automationsExpanded: s.automationsExpanded && s.automationsPanelOpen })),
+      setUpcomingWindow: (upcomingWindow) => set({ upcomingWindow }),
+      toggleExpanded: () =>
+        set((s) =>
+          s.mainView === "automations" ? { automationsExpanded: !s.automationsExpanded } : { panelExpanded: !s.panelExpanded },
+        ),
       shrinkPanel: () => set({ panelExpanded: false }),
       setPanelWidth: (width) => set({ panelWidth: clampPanelWidth(width) }),
       // Arriving on Changes from somewhere else starts on the whole branch again.
       openPanel: (tab) =>
         set((s) => ({
+          mainView: "thread",
           panelOpen: true,
           panelTab: tab,
           changesScope: tab === "changes" && (!s.panelOpen || s.panelTab !== "changes") ? "branch" : s.changesScope,
@@ -235,7 +273,7 @@ export const useUi = create<UiState>()(
       setChangesScope: (changesScope) => set({ changesScope }),
       openDiff: (projectId, path) => {
         diffSeq += 1;
-        set({ panelOpen: true, panelTab: "changes", changesScope: "uncommitted", diffFocus: { projectId, path, seq: diffSeq } });
+        set({ mainView: "thread", panelOpen: true, panelTab: "changes", changesScope: "uncommitted", diffFocus: { projectId, path, seq: diffSeq } });
       },
       toggleOverview: () => set((s) => ({ overviewOpen: !s.overviewOpen })),
       setSearch: (search) => set({ search }),
@@ -250,6 +288,7 @@ export const useUi = create<UiState>()(
           input,
         };
         set((s) => ({
+          mainView: "thread",
           terminals: [...s.terminals, tab],
           activeTerminal: { ...s.activeTerminal, [projectId]: tab.key },
           panelOpen: true,
@@ -387,6 +426,7 @@ export const useUi = create<UiState>()(
         panelWidth: s.panelWidth,
         panelTab: s.panelTab,
         overviewOpen: s.overviewOpen,
+        upcomingWindow: s.upcomingWindow,
         recentFiles: s.recentFiles,
         filesTreeOpen: s.filesTreeOpen,
         filesTreeWidth: s.filesTreeWidth,

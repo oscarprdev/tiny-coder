@@ -1,9 +1,7 @@
 import { create } from "zustand";
+import { MAX_REFERENCES } from "../lib/messageQueue";
 import type { CodeSelection, CommentSelection } from "../lib/types";
 import { useToasts } from "./toasts";
-
-/** Mirrors the limits Rust enforces per message: this many code references and this many comments. */
-export const MAX_REFERENCES = 10;
 
 const EMPTY: CodeSelection[] = [];
 const NO_COMMENTS: CommentSelection[] = [];
@@ -13,8 +11,9 @@ interface ReferencesState {
   byThread: Record<string, CodeSelection[]>;
   /** Pull request comments for the next message, per thread. */
   comments: Record<string, CommentSelection[]>;
-  /** Bumped when a reference is added, so the composer takes focus. */
+  /** Bumped when a reference is added, or something else is put in the composer, so it takes focus. */
   focusSeq: number;
+  focusComposer: () => void;
 
   add: (threadId: string, selection: Omit<CodeSelection, "id">) => void;
   remove: (threadId: string, id: string) => void;
@@ -32,6 +31,7 @@ export const useReferences = create<ReferencesState>((set, get) => ({
   byThread: {},
   comments: {},
   focusSeq: 0,
+  focusComposer: () => set((s) => ({ focusSeq: s.focusSeq + 1 })),
 
   add: (threadId, selection) => {
     const list = get().byThread[threadId] ?? EMPTY;

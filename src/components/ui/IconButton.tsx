@@ -1,7 +1,7 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 import { useTooltip } from "./Tooltip";
 
-interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface IconButtonProps extends ComponentPropsWithRef<"button"> {
   /** What the button does; shown as the tooltip and read by screen readers. */
   label: string;
   /** Keyboard shortcut shown in the tooltip, e.g. "⌘B". */

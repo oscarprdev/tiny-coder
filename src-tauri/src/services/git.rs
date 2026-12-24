@@ -690,6 +690,22 @@ pub fn add_worktree(root: &Path, dir: &Path, branch: &str) -> AppResult<PathBuf>
     Ok(folder.canonicalize()?)
 }
 
+/// Adds a worktree on a new `feat/<number>` branch, cut from the default branch, so an
+/// unattended run never moves a checkout. Returns the branch and the folder.
+pub fn add_run_worktree(root: &Path, dir: &Path) -> AppResult<(String, PathBuf)> {
+    ensure_repo(root)?;
+    loop {
+        let number = 100_000 + uuid::Uuid::new_v4().as_u128() % 900_000;
+        let branch = format!("feat/{number}");
+        let taken = ref_exists(root, &format!("refs/heads/{branch}"))
+            || dir.join(folder_name(&branch)?).exists();
+        if !taken {
+            let path = add_worktree(root, dir, &branch)?;
+            return Ok((branch, path));
+        }
+    }
+}
+
 /// Removes a worktree. Without `force`, git refuses when it has uncommitted or
 /// untracked files, which comes back as `NeedsForce`.
 ///
@@ -1551,6 +1567,25 @@ pub(crate) mod tests {
         remove_worktree(&repo.root(), &path, true).expect("removed");
         assert!(!path.exists());
         assert_eq!(repo.git(&["worktree", "list"]).lines().count(), 1);
+    }
+
+    #[test]
+    fn a_run_worktree_is_a_new_feat_branch_cut_from_the_default_branch() {
+        let repo = Repo::new();
+        repo.git(&["switch", "-q", "-c", "work"]);
+        repo.write("work.txt", "x\n");
+        repo.commit("work in progress");
+        let dir = repo.dir.join("worktrees").join("project");
+
+        let (first, path) = add_run_worktree(&repo.root(), &dir).expect("worktree");
+        let (second, _) = add_run_worktree(&repo.root(), &dir).expect("worktree");
+
+        let number = first.strip_prefix("feat/").expect("a feat branch");
+        assert!(!number.is_empty() && number.chars().all(|c| c.is_ascii_digit()));
+        assert_ne!(first, second);
+        assert!(path.join("a.txt").exists());
+        assert!(!path.join("work.txt").exists());
+        assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "work");
     }
 
     #[test]

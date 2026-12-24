@@ -40,6 +40,11 @@ export interface ComposerFieldHandle {
   focus: () => void;
   /** Where the caret goes once the next value is on screen. */
   placeCaret: (at: number) => void;
+  /**
+   * Focuses the field and puts `text` in place of all it holds, as if typed, so ⌘Z brings the old
+   * back. False when the browser wouldn't.
+   */
+  replace: (text: string) => boolean;
 }
 
 interface ComposerFieldProps {
@@ -47,8 +52,12 @@ interface ComposerFieldProps {
   /** The draft: its text, and a chip per finished token. */
   segments: Segment[];
   placeholder: string;
+  /** Its accessible name. */
+  label?: string;
+  invalid?: boolean;
+  autoFocus?: boolean;
   listOpen: boolean;
-  /** The skill whose content is showing above the composer. */
+  /** The skill whose content is showing by the composer. */
   openSkill: string | null;
   stacked: boolean;
   /** `typed`: by the keyboard, so the token at the caret may not be finished. */
@@ -61,7 +70,7 @@ interface ComposerFieldProps {
   onToggleSkill: (name: string) => void;
   onRemoveChip: (chip: Chip) => void;
   /** The text takes more than one line while the composer is one row. */
-  onOutgrow: () => void;
+  onOutgrow?: () => void;
 }
 
 function readSelection(el: HTMLElement): Span | null {
@@ -97,6 +106,9 @@ export function ComposerField({
   ref,
   segments,
   placeholder,
+  label = "Message",
+  invalid,
+  autoFocus,
   listOpen,
   openSkill,
   stacked,
@@ -128,6 +140,18 @@ export function ComposerField({
       placeCaret: (at) => {
         pending.current = at;
         setSync((n) => n + 1);
+      },
+      replace: (text) => {
+        const el = fieldRef.current;
+        if (!el) return false;
+        el.focus({ preventScroll: true });
+        window.getSelection()?.selectAllChildren(el);
+        if (!text) return document.execCommand("delete");
+        // Break by break: WebKit makes a block of each line of a longer text, which is not read as one.
+        return text.split("\n").every((line, i) => {
+          const broken = i === 0 || document.execCommand("insertLineBreak");
+          return broken && (line === "" || document.execCommand("insertText", false, line));
+        });
       },
     }),
     [],
@@ -173,12 +197,17 @@ export function ComposerField({
     );
   }, [segments, sync]);
 
+  // After the text is drawn, so the caret can go to its end.
+  useLayoutEffect(() => {
+    if (autoFocus) fieldRef.current?.focus();
+  }, []);
+
   // A wider font can wrap the same text.
   const font = useFonts((s) => s.overrides.interface);
   // After the chips are drawn, since they take room too.
   useLayoutEffect(() => {
     const el = fieldRef.current;
-    if (el && value && !stacked && el.scrollHeight > ONE_LINE_HEIGHT) onOutgrow();
+    if (el && value && !stacked && el.scrollHeight > ONE_LINE_HEIGHT) onOutgrow?.();
   }, [value, stacked, hosts, font]);
 
   const report = useRef(onCaret);
@@ -257,7 +286,8 @@ export function ComposerField({
           className="composer-field"
           role="textbox"
           aria-multiline="true"
-          aria-label="Message"
+          aria-label={label}
+          aria-invalid={invalid || undefined}
           aria-placeholder={placeholder}
           aria-expanded={listOpen}
           aria-haspopup="listbox"

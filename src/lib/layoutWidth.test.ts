@@ -3,15 +3,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { clampPanelWidth, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN, windowMinWidth } from "./layoutWidth.ts";
 
-test("the side panel is never narrower than 430px", () => {
-  assert.equal(PANEL_MIN, 430);
-  assert.equal(clampPanelWidth(100), 430);
-  assert.equal(clampPanelWidth(429), 430);
-  assert.equal(clampPanelWidth(-20), 430);
+test("the side panel is never narrower than 450px", () => {
+  assert.equal(PANEL_MIN, 450);
+  assert.equal(clampPanelWidth(100), 450);
+  assert.equal(clampPanelWidth(449), 450);
+  assert.equal(clampPanelWidth(-20), 450);
 });
 
 test("a panel width within bounds is kept, a wider one is capped", () => {
-  assert.equal(clampPanelWidth(430), 430);
+  assert.equal(clampPanelWidth(450), 450);
   assert.equal(clampPanelWidth(700), 700);
   assert.equal(clampPanelWidth(5000), PANEL_MAX);
 });

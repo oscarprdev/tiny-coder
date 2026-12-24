@@ -271,6 +271,9 @@ pub struct Thread {
     // Older files also carry a per-thread `branch`; it is ignored when read.
     #[serde(default)]
     pub worktree_id: Option<String>,
+    /// The automation that made it, whose deletion takes it along; `None` for the user's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation_id: Option<String>,
     #[serde(default)]
     pub messages: Vec<Message>,
     /// Model alias chosen for this thread; `None` until the user picks or sends.
@@ -320,6 +323,7 @@ impl Thread {
             created_at: self.created_at,
             updated_at: self.updated_at,
             worktree_id: self.worktree_id.clone(),
+            automation_id: self.automation_id.clone(),
             messages: Vec::new(),
             model: self.model.clone(),
             effort: self.effort.clone(),
@@ -340,6 +344,251 @@ pub struct CustomAction {
     pub id: String,
     pub title: String,
     pub command: String,
+}
+
+/// A prompt that runs by itself on a schedule, in a thread of a project's folder or of one of its
+/// worktrees. Persisted in `automations.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Automation {
+    pub id: String,
+    pub name: String,
+    pub prompt: String,
+    /// Five fields: minute, hour, day of month, month, day of week.
+    pub cron: String,
+    /// The IANA name of the zone the schedule is read in.
+    pub timezone: String,
+    /// The first folder it runs in, see `targets`.
+    pub project_id: String,
+    pub worktree_id: Option<String>,
+    /// Every run goes on in the same thread instead of starting one.
+    pub reuse_thread: bool,
+    /// Which branch its runs work on. Absent in those saved before there was a choice.
+    #[serde(default)]
+    pub branch: AutomationBranch,
+    /// The thread the runs go on in there; `None` until the first run makes it.
+    pub thread_id: Option<String>,
+    /// The folders after the first, one per project. Apart from it, so a file with one folder
+    /// reads the same in a build from before there were several.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_targets: Vec<AutomationTarget>,
+    pub model: String,
+    pub effort: String,
+    pub permission: Permission,
+    pub notify: AutomationNotify,
+    /// What the UI calls Draft, else Ready. The name stays, as builds from before require it in
+    /// the file.
+    pub paused: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// `None` while a draft.
+    pub next_run_at: Option<i64>,
+    /// Newest first.
+    pub runs: Vec<AutomationRun>,
+    /// The built-in template it was registered from; absent in the user's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+}
+
+/// Which branch a run works on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutomationBranch {
+    /// In the picked folder, on whatever it has checked out.
+    #[default]
+    #[serde(alias = "main")]
+    Current,
+    /// Each run makes a `feat/<number>` branch in a worktree of its own.
+    New,
+}
+
+/// A folder an automation runs in: a project's own, or one of its worktrees.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationTarget {
+    pub project_id: String,
+    pub worktree_id: Option<String>,
+    /// The thread the runs go on in there.
+    pub thread_id: Option<String>,
+}
+
+impl Automation {
+    /// Every folder it runs in, the first one first.
+    pub fn targets(&self) -> Vec<AutomationTarget> {
+        let first = AutomationTarget {
+            project_id: self.project_id.clone(),
+            worktree_id: self.worktree_id.clone(),
+            thread_id: self.thread_id.clone(),
+        };
+        std::iter::once(first)
+            .chain(self.more_targets.iter().cloned())
+            .collect()
+    }
+
+    /// Nothing changes when `targets` is empty: it always has a folder.
+    pub fn set_targets(&mut self, targets: Vec<AutomationTarget>) {
+        let mut targets = targets.into_iter();
+        let Some(first) = targets.next() else { return };
+        self.project_id = first.project_id;
+        self.worktree_id = first.worktree_id;
+        self.thread_id = first.thread_id;
+        self.more_targets = targets.collect();
+    }
+
+    /// The project and worktree a run is in. One saved before there were several folders
+    /// doesn't say, and was in the first.
+    pub fn folder_of<'a>(&'a self, run: &'a AutomationRun) -> (&'a str, Option<&'a str>) {
+        match &run.project_id {
+            Some(project_id) => (project_id, run.worktree_id.as_deref()),
+            None => (&self.project_id, self.worktree_id.as_deref()),
+        }
+    }
+
+    /// The folder of a run, with the thread kept there if it still runs in it.
+    pub fn target_of(&self, run: &AutomationRun) -> AutomationTarget {
+        let (project_id, worktree_id) = self.folder_of(run);
+        let mut targets = self.targets().into_iter();
+        let kept =
+            targets.find(|t| t.project_id == project_id && t.worktree_id.as_deref() == worktree_id);
+        kept.unwrap_or_else(|| AutomationTarget {
+            project_id: project_id.to_string(),
+            worktree_id: worktree_id.map(str::to_string),
+            thread_id: None,
+        })
+    }
+}
+
+fn default_paused() -> bool {
+    true
+}
+
+/// Which ended runs the user is notified of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutomationNotify {
+    All,
+    Failures,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunTrigger {
+    Schedule,
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunStatus {
+    Running,
+    Completed,
+    Failed,
+    Stopped,
+    /// Its time passed while nothing could run it.
+    Missed,
+    Skipped,
+}
+
+/// One run of an automation, or one that did not happen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRun {
+    pub id: String,
+    pub trigger: RunTrigger,
+    pub status: RunStatus,
+    pub scheduled_at: Option<i64>,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub thread_id: Option<String>,
+    /// The folder it is in; absent in runs saved before there were several, see `folder_of`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_id: Option<String>,
+    /// What the agent answered (clipped), or why it failed or did not run.
+    pub detail: Option<String>,
+}
+
+/// What the user sets of an automation.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationInput {
+    pub name: String,
+    pub prompt: String,
+    pub cron: String,
+    pub timezone: String,
+    pub project_id: String,
+    pub worktree_id: Option<String>,
+    pub reuse_thread: bool,
+    #[serde(default)]
+    pub branch: AutomationBranch,
+    pub thread_id: Option<String>,
+    #[serde(default)]
+    pub more_targets: Vec<AutomationTarget>,
+    pub model: String,
+    pub effort: String,
+    pub permission: Permission,
+    pub notify: AutomationNotify,
+    /// A draft, unless it says otherwise. Counts only on create, see `Automation::paused`.
+    #[serde(default = "default_paused")]
+    pub paused: bool,
+    /// The built-in template a new one was made from.
+    #[serde(default)]
+    pub template: Option<String>,
+}
+
+impl AutomationInput {
+    /// As `Automation::targets`.
+    pub fn targets(&self) -> Vec<AutomationTarget> {
+        let first = AutomationTarget {
+            project_id: self.project_id.clone(),
+            worktree_id: self.worktree_id.clone(),
+            thread_id: self.thread_id.clone(),
+        };
+        std::iter::once(first)
+            .chain(self.more_targets.iter().cloned())
+            .collect()
+    }
+
+    pub fn set_targets(&mut self, targets: Vec<AutomationTarget>) {
+        let mut targets = targets.into_iter();
+        let Some(first) = targets.next() else { return };
+        self.project_id = first.project_id;
+        self.worktree_id = first.worktree_id;
+        self.thread_id = first.thread_id;
+        self.more_targets = targets.collect();
+    }
+}
+
+/// What Rust does with automations on its own, which no request of the webview is behind.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AutomationEvent {
+    /// A run started, got its thread, ended or did not happen, or a removal made it a draft.
+    Changed { automation: Box<Automation> },
+    /// Removed with their project.
+    Removed { ids: Vec<String> },
+    /// A run's thread exists and has its user message saved.
+    #[serde(rename_all = "camelCase")]
+    TurnStarted {
+        automation_id: String,
+        /// The one made for the run, which the webview doesn't have yet.
+        worktree: Option<Worktree>,
+        thread: ThreadSummary,
+        messages: Vec<Message>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Turn { thread_id: String, event: TurnEvent },
+    /// `thread` is `None` and `messages` empty when the turn could not be saved.
+    #[serde(rename_all = "camelCase")]
+    TurnEnded {
+        automation_id: String,
+        thread: Option<ThreadSummary>,
+        thread_id: String,
+        messages: Vec<Message>,
+        completed: bool,
+    },
 }
 
 /// How an MCP server knows the user.
@@ -430,6 +679,7 @@ pub struct ThreadSummary {
     pub created_at: i64,
     pub updated_at: i64,
     pub worktree_id: Option<String>,
+    pub automation_id: Option<String>,
     pub message_count: usize,
     pub model: Option<String>,
     pub turn_model: Option<String>,
@@ -446,6 +696,7 @@ impl From<&Thread> for ThreadSummary {
             created_at: t.created_at,
             updated_at: t.updated_at,
             worktree_id: t.worktree_id.clone(),
+            automation_id: t.automation_id.clone(),
             message_count: t.messages.len(),
             model: t.model.clone(),
             turn_model: t.turn_model.clone(),

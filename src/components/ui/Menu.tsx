@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Check } from "lucide-react";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
 import { useTooltip } from "./Tooltip";
@@ -12,34 +13,48 @@ interface MenuProps {
   width?: number;
   /** Extra class for a menu that needs its own look. */
   className?: string;
+  /** Names it when it holds a form instead of rows. */
+  formLabel?: string;
+  /**
+   * The most its height gets to, when what it holds changes: it opens on the side where that fits,
+   * stays there and keeps to its anchor. Without it a menu is placed once.
+   */
+  tallest?: number;
   onClose: () => void;
   children: ReactNode;
 }
 
 /** A floating menu in a portal, so scroll containers never clip it. */
-export function Menu({ anchor, align = "start", width = 220, className, onClose, children }: MenuProps) {
+export function Menu({ anchor, align = "start", width = 220, className, formLabel, tallest, onClose, children }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: -9999, left: -9999 });
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const h = el.offsetHeight;
-    let top: number;
-    let left: number;
-    if ("x" in anchor && !("width" in anchor)) {
-      top = anchor.y;
-      left = anchor.x;
-    } else {
-      const r = anchor as DOMRect;
-      top = r.bottom + 4;
-      left = align === "end" ? r.right - width : r.left;
-      if (top + h > window.innerHeight - 8) top = r.top - h - 4;
-    }
-    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
-    top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
-    setPos({ top, left });
-  }, [anchor, align, width]);
+    const place = () => {
+      const h = el.offsetHeight;
+      let top: number;
+      let left: number;
+      if ("x" in anchor && !("width" in anchor)) {
+        top = anchor.y;
+        left = anchor.x;
+      } else {
+        const r = anchor as DOMRect;
+        top = r.bottom + 4;
+        left = align === "end" ? r.right - width : r.left;
+        if (top + Math.max(h, tallest ?? 0) > window.innerHeight - 8) top = r.top - h - 4;
+      }
+      left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+      top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
+      setPos((was) => (was.top === top && was.left === left ? was : { top, left }));
+    };
+    place();
+    if (tallest === undefined) return;
+    const resized = new ResizeObserver(place);
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, [anchor, align, width, tallest]);
 
   useLeave(ref);
   useEscape(onClose);
@@ -60,7 +75,13 @@ export function Menu({ anchor, align = "start", width = 220, className, onClose,
   }, [onClose]);
 
   return createPortal(
-    <div ref={ref} className={`menu hover-list${className ? ` ${className}` : ""}`} role="menu" style={{ top: pos.top, left: pos.left, width }}>
+    <div
+      ref={ref}
+      className={`menu hover-list${className ? ` ${className}` : ""}`}
+      role={formLabel ? "dialog" : "menu"}
+      aria-label={formLabel}
+      style={{ top: pos.top, left: pos.left, width }}
+    >
       {children}
       <span className="hover-pill" aria-hidden />
     </div>,
@@ -73,6 +94,7 @@ interface MenuItemProps {
   label: ReactNode;
   hint?: ReactNode;
   danger?: boolean;
+  /** The current choice, which has a tick when it has no icon of its own. */
   checked?: boolean;
   disabled?: boolean;
   /** Turns the item off and says why in a tooltip. */
@@ -104,7 +126,7 @@ export function MenuItem({ icon, label, hint, danger, checked, disabled, disable
         onClick={() => !explained && onSelect()}
         {...(tipped ? tip.handlers : {})}
       >
-        <span className="menu-item-icon">{icon}</span>
+        <span className="menu-item-icon">{icon ?? (checked && <Check size={14} />)}</span>
         <span className="menu-item-label">{label}</span>
         {hint ? <span className="menu-item-hint">{hint}</span> : null}
       </button>

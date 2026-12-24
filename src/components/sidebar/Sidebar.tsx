@@ -3,9 +3,9 @@ import {
   ChevronRight,
   Ellipsis,
   FolderOpen,
-  FolderPlus,
   GitBranchPlus,
   PanelLeft,
+  Plus,
   Search,
   SquarePen,
   Trash2,
@@ -28,6 +28,7 @@ import { Menu, MenuItem, MenuLabel, MenuSeparator, useMenuAnchor } from "../ui/M
 import { useTooltip } from "../ui/Tooltip";
 import { type Reorder, useReorder } from "../../lib/useReorder";
 import { sortBy, useOrder } from "../../store/order";
+import { AutomationsRow } from "./AutomationsRow";
 import { CheckoutThreads, MergedMark, TreeCollapse, useFolderBranch, WorktreeGroup } from "./CheckoutTree";
 
 export function Sidebar() {
@@ -110,10 +111,12 @@ export function Sidebar() {
       )}
 
       <HoverList className="sidebar-scroll">
+        {/* Not a thread, so a search of threads leaves it out. */}
+        {!query && <AutomationsRow />}
         <div className="sidebar-section-title">
           <span>Projects</span>
           <IconButton label="Open project" shortcut={openProjectKey} size="sm" onClick={() => void openProject()}>
-            <FolderPlus size={14} />
+            <Plus size={14} />
           </IconButton>
         </div>
 
@@ -180,7 +183,9 @@ interface ProjectGroupProps {
 
 function ProjectGroup({ project, visible, query, forceOpen, reorder }: ProjectGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[project.id] ?? false);
-  const isActive = useWorkspace((s) => s.activeProjectId === project.id && s.activeWorktreeId === null && s.activeThreadId === null);
+  const inThreadView = useUi((s) => s.mainView === "thread");
+  const isActive =
+    useWorkspace((s) => s.activeProjectId === project.id && s.activeWorktreeId === null && s.activeThreadId === null) && inThreadView;
   const toggleProject = useWorkspace((s) => s.toggleProject);
   const selectProject = useWorkspace((s) => s.selectProject);
   const createThread = useWorkspace((s) => s.createThread);

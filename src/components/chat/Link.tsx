@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import { use, type KeyboardEvent, type ReactNode } from "react";
 import { CircleCheck, CircleDot, CodeXml, GitBranch, User } from "lucide-react";
 import { openLink } from "../../lib/commands";
 import { parseFileHref, parseGithubUrl, timeAgo, type FileTarget, type GithubTarget } from "../../lib/links";
@@ -10,6 +10,7 @@ import { useActiveRoot } from "../../store/workspace";
 import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { useHoverCard } from "../ui/HoverCard";
 import { PullRequestIcon } from "../ui/PullRequestIcon";
+import { NoFileLinks } from "./InlineCode";
 
 /** What a click or Enter does on a link-looking span. */
 function activate(action: () => void) {
@@ -31,6 +32,7 @@ const open = (url: string) => () => void openLink(url).catch(reportError);
  */
 export function Link({ href, children }: { href?: string; children?: ReactNode }) {
   const root = useActiveRoot();
+  const noFiles = use(NoFileLinks);
   if (!href) return <span>{children}</span>;
   if (/^https?:\/\//i.test(href)) {
     const github = parseGithubUrl(href);
@@ -42,7 +44,7 @@ export function Link({ href, children }: { href?: string; children?: ReactNode }
       <PlainLink href={href}>{children}</PlainLink>
     );
   }
-  const file = root ? parseFileHref(href, root.path) : null;
+  const file = root && !noFiles ? parseFileHref(href, root.path) : null;
   return file && root ? (
     <FileLink rootId={root.id} file={file}>
       {children}

@@ -11,3 +11,7 @@ export const PERMISSIONS: { id: Permission; name: string }[] = [
 export const DEFAULT_PERMISSION: Permission = "edit";
 
 export const permissionName = (id: string) => PERMISSIONS.find((p) => p.id === id)?.name ?? id;
+
+const rank = (id: Permission) => PERMISSIONS.findIndex((p) => p.id === id);
+
+export const isBelow = (level: Permission, other: Permission) => rank(level) < rank(other);

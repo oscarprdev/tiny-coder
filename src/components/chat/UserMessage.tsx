@@ -6,16 +6,30 @@ import { CopyButton } from "./CopyButton";
 import { ExpandableText } from "./ExpandableText";
 import { CommentChip, ReferenceChip } from "./ReferenceChip";
 
-/**
- * A message of the user's, with what was sent with it. `pending`: it waits to be sent, so it names
- * its files too, and shows this under it instead of its time and Copy.
- */
-export function UserMessage({ message, pending }: { message: Message; pending?: ReactNode }) {
+interface UserMessageProps {
+  message: Message;
+  /**
+   * It waits to be sent, so it names its files too, and shows this under it instead of its time and
+   * Copy. `copy` is that same button, to place among them.
+   */
+  pending?: (copy: ReactNode) => ReactNode;
+}
+
+/** A message of the user's, with what was sent with it. */
+export function UserMessage({ message, pending }: UserMessageProps) {
   const bubble = useRef<HTMLDivElement>(null);
   const comments = message.comments ?? [];
   const files = pending ? message.attachments : [];
+  const copy = (
+    <CopyButton
+      text={message.text}
+      label="Copy message"
+      className={pending ? "queued-copy" : undefined}
+      onCopied={() => blinkBlock(bubble.current)}
+    />
+  );
   return (
-    <div className={`message message-user${pending ? " is-pending" : ""}`}>
+    <div className={`message message-user${pending ? " is-pending" : ""}`} data-message-id={message.id}>
       <div className="bubble" ref={bubble}>
         {(message.references.length > 0 || comments.length > 0 || files.length > 0) && (
           <div className="bubble-refs">
@@ -34,10 +48,12 @@ export function UserMessage({ message, pending }: { message: Message; pending?: 
         )}
         <ExpandableText text={message.text} />
       </div>
-      {pending ?? (
+      {pending ? (
+        pending(copy)
+      ) : (
         <div className="user-meta">
           <time dateTime={new Date(message.createdAt).toISOString()}>{formatClock(message.createdAt)}</time>
-          <CopyButton text={message.text} label="Copy message" onCopied={() => blinkBlock(bubble.current)} />
+          {copy}
         </div>
       )}
     </div>

@@ -11,22 +11,25 @@ interface FadeOptions {
    * Each is marked `data-above` while it starts above the view, so its head can cast the fade.
    */
   boxes?: string;
+  /** It scrolls sideways: above is then to the left and below to the right. It takes `.fade-x` too. */
+  sideways?: boolean;
 }
 
 /** Follows a scroller and says which ways its content goes on, for the `.scroll-fade` class. */
-export function useScrollFades(ref: RefObject<HTMLElement | null>, padding: number, { top, content, boxes }: FadeOptions = {}) {
+export function useScrollFades(ref: RefObject<HTMLElement | null>, padding: number, { top, content, boxes, sideways }: FadeOptions = {}) {
   const [below, setBelow] = useState(false);
   const [above, setAbove] = useState(false);
   const read = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    setBelow(hasMoreBelow(el, padding));
-    if (top !== undefined) setAbove(hasMoreAbove(el, top));
+    const at = sideways ? { scrollTop: el.scrollLeft, clientHeight: el.clientWidth, scrollHeight: el.scrollWidth } : el;
+    setBelow(hasMoreBelow(at, padding));
+    if (top !== undefined) setAbove(hasMoreAbove(at, top));
     if (boxes) {
       const viewTop = el.getBoundingClientRect().top;
       for (const box of el.querySelectorAll(boxes)) box.toggleAttribute("data-above", hasPassedTop(box.getBoundingClientRect(), viewTop));
     }
-  }, [ref, padding, top, boxes]);
+  }, [ref, padding, top, boxes, sideways]);
 
   useEffect(() => {
     const el = ref.current;

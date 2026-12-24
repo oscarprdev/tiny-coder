@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, X } from "lucide-react";
+import { ChevronDown, Pause, Play, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
+import { runState } from "../../lib/runControl";
 import { fadeClasses } from "../../lib/scrollFade";
 import { stickToBottom } from "../../lib/stickToBottom";
 import { buildWork, formatDuration, subAgents, type ChatItem, type StepNode } from "../../lib/turns";
@@ -10,11 +11,14 @@ import { useLeave } from "../../lib/useLeave";
 import { useScrollFades } from "../../lib/useScrollFade";
 import { useAgentWindow } from "../../store/agentWindow";
 import { useLive } from "../../store/live";
+import { useWorkspace } from "../../store/workspace";
+import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, useMenuAnchor } from "../ui/Menu";
 import { TextSelectionLayer } from "../ui/TextSelectionLayer";
 import { AgentCards, AgentIcon } from "./AgentCards";
 import { AgentStack } from "./AgentStack";
+import { RunPaused } from "./runPaused";
 import { onSelectionEnd } from "./SelectionTooltip";
 import { agentNow, AgentThread, StepMeta } from "./Steps";
 import { Thinking } from "./Thinking";
@@ -68,10 +72,10 @@ export function AgentDock({ threadId, items, live, runs }: AgentDockProps) {
     <>
       {/* Always mounted, to fade both ways. */}
       <div ref={backdrop} className={`agent-backdrop${open ? " is-open" : ""}`} aria-hidden onClick={close} />
-      {open && <AgentWindow node={open.node} agents={open.agents} live={open.live} onClose={close} />}
+      {open && <AgentWindow threadId={threadId} node={open.node} agents={open.agents} live={open.live} onClose={close} />}
       {running.length > 0 && (
         <div className="agent-dock">
-          <AgentRow agents={running} />
+          <AgentRow threadId={threadId} agents={running} />
         </div>
       )}
     </>
@@ -79,7 +83,7 @@ export function AgentDock({ threadId, items, live, runs }: AgentDockProps) {
 }
 
 /** The sub-agents at work: those finished as a stack, on the left of those still at it. */
-function AgentRow({ agents }: { agents: StepNode[] }) {
+function AgentRow({ threadId, agents }: { threadId: string; agents: StepNode[] }) {
   const row = useRef<HTMLDivElement>(null);
   useCardFlight(row);
   // One alone keeps its card: there is nothing to stack it with.
@@ -88,12 +92,13 @@ function AgentRow({ agents }: { agents: StepNode[] }) {
   return (
     <div className="agent-row" ref={row}>
       {stacked && <AgentStack agents={agents} live />}
-      {cards.length > 0 && <AgentCards agents={cards} live />}
+      {cards.length > 0 && <AgentCards agents={cards} live threadId={threadId} />}
     </div>
   );
 }
 
 interface AgentWindowProps {
+  threadId: string;
   node: StepNode;
   /** The sub-agents of its turn. */
   agents: StepNode[];
@@ -103,7 +108,7 @@ interface AgentWindowProps {
 }
 
 /** A sub-agent's thread over the chat. Its title picks another of the turn's. */
-function AgentWindow({ node, agents, live, onClose }: AgentWindowProps) {
+function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps) {
   const { step } = node;
   const openWindow = useAgentWindow((s) => s.open);
   const menu = useMenuAnchor();
@@ -112,6 +117,10 @@ function AgentWindow({ node, agents, live, onClose }: AgentWindowProps) {
   useEscape(onClose);
   const choices = agents.filter((n) => n.step.output != null || n.step.id === step.id);
   const title = step.target || "Sub-agent";
+  // The side the next thread slides in from: the right for a later sub-agent of the turn.
+  const index = agents.findIndex((n) => n.step.id === step.id);
+  const [shown, setShown] = useState<{ id: string; index: number; from?: "left" | "right" }>({ id: step.id, index });
+  if (shown.id !== step.id) setShown({ id: step.id, index, from: index > shown.index ? "right" : "left" });
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -143,6 +152,7 @@ function AgentWindow({ node, agents, live, onClose }: AgentWindowProps) {
         )}
         <StepMeta node={node} running={false} />
         <div className="flex-1" />
+        <PauseRun key={step.id} threadId={threadId} node={node} />
         <IconButton label="Close" size="sm" onClick={onClose}>
           <X size={14} />
         </IconButton>
@@ -167,8 +177,32 @@ function AgentWindow({ node, agents, live, onClose }: AgentWindowProps) {
           })}
         </Menu>
       )}
-      <AgentTranscript key={step.id} node={node} live={live} />
+      <div className="agent-window-body" data-from={shown.from}>
+        <AgentTranscript key={step.id} node={node} live={live} />
+      </div>
     </section>
+  );
+}
+
+/** Pause, then Resume, for a sub-agent that is a parallel run at work. */
+function PauseRun({ threadId, node: { step } }: { threadId: string; node: StepNode }) {
+  const state = useLive((s) => runState(s.turns[step.id], step.output));
+  const pauseRun = useWorkspace((s) => s.pauseRun);
+  const [busy, setBusy] = useState(false);
+  if (state !== "running" && state !== "paused") return null;
+  const paused = state === "paused";
+  return (
+    <Button
+      className="chip-btn"
+      busy={busy}
+      icon={paused ? <Play size={12} fill="currentColor" strokeWidth={0} /> : <Pause size={12} fill="currentColor" strokeWidth={0} />}
+      onClick={() => {
+        setBusy(true);
+        void pauseRun(threadId, step.id, !paused).finally(() => setBusy(false));
+      }}
+    >
+      {paused ? "Resume" : "Pause"}
+    </Button>
   );
 }
 
@@ -177,7 +211,10 @@ function AgentTranscript({ node, live }: { node: StepNode; live: boolean }) {
   const [stick] = useState(stickToBottom);
   const { step, startedAt } = node;
   const running = live && step.output == null;
+  const paused = useLive((s) => Boolean(s.turns[step.id]?.paused));
   const scroller = useRef<HTMLDivElement>(null);
+  // Stays on screen while it slides out for another sub-agent's.
+  useLeave(scroller);
   const fades = useScrollFades(scroller, WINDOW_PADDING_BOTTOM, { top: WINDOW_PADDING_TOP });
   const attach = useCallback(
     (el: HTMLDivElement) => {
@@ -189,10 +226,12 @@ function AgentTranscript({ node, live }: { node: StepNode; live: boolean }) {
   return (
     <div className={`agent-window-scroll ${fadeClasses(fades)}`} ref={attach} tabIndex={0}>
       <div className="agent-thread" ref={stick.content} onMouseDown={(e) => onSelectionEnd(e)}>
-        <AgentThread node={node} live={running} />
+        <RunPaused value={paused}>
+          <AgentThread node={node} live={running} />
+        </RunPaused>
         {running && (
           <div className="message message-activity" role="status">
-            <Thinking text={agentNow(node)} since={startedAt} />
+            {paused ? "Paused" : <Thinking text={agentNow(node)} since={startedAt} />}
           </div>
         )}
         {!live && step.output == null && <div className="message message-activity">Not finished</div>}

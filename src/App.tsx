@@ -1,5 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
+import { AutomationsPanel } from "./components/automations/AutomationsPanel";
+import { AutomationWorkspace } from "./components/automations/AutomationWorkspace";
 import { ChatView } from "./components/chat/ChatView";
 import { Dialogs } from "./components/Dialogs";
 import { RightPanel } from "./components/panel/RightPanel";
@@ -7,9 +9,11 @@ import { Sidebar } from "./components/sidebar/Sidebar";
 import { SidebarResize } from "./components/sidebar/SidebarResize";
 import { Toasts } from "./components/ui/Toasts";
 import { gitUnwatch, gitWatch } from "./lib/commands";
+import { WORKSPACE_MIN } from "./lib/layoutWidth";
 import { type CommandId, commandFor, comboFromEvent } from "./lib/shortcuts";
 import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
+import { useAutomations } from "./store/automations";
 import { isNotRepo, useGit } from "./store/git";
 import { useProfile } from "./store/profile";
 import { usePullDialog } from "./store/pullDialog";
@@ -17,15 +21,20 @@ import type { ConnectionStatus } from "./lib/types";
 import { CONNECTIONS, useGithub, useGitlab } from "./store/connections";
 import { usePulls } from "./store/pulls";
 import { useShortcuts as useShortcutStore } from "./store/shortcuts";
+import { useTemplateRegistration } from "./store/templateRegistration";
 import { type PanelTab, useUi } from "./store/ui";
 import { useWorkspace } from "./store/workspace";
 
 export function App() {
   const load = useWorkspace((s) => s.load);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
-  const panelExpanded = useUi((s) => s.panelExpanded && s.panelOpen);
+  const automations = useUi((s) => s.mainView === "automations");
+  const panelExpanded = useUi((s) =>
+    s.mainView === "automations" ? s.automationsExpanded && s.automationsPanelOpen : s.panelExpanded && s.panelOpen,
+  );
+  // What the panel leaves the middle: the chat or the Automations view, and the overview column.
   const overviewOpen = useUi((s) => s.overviewOpen);
-  const composerMinWidth = useUi((s) => s.composerMinWidth);
+  const middleMinWidth = useUi((s) => (s.mainView === "automations" ? WORKSPACE_MIN : s.composerMinWidth));
 
   useEffect(() => {
     void load();
@@ -33,6 +42,7 @@ export function App() {
     void useAi.getState().load();
     void useGithub.getState().load();
     void useGitlab.getState().load();
+    void useAutomations.getState().load();
   }, [load]);
 
   useShortcuts();
@@ -42,19 +52,21 @@ export function App() {
   return (
     <div
       className={`app${sidebarOpen ? "" : " sidebar-hidden"}${overviewOpen ? "" : " overview-hidden"}${panelExpanded ? " panel-expanded" : ""}`}
-      style={composerMinWidth === null ? undefined : ({ "--composer-min-w": `${composerMinWidth}px` } as CSSProperties)}
+      style={middleMinWidth === null ? undefined : ({ "--composer-min-w": `${middleMinWidth}px` } as CSSProperties)}
     >
       {/* Stays mounted so it can slide in and out. */}
       <div className="sidebar-slot" inert={!sidebarOpen}>
         <Sidebar />
         <SidebarResize />
       </div>
-      <ChatView />
+      {automations ? <AutomationWorkspace /> : <ChatView />}
       <RightPanel />
+      <AutomationsPanel />
       <Dialogs />
       <Toasts />
       <SidebarWidth />
       <RepoWatch />
+      <TemplateRegistration />
     </div>
   );
 }
@@ -67,6 +79,12 @@ function SidebarWidth() {
     document.documentElement.style.setProperty("--sidebar-w", `${sidebarWidth}px`);
   }, [sidebarWidth]);
   useWindowMinWidth();
+  return null;
+}
+
+/** A component of its own, so another project does not render the app. */
+function TemplateRegistration() {
+  useTemplateRegistration();
   return null;
 }
 
@@ -119,8 +137,11 @@ function useShortcuts() {
       e.preventDefault();
       // Nothing moves behind Settings: only what closes it or takes its place. Behind one of its
       // dialogs on its own, only Settings opens, over it.
-      const { settings, quickSheet } = useUi.getState();
-      if (quickSheet && id !== "settings") return;
+      const { settings, quickSheet, mainView } = useUi.getState();
+      // The rest would act on what is out of sight.
+      if (mainView === "automations" && !ANYWHERE.includes(id)) return;
+      const { open, report, template } = useAutomations.getState();
+      if ((quickSheet || open || report || template) && id !== "settings") return;
       if (settings && id !== "settings" && id !== "search") return;
       ACTIONS[id]();
     };
@@ -128,6 +149,17 @@ function useShortcuts() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 }
+
+/** The commands that also run outside the thread view. */
+const ANYWHERE: CommandId[] = [
+  "search",
+  "settings",
+  "openProject",
+  "newThread",
+  "toggleSidebar",
+  "togglePanel",
+  "openAutomations",
+];
 
 /** What each command does. Read from the stores when it runs, so the handler never goes stale. */
 const ACTIONS: Record<CommandId, () => void> = {
@@ -141,6 +173,7 @@ const ACTIONS: Record<CommandId, () => void> = {
     else ui.openSettings();
   },
   openProject: () => void useWorkspace.getState().openProject(),
+  openAutomations: () => useUi.getState().showAutomations(),
   newThread: () => void useWorkspace.getState().createThread(),
   toggleSidebar: () => useUi.getState().toggleSidebar(),
   togglePanel: () => useUi.getState().togglePanel(),

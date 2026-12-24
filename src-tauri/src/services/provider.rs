@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, AppResult};
 use crate::models::{ModelInfo, ModelUsage, PlanUsage, Provider, ProviderStatus, TurnEvent};
 use crate::services::model_catalog::{CatalogModel, ModelCatalog};
-use crate::services::process::RunError;
+use crate::services::process::{Pause, RunError};
 
 /// A provider's command line tool: whether it can be used, how the user signs in, which models it
 /// offers and how it runs a turn. Every method may start a process, so all of them block.
@@ -102,6 +102,8 @@ pub struct TurnConfig<'a> {
     pub session: Option<&'a Session>,
     /// Set by the user to stop the turn: the process is killed.
     pub cancel: &'a AtomicBool,
+    /// Set by the user to pause the turn: the process stands still.
+    pub pause: &'a Pause,
 }
 
 /// How one turn ended.

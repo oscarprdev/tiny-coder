@@ -3,6 +3,9 @@ import { createPortal } from "react-dom";
 import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
+import { useAutomations } from "../../store/automations";
+import { usePullDialog } from "../../store/pullDialog";
+import { useUi } from "../../store/ui";
 
 /** It closes when its fade ends, or after this if that never comes. */
 const CLOSE_MAX_MS = 500;
@@ -11,21 +14,28 @@ interface SheetProps {
   /** Names it for screen readers. */
   label: string;
   onClose: () => void;
-  /** The dialog it lies over; with `nothing` it is a plain dialog of its own. */
-  under?: "pullRequest" | "settings" | "nothing";
+  /** The first dialog, never over another. Any other sheet finds what it lies over by itself. */
+  first?: boolean;
   /** Gets what closes it, with its fade. */
   children: (close: () => void) => ReactNode;
 }
 
-/** What the overlay adds for each dialog under it. */
-const UNDER_CLASS = { pullRequest: "", settings: " is-over-settings", nothing: " is-alone" };
+/** What the overlay adds for the dialog open under it, the one on top first. */
+function underClass(): string {
+  if (useUi.getState().settings !== null) return " is-over-settings";
+  if (usePullDialog.getState().open !== null) return "";
+  const { open, template } = useAutomations.getState();
+  return open !== null || template !== null ? " is-over-automation" : " is-alone";
+}
 
 /**
- * A second dialog over another (the pull request's, or Settings), whose corner stays in sight, or
- * the same one on its own, centred. Esc or a click outside closes only this one, and Tab stays
- * inside it.
+ * What shows more over an open dialog: a second one, moved so the corner of the first stays in
+ * sight. With none open it is on its own, centred. Esc or a click outside closes only this one, and
+ * Tab stays inside it.
  */
-export function Sheet({ label, onClose, under = "pullRequest", children }: SheetProps) {
+export function Sheet({ label, onClose, first = false, children }: SheetProps) {
+  // As it was when it opened: Settings opened later lies on top.
+  const [under] = useState(() => (first ? " is-alone" : underClass()));
   const [closing, setClosing] = useState(false);
   const overlay = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -50,7 +60,7 @@ export function Sheet({ label, onClose, under = "pullRequest", children }: Sheet
   return createPortal(
     <div
       ref={overlay}
-      className={`dialog-overlay sheet-overlay${UNDER_CLASS[under]}${closing ? " is-closing" : ""}`}
+      className={`dialog-overlay sheet-overlay${under}${closing ? " is-closing" : ""}`}
       onAnimationEnd={(e) => {
         if (closing && e.target === e.currentTarget) onClose();
       }}

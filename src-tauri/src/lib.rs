@@ -1,6 +1,7 @@
 mod commands;
 mod error;
 mod models;
+mod scheduler;
 mod services;
 mod state;
 
@@ -10,8 +11,10 @@ use std::time::Duration;
 use tauri::{Manager, RunEvent};
 
 use models::Provider;
+use scheduler::Scheduler;
 use services::agent::{Agent, CliAgent, MeteredAgent};
 use services::attachments::AttachmentStore;
+use services::automations::AutomationStore;
 use services::builtin_skills::{BuiltinSkillCatalog, BuiltinSkills};
 use services::claude::ClaudeCli;
 use services::codex::CodexCli;
@@ -33,7 +36,7 @@ use services::terminal::TerminalManager;
 use services::turns::TurnRegistry;
 use services::usage::UsageStore;
 use services::watcher::GitWatcher;
-use services::workspace::WorkspaceStore;
+use services::workspace::{now_millis, WorkspaceStore};
 use services::{claude_models, codex, cursor, git};
 use state::{ProfileState, WorkspaceState, WorktreesDir};
 
@@ -54,6 +57,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
@@ -123,6 +127,12 @@ pub fn run() {
             app.manage(usage.clone());
             let agent = MeteredAgent::new(CliAgent::new(providers), usage);
             app.manage(Agent(Arc::new(agent)));
+            let automations =
+                AutomationStore::load(data_dir.join("automations.json"), now_millis())?;
+            app.manage(Arc::new(automations));
+            app.manage(Scheduler::default());
+            // Last: a due run starts at once and reads what is managed above.
+            scheduler::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -146,8 +156,18 @@ pub fn run() {
             commands::workspace::preview_attachment,
             commands::workspace::pick_attachments,
             commands::workspace::stop_turn,
+            commands::workspace::pause_run,
             commands::workspace::send_message,
             commands::workspace::run_parallel,
+            commands::automations::list_automations,
+            commands::automations::save_automation,
+            commands::automations::list_registered_templates,
+            commands::automations::register_automation_template,
+            commands::automations::link_automation_template,
+            commands::automations::delete_automation,
+            commands::automations::set_automation_paused,
+            commands::automations::run_automation,
+            commands::automations::automations_watch,
             commands::ai::list_models,
             commands::ai::refresh_models,
             commands::ai::get_usage,

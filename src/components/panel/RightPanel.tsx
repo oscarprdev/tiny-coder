@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
-import { CodeXml, FolderTree, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal } from "lucide-react";
+import { CodeXml, FolderTree, Plus, SquareTerminal } from "lucide-react";
+import { useKeepInView } from "../../lib/useKeepInView";
 import { isNotRepo, useGit, useGitProject } from "../../store/git";
 import { useUi, type PanelTab } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveRoot } from "../../store/workspace";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { IconButton } from "../ui/IconButton";
-import { useTooltip } from "../ui/Tooltip";
 import { ChangesView } from "./ChangesView";
+import { PanelButtons, PanelResize, PanelTabButton } from "./PanelParts";
 
 // xterm and the file tree stay out of startup and load right after it, so their first use does not wait.
 const loadFiles = () => import("./FilesView").then((m) => ({ default: m.FilesView }));
@@ -31,19 +32,18 @@ export function RightPanel() {
   const git = useGitProject(project?.id);
   const noGit = isNotRepo(git);
   const panelOpen = useUi((s) => s.panelOpen);
+  // Shut beside another view, with `panelOpen` left as it is so coming back restores it.
+  const beside = useUi((s) => s.mainView === "thread");
   const expanded = useUi((s) => s.panelExpanded);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   const width = useUi((s) => s.panelWidth);
   const tab = useUi((s) => s.panelTab);
   const openPanel = useUi((s) => s.openPanel);
-  const togglePanel = useUi((s) => s.togglePanel);
-  const panelKey = useShortcutLabel("togglePanel");
   const tabKeys: Record<PanelTab, string> = {
     changes: useShortcutLabel("toggleChanges"),
     files: useShortcutLabel("toggleFiles"),
     terminal: useShortcutLabel("toggleTerminal"),
   };
-  const toggleExpanded = useUi((s) => s.toggleExpanded);
   const addTerminal = useUi((s) => s.addTerminal);
   const refresh = useGit((s) => s.refresh);
   const hasTerminals = useUi((s) => s.terminals.length > 0);
@@ -64,19 +64,10 @@ export function RightPanel() {
     if (noGit && tab === "changes") useUi.setState({ panelTab: "files" });
   }, [noGit, tab]);
 
-  // Keep the active tab in view when the tabs scroll. Scrolls the strip only, never an ancestor.
   const tabsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const strip = tabsRef.current;
-    const active = strip?.querySelector<HTMLElement>(".panel-tab.is-active");
-    if (!strip || !active) return;
-    if (active.offsetLeft < strip.scrollLeft) strip.scrollTo({ left: active.offsetLeft, behavior: "smooth" });
-    else if (active.offsetLeft + active.offsetWidth > strip.scrollLeft + strip.clientWidth) {
-      strip.scrollTo({ left: active.offsetLeft + active.offsetWidth - strip.clientWidth, behavior: "smooth" });
-    }
-  }, [tab]);
+  useKeepInView(tabsRef, ".panel-tab.is-active", tab);
 
-  const visible = panelOpen && project !== null;
+  const visible = panelOpen && beside && project !== null;
   // The diffs mount the first time they are asked for.
   const showsChanges = visible && tab === "changes";
   const [changesSeen, setChangesSeen] = useState(showsChanges);
@@ -91,7 +82,7 @@ export function RightPanel() {
       inert={!visible}
     >
       <div className="panel-inner">
-        {!expanded && <ResizeHandle />}
+        {!expanded && <PanelResize />}
         <header className="panel-topbar" data-tauri-drag-region>
           {expanded && !sidebarOpen && <div className="traffic-light-space" data-tauri-drag-region />}
           <div className="pill-group panel-tabs">
@@ -103,7 +94,7 @@ export function RightPanel() {
                   label={t.label}
                   icon={t.icon}
                   active={tab === t.id}
-                  disabled={t.id === "changes" && noGit}
+                  disabledReason={t.id === "changes" && noGit ? "Requires a git repository" : undefined}
                   shortcut={tabKeys[t.id]}
                   onClick={() => openPanel(t.id)}
                 />
@@ -115,14 +106,7 @@ export function RightPanel() {
             </IconButton>
           </div>
           <div className="flex-1" data-tauri-drag-region />
-          <div className="pill-group">
-            <IconButton label={expanded ? "Shrink" : "Expand"} onClick={toggleExpanded}>
-              {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            </IconButton>
-            <IconButton label="Hide panel" shortcut={panelKey} onClick={togglePanel}>
-              <PanelRight size={16} />
-            </IconButton>
-          </div>
+          <PanelButtons expanded={expanded} />
         </header>
 
         <div className="panel-body">
@@ -153,64 +137,5 @@ export function RightPanel() {
         </div>
       </div>
     </section>
-  );
-}
-
-interface PanelTabButtonProps {
-  label: string;
-  icon: React.ReactNode;
-  active: boolean;
-  disabled: boolean;
-  shortcut: string;
-  onClick: () => void;
-}
-
-/** The tooltip names the tab's shortcut. A disabled tab says why instead. */
-function PanelTabButton({ label, icon, active, disabled, shortcut, onClick }: PanelTabButtonProps) {
-  const tip = useTooltip(label, shortcut);
-  return (
-    <>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={active}
-        className={`panel-tab${active ? " is-active" : ""}`}
-        disabled={disabled}
-        title={disabled ? "Requires a git repository" : undefined}
-        onClick={onClick}
-        {...(disabled ? {} : tip.handlers)}
-      >
-        {icon}
-        <span>{label}</span>
-      </button>
-      {!disabled && tip.tooltip}
-    </>
-  );
-}
-
-function ResizeHandle() {
-  const setPanelWidth = useUi((s) => s.setPanelWidth);
-  const dragging = useRef(false);
-
-  return (
-    <div
-      className="panel-resize"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize side panel"
-      onPointerDown={(e) => {
-        dragging.current = true;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        document.body.classList.add("is-resizing");
-      }}
-      onPointerMove={(e) => {
-        if (dragging.current) setPanelWidth(window.innerWidth - e.clientX);
-      }}
-      onPointerUp={(e) => {
-        dragging.current = false;
-        e.currentTarget.releasePointerCapture(e.pointerId);
-        document.body.classList.remove("is-resizing");
-      }}
-    />
   );
 }

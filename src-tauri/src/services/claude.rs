@@ -17,7 +17,7 @@ use crate::services::claude_skills::parse_skills;
 use crate::services::claude_stream::StreamParser;
 use crate::services::model_catalog::CatalogModel;
 use crate::services::process::{
-    ask, command, first_line, locate, run_streaming, run_with_timeout, Deadline, RunError, TERMINATE,
+    ask, command, first_line, locate, run_pausable, run_with_timeout, Deadline, RunError, TERMINATE,
 };
 use crate::services::provider::{
     LoginOutcome, McpTarget, Permission, ProviderCli, Session, TurnConfig, TurnEnd, TurnError,
@@ -182,11 +182,19 @@ impl ClaudeCli {
         }
         let mut parser = StreamParser::default();
         let limit = Deadline::Silence(TURN_SILENCE);
-        let run = run_streaming(cmd, Some(prompt), limit, config.cancel, TERMINATE, |line| {
-            for event in parser.feed(line) {
-                on_event(event);
-            }
-        });
+        let run = run_pausable(
+            cmd,
+            Some(prompt),
+            limit,
+            config.cancel,
+            config.pause,
+            TERMINATE,
+            |line| {
+                for event in parser.feed(line) {
+                    on_event(event);
+                }
+            },
+        );
         let answer = match (run, parser.result()) {
             (Err(e), _) => Err(e.into()),
             (Ok(_), Some(r)) if !r.is_error => Ok(r.text.clone()),

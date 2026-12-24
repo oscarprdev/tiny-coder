@@ -1,4 +1,4 @@
-import { splitPath } from "./path";
+import { splitPath } from "./path.ts";
 import type { Message, StepKind, SubTask, ToolStep } from "./types";
 
 /** A step and, when it is a sub-agent, what it did itself: its steps and the texts between them. */
@@ -30,6 +30,8 @@ export interface TurnItem {
   durationMs: number | null;
   /** When the turn ended. */
   endedAt: number;
+  /** The parallel run it is, if it is not the thread's own. */
+  run: string | null;
 }
 
 export type ChatItem = { kind: "message"; message: Message } | TurnItem;
@@ -198,6 +200,7 @@ function buildTurn(run: Message[]): TurnItem {
     notes,
     durationMs: run.find((m) => m.durationMs != null)?.durationMs ?? null,
     endedAt: run[run.length - 1]!.createdAt,
+    run: first.run ?? null,
   };
   built.set(first, { run, item });
   return item;

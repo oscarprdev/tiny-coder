@@ -1,0 +1,335 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  automationState,
+  deleteNotice,
+  errorField,
+  formOf,
+  hasIdleTarget,
+  inputOf,
+  asSaved,
+  lastOutcome,
+  nameFrom,
+  newForm,
+  placesLabel,
+  runFolder,
+  runTitle,
+  shownAutomations,
+  targetsOf,
+  toggleTarget,
+  withPrompt,
+  withTargets,
+  onBranch,
+  tellsFolders,
+  withRunFolders,
+  pastRuns,
+  upcomingAutomations,
+  executionsOf,
+  templateForm,
+  timeLeft,
+} from "./automations.ts";
+import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
+import { fromCron, toCron } from "./schedule.ts";
+import type { Automation } from "./types";
+
+const length = (text: string) => [...text].length;
+
+test("a name is the prompt's first line with words, without markdown's marks", () => {
+  assert.equal(nameFrom("\n\n## Review the commits.\nThen stop."), "Review the commits");
+  assert.equal(nameFrom("- Run\tthe   tests"), "Run the tests");
+  assert.equal(nameFrom("  \n "), "");
+});
+
+test("a long line is cut at a word, within 60 characters", () => {
+  const name = nameFrom("Look at every commit of the last seven days and compare them with the docs");
+  assert.equal(name, "Look at every commit of the last seven days and compare…");
+  assert.equal(length(nameFrom("a".repeat(90))), 60);
+  assert.equal(length(nameFrom("🙂".repeat(90))), 60);
+  assert.equal(length(nameFrom("b".repeat(60))), 60);
+});
+
+test("a template's name stays while the prompt still starts as it did", () => {
+  const form = {
+    ...newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" }),
+    name: "Fix failing tests",
+    prompt: "Run the tests.\nFix them.",
+  };
+  assert.equal(withPrompt(form, "Run the tests.\nFix them all.").name, "Fix failing tests");
+  assert.equal(withPrompt(form, "Write the docs").name, "");
+  assert.equal(withPrompt(form, "").name, "");
+});
+
+test("a new automation is a draft, and a saved one keeps its own status", () => {
+  const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
+  assert.equal(form.paused, true);
+  const saved = { ...inputOf({ ...form, projectId: "p", paused: false }), id: "a" } as Automation;
+  assert.equal(formOf(saved).paused, false);
+});
+
+test("a form typed before the status changed doesn't bring the old one back", () => {
+  const base = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
+  const typed = { ...base, prompt: "Typed" };
+  for (const reuseThread of [false, true]) {
+    const form = asSaved({ ...typed, reuseThread }, { ...base, paused: false });
+    assert.equal(form.paused, false);
+    assert.equal(form.prompt, "Typed");
+  }
+});
+
+test("a state is what goes on now, else how the last run ended, whatever the status", () => {
+  const state = (paused: boolean, ...statuses: string[]) =>
+    automationState({ paused, projectId: "p", worktreeId: null, threadId: null, runs: statuses.map((status) => ({ status })) } as Automation);
+  assert.equal(state(false), "scheduled");
+  assert.equal(state(true), "scheduled");
+  assert.equal(state(false, "completed", "stopped"), "scheduled");
+  assert.equal(state(false, "running", "failed"), "running");
+  assert.equal(state(true, "stopped"), "stopped");
+  assert.equal(state(false, "skipped", "stopped"), "stopped");
+  assert.equal(state(false, "failed"), "failed");
+});
+
+test("every template can be saved as it is", () => {
+  assert.equal(new Set(TEMPLATES.map((t) => t.id)).size, TEMPLATES.length);
+  for (const { id, name, prompt, cron, outcome } of TEMPLATES) {
+    assert.ok(name.trim() && length(name) <= 60, id);
+    assert.ok(prompt.trim(), id);
+    assert.notEqual(fromCron(cron).frequency, "custom", id);
+    assert.equal(toCron(fromCron(cron)), cron, id);
+    if (outcome === "Report") assert.match(prompt, /Don't change any file/, id);
+  }
+});
+
+test("what a template needs depends on what the provider runs at each level", () => {
+  const needs = (outcome: "Report" | "Edits files" | "Runs commands", git = false) =>
+    (["claude", "openai", "cursor"] as const).map((provider) => neededPermission({ outcome, git }, provider));
+  assert.deepEqual(needs("Report"), ["readOnly", "readOnly", "readOnly"]);
+  assert.deepEqual(needs("Report", true), ["editShell", "readOnly", "full"]);
+  assert.deepEqual(needs("Edits files"), ["edit", "edit", "edit"]);
+  assert.deepEqual(needs("Edits files", true), ["editShell", "edit", "full"]);
+  assert.deepEqual(needs("Runs commands"), ["full", "full", "full"]);
+});
+
+test("a template says it needs git when its prompt does", () => {
+  for (const { id, prompt, git } of TEMPLATES) assert.equal(/\b(git|commits?|changes of the last)\b/.test(prompt.replace("Don't commit.", "")), Boolean(git), id);
+});
+
+test("a template's prompt with too little permission says what it needs", () => {
+  const prompt = (id: string) => TEMPLATES.find((t) => t.id === id)!.prompt;
+  assert.equal(permissionNote(prompt("fixTests"), "edit", "claude"), "Needs Full access: it runs commands.");
+  assert.equal(permissionNote(prompt("reviewCommits"), "edit", "cursor"), "Needs Full access: it runs commands.");
+  assert.equal(permissionNote(prompt("updateDocs"), "readOnly", "openai"), "Needs Edit: it edits files.");
+  assert.equal(permissionNote(prompt("reviewCommits"), "edit", "openai"), null);
+  assert.equal(permissionNote(prompt("fixTests"), "full", "claude"), null);
+  assert.equal(permissionNote(`${prompt("fixTests")} And more.`, "edit", "claude"), null);
+});
+
+test("a refusal of Rust's is told by what it is about", () => {
+  assert.equal(errorField("Enter five fields: minute, hour, day of month, month and day of week"), "schedule");
+  assert.equal(errorField("That day never comes. Pick another date"), "schedule");
+  assert.equal(errorField("Unknown time zone: Mars/Base"), "schedule");
+  assert.equal(errorField("Keep the name to 60 characters"), "name");
+  assert.equal(errorField("That prompt is too long"), "prompt");
+  assert.equal(errorField("That thread is in another folder"), "thread");
+  assert.equal(errorField("Something else"), null);
+});
+
+test("the running filter shows those with a run going, drafts too", () => {
+  const list = [
+    { id: "going", paused: true, runs: [{ status: "running" }] },
+    { id: "idle", paused: false, runs: [{ status: "completed" }] },
+  ].map((a) => ({ name: a.id, prompt: "", ...a }) as unknown as Automation);
+  assert.deepEqual(shownAutomations(list, "running", "", () => "").map((a) => a.id), ["going"]);
+});
+
+test("deleting says what goes with the automation", () => {
+  assert.equal(deleteNotice(true, 3), "It stops, and its 3 threads are deleted.");
+  assert.equal(deleteNotice(true, 1), "It stops, and its thread is deleted.");
+  assert.equal(deleteNotice(false, 3), "Its 3 threads are deleted.");
+  assert.equal(deleteNotice(false, 1), "Its thread is deleted.");
+  assert.equal(deleteNotice(true, 0), "It stops.");
+  assert.equal(deleteNotice(false, 0), "It won't run again.");
+});
+
+const at = (projectId: string, worktreeId: string | null = null, threadId: string | null = null) => ({ projectId, worktreeId, threadId });
+/** An automation of the projects p and q, with its runs, newest first: "q failed". */
+const twoFolders = (...runs: string[]) =>
+  ({
+    name: "Nightly",
+    prompt: "",
+    paused: false,
+    ...at("p"),
+    moreTargets: [at("q")],
+    runs: runs.map((run, i) => {
+      const [projectId, status] = run.split(" ");
+      return { id: String(i), projectId, status };
+    }),
+  }) as unknown as Automation;
+
+test("the folders are the first one and then the others, and a form may have none", () => {
+  assert.deepEqual(targetsOf(twoFolders()), [at("p"), at("q")]);
+  assert.deepEqual(targetsOf({ projectId: null, worktreeId: null, threadId: null }), []);
+  assert.deepEqual(withTargets([at("p", "w", "t"), at("q")]), { projectId: "p", worktreeId: "w", threadId: "t", moreTargets: [at("q")] });
+  assert.deepEqual(withTargets([]), { projectId: null, worktreeId: null, threadId: null, moreTargets: [] });
+});
+
+test("picking a folder adds or takes it, one a project, and the last one stays", () => {
+  const both = [at("p", null, "t"), at("q")];
+  assert.deepEqual(toggleTarget([], at("p")), [at("p")]);
+  assert.deepEqual(toggleTarget([at("p")], at("p")), [at("p")]);
+  assert.deepEqual(toggleTarget([at("p")], at("q")), [at("p"), at("q")]);
+  assert.deepEqual(toggleTarget(both, at("p")), [at("q")]);
+  assert.deepEqual(toggleTarget(both, at("p", "w")), [at("p", "w"), at("q")]);
+});
+
+test("a folder that is as saved again keeps the thread made there", () => {
+  const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
+  const base = { ...form, reuseThread: true, ...withTargets([at("p", null, "tp"), at("q", null, "tq")]) };
+  const now = { ...base, ...withTargets([at("q"), at("p", "w")]) };
+  assert.deepEqual(targetsOf(asSaved(now, base)), [at("q", null, "tq"), at("p", "w")]);
+  assert.deepEqual(targetsOf(asSaved({ ...now, reuseThread: false }, base)), [at("q"), at("p", "w")]);
+});
+
+test("one folder's success doesn't hide another's failure", () => {
+  assert.equal(lastOutcome(twoFolders("p completed", "q failed")), "failed");
+  assert.equal(automationState(twoFolders("p completed", "q failed")), "failed");
+  assert.equal(lastOutcome(twoFolders("p completed", "q stopped")), "stopped");
+  assert.equal(lastOutcome(twoFolders("p stopped", "q failed")), "failed");
+  assert.equal(lastOutcome(twoFolders("p completed", "q skipped", "q completed", "q failed")), "completed");
+  assert.equal(lastOutcome(twoFolders("gone failed", "p completed")), "completed");
+  assert.equal(automationState(twoFolders("p completed", "q running")), "running");
+  const found = shownAutomations([twoFolders("p completed", "q failed")], "failed", "", () => "");
+  assert.equal(found.length, 1);
+});
+
+test("a run saved without a folder was in the first one", () => {
+  const run = { id: "r", status: "failed" } as Automation["runs"][number];
+  assert.deepEqual(runFolder(twoFolders(), run), { projectId: "p", worktreeId: null });
+  assert.deepEqual(runFolder(twoFolders(), { ...run, projectId: "q", worktreeId: "w" }), { projectId: "q", worktreeId: "w" });
+});
+
+test("it can be run while a folder of it is free", () => {
+  assert.equal(hasIdleTarget(twoFolders("p running")), true);
+  assert.equal(hasIdleTarget(twoFolders("p running", "q running")), false);
+});
+
+test("several places are the first and how many more", () => {
+  assert.deepEqual(placesLabel(["tiny"]), { name: "tiny", more: "", all: "tiny" });
+  assert.deepEqual(placesLabel(["tiny", "docs", "api / fix"]), { name: "tiny", more: "+2", all: "tiny, docs, api / fix" });
+});
+
+test("a run of an automation with several folders is told under its project too", () => {
+  const several = twoFolders("q completed");
+  const name = (id: string) => ({ p: "tiny", q: "docs" })[id];
+  assert.equal(runTitle(several, several.runs[0], name), "Nightly · docs");
+  assert.equal(runTitle({ ...several, moreTargets: [] }, several.runs[0], name), "Nightly");
+});
+
+test("a search finds any of its places", () => {
+  const found = (query: string) => shownAutomations([twoFolders()], "all", query, (folder) => (folder.projectId === "p" ? "tiny" : "docs")).length;
+  assert.equal(found("docs"), 1);
+  assert.equal(found("nightly tiny"), 1);
+  assert.equal(found("other"), 0);
+});
+
+test("a new branch takes projects, with no thread kept", () => {
+  const form = newForm({ timezone: "UTC", projectId: "p", worktreeId: "w", model: "sonnet", effort: "high", permission: "edit" });
+  assert.equal(form.branch, "current");
+  const several = { ...form, reuseThread: true, ...withTargets([at("p", "w", "tp"), at("q", null, "tq")]) };
+  const changed = { ...several, ...onBranch(several, "new") };
+  assert.equal(changed.branch, "new");
+  assert.equal(changed.reuseThread, false);
+  assert.deepEqual(targetsOf(changed), [at("p"), at("q")]);
+  assert.equal({ ...changed, ...onBranch(changed, "current") }.branch, "current");
+});
+
+test("a run saved without a folder takes the one Rust stamped on it, and keeps its state", () => {
+  const known = [{ id: "a", status: "completed" }, { id: "b", status: "running" }] as Automation["runs"];
+  const returned = [{ id: "a", status: "running", projectId: "p" }] as Automation["runs"];
+  assert.deepEqual(withRunFolders(known, returned), [
+    { id: "a", status: "completed", projectId: "p" },
+    { id: "b", status: "running" },
+  ]);
+});
+
+test("runs are told where they were once any of them was somewhere else", () => {
+  assert.equal(tellsFolders(twoFolders()), true);
+  const one = { projectId: "p", worktreeId: null, threadId: null, runs: [{ id: "a", projectId: "p" }, { id: "b" }] } as unknown as Automation;
+  assert.equal(tellsFolders(one), false);
+  assert.equal(tellsFolders({ ...one, projectId: "q" }), true);
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = 1_000 * DAY;
+const due = (id: string, nextRunAt: number | null, more: Partial<Automation> = {}) =>
+  ({ id, nextRunAt, paused: false, runs: [], ...more }) as unknown as Automation;
+
+test("upcoming are those due within the window, soonest first", () => {
+  const list = [due("month", NOW + 20 * DAY), due("week", NOW + 3 * DAY), due("day", NOW + DAY), due("far", NOW + 31 * DAY)];
+  const ids = (window: "day" | "week" | "month") => upcomingAutomations(list, window, NOW).map((a) => a.id);
+  assert.deepEqual(ids("day"), ["day"]);
+  assert.deepEqual(ids("week"), ["day", "week"]);
+  assert.deepEqual(ids("month"), ["day", "week", "month"]);
+});
+
+test("a draft, one running or with no next run is not upcoming, and one just due still is", () => {
+  const list = [
+    due("draft", NOW + 1, { paused: true }),
+    due("running", NOW + 1, { runs: [{ status: "running" }] as Automation["runs"] }),
+    due("never", null),
+    due("late", NOW - 1000),
+  ];
+  assert.deepEqual(upcomingAutomations(list, "day", NOW).map((a) => a.id), ["late"]);
+});
+
+test("history is every run that went to an end, newest first", () => {
+  const run = (id: string, status: string, startedAt: number) => ({ id, status, startedAt });
+  const list = [
+    due("a", null, { runs: [run("a3", "running", 9), run("a2", "missed", 8), run("a1", "completed", 2)] as Automation["runs"] }),
+    due("b", null, { paused: true, runs: [run("b3", "skipped", 7), run("b2", "failed", 5), run("b1", "stopped", 1)] as Automation["runs"] }),
+  ];
+  assert.deepEqual(
+    pastRuns(list).map(({ automation, run }) => `${automation.id}:${run.id}`),
+    ["b:b2", "a:a1", "b:b1"],
+  );
+});
+
+test("executions are those running or failed last, never a draft that did neither", () => {
+  const list = [
+    { id: "going", runs: [{ status: "running" }] },
+    { id: "draft", paused: true, runs: [] },
+    { id: "failed", runs: [{ status: "failed" }] },
+    { id: "done", runs: [{ status: "completed" }] },
+    { id: "stopped", runs: [{ status: "stopped" }] },
+    { id: "new", runs: [] },
+  ].map((a) => ({ paused: false, projectId: "p", worktreeId: null, threadId: null, ...a }) as unknown as Automation);
+  assert.deepEqual(executionsOf(list).map((a) => a.id), ["going", "failed"]);
+});
+
+const blank = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
+const template = (id: string) => TEMPLATES.find((t) => t.id === id)!;
+
+test("a template's form has what the template says, where and with what a new one would run", () => {
+  const picked = template("fixTests");
+  const form = templateForm(blank, picked, true);
+  assert.equal(form.name, picked.name);
+  assert.equal(form.prompt, picked.prompt);
+  assert.equal(form.paused, true);
+  assert.equal(toCron(form.schedule), picked.cron);
+  assert.equal(form.projectId, "p");
+  assert.equal(form.model, "sonnet");
+});
+
+test("a template's form has the permission it needs, Full access only once allowed", () => {
+  assert.equal(templateForm(blank, template("fixTests"), true).permission, "full");
+  assert.equal(templateForm(blank, template("fixTests"), false).permission, "edit");
+  // What reads git's history needs more than Edit with Claude, and nothing gets more than it needs.
+  assert.equal(templateForm({ ...blank, permission: "full" }, template("reviewCommits"), true).permission, "editShell");
+});
+
+test("a row says how long until its next run, or why there is none", () => {
+  const of = (a: Partial<Automation>) => timeLeft({ paused: false, nextRunAt: 3 * 3_600_000, runs: [], ...a } as unknown as Automation, 0);
+  assert.equal(of({}), "in 3h");
+  assert.equal(of({ paused: true, nextRunAt: null }), "Draft");
+  assert.equal(of({ nextRunAt: null }), "Not scheduled");
+  assert.equal(of({ paused: true, runs: [{ status: "running" }] as Automation["runs"] }), "Running");
+});

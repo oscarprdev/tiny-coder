@@ -11,7 +11,8 @@ export type CommandId =
   | "toggleChanges"
   | "toggleFiles"
   | "goBack"
-  | "goForward";
+  | "goForward"
+  | "openAutomations";
 
 export interface CommandInfo {
   id: CommandId;
@@ -33,6 +34,7 @@ export const COMMANDS: CommandInfo[] = [
   { id: "toggleFiles", label: "Toggle files", default: "shift+meta+e" },
   { id: "goBack", label: "Go back", default: "ctrl+-" },
   { id: "goForward", label: "Go forward", default: "ctrl+shift+-" },
+  { id: "openAutomations", label: "Open automations", default: "shift+meta+a" },
 ];
 
 /** Overrides the user saved; a command without one keeps its default. */

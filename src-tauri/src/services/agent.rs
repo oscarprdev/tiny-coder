@@ -13,6 +13,7 @@ use crate::models::{
     Message, MessageRole, ModelUsage, Project, Provider, StepKind, SubTask, Thread, ToolStep,
     TurnEvent,
 };
+use crate::services::process::Pause;
 use crate::services::provider::{
     McpTarget, Permission, ProviderEntry, Providers, Session, TurnConfig, TurnEnd, TurnError,
 };
@@ -44,6 +45,8 @@ pub struct AgentRequest<'a> {
     pub mcp: &'a [McpTarget],
     /// Set when the user stops the turn.
     pub cancel: &'a AtomicBool,
+    /// Set while the user has the turn paused.
+    pub pause: &'a Pause,
 }
 
 /// What a turn produced.
@@ -235,6 +238,7 @@ impl AgentProvider for CliAgent {
                 mcp: request.mcp,
                 session: session.as_ref(),
                 cancel: request.cancel,
+                pause: request.pause,
             },
             &with_skills(request.prompt, request.skills, request.provider),
             &mut |event| {

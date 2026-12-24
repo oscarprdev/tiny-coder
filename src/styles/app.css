@@ -102,6 +102,18 @@
   --chart-glyph: #ffffff;
   --chart-track: color-mix(in srgb, var(--text) 14%, var(--bg));
 
+  /* What tells projects apart (`lib/projectColors.ts`), the same in every palette. They name, they
+     say no status. Each is read on a tint of itself, or on its `-fill` in light mode: 4.5:1 at least on
+     every palette's rows and cards. */
+  --project-1: #9ed3ff;
+  --project-2: #a1e0ad;
+  --project-3: #ffbe92;
+  --project-4: #feb4d6;
+  --project-5: #d2c2ff;
+  --project-6: #7ce1e1;
+  --project-7: #dcd086;
+  --project-8: #ffb6ae;
+
   --radius-sm: 6px;
   --radius: 8px;
   --radius-lg: 12px;
@@ -128,7 +140,7 @@
   --sidebar-inset: 6px;
   --overview-w: 230px;
   /* The side panel is never narrower; `PANEL_MIN` in lib/layoutWidth.ts. */
-  --panel-min-w: 430px;
+  --panel-min-w: 450px;
   /* The side panel: below its tabs on every tab, and around the file tree's card. */
   --panel-gap: 10px;
 
@@ -223,6 +235,24 @@
   --hl-builtin: #c18401;
 
   --provider-cursor: #262626;
+
+  /* On light rows a tint of the text's colour looks muddy, so each has a pastel of its own to lie on. */
+  --project-1: #0367ba;
+  --project-2: #027936;
+  --project-3: #a64c01;
+  --project-4: #bd187e;
+  --project-5: #7b41db;
+  --project-6: #027479;
+  --project-7: #7d6505;
+  --project-8: #c41b23;
+  --project-1-fill: #d9ebff;
+  --project-2-fill: #d4f6d9;
+  --project-3-fill: #ffe3d5;
+  --project-4-fill: #ffdeec;
+  --project-5-fill: #eae4ff;
+  --project-6-fill: #cff3f5;
+  --project-7-fill: #ffebae;
+  --project-8-fill: #ffdeda;
 
   color-scheme: light;
 }
@@ -574,13 +604,16 @@ body.is-resizing .sidebar-slot {
   background: var(--bg-active);
   border-color: var(--border-hover);
 }
-.activity-dot {
+.activity-dot,
+.panel-tab-dot {
   position: absolute;
   top: 5px;
+  border-radius: 50%;
+}
+.activity-dot {
   right: 5px;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
   background: var(--green);
   box-shadow: 0 0 0 2px var(--bg);
 }
@@ -759,8 +792,18 @@ body.is-resizing .sidebar-slot {
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
-.sidebar-section-title:hover .icon-btn {
+.sidebar-section-title:hover .icon-btn,
+.sidebar-section-title .icon-btn:focus-visible {
   opacity: 1;
+}
+/* A section title that is also a button: it opens its view. */
+.automations-row {
+  position: relative;
+  border-radius: var(--radius);
+}
+.automations-row-title {
+  flex: 1;
+  line-height: 28px;
 }
 
 .sidebar-empty {
@@ -792,7 +835,8 @@ body.is-resizing .sidebar-slot {
   font-size: 13.5px;
   transition: background-color var(--t-fast) var(--ease);
 }
-.sidebar-row.is-selected {
+.sidebar-row.is-selected,
+.automations-row.is-selected {
   background: var(--bg-selected);
   color: var(--text-selected);
 }
@@ -1126,8 +1170,10 @@ button.status-chip:hover:not(:disabled) {
   background: color-mix(in srgb, var(--tone) 18%, transparent);
 }
 
-/* ---------- Chat ---------- */
-.chat {
+/* ---------- Chat ----------
+   The Automations view has the same frame: topbar, body and overview column. */
+.chat,
+.automations {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
@@ -1144,7 +1190,8 @@ button.status-chip:hover:not(:disabled) {
 .app.overview-hidden {
   --chat-min-w: var(--composer-min-w, 360px);
 }
-.chat > * {
+.chat > *,
+.automations > * {
   min-width: var(--chat-min-w);
 }
 
@@ -1266,23 +1313,18 @@ button.status-chip:hover:not(:disabled) {
   -webkit-user-select: none;
   user-select: none;
 }
+/* A waiting message's Copy shows while it is hovered or reached by keyboard, as a sent one's. */
+.queued-copy {
+  opacity: 0;
+}
+.message-user:hover .queued-copy,
+.message-user:has(:focus-visible) .queued-copy {
+  opacity: 1;
+}
 .queued-state {
   margin-right: 4px;
   color: var(--text-3);
   font-size: 13px;
-}
-/* What a message running in parallel is on, and its Stop. */
-.live-run {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.live-run > .message {
-  min-width: 0;
-}
-.live-run > .chip-btn {
-  flex: none;
 }
 .bubble-refs {
   display: flex;
@@ -1323,6 +1365,10 @@ button.status-chip:hover:not(:disabled) {
 .scroll-fade.has-above {
   --fade-top: 1.6em;
 }
+/* Sideways: its top is the left end, and its bottom the right one. */
+.scroll-fade.fade-top.fade-x {
+  mask-image: linear-gradient(to right, transparent, black var(--fade-top), black calc(100% - var(--fade)), transparent);
+}
 /* A long message folds to 5 lines, the last one fading out until it is opened. */
 .expandable {
   --fade: 1.6em;
@@ -1346,6 +1392,27 @@ button.status-chip:hover:not(:disabled) {
 }
 .expandable-toggle:hover {
   color: var(--text);
+}
+/* In a bubble and in the changes card the whole row is the button. */
+.message-user .expandable-toggle,
+.changes-card .expandable-toggle {
+  height: 30px;
+  text-align: center;
+  border-radius: var(--radius-sm);
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.message-user .expandable-toggle:hover,
+.changes-card .expandable-toggle:hover {
+  background: var(--bg-hover);
+}
+.changes-card .expandable-toggle {
+  width: 100%;
+  margin-top: var(--list-gap);
+}
+/* Out into the bubble's padding, up to near its edges. */
+.message-user .expandable-toggle {
+  width: calc(100% + 16px);
+  margin: 4px -8px -4px;
 }
 .message-activity {
   color: var(--text-3);
@@ -1394,6 +1461,36 @@ button.status-chip:hover:not(:disabled) {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+}
+/* Over an answer shown away from its message: a quiet line that names it (`chat/ReplyTo.tsx`). */
+.reply-to {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease);
+}
+.reply-to:hover {
+  color: var(--text-2);
+}
+.reply-to > svg {
+  flex: none;
+}
+/* Closer to what it names than the gap between messages, or between a turn's parts. */
+.messages > .reply-to {
+  margin-bottom: -14px;
+}
+.turn > .reply-to {
+  margin-bottom: -6px;
 }
 .work-blocks {
   display: flex;
@@ -2135,6 +2232,7 @@ button.status-chip:hover:not(:disabled) {
   animation: menu-in var(--t-move) var(--ease);
 }
 .agent-card:hover,
+.agent-card-slot:hover > .agent-card,
 .agent-card.is-active {
   border-color: var(--border-hover);
 }
@@ -2162,6 +2260,29 @@ button.status-chip:hover:not(:disabled) {
   align-self: start;
   color: var(--text-3);
   font-size: 12px;
+}
+/* A card, and over its corner the Stop of a parallel run, which shows on hover and focus. */
+.agent-card-slot {
+  position: relative;
+  display: grid;
+  /* A long title is cut, not one that widens its column. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.agent-card-slot > .agent-card-stop {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+}
+.agent-card-slot:hover > .agent-card-stop,
+.agent-card-slot:has(:focus-visible) > .agent-card-stop,
+.agent-card-slot > .agent-card-stop[aria-busy="true"] {
+  opacity: 1;
+}
+/* The title gives it room. */
+.agent-card-slot.is-stoppable:is(:hover, :has(:focus-visible)) .agent-card-title {
+  padding-right: 20px;
 }
 /* Finished sub-agents: one card in front, the rest tucked behind it until it fans out (`AgentStack`).
    Its own stacking context; the open one also lies over what comes after it in the chat. */
@@ -2351,6 +2472,10 @@ button.status-chip:hover:not(:disabled) {
 .agent-window-head .agent-card-title {
   align-self: auto;
 }
+.agent-window-head > .chip-btn {
+  flex: none;
+  height: 28px;
+}
 .agent-window-pick {
   display: flex;
   align-items: center;
@@ -2370,12 +2495,53 @@ button.status-chip:hover:not(:disabled) {
   flex: none;
   color: var(--text-3);
 }
-.agent-window-scroll {
+/* One cell, so the thread that leaves and the one that comes share it. */
+.agent-window-body {
   flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+}
+.agent-window-scroll {
+  grid-area: 1 / 1;
   min-height: 0;
   overflow-y: auto;
   padding: 16px 16px 24px;
   outline-offset: -2px;
+}
+/* Another sub-agent picked: its thread pushes the last one out, sideways. */
+.agent-window-body[data-from="right"] > .agent-window-scroll {
+  animation: thread-from-right var(--t-move) var(--ease);
+}
+.agent-window-body[data-from="left"] > .agent-window-scroll {
+  animation: thread-from-left var(--t-move) var(--ease);
+}
+.agent-window-body[data-from="right"] > .agent-window-scroll.is-leaving {
+  animation: thread-to-left var(--t-move) var(--ease) forwards;
+}
+.agent-window-body[data-from="left"] > .agent-window-scroll.is-leaving {
+  animation: thread-to-right var(--t-move) var(--ease) forwards;
+}
+@keyframes thread-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes thread-from-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes thread-to-left {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes thread-to-right {
+  to {
+    transform: translateX(100%);
+  }
 }
 
 /* A border that catches the light like a cut gem: brighter at its top right and bottom left
@@ -3162,6 +3328,7 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
   min-width: 0;
 }
 .panel-tab {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -3188,6 +3355,19 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
 }
 .panel-tab.is-active svg {
   color: var(--text);
+}
+/* At the icon's corner, out of the flow, so the tab keeps its width. */
+.panel-tab-dot {
+  left: 25px;
+  width: 6px;
+  height: 6px;
+  background: var(--wait);
+  animation: panel-tab-dot-in var(--t-fast) var(--ease);
+}
+@keyframes panel-tab-dot-in {
+  from {
+    opacity: 0;
+  }
 }
 .tab-indicator {
   position: absolute;
@@ -3278,6 +3458,29 @@ body.is-resizing:not(.is-resizing-tree) .panel-resize::after {
   gap: 2px;
   background: var(--bg-hover);
   border-radius: 999px;
+}
+/* Around one that may scroll: the track keeps its background while what is in it fades. */
+.scope-track {
+  display: flex;
+  min-width: 0;
+  background: var(--bg-hover);
+  border-radius: 999px;
+}
+.scope-track > .scope-toggle {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: none;
+}
+.scope-track > .scope-toggle::-webkit-scrollbar {
+  display: none;
+}
+.scope-track .scope-btn {
+  flex: none;
+}
+/* Inside, as the track clips what is out of it. */
+.scope-track .scope-btn:has(:focus-visible) {
+  outline-offset: -2px;
 }
 /* A pill slides to the chosen button, like the panel's tabs. */
 .scope-toggle {
@@ -3989,6 +4192,868 @@ pre code.hljs {
 .ref-chip .file-icon,
 .file-link .file-icon {
   color: inherit;
+}
+
+/* ---------- Automations ---------- */
+.automations-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 20px 32px;
+}
+/* What its gallery is measured against. */
+.automations-column {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding-top: clamp(16px, 7vh, 72px);
+}
+.automations-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  /* As tall with its button as without. */
+  min-height: 48px;
+  margin-bottom: 14px;
+}
+.automations-head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.automations-head p {
+  margin: 2px 0 0;
+  color: var(--text-2);
+  line-height: 20px;
+}
+.automations-head .btn {
+  flex: none;
+}
+
+/* The chat's stacked composer, always stacked and with more to pick. */
+.composer.automation-composer {
+  width: 100%;
+  margin: 0;
+}
+.composer.automation-composer .composer-field {
+  min-height: 82px;
+  padding-block: 2px;
+  line-height: 20px;
+}
+.automation-composer > :is(.field-error, .automation-note) {
+  margin: 0;
+}
+.automation-note {
+  color: var(--text-3);
+  font-size: 12px;
+}
+/* One row at any width: `useFoldingBar` says in `data-fold` how much of it is only icons, 1 for where,
+   when and the status, 2 for the model too. */
+.automation-composer .composer-meta {
+  gap: 4px;
+}
+.composer.automation-composer .composer-bar > .automation-picks {
+  margin-left: 0;
+}
+.automation-picks > .model-trigger {
+  flex: none;
+  max-width: 220px;
+}
+.automation-picks > .automation-where {
+  max-width: 180px;
+}
+/* As the buttons that are always an icon. */
+.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks > .model-trigger,
+.composer-bar[data-fold="2"] .composer-model {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+/* As `.sr-only`: a screen reader still says what is picked. */
+.composer-bar:is([data-fold="1"], [data-fold="2"]) > .automation-picks :is(.picker-label, .picker-more),
+.composer-bar[data-fold="2"] .composer-model .picker-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.composer-bar[data-fold="2"] .composer-model .picker-caret {
+  display: none;
+}
+/* Nothing is left to fold: with a very wide font the last names give way rather than stick out. */
+.automation-composer .composer-bar[data-fold="2"] > .composer-meta:last-child,
+.composer-bar[data-fold="2"] > .composer-meta:last-child > .composer-effort {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.automation-composer .is-invalid {
+  color: var(--red-text);
+}
+/* A brand's mark keeps its colours, so an icon alone gets a ring too. */
+.composer-bar[data-fold="2"] .composer-model.is-invalid {
+  box-shadow: inset 0 0 0 1px var(--del-bar);
+}
+.automation-send {
+  display: inline-flex;
+}
+.picker-value {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.picker-value > svg {
+  flex: none;
+}
+/* Only there for the keys: its rows are the menu's own. */
+.picker-rows {
+  display: contents;
+}
+.menu-nested {
+  padding-left: 16px;
+}
+.menu-item-hint > .folder-branch {
+  display: block;
+  max-width: 110px;
+}
+.schedule-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px;
+  outline: none;
+}
+/* `SCHEDULE_TALLEST` counts this height. */
+.schedule-form.is-zones {
+  height: min(240px, 60vh);
+}
+.schedule-form > * {
+  flex: none;
+}
+.schedule-form > .scope-toggle {
+  align-self: flex-start;
+}
+/* The time, then the zone it is read in. */
+.schedule-form .schedule-when {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.schedule-when > input {
+  flex: none;
+  width: 108px;
+}
+.schedule-when > input[type="number"] {
+  width: 64px;
+}
+.schedule-when > input.mono {
+  width: 132px;
+  font-family: var(--mono);
+}
+.day-toggles {
+  display: flex;
+  gap: 3px;
+}
+.day-btn {
+  flex: 1;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12px;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.day-btn:hover {
+  color: var(--text);
+}
+.day-btn[aria-pressed="true"] {
+  background: var(--bg-active);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.schedule-zone {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-align: left;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.schedule-zone:hover {
+  border-color: var(--border-hover);
+}
+.schedule-zone > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.menu-input.zone-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+.schedule-form > .zone-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.zone-list > .menu-item.is-cursor {
+  background: var(--bg-active);
+}
+
+/* The automations and the templates, a page at a time. */
+.automation-gallery {
+  --gallery-card-h: 100px;
+  --gallery-gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 28px;
+}
+/* One row at any width: the search gives way first, then the tabs scroll inside their own track. */
+.gallery-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gallery-bar > .search-field {
+  flex: 0 1000 180px;
+  min-width: 130px;
+  margin: 0 0 0 auto;
+}
+/* As tall as the tabs' track beside it. */
+.gallery-bar > .gallery-project {
+  flex: 0 1 auto;
+  min-width: 70px;
+  max-width: 160px;
+  height: 26px;
+  border-radius: 999px;
+}
+.gallery-project > svg {
+  flex: none;
+}
+/* Always as tall as a full page, so what is under it never moves. */
+.gallery-area {
+  position: relative;
+  height: calc(3 * var(--gallery-card-h) + 2 * var(--gallery-gap));
+}
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: var(--gallery-card-h);
+  align-content: start;
+  gap: var(--gallery-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@container (max-width: 520px) {
+  .gallery-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gallery-area {
+    height: calc(6 * var(--gallery-card-h) + 5 * var(--gallery-gap));
+  }
+}
+.gallery-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 11px 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  line-height: 18px;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.gallery-card:hover {
+  border-color: var(--border-hover);
+}
+/* One just after the other, in reading order: the old page's out, then the new one's in. */
+.gallery-grid > li {
+  animation: gallery-in 170ms var(--ease) calc(150ms + var(--i) * 22ms) backwards;
+}
+.gallery-grid > li.is-late {
+  animation-delay: 0ms;
+}
+/* Played: moving it must not play it again. */
+.gallery-grid > li.is-in {
+  animation: none;
+}
+/* Over the new one, for as long as the last of its cards takes. */
+.gallery-grid.is-leaving {
+  position: absolute;
+  inset: 0;
+  animation: gallery-leave 180ms forwards;
+}
+.gallery-grid.is-leaving > li {
+  animation: gallery-out 100ms ease-in calc(var(--i) * 16ms) forwards !important;
+}
+@keyframes gallery-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@keyframes gallery-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes gallery-leave {
+  to {
+    visibility: hidden;
+  }
+}
+/* The name. Its hit area is the whole card. */
+.gallery-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 22px;
+  /* Room for the corner. */
+  padding-right: 28px;
+  font-weight: 500;
+  text-align: left;
+}
+.gallery-open > .status-mark {
+  flex: none;
+}
+.gallery-open::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: var(--radius-lg);
+}
+.gallery-open:focus-visible {
+  outline: none;
+}
+.gallery-open:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.gallery-about {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.gallery-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 22px;
+  margin-top: auto;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.gallery-foot > :is(.status-badge, .gallery-places, .gallery-time) {
+  position: relative;
+  z-index: 1;
+}
+.gallery-places {
+  display: flex;
+  min-width: 0;
+}
+/* A bit smaller than a pull request's pill. */
+.status-chip.status-badge {
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px 0 3px;
+  font-size: 11px;
+}
+/* How many more places: never cut, the name gives way. */
+.project-more,
+.picker-more {
+  flex: none;
+}
+.project-more {
+  margin-left: 4px;
+}
+.project-chip {
+  --project: var(--text);
+  display: inline-flex;
+  min-width: 0;
+  height: 20px;
+  padding: 0 8px;
+  background: var(--project-fill, color-mix(in srgb, var(--project) 11%, transparent));
+  border-radius: 999px;
+  color: var(--project);
+  font-size: 12px;
+  line-height: 20px;
+}
+/* Level with the name. */
+.gallery-corner {
+  position: absolute;
+  z-index: 1;
+  top: 11px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  height: 22px;
+}
+.gallery-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  margin: 0;
+  padding: 0 16px;
+  text-align: center;
+  animation: gallery-in 170ms var(--ease) 150ms backwards;
+}
+.gallery-empty > p {
+  margin: 0;
+}
+.gallery-empty > .btn {
+  margin-top: 4px;
+}
+/* As tall with the note as without. */
+.gallery-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+}
+.gallery-removed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.pager-count {
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pager > .icon-btn[aria-disabled="true"]:active {
+  transform: none;
+}
+/* The 3 dots that are always there keep quiet until pointed at. */
+:is(.gallery-corner, .automation-actions) > .icon-btn:not(:hover, [aria-expanded="true"]) {
+  color: var(--text-3);
+}
+
+/* The panel's lists. */
+.panel-tab-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+/* The panel's inset card, as the file tree's. */
+.automations-card {
+  margin: 0 var(--panel-gap) var(--panel-gap);
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+}
+.automations-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 4px;
+}
+.automations-toolbar .search-field {
+  flex: 1;
+  min-width: 140px;
+  margin: 0;
+}
+.automations-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 4px 12px;
+  overflow-y: auto;
+  --hover-radius: var(--radius);
+}
+.automations-card .panel-empty p {
+  margin: 0;
+}
+.automations-list > .read-error {
+  padding: 4px 8px;
+}
+.automation-rows {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* One line. Nothing wraps, so the panel can slide to its width, and what gives way first has the far
+   larger shrink: model, schedule, name, project. */
+.automation-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+  border-radius: var(--radius);
+}
+.automation-row.is-selected {
+  background: var(--bg-selected);
+  color: var(--text-selected);
+}
+.automation-open {
+  flex: 0 100 auto;
+  min-width: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0 8px 10px;
+  border-radius: var(--radius);
+  text-align: left;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+/* The name's hit area is the whole row. */
+.automation-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+.automation-open:focus-visible {
+  outline: none;
+}
+.automation-open:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.automation-mark {
+  display: flex;
+  flex: none;
+}
+.automation-row > :is(.automation-places, .automation-actions) {
+  position: relative;
+  z-index: 1;
+}
+.automation-places {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+}
+.automation-places > .project-chip {
+  max-width: 100%;
+}
+.automation-when,
+.automation-model {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.automation-when {
+  flex: 0 10000 auto;
+  color: var(--text-2);
+}
+.automation-model {
+  flex: 0 1000000 auto;
+  color: var(--text-3);
+}
+.automation-when > :not(.truncate),
+.automation-model > svg {
+  flex: none;
+}
+.automation-aside {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.automation-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  /* The free space is before them. */
+  margin-left: auto;
+}
+.automation-model + .automation-actions {
+  gap: 4px;
+}
+/* A spinner is not dimmed as what can't be pressed is. */
+.automation-actions > .icon-btn[aria-busy="true"] {
+  opacity: 1;
+}
+/* Off but still focusable, and the same width while at work. */
+.automation-actions > .btn.btn-sm {
+  gap: 5px;
+}
+.automation-actions > .btn.btn-sm[aria-disabled="true"]:not([aria-busy="true"]) {
+  background: var(--bg-raised);
+  opacity: 0.5;
+}
+
+/* One automation's dialog: a `Sheet` on its own. */
+.automation-dialog-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+}
+.automation-dialog-head > :not(input) {
+  flex: none;
+}
+.dialog input.automation-name-field {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border-color: transparent;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.dialog input.automation-name-field:hover {
+  border-color: var(--border);
+}
+.dialog input.automation-name-field:focus {
+  border-color: var(--text-2);
+}
+.dialog input.automation-name-field[aria-invalid="true"] {
+  border-color: var(--del-bar);
+}
+.automation-dialog-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 0 20px 20px;
+  overflow-y: auto;
+}
+.automation-dialog-body > * {
+  flex: none;
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+.automation-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.automation-edit-actions > :not(.automation-state) {
+  flex: none;
+}
+/* It takes the room the buttons leave. */
+.automation-state {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-block: 0;
+  color: var(--text-2);
+}
+.run-history > p {
+  margin: 0;
+}
+.dialog .run-history > h3 {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.history-list {
+  --hover-radius: var(--radius-sm);
+}
+.history-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+.history-status {
+  font-weight: 500;
+}
+.history-head > .project-chip {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+.history-when {
+  flex: 1;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.history-meta {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+/* Lined up with the status word, past the mark and its gap. */
+.history-detail {
+  padding: 0 6px 4px 30px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.history-detail p {
+  margin: 0;
+}
+.history-detail p.is-open {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.history-detail .expandable-toggle {
+  margin: 2px 0 0;
+}
+
+/* A finished run, to read: a `Sheet` on its own. */
+.run-report-head {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 14px 0 20px;
+}
+.run-report-title,
+.run-report-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.run-report-title > h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.run-report-title > :not(h2) {
+  flex: none;
+}
+.run-report-meta {
+  flex-wrap: wrap;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.run-report-status {
+  color: var(--text);
+  font-weight: 500;
+}
+/* Blocks in one column, not the form's flex children that each take the width. */
+.run-report-body > [role="status"] {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.run-report-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.dialog .run-report-section > h3 {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.run-report-body > p,
+.run-report-section > p {
+  margin: 0;
+}
+.run-report-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.run-report-prompt {
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  overflow-wrap: anywhere;
+}
+.run-report-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--list-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-report-files {
+  display: flex;
+  flex-direction: column;
+}
+.run-report-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  color: var(--text-2);
+  text-align: left;
+}
+.run-report-file > svg,
+.run-report-deleted {
+  flex: none;
+}
+.run-report-deleted {
+  font-size: 12px;
+}
+button.run-report-file {
+  transition: color var(--t-fast) var(--ease);
+}
+button.run-report-file:hover {
+  color: var(--text);
+}
+.run-report-diffs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 8px 22px;
 }
 
 /* ---------- Coming and going ----------
@@ -5128,8 +6193,8 @@ pre code.hljs {
   font-size: 9px;
 }
 
-/* A commit or a pipeline, over the pull request's dialog: that one's corner stays in sight, 24px up and to the
-   left, so it reads as a second sheet. Its size follows `.dialog.pull-dialog`. */
+/* What shows more over an open dialog, such as a commit over the pull request's: that one's corner stays in
+   sight, 24px up and to the left, so it reads as a second sheet. Its size follows `.dialog.pull-dialog`. */
 .dialog-overlay.sheet-overlay {
   --below-w: min(960px, 100vw - 48px);
   --below-h: min(760px, 100vh - 80px);
@@ -5152,12 +6217,12 @@ pre code.hljs {
   animation: sheet-in var(--t-move) var(--ease);
 }
 /* Over Settings it follows `.settings`, at the same size, moved the same 24px. On its own
-   (`.is-alone`) it keeps that size. */
-.dialog-overlay.sheet-overlay:is(.is-over-settings, .is-alone) {
+   (`.is-alone`) it keeps that size, and so does one over an automation's, which is such a dialog. */
+.dialog-overlay.sheet-overlay:is(.is-over-settings, .is-over-automation, .is-alone) {
   --below-w: min(max(50vw, 720px), 100vw - 48px);
   --below-h: min(max(75vh, 480px), 100vh - 48px);
 }
-:is(.is-over-settings, .is-alone) > .dialog.sheet-dialog {
+:is(.is-over-settings, .is-over-automation, .is-alone) > .dialog.sheet-dialog {
   width: min(var(--below-w), 100vw - var(--left) - 16px);
   height: min(var(--below-h), 100vh - 80px);
 }
@@ -5967,7 +7032,13 @@ button.stage-bubble:hover {
     0 2px 6px var(--shadow);
   animation: menu-in var(--t-overlay) ease-out;
 }
-/* The list gives way when there is less room above the composer than it takes (`useFitAbove`). */
+/* Beside a composer that something scrolls around: on the page, on the menus' layer, so over a dialog.
+   `useFitAbove` places it. */
+.skill-popover.is-floating {
+  position: fixed;
+  z-index: 190;
+}
+/* The list gives way when there is less room by the composer than it takes (`useFitAbove`). */
 .skill-popover.is-list {
   display: flex;
   flex-direction: column;
@@ -7574,7 +8645,9 @@ button.stage-bubble:hover {
   .sheet-overlay.is-closing > .dialog.sheet-dialog {
     animation-duration: 1ms;
   }
-  .fade-list > * {
+  .fade-list > *,
+  .gallery-grid > li,
+  .gallery-empty {
     animation-delay: 0ms !important;
   }
   .shimmer {

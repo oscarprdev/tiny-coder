@@ -1,7 +1,19 @@
 import { create } from "zustand";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
-import { hold, holdAll, markSending, putBack, shownMessage, whenOver, type QueuedMessage } from "../lib/messageQueue";
+import {
+  hold,
+  holdAll,
+  markSending,
+  MAX_ATTACHMENTS,
+  MAX_REFERENCES,
+  mergeDraft,
+  putBack,
+  shownMessage,
+  stillQueued,
+  whenOver,
+  type QueuedMessage,
+} from "../lib/messageQueue";
 import { once } from "../lib/once";
 import { omit } from "../lib/omit";
 import { hasProvider, providerOf, PROVIDERS } from "../lib/providers";
@@ -18,14 +30,16 @@ import type {
   Worktree,
 } from "../lib/types";
 import { useAi } from "./ai";
+import { useComposerDrafts } from "./composerDrafts";
 import { useGit } from "./git";
-import { beginTurn, endTurn, pushTurnEvent } from "./live";
+import { beginTurn, endTurn, markTurn, pushTurnEvent, useLive } from "./live";
 import { modelFor } from "./models";
 import { reportError, useToasts } from "./toasts";
 import { useOrder } from "./order";
 import { forgetDrafts } from "./pullDrafts";
 import { usePulls } from "./pulls";
 import { useSkills } from "./skills";
+import { useReferences } from "./references";
 import { useUi } from "./ui";
 
 /** Where a new thread goes: a project folder, or one of its worktrees. */
@@ -58,7 +72,8 @@ interface WorkspaceState {
   finished: Record<string, boolean>;
 
   load: () => Promise<void>;
-  openProject: () => Promise<void>;
+  /** Asks for a folder and makes it the active project, null when none was picked. Shows its threads unless told not to. */
+  openProject: (options?: { show?: boolean }) => Promise<Project | null>;
   removeProject: (projectId: string) => Promise<void>;
   selectProject: (projectId: string) => void;
   toggleProject: (projectId: string) => void;
@@ -67,11 +82,13 @@ interface WorkspaceState {
   createWorktree: (projectId: string, name: string) => Promise<Worktree | null>;
   removeWorktree: (worktreeId: string, force: boolean) => Promise<"removed" | "needsForce" | "failed">;
   renameBranch: (projectId: string, from: string, to: string) => Promise<boolean>;
-  createThread: (target?: ThreadTarget) => Promise<ThreadSummary | null>;
+  createThread: (target?: ThreadTarget, takeover?: api.Takeover) => Promise<ThreadSummary | null>;
   /** Opens a thread. Its folder keeps the branch it has checked out. */
   selectThread: (threadId: string) => Promise<void>;
   renameThread: (threadId: string, title: string) => Promise<void>;
   deleteThread: (threadId: string) => Promise<void>;
+  /** Deletes an automation and the threads it made. Throws, for its store to report. */
+  deleteAutomation: (automationId: string) => Promise<void>;
   setThreadModel: (threadId: string, model: string) => Promise<void>;
   setThreadEffort: (threadId: string, effort: string) => Promise<void>;
   setThreadPermission: (threadId: string, permission: Permission) => Promise<void>;
@@ -79,6 +96,8 @@ interface WorkspaceState {
   stopTurn: (threadId: string) => Promise<void>;
   /** Stops one parallel run of the thread. */
   stopRun: (threadId: string, run: string) => Promise<void>;
+  /** Freezes a parallel run, or lets it go on. */
+  pauseRun: (threadId: string, run: string, paused: boolean) => Promise<void>;
   /** Sends to the open thread. While its turn runs the message is queued, and that counts as sent. */
   sendMessage: (
     text: string,
@@ -93,6 +112,10 @@ interface WorkspaceState {
   /** Gives a queued message to a second agent, which works next to the thread's turn like a sub-agent. */
   runInParallel: (threadId: string, messageId: string) => Promise<void>;
   removeQueued: (threadId: string, messageId: string) => void;
+  /** Takes a queued message back to the thread's composer, ahead of what is there, to change it. */
+  updateQueued: (threadId: string, messageId: string) => void;
+  /** Moves a queued message to a new thread in the same folder, and sends it there as it would have gone here. */
+  queuedToNewThread: (threadId: string, messageId: string) => Promise<void>;
   /** The `clean` command: stops the turn, then empties the thread and forgets its session. */
   cleanThread: (threadId: string) => Promise<void>;
   /** The `summarize` command: runs `/compact` in the thread's session. */
@@ -142,6 +165,8 @@ const settlingNow = (threadId: string) => isSettling(useWorkspace.getState(), th
 async function stopAndWait(threadId: string, run: string | null = null) {
   const turn = inflight.get(run ?? threadId);
   if (!turn) return;
+  // Stopping lets a paused run go on, to end.
+  if (run) markTurn(run, { paused: false, stopping: true });
   let over = false;
   void turn.then(() => (over = true));
   while (!over) {
@@ -375,6 +400,114 @@ async function runSummary(threadId: string, model: string) {
   }
 }
 
+// Turns Rust starts by itself (an automation's run), followed as `deliver` follows the user's.
+
+/** The turns being followed, by thread: what ends each one's tracking. */
+const followed = new Map<string, () => void>();
+/** Threads whose followed turn ended, for a recovery still reading when it did. */
+const ended = new Set<string>();
+
+function follow(thread: ThreadSummary, startedAt?: number) {
+  const id = thread.id;
+  stopped.delete(id);
+  useWorkspace.setState((s) => ({
+    threads: upsertThread(s.threads, thread),
+    sending: { ...s.sending, [id]: true },
+    finished: { ...s.finished, [id]: false },
+  }));
+  beginTurn(id, startedAt);
+  followed.set(id, track(id));
+}
+
+/** Reads the messages of a followed turn's thread, again if the turn ended meanwhile. */
+async function readFollowed(threadId: string) {
+  let turn;
+  do {
+    turn = followed.get(threadId);
+    const saved = await api.getThreadMessages(threadId).catch(() => null);
+    if (!saved) return;
+    useWorkspace.setState((s) => ({ messages: { ...s.messages, [threadId]: mergeSaved(saved, s.messages[threadId] ?? []) } }));
+  } while (followed.get(threadId) !== turn);
+}
+
+/** Adds those Rust made on its own, which the list doesn't have. */
+function addWorktrees(made: Worktree[]) {
+  useWorkspace.setState((s) => ({
+    worktrees: [...s.worktrees, ...made.filter((w) => !s.worktrees.some((known) => known.id === w.id))],
+  }));
+}
+
+/** A turn began: `saved` is what it put in the thread. A message sent meanwhile queues, as beside any turn. */
+export function followTurn(thread: ThreadSummary, saved: Message[], worktree: Worktree | null = null) {
+  const id = thread.id;
+  if (worktree) addWorktrees([worktree]);
+  if (!followed.has(id)) follow(thread);
+  const shown = useWorkspace.getState().messages[id];
+  if (!shown) return void readFollowed(id);
+  const known = new Set(shown.map((m) => m.id));
+  useWorkspace.setState((s) => ({ messages: { ...s.messages, [id]: [...shown, ...saved.filter((m) => !known.has(m.id))] } }));
+}
+
+function whenLoaded(): Promise<void> {
+  if (useWorkspace.getState().loaded) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useWorkspace.subscribe((s) => {
+      if (!s.loaded) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
+/** Follows a turn that was already going when the app started listening, as after a reload. */
+export async function followRunning(threadId: string, startedAt: number) {
+  await whenLoaded();
+  const find = () => useWorkspace.getState().threads.find((t) => t.id === threadId);
+  if (!find()) {
+    // Made by the run: added without touching the selection.
+    const workspace = await api.getWorkspace().catch(() => null);
+    if (!workspace) return;
+    addWorktrees(workspace.worktrees);
+    useWorkspace.setState((s) => ({
+      threads: [...s.threads, ...workspace.threads.filter((t) => !s.threads.some((known) => known.id === t.id))],
+    }));
+  }
+  const thread = find();
+  if (!thread || ended.has(threadId) || inflight.has(threadId)) return;
+  follow(thread, startedAt);
+  await readFollowed(threadId);
+}
+
+/** The end of a followed turn. `thread` is null and `saved` empty when it could not be saved. */
+export function endFollowedTurn(threadId: string, thread: ThreadSummary | null, saved: Message[], completed: boolean) {
+  const done = followed.get(threadId);
+  followed.delete(threadId);
+  ended.add(threadId);
+  const ids = new Set(saved.map((m) => m.id));
+  useWorkspace.setState((s) => {
+    const shown = s.messages[threadId];
+    return {
+      sending: done ? { ...s.sending, [threadId]: false } : s.sending,
+      finished: done ? { ...s.finished, [threadId]: true } : s.finished,
+      // Not added when it is not there: it was deleted meanwhile.
+      threads: thread ? s.threads.map((t) => (t.id === thread.id ? thread : t)) : s.threads,
+      messages:
+        shown && saved.length > 0
+          ? { ...s.messages, [threadId]: replaceInPlace(shown, (m) => ids.has(m.id), saved) ?? [...shown, ...saved] }
+          : s.messages,
+    };
+  });
+  if (!done) return;
+  endTurn(threadId);
+  done();
+  afterTurn(threadId, completed);
+}
+
+/** Lets go of a followed turn whose run is over without its end having been told. */
+export function releaseFollowed(threadId: string) {
+  if (followed.has(threadId)) endFollowedTurn(threadId, null, [], false);
+}
+
 /** Runs a message next to the thread's turn. False when it was not saved. */
 async function deliverRun(id: string, message: QueuedMessage): Promise<boolean> {
   const set = useWorkspace.setState;
@@ -470,6 +603,36 @@ function withoutThreads(s: WorkspaceState, gone: Set<string>) {
   };
 }
 
+/** A folder or a thread was opened: the view showing it comes back. */
+const showThread = () => useUi.getState().showThread();
+
+/** Makes a thread the open one and reads its messages, leaving the view as it is. */
+async function openThread(threadId: string) {
+  const { setState: set, getState: get } = useWorkspace;
+  const thread = get().threads.find((t) => t.id === threadId);
+  if (!thread) return;
+  set((s) => ({
+    activeThreadId: threadId,
+    activeProjectId: thread.projectId,
+    activeWorktreeId: thread.worktreeId,
+    finished: { ...s.finished, [threadId]: false },
+    messages: trimMessages(s, threadId),
+  }));
+  rememberSelection(thread.projectId, thread.worktreeId, threadId);
+  if (get().messages[threadId]) return;
+  try {
+    const saved = await api.getThreadMessages(threadId);
+    set((s) => {
+      // A message sent while this loaded is there already: what was saved before it goes above.
+      const sent = s.messages[threadId] ?? [];
+      const before = saved.filter((m) => !sent[0] || m.createdAt < sent[0].createdAt);
+      return { messages: { ...s.messages, [threadId]: [...before, ...sent] } };
+    });
+  } catch (e) {
+    reportError(e);
+  }
+}
+
 /** Re-reads git for a project's folder and its worktrees, which share their branches. Only the open one shows its changes. */
 function refreshProjectGit(projectId: string) {
   const { worktrees, activeProjectId, activeWorktreeId } = useWorkspace.getState();
@@ -528,17 +691,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         activeWorktreeId: worktreeId,
         expanded: projectId ? { [projectId]: true } : {},
       });
-      if (threadId) await get().selectThread(threadId);
+      // Not `selectThread`: the view the user is on by now stays.
+      if (threadId) await openThread(threadId);
     } catch (e) {
       set({ loaded: true });
       reportError(e);
     }
   },
 
-  openProject: async () => {
+  openProject: async ({ show = true } = {}) => {
     try {
       const project = await api.openProject();
-      if (!project) return;
+      if (!project) return null;
       const isNew = !get().projects.some((p) => p.id === project.id);
       set((s) => ({
         projects: isNew ? [...s.projects, project] : s.projects,
@@ -548,9 +712,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         expanded: { ...s.expanded, [project.id]: true },
       }));
       rememberSelection(project.id, null, null);
+      if (show) showThread();
       if (isNew) void warnIfNotRepo(project.id);
+      return project;
     } catch (e) {
       reportError(e);
+      return null;
     }
   },
 
@@ -586,6 +753,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   selectProject: (projectId) => {
+    showThread();
     set((s) => {
       const thread = s.threads.find((t) => t.id === s.activeThreadId);
       const keep = thread?.projectId === projectId && thread.worktreeId === null;
@@ -609,6 +777,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   selectWorktree: (worktreeId) => {
     const worktree = get().worktrees.find((w) => w.id === worktreeId);
     if (!worktree) return;
+    showThread();
     set((s) => {
       const thread = s.threads.find((t) => t.id === s.activeThreadId);
       const keep = thread?.worktreeId === worktreeId;
@@ -632,6 +801,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         expanded: { ...s.expanded, [projectId]: true, [worktree.id]: true },
       }));
       rememberSelection(projectId, worktree.id, null);
+      showThread();
       void useGit.getState().refresh(worktree.id);
       return worktree;
     } catch (e) {
@@ -677,14 +847,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  createThread: async (target) => {
+  createThread: async (target, takeover) => {
     const state = get();
     const projectId = target?.projectId ?? state.activeProjectId;
     if (!projectId) return null;
     const worktreeId = target ? (target.worktreeId ?? null) : state.activeWorktreeId;
     const rootId = worktreeId ?? projectId;
     try {
-      const thread = await api.createThread(projectId, worktreeId);
+      const thread = await api.createThread(projectId, worktreeId, takeover);
       set((s) => ({
         threads: [...s.threads, thread],
         messages: { ...s.messages, [thread.id]: [] },
@@ -694,6 +864,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         expanded: { ...s.expanded, [projectId]: true, [rootId]: true },
       }));
       rememberSelection(projectId, worktreeId, thread.id);
+      showThread();
       return thread;
     } catch (e) {
       reportError(e);
@@ -702,28 +873,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   selectThread: async (threadId) => {
-    const thread = get().threads.find((t) => t.id === threadId);
-    if (!thread) return;
-    set((s) => ({
-      activeThreadId: threadId,
-      activeProjectId: thread.projectId,
-      activeWorktreeId: thread.worktreeId,
-      finished: { ...s.finished, [threadId]: false },
-      messages: trimMessages(s, threadId),
-    }));
-    rememberSelection(thread.projectId, thread.worktreeId, threadId);
-    if (get().messages[threadId]) return;
-    try {
-      const saved = await api.getThreadMessages(threadId);
-      set((s) => {
-        // A message sent while this loaded is there already: what was saved before it goes above.
-        const sent = s.messages[threadId] ?? [];
-        const before = saved.filter((m) => !sent[0] || m.createdAt < sent[0].createdAt);
-        return { messages: { ...s.messages, [threadId]: [...before, ...sent] } };
-      });
-    } catch (e) {
-      reportError(e);
-    }
+    // Also for the open one, which another view may be covering.
+    if (get().threads.some((t) => t.id === threadId)) showThread();
+    await openThread(threadId);
   },
 
   renameThread: async (threadId, title) => {
@@ -744,6 +896,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     } catch (e) {
       reportError(e);
     }
+  },
+
+  deleteAutomation: async (automationId) => {
+    const made = (s: WorkspaceState) => s.threads.filter((t) => t.automationId === automationId).map((t) => t.id);
+    await settled(made(get()), async () => {
+      const gone = await api.deleteAutomation(automationId);
+      // Also one a run added while the others were stopping.
+      set((s) => withoutThreads(s, new Set([...made(s), ...gone])));
+    });
   },
 
   setThreadModel: async (threadId, model) => {
@@ -787,6 +948,19 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   stopRun: async (threadId, run) => {
     await stopAndWait(threadId, run);
+  },
+
+  pauseRun: async (threadId, run, paused) => {
+    try {
+      const is = await api.pauseRun(threadId, run, paused);
+      const live = useLive.getState().turns[run];
+      // Over or told to stop meanwhile: whatever it answered, there is nothing to say.
+      if (!live || live.stopping) return;
+      markTurn(run, { paused: is });
+      if (paused && !is) useToasts.getState().show("Couldn't pause the run");
+    } catch (e) {
+      reportError(e);
+    }
   },
 
   cleanThread: async (threadId) => {
@@ -862,14 +1036,60 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   runInParallel: async (threadId, messageId) => {
-    const message = get().queued[threadId]?.find((m) => m.id === messageId && !m.sending);
+    const message = stillQueued(get().queued[threadId] ?? [], messageId);
     // Without a turn to run next to, it is an ordinary message.
     if (!message || !inflight.has(threadId) || settlingNow(threadId)) return;
     setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
     if (!(await deliverRun(threadId, message))) requeue(threadId, message);
   },
 
-  removeQueued: (threadId, messageId) => setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId)),
+  removeQueued: (threadId, messageId) => {
+    if (stillQueued(get().queued[threadId] ?? [], messageId)) {
+      setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
+    }
+  },
+
+  updateQueued: (threadId, messageId) => {
+    const message = settlingNow(threadId) ? null : stillQueued(get().queued[threadId] ?? [], messageId);
+    if (!message) return;
+    const drafts = useComposerDrafts.getState();
+    const references = useReferences.getState();
+    const merged = mergeDraft(message, {
+      text: drafts.text[threadId] ?? "",
+      attachments: drafts.attachments[threadId] ?? [],
+      references: references.byThread[threadId] ?? [],
+      comments: references.comments[threadId] ?? [],
+    });
+    if ("over" in merged) {
+      const max = merged.over === "files" ? MAX_ATTACHMENTS : MAX_REFERENCES;
+      useToasts.getState().show(`Up to ${max} ${merged.over} per message. Remove some from the composer first`);
+      return;
+    }
+    setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
+    drafts.set(threadId, merged.draft.text);
+    drafts.setAttachments(threadId, () => merged.draft.attachments);
+    references.set(threadId, merged.draft.references);
+    references.setComments(threadId, merged.draft.comments);
+    references.focusComposer();
+  },
+
+  queuedToNewThread: async (threadId, messageId) => {
+    const source = get().threads.find((t) => t.id === threadId);
+    const marked = settlingNow(threadId) ? null : markSending(get().queued[threadId] ?? [], messageId);
+    if (!source || !marked) return;
+    // It stays here, on its way, until there is a thread to take it.
+    setQueue(threadId, () => marked);
+    const { model, effort, permission } = turnSettings(threadId);
+    const target = { projectId: source.projectId, worktreeId: source.worktreeId };
+    // Set by Rust: only the source thread's own says its model may run when it has left the list.
+    const created = await get().createThread(target, { fromThreadId: threadId, model, effort, permission });
+    // No longer on its way: this thread was being cleaned or removed meanwhile.
+    const message = get().queued[threadId]?.find((m) => m.id === messageId && m.sending);
+    if (!message) return;
+    if (!created) return setQueue(threadId, (queue) => putBack(queue, message));
+    setQueue(threadId, (queue) => queue.filter((m) => m.id !== messageId));
+    await sendQueued(created.id, message);
+  },
 }));
 
 const rootOf = (s: WorkspaceState) => s.activeWorktreeId ?? s.activeProjectId;
