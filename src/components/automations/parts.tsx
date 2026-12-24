@@ -68,7 +68,8 @@ export function useScheduledRow(now: number) {
     const [run] = going;
     const left = timeLeft(automation, now, going);
     return {
-      folders: targetsOf(automation),
+      folders: automation.own ? null : targetsOf(automation),
+      links: true,
       note: left,
       detail: run ? <RunProgress run={run} /> : `${describeSchedule(automation.cron)} · ${left}`,
       selected: open === automation.id,

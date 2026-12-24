@@ -1,7 +1,7 @@
 import { useId, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
-import { asksFullAccess, hasWords, linkNote, movedBy, stepsOf, targetsOf } from "../../lib/automations";
+import { ArrowDown, ArrowUp, Info, Plus, X } from "lucide-react";
+import { asksFullAccess, hasWords, linkNote, movedBy, stepsOf } from "../../lib/automations";
 import { focusBeside } from "../../lib/focusBeside";
 import { toAppError } from "../../lib/ipc";
 import { shortSchedule } from "../../lib/schedule";
@@ -9,13 +9,13 @@ import type { Automation } from "../../lib/types";
 import { useEscape } from "../../lib/useEscape";
 import { useAutomations } from "../../store/automations";
 import { useFullAccessGate } from "../chat/PermissionPicker";
-import { SettingsPanel, SettingsSheet } from "../settings/parts";
+import { SettingsPanel, SettingsSheet, SheetBody, SheetFoot } from "../settings/parts";
 import { Button } from "../ui/Button";
 import { HoverList } from "../ui/HoverList";
 import { IconButton } from "../ui/IconButton";
 import { SearchField } from "../ui/SearchField";
+import { useTooltip } from "../ui/Tooltip";
 import { AutomationModel } from "./parts";
-import { ProjectChip } from "./ProjectChip";
 import { Step, StepLine, StepNumber } from "./StepLine";
 
 /** As Rust allows. */
@@ -29,12 +29,7 @@ export function LinkDialog() {
   const close = useAutomations((s) => s.closeWorkflow);
   if (!head) return null;
   return (
-    <SettingsSheet
-      key={head.id}
-      title="Link automations"
-      lead={`When “${head.name}” finishes, these run next, one after another, in the same thread.`}
-      onClose={close}
-    >
+    <SettingsSheet key={head.id} title="Link automations" hasFoot onClose={close}>
       {(fade) => <LinkForm head={head} close={fade} />}
     </SettingsSheet>
   );
@@ -73,55 +68,57 @@ function LinkForm({ head, close }: { head: Automation; close: () => void }) {
 
   return (
     <>
-      <div className="link-form" data-focus-area>
-        <StepLine>
-          <Step>
-            <StepNumber n={1} />
-            <div className="link-step">
-              <div className="link-step-line">
+      <SheetBody>
+        <div className="link-form" data-focus-area>
+          <StepLine>
+            <Step>
+              <StepNumber n={1} />
+              <div className="link-step">
                 <span className="truncate">{head.name}</span>
                 <span className="link-when text-3">{head.paused ? "Draft" : shortSchedule(head.cron)}</span>
               </div>
-            </div>
-          </Step>
-          {steps.map((step, i) => (
-            <LinkedStep
-              key={step.id}
-              step={step}
-              n={i + 2}
-              note={linkNote(step, steps[i - 1] ?? head, list)}
-              isFirst={i === 0}
-              isLast={i === steps.length - 1}
-              onMove={(by) => edit(movedBy(ids, step.id, by))}
-              onRemove={() => edit(ids.filter((id) => id !== step.id))}
-            />
-          ))}
-        </StepLine>
-        <Candidates
-          all={list.filter((a) => a.id !== head.id && !ids.includes(a.id))}
-          full={ids.length >= MAX_LINKS}
-          onAdd={(id) => edit([...ids, id])}
-        />
-      </div>
-      {error && (
-        <span className="field-error" role="alert">
-          {error}
-        </span>
-      )}
-      <div className="settings-actions">
-        <button type="button" className="btn" onClick={close}>
-          Cancel
-        </button>
-        <Button
-          className="btn btn-primary"
-          busy={saving}
-          disabled={unchanged}
-          // A step runs on the first one's schedule: its Full access must have been allowed.
-          onClick={() => gate.ask(asksFullAccess(saved, steps) ? "full" : "edit", () => void save())}
-        >
-          Save
-        </Button>
-      </div>
+            </Step>
+            {steps.map((step, i) => (
+              <LinkedStep
+                key={step.id}
+                step={step}
+                n={i + 2}
+                note={linkNote(step, steps[i - 1] ?? head, list)}
+                isFirst={i === 0}
+                isLast={i === steps.length - 1}
+                onMove={(by) => edit(movedBy(ids, step.id, by))}
+                onRemove={() => edit(ids.filter((id) => id !== step.id))}
+              />
+            ))}
+          </StepLine>
+          <Candidates
+            all={list.filter((a) => a.id !== head.id && !ids.includes(a.id))}
+            full={ids.length >= MAX_LINKS}
+            onAdd={(id) => edit([...ids, id])}
+          />
+        </div>
+      </SheetBody>
+      <SheetFoot>
+        {error && (
+          <span className="field-error" role="alert">
+            {error}
+          </span>
+        )}
+        <div className="settings-actions">
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <Button
+            className="btn btn-primary"
+            busy={saving}
+            disabled={unchanged}
+            // A step runs on the first one's schedule: its Full access must have been allowed.
+            onClick={() => gate.ask(asksFullAccess(saved, steps) ? "full" : "edit", () => void save())}
+          >
+            Save
+          </Button>
+        </div>
+      </SheetFoot>
       {gate.dialog}
     </>
   );
@@ -153,34 +150,45 @@ function LinkedStep({ step, n, note, isFirst, isLast, onMove, onRemove }: Linked
     <Step>
       <StepNumber n={n} />
       <div className="link-step">
-        <div className="link-step-line">
-          <span id={name} className="truncate">
-            {step.name}
-          </span>
-          <AutomationModel automation={step} />
-          <span className="link-step-actions">
-            <IconButton label="Move up" size="sm" aria-describedby={name} aria-disabled={isFirst} onClick={move(-1, isFirst)}>
-              <ArrowUp size={13} />
-            </IconButton>
-            <IconButton label="Move down" size="sm" aria-describedby={name} aria-disabled={isLast} onClick={move(1, isLast)}>
-              <ArrowDown size={13} />
-            </IconButton>
-            <IconButton
-              label="Remove"
-              size="sm"
-              aria-describedby={name}
-              onClick={(e) => {
-                window.setTimeout(focusBeside(e.currentTarget));
-                onRemove();
-              }}
-            >
-              <X size={13} />
-            </IconButton>
-          </span>
-        </div>
-        {note && <p className="link-step-note text-3">{note}</p>}
+        <span id={name} className="truncate">
+          {step.name}
+        </span>
+        {note && <Note text={note} />}
+        <AutomationModel automation={step} />
+        <span className="link-step-actions">
+          <IconButton label="Move up" size="sm" aria-describedby={name} aria-disabled={isFirst} onClick={move(-1, isFirst)}>
+            <ArrowUp size={13} />
+          </IconButton>
+          <IconButton label="Move down" size="sm" aria-describedby={name} aria-disabled={isLast} onClick={move(1, isLast)}>
+            <ArrowDown size={13} />
+          </IconButton>
+          <IconButton
+            label="Remove"
+            size="sm"
+            aria-describedby={name}
+            onClick={(e) => {
+              window.setTimeout(focusBeside(e.currentTarget));
+              onRemove();
+            }}
+          >
+            <X size={13} />
+          </IconButton>
+        </span>
       </div>
     </Step>
+  );
+}
+
+/** What is worth knowing of a step, for who asks. */
+function Note({ text }: { text: string }) {
+  const { handlers, tooltip } = useTooltip(text);
+  return (
+    <>
+      <span className="link-note" role="img" aria-label={text} tabIndex={0} {...handlers}>
+        <Info size={13} />
+      </span>
+      {tooltip}
+    </>
   );
 }
 
@@ -223,7 +231,6 @@ function Candidates({ all, full, onAdd }: CandidatesProps) {
                 >
                   <Plus size={14} />
                   <span className="truncate">{a.name}</span>
-                  <ProjectChip folders={targetsOf(a)} />
                   <span className="link-when text-3">{a.paused ? "Draft" : "Ready"}</span>
                 </button>
               </li>

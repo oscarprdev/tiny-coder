@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type AnimationEvent, type CSSProperties } from "react";
-import { ChevronDown, CornerDownRight, SquarePen, X } from "lucide-react";
+import { ChevronDown, SquarePen, X } from "lucide-react";
 import {
   galleryItems,
   galleryView,
@@ -9,7 +9,7 @@ import {
   type GalleryFilter,
   type GalleryItem,
 } from "../../lib/automationGallery";
-import { automationState, goingRuns, stepsOf, targetsOf } from "../../lib/automations";
+import { automationState, goingRuns, targetsOf } from "../../lib/automations";
 import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { focusBeside } from "../../lib/focusBeside";
 import { describeSchedule, shortSchedule } from "../../lib/schedule";
@@ -18,6 +18,7 @@ import { useLeave } from "../../lib/useLeave";
 import { useAutomationPrefs } from "../../store/automationPrefs";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
+import { HoverList } from "../ui/HoverList";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { useMoreMenu } from "../ui/MoreMenu";
 import { Pager } from "../ui/Pager";
@@ -27,13 +28,11 @@ import { Segmented } from "../ui/Segmented";
 import { Loading, Skeleton } from "../ui/Skeleton";
 import { useTooltip } from "../ui/Tooltip";
 import { useAutomationMenu } from "./AutomationMenu";
+import { useLinkedAutomations } from "./LinkedAutomations";
 import { StateMark, usePlace } from "./parts";
 import { ProjectChip } from "./ProjectChip";
 import { StatusBadge } from "./StatusBadge";
 import { TemplateDialog } from "./TemplateDialog";
-
-/** The most lines a card lists of what runs after it. */
-const STEPS_SHOWN = 5;
 
 const FILTERS: { id: GalleryFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -296,6 +295,7 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
   const setPaused = useAutomations((s) => s.setPaused);
   const list = useAutomations((s) => s.list) ?? [];
   const { onContextMenu, more, dialog } = useAutomationMenu(automation);
+  const linked = useLinkedAutomations(automation);
   const card = useCard(enters);
   const open = () => openDialog(id);
 
@@ -307,39 +307,20 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
         <StateMark state={automationState(automation, goingRuns(automation, list))} />
       </button>
       <span className="gallery-about truncate">{prompt}</span>
-      <LinkedSteps automation={automation} />
       <span className="gallery-foot">
         <StatusBadge paused={paused} permission={permission} busy={busy} onChange={(to) => void setPaused(id, to)} />
-        <span className="gallery-places" onClick={open}>
-          <ProjectChip folders={targetsOf(automation)} />
-        </span>
+        {!automation.own && (
+          <span className="gallery-places" onClick={open}>
+            <ProjectChip folders={targetsOf(automation)} />
+          </span>
+        )}
         <When cron={cron} onOpen={open} />
+        {linked?.toggle}
       </span>
+      {linked && <HoverList>{linked.list}</HoverList>}
       <span className="gallery-corner">{more}</span>
       {dialog}
     </li>
-  );
-}
-
-/** What runs after it, one under another. A click opens the link dialog, as the menu does. */
-function LinkedSteps({ automation }: { automation: Automation }) {
-  const list = useAutomations((s) => s.list) ?? [];
-  const openWorkflow = useAutomations((s) => s.openWorkflow);
-  const steps = stepsOf(automation, list);
-  if (steps.length === 0) return null;
-  // One that would be hidden alone takes the line that says so.
-  const shown = steps.length > STEPS_SHOWN ? steps.slice(0, STEPS_SHOWN - 1) : steps;
-  const hidden = steps.length - shown.length;
-  return (
-    <ol className="gallery-steps list-section" aria-label="Linked automations" onClick={() => openWorkflow(automation.id)}>
-      {shown.map((step) => (
-        <li key={step.id}>
-          <CornerDownRight size={12} />
-          <span className="truncate">{step.name}</span>
-        </li>
-      ))}
-      {hidden > 0 && <li className="gallery-steps-more">{hidden} more</li>}
-    </ol>
   );
 }
 

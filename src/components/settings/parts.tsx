@@ -334,12 +334,14 @@ interface SettingsSheetProps {
   onClose: () => void;
   /** Stays under the title while the rest scrolls, such as a search field. */
   top?: ReactNode;
+  /** The children are a `SheetBody` and a `SheetFoot`, for buttons that stay in sight. */
+  hasFoot?: boolean;
   /** Gets what closes it, with its fade. */
   children: (close: () => void) => ReactNode;
 }
 
 /** A second dialog over Settings, or over what is open without it. All it holds sits in one centred column. */
-export function SettingsSheet({ title, lead, onClose, top, children }: SettingsSheetProps) {
+export function SettingsSheet({ title, lead, onClose, top, hasFoot = false, children }: SettingsSheetProps) {
   return (
     <Sheet label={title} onClose={onClose}>
       {(close) => (
@@ -356,19 +358,29 @@ export function SettingsSheet({ title, lead, onClose, top, children }: SettingsS
             </div>
           </header>
           {top && <div className="settings-sheet-column is-top">{top}</div>}
-          <SheetBody>{children(close)}</SheetBody>
+          {hasFoot ? children(close) : <SheetBody>{children(close)}</SheetBody>}
         </>
       )}
     </Sheet>
   );
 }
 
-function SheetBody({ children }: { children: ReactNode }) {
+/** What scrolls of a `SettingsSheet`. */
+export function SheetBody({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const fades = useScrollFades(ref, 24, { top: 0 });
   return (
     <div ref={ref} className={`settings-sheet-body ${fadeClasses(fades)}`}>
       <div className="settings-sheet-column">{children}</div>
     </div>
+  );
+}
+
+/** What stays under it. */
+export function SheetFoot({ children }: { children: ReactNode }) {
+  return (
+    <footer className="settings-sheet-foot">
+      <div className="settings-sheet-column">{children}</div>
+    </footer>
   );
 }

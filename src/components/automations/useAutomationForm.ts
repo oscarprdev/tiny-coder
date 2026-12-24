@@ -53,6 +53,8 @@ export function useAutomationForm(id: string | null, base: AutomationForm, key =
   const worktrees = useWorkspace((s) => s.worktrees);
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // A linked one runs in its workflow's place: whether its own is still there doesn't matter.
+  const inherits = useAutomations((s) => s.list?.find((a) => a.id === id)?.own !== undefined);
 
   const hasProject = (id: string) => projects.some((p) => p.id === id);
   const isThere = ({ projectId, worktreeId }: Folder) =>
@@ -62,11 +64,11 @@ export function useAutomationForm(id: string | null, base: AutomationForm, key =
   const picked = targetsOf(typed);
   const there = picked.filter(isThere);
   // A folder removed since it was picked is left out while another stays, as Rust does with the saved ones.
-  const whole = there.length > 0 && there.length < picked.length ? { ...typed, ...withTargets(there) } : typed;
+  const whole = there.length > 0 && there.length < picked.length && !inherits ? { ...typed, ...withTargets(there) } : typed;
   // A draft typed before its status changed must not show the old one.
   const form = id === null ? whole : asSaved(whole, base);
   const { projectId } = form;
-  const gone = targetsOf(form).find((t) => !isThere(t));
+  const gone = inherits ? undefined : targetsOf(form).find((t) => !isThere(t));
   const hasFolder = projectId !== null && !gone;
 
   const problem = ((): FormProblem | null => {

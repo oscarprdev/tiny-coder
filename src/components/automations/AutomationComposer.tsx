@@ -63,8 +63,10 @@ export function AutomationComposer({ form, update, problem, isNew = false, saved
   const provider = providerOf(form.model);
   const provided = permissionFor(form.permission, provider);
   const note = permissionNote(form.prompt, provided, provider);
+  // A linked one runs where its workflow does: its own place is kept, and neither shown nor changed.
+  const inherits = saved?.own !== undefined;
   // The skills of the first folder, which may have been removed since it was picked.
-  const first = targetsOf(form)[0];
+  const first = targetsOf(inherits ? saved : form)[0];
   const folderId = first && (first.worktreeId ?? first.projectId);
   const hasFolder = useWorkspace(
     (s) => s.projects.some((p) => p.id === folderId) || s.worktrees.some((w) => w.id === folderId),
@@ -107,14 +109,14 @@ export function AutomationComposer({ form, update, problem, isNew = false, saved
       {note && <p className="automation-note">{note}</p>}
       <div ref={bar} className="composer-bar">
         <div className="composer-meta automation-picks">
-          <WherePicker form={form} update={update} invalid={problem?.field === "folder"} />
+          {!inherits && <WherePicker form={form} update={update} invalid={problem?.field === "folder"} />}
           <SchedulePicker form={form} update={update} invalid={problem?.field === "schedule"} />
           {saved ? (
             <SavedStatus automation={saved} />
           ) : (
             <StatusPicker paused={form.paused} permission={provided} onChange={(paused) => update({ paused })} />
           )}
-          <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} />
+          <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} inherits={inherits} />
         </div>
         <div className="composer-meta">
           <AgentPickers form={form} update={update} invalid={problem?.field === "model"} />
@@ -242,8 +244,11 @@ function FolderItem({ rootId, name, isWorktree, checked, onSelect }: FolderItemP
   return isWorktree ? <div className="menu-nested">{item}</div> : item;
 }
 
-/** What is right for most and not worth a button each: the branch and thread its runs use, and what is told of them. */
-function OptionsPicker({ form, update, invalid }: PickerProps) {
+/**
+ * What is right for most and not worth a button each: the branch and thread its runs use, unless it
+ * `inherits` them, and what is told of them.
+ */
+function OptionsPicker({ form, update, invalid, inherits }: PickerProps & { inherits: boolean }) {
   const { branch, reuseThread, notify } = form;
   // What was kept for one way of using threads is not for the other.
   const noThreads = () => withTargets(targetsOf(form).map((t) => ({ ...t, threadId: null })));
@@ -257,19 +262,23 @@ function OptionsPicker({ form, update, invalid }: PickerProps) {
         };
         return (
           <>
-            <MenuLabel>Branch</MenuLabel>
-            <MenuItem label="Current branch" checked={branch === "current"} onSelect={pick(onBranch(form, "current"))} />
-            <MenuItem label="New branch" checked={branch === "new"} onSelect={pick(onBranch(form, "new"))} />
-            <MenuSeparator />
-            <MenuLabel>Thread</MenuLabel>
-            <MenuItem label="New thread each run" checked={!reuseThread} onSelect={pick({ reuseThread: false, ...noThreads() })} />
-            <MenuItem
-              label="One thread for all runs"
-              checked={reuseThread}
-              disabledReason={branch === "new" ? "Each new branch has its own thread" : undefined}
-              onSelect={pick({ reuseThread: true, ...noThreads() })}
-            />
-            <MenuSeparator />
+            {!inherits && (
+              <>
+                <MenuLabel>Branch</MenuLabel>
+                <MenuItem label="Current branch" checked={branch === "current"} onSelect={pick(onBranch(form, "current"))} />
+                <MenuItem label="New branch" checked={branch === "new"} onSelect={pick(onBranch(form, "new"))} />
+                <MenuSeparator />
+                <MenuLabel>Thread</MenuLabel>
+                <MenuItem label="New thread each run" checked={!reuseThread} onSelect={pick({ reuseThread: false, ...noThreads() })} />
+                <MenuItem
+                  label="One thread for all runs"
+                  checked={reuseThread}
+                  disabledReason={branch === "new" ? "Each new branch has its own thread" : undefined}
+                  onSelect={pick({ reuseThread: true, ...noThreads() })}
+                />
+                <MenuSeparator />
+              </>
+            )}
             <MenuLabel>Notify</MenuLabel>
             {NOTIFY.map((n) => (
               <MenuItem key={n.id} label={n.label} checked={n.id === notify} onSelect={pick({ notify: n.id })} />

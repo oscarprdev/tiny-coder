@@ -1,7 +1,5 @@
-import { useRef } from "react";
-import { CalendarClock, Clock, History, Workflow, type LucideIcon } from "lucide-react";
-import { executionsOf, pastRuns, runningRun, upcomingAutomations, workflowsOf } from "../../lib/automations";
-import { useKeepInView } from "../../lib/useKeepInView";
+import { CalendarClock, Clock, History, type LucideIcon } from "lucide-react";
+import { atWork, executionsOf, pastRuns, upcomingAutomations } from "../../lib/automations";
 import { useAutomations } from "../../store/automations";
 import { useUi, type AutomationsTab } from "../../store/ui";
 import { OverviewRow } from "../chat/OverviewParts";
@@ -13,21 +11,17 @@ const TABS: { id: AutomationsTab; label: string; Icon: LucideIcon }[] = [
   { id: "mine", label: "Executions", Icon: CalendarClock },
   { id: "upcoming", label: "Upcoming", Icon: Clock },
   { id: "history", label: "History", Icon: History },
-  { id: "workflows", label: "Workflows", Icon: Workflow },
 ];
 
 /** The panel's tabs. */
 export function AutomationTabs() {
   const tab = useUi((s) => s.automationsTab);
   const openPanel = useUi((s) => s.openAutomationsPanel);
-  const running = useAutomations((s) => s.list?.some((a) => runningRun(a) !== null) ?? false);
-
-  const tabsRef = useRef<HTMLDivElement>(null);
-  useKeepInView(tabsRef, ".panel-tab.is-active", tab);
+  const running = useAutomations((s) => atWork(s.list ?? []).size > 0);
 
   return (
-    <div className="pill-group panel-tabs automations-tabs">
-      <div className="panel-tabs-scroll" role="tablist" aria-label="Automations" ref={tabsRef}>
+    <div className="pill-group panel-tabs">
+      <div className="panel-tabs-scroll" role="tablist" aria-label="Automations">
         {TABS.map(({ id, label, Icon }) => (
           <PanelTabButton
             key={id}
@@ -50,18 +44,16 @@ export function AutomationsOverview() {
   const tab = useUi((s) => s.automationsTab);
   const openPanel = useUi((s) => s.openAutomationsPanel);
   const executions = useAutomations((s) => (s.list ? executionsOf(s.list).length : 0));
-  const running = useAutomations((s) => s.list?.filter((a) => runningRun(a) !== null).length ?? 0);
+  const running = useAutomations((s) => atWork(s.list ?? []).size);
   const within = useUi((s) => s.upcomingWindow);
   const now = useMinute();
   const upcoming = useAutomations((s) => (s.list ? upcomingAutomations(s.list, within, now).length : 0));
   const past = useAutomations((s) => (s.list ? pastRuns(s.list).length : 0));
-  const workflows = useAutomations((s) => (s.list ? workflowsOf(s.list).length : 0));
   /** What each row says of its tab: what runs, else how many it lists. */
   const stats: Record<AutomationsTab, string | number> = {
     mine: running > 0 ? `${running} running` : executions,
     upcoming,
     history: past,
-    workflows,
   };
 
   return (

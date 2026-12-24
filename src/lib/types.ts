@@ -288,9 +288,17 @@ export interface AutomationInput {
   paused: boolean;
 }
 
+/** Where an automation runs. */
+export type AutomationPlace = Pick<AutomationInput, "projectId" | "worktreeId" | "threadId" | "moreTargets" | "branch" | "reuseThread">;
+
 /** A prompt that runs by itself on a schedule. */
 export interface Automation extends AutomationInput {
   id: string;
+  /**
+   * Never Rust's: `placeAll` gives it to a linked one, whose place then is its workflow's, with the
+   * one of its own, which is what Rust saves.
+   */
+  own?: AutomationPlace;
   /** The automations that run after it, in order, in its thread. Absent when there are none. */
   links?: string[];
   createdAt: number;

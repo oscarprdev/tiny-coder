@@ -22,7 +22,7 @@ export function AutomationList() {
   const place = usePlace();
   const row = useScheduledRow(useMinute());
   const executions = executionsOf(list ?? []);
-  const shown = shownAutomations(executions, filter, query, place);
+  const shown = shownAutomations(executionsOf(list ?? [], filter), query, place);
 
   return (
     <AutomationRows

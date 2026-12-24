@@ -4599,7 +4599,7 @@ pre code.hljs {
 .gallery-project > svg {
   flex: none;
 }
-/* As tall as a full page, so what is under it stays put; taller only for cards with linked ones.
+/* As tall as a full page, so what is under it stays put; taller only for cards that show their linked ones.
    A grid, so what it shows fills it. */
 .gallery-area {
   position: relative;
@@ -4615,6 +4615,8 @@ pre code.hljs {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(var(--gallery-card-h), auto);
   align-content: start;
+  /* One that shows its linked ones doesn't stretch the one beside it. */
+  align-items: start;
   gap: var(--gallery-gap);
   margin: 0;
   padding: 0;
@@ -4633,6 +4635,7 @@ pre code.hljs {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: var(--gallery-card-h);
   padding: 11px 14px;
   background: var(--bg-input);
   border: 1px solid var(--border);
@@ -4708,8 +4711,11 @@ pre code.hljs {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
+/* With the space under it the card is full, so what opens under its foot doesn't move it. */
 .gallery-about {
-  margin-top: 2px;
+  flex: none;
+  height: 18px;
+  margin: 2px 0 12px;
   color: var(--text-2);
   font-size: 12.5px;
 }
@@ -4718,8 +4724,8 @@ pre code.hljs {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: none;
   height: 22px;
-  margin-top: auto;
   color: var(--text-3);
   font-size: 12px;
 }
@@ -4731,33 +4737,66 @@ pre code.hljs {
   display: flex;
   min-width: 0;
 }
-/* What runs after it: they make the card, and its row, as tall as they need. Only as wide as the
-   names, as a click beside them is one on the card. */
-.gallery-steps {
+.gallery-foot > .linked-toggle {
+  margin-left: auto;
+}
+/* How many run after an automation, which shows them (`automations/LinkedAutomations.tsx`). It lies
+   over the hit area of its card or row. */
+.linked-toggle {
   position: relative;
   z-index: 1;
-  align-self: flex-start;
-  max-width: 100%;
-  margin: 6px 0 10px;
-  padding: 0;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 5px 0 7px;
+  border-radius: 999px;
+  background: var(--ov-2);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.linked-toggle:hover {
+  background: var(--bg-active);
+}
+.linked-list {
+  margin: 0;
+  padding: 8px 0 0;
   list-style: none;
 }
-.gallery-steps > li {
+/* Under the name of its row. */
+.automation-rows .linked-list {
+  padding: 2px 0 4px 28px;
+}
+.linked-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  width: 100%;
   min-width: 0;
+  padding: 3px 8px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 20px;
+  text-align: left;
 }
-.gallery-steps svg {
+/* Inside: the fold clips what is around it. */
+.linked-item:focus-visible {
+  outline-offset: -2px;
+}
+.linked-item > :is(svg, .status-mark) {
   flex: none;
-  color: var(--text-3);
 }
-/* Under the names. */
-.gallery-steps > .gallery-steps-more {
-  padding-left: 18px;
+.linked-took {
+  flex: none;
+  margin-left: auto;
   color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 /* A bit smaller than a pull request's pill. */
 .status-chip.status-badge {
@@ -5007,7 +5046,7 @@ pre code.hljs {
   opacity: 0.5;
 }
 
-/* Steps one after another (`automations/StepLine.tsx`): each one's mark, level with its title, is
+/* Steps one after another (`automations/StepLine.tsx`): each one's number, level with its name, is
    tied to the next one's by a line. */
 .sequence {
   margin: 0;
@@ -5057,11 +5096,8 @@ pre code.hljs {
   gap: var(--settings-section-gap);
 }
 .link-step {
-  flex: 1;
-  min-width: 0;
-}
-.link-step-line {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -5077,9 +5113,11 @@ pre code.hljs {
   gap: 2px;
   margin-left: auto;
 }
-.link-step-note {
-  margin: 2px 0 0;
-  font-size: 12px;
+.link-note {
+  display: flex;
+  flex: none;
+  border-radius: 50%;
+  color: var(--text-3);
 }
 .link-form .search-field {
   margin: 0;
@@ -5105,40 +5143,6 @@ pre code.hljs {
 }
 .link-candidate > .truncate {
   flex: 1;
-}
-.link-candidate > .project-chip {
-  max-width: 40%;
-}
-
-/* A workflow's steps, under its head's row, their marks below its name. */
-.workflow-steps {
-  padding-left: 30px;
-}
-.workflow-steps .sequence-step {
-  padding-right: 0;
-}
-.workflow-step {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  margin-block: -3px;
-  padding: 3px 8px;
-  border-radius: var(--radius);
-  text-align: left;
-  font-size: 13px;
-  line-height: 22px;
-}
-.workflow-step-took {
-  flex: none;
-  margin-left: auto;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-/* Four tabs fit the default width; narrower, they scroll. */
-.automations-tabs .panel-tab {
-  padding: 0 11px;
 }
 
 /* One automation's dialog: a `Sheet` on its own. */
@@ -8393,6 +8397,13 @@ button.stage-bubble:hover {
 }
 .settings-sheet-column > * {
   flex: none;
+}
+.settings-sheet-foot {
+  flex: none;
+  padding: 12px 0 20px;
+}
+.settings-sheet-foot > .settings-sheet-column {
+  gap: 8px;
 }
 /* For a button with an icon. */
 .settings-sheet-column .btn {

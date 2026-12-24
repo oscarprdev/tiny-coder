@@ -22,7 +22,7 @@ export type SettingsSection =
 export type MainView = "thread" | "automations";
 
 /** The tabs of the Automations view's side panel. */
-export type AutomationsTab = "mine" | "upcoming" | "history" | "workflows";
+export type AutomationsTab = "mine" | "upcoming" | "history";
 
 /** Settings > Usage: every token the app counted, or the subscription's limits now. */
 export type UsageTab = "all" | "current";

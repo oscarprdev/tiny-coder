@@ -88,8 +88,50 @@ export const runningRun = (a: Automation) => a.runs.find((r) => r.status === "ru
 export const stepsOf = (head: Automation, list: Automation[]): Automation[] =>
   (head.links ?? []).flatMap((id) => list.find((a) => a.id === id) ?? []);
 
-/** The heads of workflows: those with a step. */
-export const workflowsOf = (list: Automation[]) => list.filter((a) => stepsOf(a, list).length > 0);
+/** What `placeAll` changed, as Rust has it. */
+function asOwn({ own, ...a }: Automation): Automation {
+  return { ...a, ...own };
+}
+
+/**
+ * The first automation of the workflow `a` is linked in, as Rust's `root_of`: null when nothing links
+ * it, or they go round in a circle.
+ */
+function rootOf(a: Automation, list: Automation[]): Automation | null {
+  const parent = (id: string) => list.find((other) => other.links?.includes(id)) ?? null;
+  const seen = new Set([a.id]);
+  let root = parent(a.id);
+  for (let at = root; at !== null; at = parent(at.id)) {
+    if (seen.has(at.id)) return null;
+    seen.add(at.id);
+    root = at;
+  }
+  return root;
+}
+
+/**
+ * The list with each linked one in the place it runs in, its workflow's, as Rust's `placed`. What it
+ * has of its own is kept in `own`, so it can be done again on what it returns.
+ */
+export function placeAll(list: Automation[]): Automation[] {
+  const saved = list.map((a) => (a.own ? asOwn(a) : a));
+  return saved.map((a) => {
+    const root = rootOf(a, saved);
+    if (!root) return a;
+    const { projectId, worktreeId, threadId, moreTargets = [], branch, reuseThread } = a;
+    const targets = targetsOf(root).map((t) => ({ ...t, threadId: null }));
+    return {
+      ...a,
+      ...withTargets(targets),
+      projectId: root.projectId,
+      branch: root.branch,
+      reuseThread: false,
+      // Those that don't say where they were go by its own folder.
+      runs: a.runs.map((run) => (run.projectId === undefined ? { ...run, projectId, ...(worktreeId && { worktreeId }) } : run)),
+      own: { projectId, worktreeId, threadId, moreTargets, branch, reuseThread },
+    };
+  });
+}
 
 /** Its runs going, and those of the steps that follow its runs: what keeps it at work. */
 export function goingRuns(a: Automation, list: Automation[]): AutomationRun[] {
@@ -100,7 +142,7 @@ export function goingRuns(a: Automation, list: Automation[]): AutomationRun[] {
   return [...runningRuns(a), ...steps];
 }
 
-/** How a part of a workflow went, the worst first: that one speaks for several folders. */
+/** How a step of a workflow went, the worst first: that one speaks for several folders. */
 const RUN_STATES = ["running", "failed", "stopped", "completed"] as const;
 export type RunState = (typeof RUN_STATES)[number];
 
@@ -111,12 +153,6 @@ export interface StepProgress {
   run: AutomationRun | null;
 }
 
-export interface WorkflowProgress {
-  state: RunState | null;
-  /** The head first, then its steps in order. */
-  steps: StepProgress[];
-}
-
 function progressOf(automation: Automation, runs: AutomationRun[]): StepProgress {
   for (const state of RUN_STATES) {
     const run = runs.find((r) => r.status === state);
@@ -125,23 +161,19 @@ function progressOf(automation: Automation, runs: AutomationRun[]): StepProgress
   return { automation, state: null, run: null };
 }
 
-/** How the last firing of a workflow went, and any older one still going, over all its folders. */
-export function workflowProgress(head: Automation, list: Automation[]): WorkflowProgress {
+/** How each step of `head` went in its last firing, and any older one still going, over all its folders. */
+export function stepsProgress(head: Automation, list: Automation[]): StepProgress[] {
   // Its own firings: not those where it ran as a step, nor those that never ran.
   const ran = head.runs.filter((r) => r.workflowRunId === undefined && RUN_STATES.some((state) => state === r.status));
   const going = new Set(goingRuns(head, list).map((r) => r.workflowRunId ?? r.id));
   const fired = ran.filter((r) => r.startedAt === ran[0]?.startedAt || going.has(r.id));
   const ids = new Set(fired.map((r) => r.id));
-  const followed = (step: Automation) => step.runs.filter((r) => r.workflowRunId !== undefined && ids.has(r.workflowRunId));
-  const steps = [progressOf(head, fired), ...stepsOf(head, list).map((step) => progressOf(step, followed(step)))];
-  const state = RUN_STATES.find((known) => steps.some((step) => step.state === known)) ?? null;
-  return { state, steps };
-}
-
-/** What a workflow going says of itself, the head being step 1; null while no step runs. */
-export function stepLabel({ steps }: WorkflowProgress): string | null {
-  const running = steps.findIndex((step) => step.state === "running");
-  return running < 0 ? null : `Step ${running + 1} of ${steps.length}`;
+  return stepsOf(head, list).map((step) =>
+    progressOf(
+      step,
+      step.runs.filter((r) => r.workflowRunId !== undefined && ids.has(r.workflowRunId)),
+    ),
+  );
 }
 
 /** What is worth knowing of a step of the link dialog, after `previous`. */
@@ -172,8 +204,25 @@ export const hasIdleTarget = (a: Automation, going = runningRuns(a)) => {
 
 const FINISHED = ["completed", "failed", "stopped"];
 
-/** Those the Executions list is for: a run going, or failed last. */
-export const executionsOf = (list: Automation[]) => list.filter((a) => runningRun(a) !== null || lastOutcome(a) === "failed");
+/**
+ * The ids of those at work, each run counted once: a step's is its head's, while that one is there, as
+ * it shows under it.
+ */
+export function atWork(list: Automation[]): Set<string> {
+  const heads = new Map(list.flatMap((a) => a.runs.map((run) => [run.id, a.id])));
+  return new Set(list.flatMap((a) => runningRuns(a).map((run) => heads.get(run.workflowRunId ?? "") ?? a.id)));
+}
+
+/** Those the Executions list is for: at work, or failed last and not running as a step. */
+export function executionsOf(list: Automation[], filter: AutomationFilter = "all"): Automation[] {
+  const working = atWork(list);
+  return list.filter((a) => {
+    const isAtWork = working.has(a.id);
+    if (filter === "running") return isAtWork;
+    const failed = lastOutcome(a) === "failed" && (isAtWork || runningRun(a) === null);
+    return failed || (filter === "all" && isAtWork);
+  });
+}
 
 /** Those that will run within `window` of `now`, soonest first: drafts and the running wait for nothing. */
 export function upcomingAutomations(list: Automation[], window: UpcomingWindow, now: number): (Automation & { nextRunAt: number })[] {
@@ -206,9 +255,10 @@ export function lastOutcome(a: Automation): "completed" | "failed" | "stopped" |
   const ends = targetsOf(a).map(
     ({ projectId }) => a.runs.find((r) => FINISHED.includes(r.status) && runFolder(a, r).projectId === projectId)?.status,
   );
-  // A step runs in its head's folder, which may be none of its own.
+  // A step runs in its head's folder, which may be none of its own, and one linked since it ran has
+  // another place now.
   const last = a.runs.find((r) => FINISHED.includes(r.status));
-  if (last?.workflowRunId !== undefined) ends.push(last.status);
+  if (last && (last.workflowRunId !== undefined || a.own)) ends.push(last.status);
   return (["failed", "stopped", "completed"] as const).find((status) => ends.includes(status)) ?? null;
 }
 
@@ -243,16 +293,9 @@ export function hasWords(text: string, query: string): boolean {
   return query.toLowerCase().split(/\s+/).every((word) => within.includes(word));
 }
 
-/** Those of a filter that have every word of `query` in their name, prompt or a `place`. */
-export function shownAutomations(
-  list: Automation[],
-  filter: AutomationFilter,
-  query: string,
-  place: (folder: Folder) => string,
-): Automation[] {
+/** Those that have every word of `query` in their name, prompt or a `place`. */
+export function shownAutomations(list: Automation[], query: string, place: (folder: Folder) => string): Automation[] {
   return list.filter((a) => {
-    if (filter === "running" && !runningRun(a)) return false;
-    if (filter === "failed" && lastOutcome(a) !== "failed") return false;
     const places = targetsOf(a).map(place).join("\n");
     return hasWords(`${a.name}\n${a.prompt}\n${places}`, query);
   });
@@ -334,10 +377,11 @@ export function templateForm(blank: AutomationForm, template: AutomationTemplate
   return { ...blank, ...templateFields(template), prompt: template.prompt, permission };
 }
 
+/** A linked one's has the place of its own, which is what is saved, though it shows none. */
 export function formOf(a: Automation): AutomationForm {
-  const { name, prompt, paused, timezone, projectId, worktreeId, reuseThread, branch, threadId, model, effort, permission, notify } = a;
+  const { name, prompt, paused, timezone, model, effort, permission, notify } = a;
+  const { projectId, worktreeId, reuseThread, branch, threadId, moreTargets = [] } = a.own ?? a;
   const schedule = fromCron(a.cron);
-  const moreTargets = a.moreTargets ?? [];
   return { name, prompt, paused, schedule, timezone, projectId, worktreeId, reuseThread, branch, threadId, moreTargets, model, effort, permission, notify };
 }
 
