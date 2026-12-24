@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { Ellipsis, FolderOpen, GitBranch, GitMerge, SquarePen, Trash2 } from "lucide-react";
+import { ChevronRight, Ellipsis, FolderOpen, GitBranch, GitMerge, SquarePen, Trash2 } from "lucide-react";
 import { revealInFinder } from "../../lib/commands";
 import type { ThreadSummary, Worktree } from "../../lib/types";
 import { type Reorder, useReorder } from "../../lib/useReorder";
@@ -13,7 +13,6 @@ import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
-import { depthStyle } from "./depth";
 import { RemoveWorktreeDialog } from "./RemoveWorktreeDialog";
 import { ThreadRow } from "./ThreadRow";
 import { useRowTooltip } from "./useRowTooltip";
@@ -125,7 +124,7 @@ interface WorktreeGroupProps {
   reorderable: boolean;
 }
 
-/** A worktree, one level in under its project and after its threads, with threads of its own. */
+/** A worktree under its project and after its threads, with threads of its own. */
 export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, reorderable }: WorktreeGroupProps) {
   const expanded = useWorkspace((s) => s.expanded[worktree.id] ?? true);
   const inThreadView = useUi((s) => s.mainView === "thread");
@@ -153,7 +152,6 @@ export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, re
       >
         <div
           className={`sidebar-row hover-item worktree-row${isActive ? " is-selected" : ""}`}
-          style={depthStyle(1)}
           {...reorder.grab(worktree.id)}
           {...tip.row}
           onClick={() => {
@@ -162,7 +160,8 @@ export function WorktreeGroup({ worktree, threads, forceOpen, reorder, index, re
           }}
           onContextMenu={(e) => menu.openAt(e, "pointer")}
         >
-          <GitBranch size={16} className="row-icon" />
+          <ChevronRight size={14} className={`row-icon chevron${open ? " is-open" : ""}`} />
+          <GitBranch size={14} className="row-icon" />
           <span className="row-label">{worktree.name}</span>
           {branch ? <span className="row-branch">{branch}</span> : null}
           {!open && threadCount > 0 ? <span className="row-count">{threadCount}</span> : null}
