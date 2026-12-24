@@ -12,7 +12,7 @@ import { CARD_HEIGHT, CHIP_HEIGHT, CHIP_WIDTH, islandLayout } from "../../lib/is
 import { useEscape } from "../../lib/useEscape";
 
 /** How far each tucked card peeks above the chip, how much it shrinks, and how many show. */
-const PEEK = 6;
+const PEEK = 4;
 const SHRINK = 0.05;
 const PEEKS = 2;
 /** How far the veil reaches above the fan (`.island-cover`). */
@@ -100,7 +100,7 @@ export function ActionIsland({ label, icon, title, detail, items, more }: Action
     if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false);
   };
 
-  const { cardWidth, shown, more: hidden, height, place } = islandLayout(items.length, width, room);
+  const { columns, cardWidth, shown, more: hidden, height, place } = islandLayout(items.length, width, room);
   const cells = shown + (hidden > 0 ? 1 : 0);
   // The widest row is the first; the veil fades out past it.
   const veilWidth = (cells > 0 ? -2 * place(0).x + cardWidth : cardWidth) + 2 * VEIL;
@@ -140,7 +140,7 @@ export function ActionIsland({ label, icon, title, detail, items, more }: Action
       <div
         ref={island}
         className={`island${expanded ? " is-open" : ""}`}
-        style={{ width: CHIP_WIDTH, height: CHIP_HEIGHT }}
+        style={{ minWidth: CHIP_WIDTH, height: CHIP_HEIGHT }}
         role="group"
         aria-label={label}
         // The composer keeps the focus.
@@ -155,6 +155,8 @@ export function ActionIsland({ label, icon, title, detail, items, more }: Action
       >
         {/* Under the pointer between the cards, so the fan stays open across its gaps. */}
         <span className="island-cover" style={{ width: veilWidth, height: height + VEIL }} aria-hidden />
+        {/* Rows are far wider than the chip: beside it and under it the pointer keeps them open too. */}
+        {expanded && columns > 1 && <span className="island-reach" style={{ width: veilWidth }} aria-hidden />}
         <button
           ref={chip}
           type="button"

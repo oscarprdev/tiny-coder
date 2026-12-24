@@ -11,8 +11,8 @@ const failed = agent("boom", true);
 const running = agent(null);
 const text = (agents: ReturnType<typeof agent>[]) => tallyParts(agents).join("");
 const island = (agents: ReturnType<typeof agent>[]) => {
-  const { title, detail } = islandTally(agents);
-  return [title, detail.join("")];
+  const { label, detail } = islandTally(agents);
+  return [label, detail.join("")];
 };
 
 test("says how many failed", () => {
@@ -36,6 +36,7 @@ test("the counts are numbers of their own, to roll", () => {
 test("the island counts those at work of all", () => {
   assert.deepEqual(island([done, running, done, done]), ["Sub-agents working", "1/4"]);
   assert.deepEqual(island([running]), ["Sub-agent working", "1/1"]);
+  assert.equal(islandTally([done, running]).title, "Sub-agents");
 });
 
 test("the island says when none is at work", () => {

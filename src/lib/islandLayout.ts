@@ -1,7 +1,8 @@
 /** Where the cards of the action island go once it opens. No imports to run, so it is tested alone. */
 
-export const CHIP_WIDTH = 208;
-export const CHIP_HEIGHT = 44;
+/** At least: it grows with what it says. */
+export const CHIP_WIDTH = 132;
+export const CHIP_HEIGHT = 28;
 export const CARD_HEIGHT = 42;
 export const GAP = 8;
 export const COLUMN_CARD_WIDTH = 280;

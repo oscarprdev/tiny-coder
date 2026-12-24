@@ -22,10 +22,11 @@ export function tallyParts(agents: Agent[]): (string | number)[] {
 export function islandTally(agents: Agent[]) {
   const working = agents.filter(atWork).length;
   const failed = failures(agents);
-  const noun = agents.length === 1 ? "Sub-agent" : "Sub-agents";
+  const title = agents.length === 1 ? "Sub-agent" : "Sub-agents";
   const detail: (string | number)[] = [working || agents.length, "/", agents.length];
   if (failed > 0) detail.push(" · ", failed, " failed");
-  return { working, failed, title: `${noun} ${working > 0 ? "working" : "completed"}`, detail };
+  // The chip's icon says the state; `label` puts it in words.
+  return { working, failed, title, label: `${title} ${working > 0 ? "working" : "completed"}`, detail };
 }
 
 const finishedAt = ({ startedAt, step }: Agent) => startedAt + (step.durationMs ?? 0);

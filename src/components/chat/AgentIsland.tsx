@@ -23,23 +23,23 @@ interface AgentIslandProps {
 export function AgentIsland({ agents, threadId }: AgentIslandProps) {
   const dock = useRef<HTMLDivElement>(null);
   useLeave(dock);
-  const { working, failed, title, detail } = islandTally(agents);
+  const { working, failed, title, label, detail } = islandTally(agents);
   const order = byStatus(agents);
 
   return (
     <div ref={dock} className="agent-dock">
       <ActionIsland
-        label="Sub-agents"
+        label={label}
         icon={
           working > 0 ? (
-            <Spinner size={14} />
+            <Spinner size={12} />
           ) : failed > 0 ? (
             <span className="agent-icon is-failed">
-              <TriangleAlert size={14} />
+              <TriangleAlert size={12} />
             </span>
           ) : (
             <span className="agent-icon is-done">
-              <CircleCheck size={14} />
+              <CircleCheck size={12} />
             </span>
           )
         }

@@ -2178,7 +2178,8 @@ button.status-chip:hover:not(:disabled) {
   position: relative;
   z-index: 11;
   grid-area: 2 / 1;
-  padding: 0 40px 8px;
+  --dock-gap: 8px;
+  padding: 0 40px var(--dock-gap);
 }
 .chat-column.is-centered .agent-dock {
   grid-row: 4;
@@ -2217,23 +2218,29 @@ button.status-chip:hover:not(:disabled) {
   opacity: 1;
   pointer-events: auto;
 }
+/* Nothing to see: room for the pointer, from the cards down to the composer. */
+.island-reach {
+  position: absolute;
+  top: 0;
+  bottom: calc(-1 * var(--dock-gap));
+  left: 50%;
+  translate: -50% 0;
+}
 .island-chip {
   position: relative;
-  display: grid;
-  grid-template-columns: 14px minmax(0, auto);
+  display: flex;
   justify-content: center;
-  align-content: center;
   align-items: center;
-  column-gap: 8px;
+  gap: 6px;
   width: 100%;
   height: 100%;
-  padding: 0 12px;
+  padding: 0 10px;
   background: var(--bg-raised);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   box-shadow: 0 2px 8px var(--shadow-edge);
-  line-height: 1.3;
-  text-align: left;
+  font-size: 12px;
+  white-space: nowrap;
   transition: border-color var(--t-fast) var(--ease);
 }
 .island.is-open > .island-chip {
@@ -2246,7 +2253,7 @@ button.status-chip:hover:not(:disabled) {
   right: 8px;
   bottom: 100%;
   left: 8px;
-  height: 12px;
+  height: 8px;
 }
 .island.is-open > .island-chip::before {
   content: none;
@@ -2255,13 +2262,10 @@ button.status-chip:hover:not(:disabled) {
   display: inline-flex;
 }
 .island-title {
-  font-size: 12.5px;
   font-weight: 500;
 }
 .island-detail {
-  grid-column: 2;
   color: var(--text-3);
-  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 .island-fan {
