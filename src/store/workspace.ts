@@ -82,7 +82,8 @@ interface WorkspaceState {
   createWorktree: (projectId: string, name: string) => Promise<Worktree | null>;
   removeWorktree: (worktreeId: string, force: boolean) => Promise<"removed" | "needsForce" | "failed">;
   renameBranch: (projectId: string, from: string, to: string) => Promise<boolean>;
-  createThread: (target?: ThreadTarget, takeover?: api.Takeover) => Promise<ThreadSummary | null>;
+  /** Creates a thread and opens it. Its side panel starts closed; `keepLayout` keeps the one on screen, in the same folder. */
+  createThread: (target?: ThreadTarget, options?: { takeover?: api.Takeover; keepLayout?: boolean }) => Promise<ThreadSummary | null>;
   /** Opens a thread. Its folder keeps the branch it has checked out. */
   selectThread: (threadId: string) => Promise<void>;
   renameThread: (threadId: string, title: string) => Promise<void>;
@@ -811,9 +812,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   removeWorktree: async (worktreeId, force) => {
+    const threadIds = get().threads.filter((t) => t.worktreeId === worktreeId).map((t) => t.id);
     try {
       // An agent still at work would write into the folder while it goes away.
-      const threadIds = get().threads.filter((t) => t.worktreeId === worktreeId).map((t) => t.id);
       await settled(threadIds, () => api.removeWorktree(worktreeId, force));
     } catch (e) {
       if (toAppError(e).kind === "needsForce") return "needsForce";
@@ -830,6 +831,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         activeWorktreeId: s.activeWorktreeId === worktreeId ? null : s.activeWorktreeId,
       };
     });
+    useUi.getState().forgetLayouts([worktreeId, ...threadIds]);
     const { activeProjectId, activeWorktreeId, activeThreadId } = get();
     rememberSelection(activeProjectId, activeWorktreeId, activeThreadId);
     return "removed";
@@ -847,7 +849,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  createThread: async (target, takeover) => {
+  createThread: async (target, { takeover, keepLayout = false } = {}) => {
     const state = get();
     const projectId = target?.projectId ?? state.activeProjectId;
     if (!projectId) return null;
@@ -855,6 +857,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const rootId = worktreeId ?? projectId;
     try {
       const thread = await api.createThread(projectId, worktreeId, takeover);
+      if (keepLayout && rootOf(get()) === rootId) useUi.getState().keepLayout({ key: thread.id, rootId });
       set((s) => ({
         threads: [...s.threads, thread],
         messages: { ...s.messages, [thread.id]: [] },
@@ -892,6 +895,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       await settled([threadId], async () => {
         await api.deleteThread(threadId);
         set((s) => withoutThreads(s, new Set([threadId])));
+        // After the set, which saves the panel of the thread that was open.
+        useUi.getState().forgetLayouts([threadId]);
       });
     } catch (e) {
       reportError(e);
@@ -903,7 +908,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await settled(made(get()), async () => {
       const gone = await api.deleteAutomation(automationId);
       // Also one a run added while the others were stopping.
-      set((s) => withoutThreads(s, new Set([...made(s), ...gone])));
+      const threadIds = [...made(get()), ...gone];
+      set((s) => withoutThreads(s, new Set(threadIds)));
+      useUi.getState().forgetLayouts(threadIds);
     });
   },
 
@@ -1000,7 +1007,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   sendMessage: async (text, attachments = [], references = [], comments = [], onSaved = () => {}) => {
-    const threadId = get().activeThreadId ?? (await get().createThread())?.id;
+    // The user stays where they were, so a thread made for the message keeps the side panel.
+    const threadId = get().activeThreadId ?? (await get().createThread(undefined, { keepLayout: true }))?.id;
     if (!threadId) return false;
     const createdAt = Date.now();
     const message: QueuedMessage = {
@@ -1082,7 +1090,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const { model, effort, permission } = turnSettings(threadId);
     const target = { projectId: source.projectId, worktreeId: source.worktreeId };
     // Set by Rust: only the source thread's own says its model may run when it has left the list.
-    const created = await get().createThread(target, { fromThreadId: threadId, model, effort, permission });
+    const created = await get().createThread(target, { takeover: { fromThreadId: threadId, model, effort, permission } });
     // No longer on its way: this thread was being cleaned or removed meanwhile.
     const message = get().queued[threadId]?.find((m) => m.id === messageId && m.sending);
     if (!message) return;
@@ -1101,6 +1109,19 @@ export const activeRootId = () => rootOf(useWorkspace.getState());
 useWorkspace.subscribe((state, prev) => {
   const left = rootOf(prev);
   if (left && left !== rootOf(state)) useGit.getState().release(left);
+});
+
+/** Whose side panel is on screen. Thread and folder ids are uuids, so one key space serves both. */
+function layoutPlace(s: WorkspaceState) {
+  const rootId = rootOf(s);
+  return rootId ? { key: s.activeThreadId ?? rootId, rootId } : null;
+}
+
+// Each thread keeps its own side panel.
+useWorkspace.subscribe((state, prev) => {
+  const from = layoutPlace(prev);
+  const to = layoutPlace(state);
+  if (from?.key !== to?.key) useUi.getState().switchLayout(from, to);
 });
 
 export function useActiveProject() {
