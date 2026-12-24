@@ -17,3 +17,15 @@ pub fn prompt_suffix(text: &str, has_skills: bool) -> &'static str {
     }
     ASK
 }
+
+#[cfg(test)]
+mod tests {
+    use super::prompt_suffix;
+
+    #[test]
+    fn a_command_of_the_cli_gets_no_note_but_a_skill_does() {
+        assert!(prompt_suffix("Add a login page", false).contains("```question"));
+        assert!(prompt_suffix("/ship it", true).contains("```question"));
+        assert_eq!(prompt_suffix("/deploy staging", false), "");
+    }
+}
