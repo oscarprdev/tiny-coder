@@ -849,7 +849,14 @@ fn conflicts_with(root: &Path, checkout: &Checkout) -> Option<String> {
     checkout.commit.as_ref()?;
     let base = base_candidates(checkout.default.as_ref()?)
         .find(|name| checkout.branch.as_ref() != Some(name))?;
-    let args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", &base];
+    let args = [
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        "HEAD",
+        &base,
+    ];
     // 1 says there are conflicts; 0 that there are none; anything else is a failure.
     let conflicts = command(root, &args).output().ok()?.status.code() == Some(1);
     conflicts.then_some(base)
@@ -901,7 +908,14 @@ pub fn snapshot(root: &Path) -> AppResult<GitSnapshot> {
         };
         // On the default branch with nothing unpushed both diffs are the same one.
         let branch = (base != head).then(|| tracked_diff(root, &base));
-        (unpushed.join(), untracked.join(), working.join(), branch, stopped.join(), rewritten.join())
+        (
+            unpushed.join(),
+            untracked.join(),
+            working.join(),
+            branch,
+            stopped.join(),
+            rewritten.join(),
+        )
     });
     let panicked = |_| AppError::internal("a git thread panicked");
     let (operation, conflicts_with) = stopped.map_err(panicked)?;
@@ -1729,7 +1743,8 @@ pub(crate) mod tests {
 
         // Someone else's commit on origin, which this branch never had.
         let theirs = repo.git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs"]);
-        repo.git(&["push", "-q", "origin", &format!("{}:refs/heads/feat/x", theirs.trim())]);
+        let refspec = format!("{}:refs/heads/feat/x", theirs.trim());
+        repo.git(&["push", "-q", "origin", &refspec]);
         repo.git(&["commit", "-q", "--amend", "-m", "again"]);
         assert!(!rewritten());
         assert!(force_push(&repo.root(), "feat/x").is_err());
