@@ -20,6 +20,8 @@ const MAX_TEMPLATE_LEN: usize = 32;
 /// Beside the automations, in a file of its own so builds from before it still read theirs.
 const REGISTERED_FILE: &str = "automation-templates.json";
 const MAX_RUNS: usize = 50;
+/// The most automations one can be followed by.
+const MAX_LINKS: usize = 10;
 /// The most of an answer or a failure a run keeps.
 const MAX_DETAIL_LEN: usize = 280;
 /// How late a scheduled run may still start, in ms.
@@ -87,6 +89,9 @@ impl AutomationStore {
         let mut automations = self.lock();
         let mut next = automations.clone();
         let out = edit(&mut next)?;
+        if next.len() < automations.len() {
+            unlink_removed(&mut next);
+        }
         if next != *automations {
             // Before one can be taken out, so its template is not forgotten with it.
             self.remember(&automations)?;
@@ -241,6 +246,7 @@ impl AutomationStore {
                 branch: input.branch,
                 thread_id: None,
                 more_targets: Vec::new(),
+                links: old.map_or_else(Vec::new, |a| a.links.clone()),
                 model: input.model,
                 effort: input.effort,
                 permission: input.permission,
@@ -285,6 +291,31 @@ impl AutomationStore {
         })
     }
 
+    /// Sets the automations that run after this one, in order.
+    pub fn set_links(&self, id: &str, links: Vec<String>, now: i64) -> AppResult<Automation> {
+        self.change(|list| {
+            if links.len() > MAX_LINKS {
+                return Err(invalid("Link up to 10 automations"));
+            }
+            let mut seen = HashSet::new();
+            for link in &links {
+                if link == id {
+                    return Err(invalid("An automation can't follow itself"));
+                }
+                if !seen.insert(link) {
+                    return Err(invalid("Pick each automation once"));
+                }
+                if !list.iter().any(|a| &a.id == link) {
+                    return Err(unknown());
+                }
+            }
+            let a = find(list, id)?;
+            a.links = links;
+            a.updated_at = now;
+            Ok(a.clone())
+        })
+    }
+
     /// When the next run is due.
     pub fn next_due(&self) -> Option<i64> {
         self.lock().iter().filter_map(|a| a.next_run_at).min()
@@ -295,6 +326,7 @@ impl AutomationStore {
     /// Returns each automation's id with its new runs: the `Running` ones are to be started.
     pub fn take_due(&self, now: i64) -> AppResult<Vec<(String, AutomationRun)>> {
         self.change(|list| {
+            let going = going_workflows(list);
             let mut taken = Vec::new();
             for a in list.iter_mut() {
                 let Some(due) = a.next_run_at.filter(|due| !a.paused && *due <= now) else {
@@ -306,7 +338,7 @@ impl AutomationStore {
                     .map(|target| {
                         let (status, detail) = if now - due > LATE_LIMIT {
                             (RunStatus::Missed, Some(MISSED))
-                        } else if is_running_in(a, &target.project_id) {
+                        } else if is_running_in(a, &target.project_id, &going) {
                             (RunStatus::Skipped, Some(STILL_GOING))
                         } else {
                             (RunStatus::Running, None)
@@ -316,7 +348,7 @@ impl AutomationStore {
                     })
                     .collect();
                 taken.extend(runs.iter().map(|run| (a.id.clone(), run.clone())));
-                push_runs(a, runs);
+                push_runs(a, runs, &going);
                 a.next_run_at = schedule::next_after(&a.cron, &a.timezone, now);
             }
             Ok(taken)
@@ -333,12 +365,13 @@ impl AutomationStore {
         now: i64,
     ) -> AppResult<(Automation, Vec<AutomationRun>)> {
         self.change(|list| {
+            let going = going_workflows(list);
             let a = find(list, id)?;
             let runs: Vec<_> = a
                 .targets()
                 .iter()
                 .map(|target| {
-                    let (status, detail) = if is_running_in(a, &target.project_id) {
+                    let (status, detail) = if is_running_in(a, &target.project_id, &going) {
                         (RunStatus::Skipped, Some(STILL_GOING))
                     } else if busy.contains(&target.project_id) {
                         (RunStatus::Skipped, Some(THREAD_BUSY))
@@ -350,12 +383,12 @@ impl AutomationStore {
                 })
                 .collect();
             if runs.iter().all(|r| r.status != RunStatus::Running) {
-                return Err(invalid(match is_running(a) {
+                return Err(invalid(match a.runs.iter().any(|r| goes_on(r, &going)) {
                     true => "It is already running",
                     false => "Its thread is busy",
                 }));
             }
-            push_runs(a, runs.clone());
+            push_runs(a, runs.clone(), &going);
             Ok((a.clone(), runs))
         })
     }
@@ -394,16 +427,24 @@ impl AutomationStore {
         now: i64,
     ) -> AppResult<()> {
         self.change(|list| {
-            let run = list
-                .iter_mut()
-                .find(|a| a.id == id)
-                .and_then(|a| a.runs.iter_mut().find(|r| r.id == run_id));
-            if let Some(run) = run {
-                run.status = status;
-                run.ended_at = Some(now);
-                run.detail = detail.and_then(clip);
-            }
+            end_run(list, id, run_id, status, detail, now);
             Ok(())
+        })
+    }
+
+    /// Ends a run that went well and, in the same write, so a crash can't lose or repeat it,
+    /// records the run of the step that follows it in the same folder and thread. Returns that
+    /// one, to be started, with its automation; `None` when nothing follows.
+    pub fn complete_run(
+        &self,
+        id: &str,
+        run_id: &str,
+        detail: Option<&str>,
+        now: i64,
+    ) -> AppResult<Option<(Automation, AutomationRun)>> {
+        self.change(|list| {
+            let done = end_run(list, id, run_id, RunStatus::Completed, detail, now);
+            Ok(done.and_then(|done| record_next_step(list, id, &done, now)))
         })
     }
 
@@ -461,6 +502,70 @@ impl AutomationStore {
     }
 }
 
+/// Takes the automations that are gone out of every workflow.
+fn unlink_removed(list: &mut [Automation]) {
+    let ids: HashSet<String> = list.iter().map(|a| a.id.clone()).collect();
+    for a in list {
+        a.links.retain(|id| ids.contains(id));
+    }
+}
+
+/// Writes how a run ended and returns it, `None` when it is gone.
+fn end_run(
+    list: &mut [Automation],
+    id: &str,
+    run_id: &str,
+    status: RunStatus,
+    detail: Option<&str>,
+    now: i64,
+) -> Option<AutomationRun> {
+    let a = list.iter_mut().find(|a| a.id == id)?;
+    let run = a.runs.iter_mut().find(|r| r.id == run_id)?;
+    run.status = status;
+    run.ended_at = Some(now);
+    run.detail = detail.and_then(clip);
+    Some(run.clone())
+}
+
+/// Records the run of the step after `done`, a run of `id`: the first of the head's links, as
+/// they are now, that has not run in that workflow. There is none once the head is gone.
+fn record_next_step(
+    list: &mut [Automation],
+    id: &str,
+    done: &AutomationRun,
+    now: i64,
+) -> Option<(Automation, AutomationRun)> {
+    let workflow = done
+        .workflow_run_id
+        .clone()
+        .unwrap_or_else(|| done.id.clone());
+    let head = list
+        .iter()
+        .find(|a| a.runs.iter().any(|r| r.id == workflow))?;
+    let ran = |a: &Automation| {
+        let mut runs = a.runs.iter();
+        runs.any(|r| r.workflow_run_id.as_deref() == Some(workflow.as_str()))
+    };
+    let mut links = head.links.iter();
+    let step = links.find_map(|link| list.iter().position(|a| &a.id == link && !ran(a)))?;
+    let (project_id, worktree_id) = list.iter().find(|a| a.id == id)?.folder_of(done);
+    let run = AutomationRun {
+        id: new_id(),
+        status: RunStatus::Running,
+        started_at: now,
+        ended_at: None,
+        project_id: Some(project_id.to_string()),
+        worktree_id: worktree_id.map(str::to_string),
+        workflow_run_id: Some(workflow.clone()),
+        detail: None,
+        ..done.clone()
+    };
+    let mut going = going_workflows(list);
+    going.insert(workflow);
+    push_runs(&mut list[step], vec![run.clone()], &going);
+    Some((list[step].clone(), run))
+}
+
 /// Writes `template` on the first automation with that prompt and no template, and returns it.
 fn link(list: &mut [Automation], template: &str, prompt: &str) -> Option<Automation> {
     let mut all = list.iter_mut();
@@ -502,12 +607,24 @@ pub fn is_running(automation: &Automation) -> bool {
         .any(|r| r.status == RunStatus::Running)
 }
 
+/// The workflows with a step running, by the id of the head's run.
+fn going_workflows(list: &[Automation]) -> HashSet<String> {
+    let runs = list.iter().flat_map(|a| &a.runs);
+    let running = runs.filter(|r| r.status == RunStatus::Running);
+    running.filter_map(|r| r.workflow_run_id.clone()).collect()
+}
+
+/// Whether the run is still going: itself, or the steps that follow it.
+fn goes_on(run: &AutomationRun, going: &HashSet<String>) -> bool {
+    run.status == RunStatus::Running || going.contains(&run.id)
+}
+
 /// A project has one folder of an automation, so one run of it at a time.
-fn is_running_in(automation: &Automation, project_id: &str) -> bool {
+fn is_running_in(automation: &Automation, project_id: &str, going: &HashSet<String>) -> bool {
     automation
         .runs
         .iter()
-        .any(|r| r.status == RunStatus::Running && automation.folder_of(r).0 == project_id)
+        .any(|r| goes_on(r, going) && automation.folder_of(r).0 == project_id)
 }
 
 /// The threads of the runs going in the folders `inside` picks.
@@ -561,6 +678,7 @@ fn new_run(
         thread_id: None,
         project_id: Some(target.project_id.clone()),
         worktree_id: target.worktree_id.clone(),
+        workflow_run_id: None,
         detail: None,
     }
 }
@@ -576,13 +694,14 @@ fn ended(run: AutomationRun, status: RunStatus, detail: Option<&str>, now: i64) 
 }
 
 /// Adds the newest runs, in the order of their folders, and drops the oldest ones past the
-/// limit, but never a running one.
-fn push_runs(automation: &mut Automation, runs: Vec<AutomationRun>) {
+/// limit, but never a running one, nor one of a workflow that is `going`: it says what ran.
+fn push_runs(automation: &mut Automation, runs: Vec<AutomationRun>, going: &HashSet<String>) {
     automation.runs.splice(0..0, runs);
     let mut seen = 0;
     automation.runs.retain(|r| {
         seen += 1;
-        seen <= MAX_RUNS || r.status == RunStatus::Running
+        let step = r.workflow_run_id.as_ref();
+        seen <= MAX_RUNS || goes_on(r, going) || step.is_some_and(|id| going.contains(id))
     });
 }
 
