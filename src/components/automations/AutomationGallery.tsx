@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type AnimationEvent, type CSSProperties } from "react";
-import { ChevronDown, SquarePen, X } from "lucide-react";
+import { ChevronDown, SquarePen, Workflow, X } from "lucide-react";
 import {
   galleryItems,
   galleryView,
@@ -9,7 +9,7 @@ import {
   type GalleryFilter,
   type GalleryItem,
 } from "../../lib/automationGallery";
-import { automationState, targetsOf } from "../../lib/automations";
+import { automationState, stepsOf, targetsOf } from "../../lib/automations";
 import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { focusBeside } from "../../lib/focusBeside";
 import { describeSchedule, shortSchedule } from "../../lib/schedule";
@@ -308,11 +308,38 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
         <span className="gallery-places" onClick={open}>
           <ProjectChip folders={targetsOf(automation)} />
         </span>
+        <LinkedMark automation={automation} />
         <When cron={cron} onOpen={open} />
       </span>
       <span className="gallery-corner">{more}</span>
       {dialog}
     </li>
+  );
+}
+
+/** That others run after it, and how many. A click opens the link dialog. */
+function LinkedMark({ automation }: { automation: Automation }) {
+  const list = useAutomations((s) => s.list) ?? [];
+  const openWorkflow = useAutomations((s) => s.openWorkflow);
+  const steps = stepsOf(automation, list);
+  const then = `Then ${steps.map((step) => step.name).join(", ")}`;
+  const { handlers, tooltip } = useTooltip(then);
+  if (steps.length === 0) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="gallery-linked"
+        aria-label={`${steps.length} linked. ${then}`}
+        aria-haspopup="dialog"
+        {...handlers}
+        onClick={() => openWorkflow(automation.id)}
+      >
+        <Workflow size={12} />
+        {steps.length}
+      </button>
+      {tooltip}
+    </>
   );
 }
 

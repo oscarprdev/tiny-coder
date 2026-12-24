@@ -4716,13 +4716,27 @@ pre code.hljs {
   color: var(--text-3);
   font-size: 12px;
 }
-.gallery-foot > :is(.status-badge, .gallery-places, .gallery-time) {
+.gallery-foot > :is(.status-badge, .gallery-places, .gallery-linked, .gallery-time) {
   position: relative;
   z-index: 1;
 }
 .gallery-places {
   display: flex;
   min-width: 0;
+}
+.gallery-linked {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  transition: color var(--t-fast) var(--ease);
+}
+.gallery-linked:hover {
+  color: var(--text);
 }
 /* A bit smaller than a pull request's pill. */
 .status-chip.status-badge {
