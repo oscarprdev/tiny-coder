@@ -245,6 +245,8 @@ export interface AutomationRun {
   /** The folder it is in. Absent in runs saved before there were several: read it with `runFolder`. */
   projectId?: string;
   worktreeId?: string;
+  /** Of a step: the head's run it follows. Absent in a head's or a lone one. */
+  workflowRunId?: string;
   /** What the agent answered (clipped), or why it failed or did not run. */
   detail: string | null;
 }
@@ -289,6 +291,8 @@ export interface AutomationInput {
 /** A prompt that runs by itself on a schedule. */
 export interface Automation extends AutomationInput {
   id: string;
+  /** The automations that run after it, in order, in its thread. Absent when there are none. */
+  links?: string[];
   createdAt: number;
   updatedAt: number;
   /** Null while a draft. */
@@ -302,7 +306,8 @@ export interface Automation extends AutomationInput {
 /**
  * What Rust does with automations on its own. A run sends `changed`, again once its thread has a
  * turn, `turnStarted`, its `turn`s, `turnEnded` and `changed`; `turnEnded` has no `thread` when the
- * turn could not be saved.
+ * turn could not be saved. A workflow's steps go on in the same turn: `turnEnded` says it
+ * `continues`, the next step is `changed`, and then has its own `turnStarted` to `turnEnded`.
  */
 export type AutomationEvent =
   | { kind: "changed"; automation: Automation }
@@ -316,6 +321,8 @@ export type AutomationEvent =
       threadId: string;
       messages: Message[];
       completed: boolean;
+      /** The next step of a workflow starts in the thread: it is still at work. */
+      continues: boolean;
     };
 
 // ---------- Links ----------

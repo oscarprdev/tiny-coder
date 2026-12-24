@@ -25,6 +25,8 @@ interface AutomationsState {
   open: string | null;
   /** The template whose dialog is open. */
   template: TemplateId | null;
+  /** The head of the workflow whose link dialog is open. */
+  workflow: string | null;
   /** The finished run whose report is open: as it was then, which it no longer changes. */
   report: { automationId: string; run: AutomationRun } | null;
   /** Forms typed in and not saved, kept in memory so closing one loses nothing. */
@@ -50,6 +52,8 @@ interface AutomationsState {
   openDialog: (id: string) => void;
   openReport: (automationId: string, run: AutomationRun) => void;
   openTemplate: (id: TemplateId) => void;
+  openWorkflow: (id: string) => void;
+  closeWorkflow: () => void;
   /** The dialogs and the report. */
   close: () => void;
   /** Only the report, which may lie over the automation's dialog. */
@@ -74,6 +78,8 @@ interface AutomationsState {
   /** Not `busy`: a stop takes a while, and Delete works meanwhile. */
   stop: (id: string) => void;
   setPaused: (id: string, paused: boolean) => Promise<void>;
+  /** Throws what Rust refuses, for the dialog to show. */
+  setLinks: (id: string, links: string[]) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
 
@@ -100,14 +106,17 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       drafts: omit(s.drafts, ids),
       open: s.open && ids.includes(s.open) ? null : s.open,
       report: s.report && ids.includes(s.report.automationId) ? null : s.report,
+      workflow: s.workflow && ids.includes(s.workflow) ? null : s.workflow,
     }));
   };
 
   /** A toast for a run that ended while the user looks at something else. Rust notifies when unfocused. */
   const announce = (before: Automation, after: Automation) => {
     for (const run of endedRuns(before, after)) {
-      // A skipped run's thread is busy with another turn, which goes on.
-      if (run.threadId && run.status !== "skipped") releaseFollowed(run.threadId);
+      // A skipped run's thread is busy with another turn, which goes on. So is one with another
+      // run going, as the next step of a workflow.
+      const goesOn = get().list?.some((a) => a.runs.some((r) => r.status === "running" && r.threadId === run.threadId));
+      if (run.threadId && run.status !== "skipped" && !goesOn) releaseFollowed(run.threadId);
       const notice = runNotice(run, after.notify);
       if (!notice || !document.hasFocus()) continue;
       const onScreen =
@@ -123,13 +132,14 @@ export const useAutomations = create<AutomationsState>((set, get) => {
   const onEvent = (event: AutomationEvent) => {
     switch (event.kind) {
       case "turnStarted":
-        // It would bring back a thread that went with its automation.
-        if (deleted.has(event.automationId) && event.thread.automationId === event.automationId) return;
+        // It would bring back a thread that went with its automation, which in a workflow is
+        // the head, not the step.
+        if (event.thread.automationId && deleted.has(event.thread.automationId)) return;
         return followTurn(event.thread, event.messages, event.worktree);
       case "turn":
         return pushTurnEvent(event.threadId, event.event);
       case "turnEnded":
-        return endFollowedTurn(event.threadId, event.thread, event.messages, event.completed);
+        return endFollowedTurn(event.threadId, event.thread, event.messages, event.completed, event.continues);
       case "removed":
         for (const id of event.ids) deleted.add(id);
         if (get().list === null) early.push(event);
@@ -165,6 +175,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     open: null,
     report: null,
     template: null,
+    workflow: null,
     drafts: {},
     query: "",
     filter: "all",
@@ -198,7 +209,9 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     openDialog: (id) => set({ open: id }),
     openReport: (automationId, run) => set({ report: { automationId, run } }),
     openTemplate: (template) => set({ template }),
-    close: () => set({ open: null, report: null, template: null }),
+    openWorkflow: (workflow) => set({ workflow }),
+    closeWorkflow: () => set({ workflow: null }),
+    close: () => set({ open: null, report: null, template: null, workflow: null }),
     closeReport: () => set({ report: null }),
     setQuery: (query) => set({ query }),
     setFilter: (filter) => set({ filter }),
@@ -235,6 +248,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       for (const thread of threads) void useWorkspace.getState().stopTurn(thread);
     },
     setPaused: (id, paused) => act(id, "status", async () => adopt(await api.setAutomationPaused(id, paused))),
+    setLinks: async (id, links) => adopt(await api.setAutomationLinks(id, links)),
     remove: (id) =>
       act(id, "delete", async () => {
         await useWorkspace.getState().deleteAutomation(id);

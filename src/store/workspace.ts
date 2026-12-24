@@ -442,6 +442,8 @@ export function followTurn(thread: ThreadSummary, saved: Message[], worktree: Wo
   const id = thread.id;
   if (worktree) addWorktrees([worktree]);
   if (!followed.has(id)) follow(thread);
+  // The next step of a workflow, which may run with another model.
+  else useWorkspace.setState((s) => ({ threads: upsertThread(s.threads, thread) }));
   const shown = useWorkspace.getState().messages[id];
   if (!shown) return void readFollowed(id);
   const known = new Set(shown.map((m) => m.id));
@@ -478,17 +480,29 @@ export async function followRunning(threadId: string, startedAt: number) {
   await readFollowed(threadId);
 }
 
-/** The end of a followed turn. `thread` is null and `saved` empty when it could not be saved. */
-export function endFollowedTurn(threadId: string, thread: ThreadSummary | null, saved: Message[], completed: boolean) {
+/**
+ * The end of a followed turn. `thread` is null and `saved` empty when it could not be saved. One
+ * that `continues` has another right after it in the thread, so the thread is not let go of:
+ * what is queued waits, and Stop still reaches it.
+ */
+export function endFollowedTurn(
+  threadId: string,
+  thread: ThreadSummary | null,
+  saved: Message[],
+  completed: boolean,
+  continues = false,
+) {
   const done = followed.get(threadId);
-  followed.delete(threadId);
-  ended.add(threadId);
+  if (!continues) {
+    followed.delete(threadId);
+    ended.add(threadId);
+  }
   const ids = new Set(saved.map((m) => m.id));
   useWorkspace.setState((s) => {
     const shown = s.messages[threadId];
     return {
-      sending: done ? { ...s.sending, [threadId]: false } : s.sending,
-      finished: done ? { ...s.finished, [threadId]: true } : s.finished,
+      sending: done && !continues ? { ...s.sending, [threadId]: false } : s.sending,
+      finished: done && !continues ? { ...s.finished, [threadId]: true } : s.finished,
       // Not added when it is not there: it was deleted meanwhile.
       threads: thread ? s.threads.map((t) => (t.id === thread.id ? thread : t)) : s.threads,
       messages:
@@ -498,6 +512,12 @@ export function endFollowedTurn(threadId: string, thread: ThreadSummary | null, 
     };
   });
   if (!done) return;
+  if (continues) {
+    beginTurn(threadId);
+    // A new one, so a read still on its way is done again and has what this turn saved.
+    followed.set(threadId, () => done());
+    return;
+  }
   endTurn(threadId);
   done();
   afterTurn(threadId, completed);

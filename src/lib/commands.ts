@@ -198,6 +198,9 @@ export const registerAutomationTemplate = (template: string, input: AutomationIn
 export const deleteAutomation = (id: string) => call<string[]>("delete_automation", { id });
 export const setAutomationPaused = (id: string, paused: boolean) =>
   call<Automation>("set_automation_paused", { id, paused });
+/** Sets the automations that run after this one, in order. */
+export const setAutomationLinks = (id: string, links: string[]) =>
+  call<Automation>("set_automation_links", { id, links });
 /** Resolves once the run is started; `stopTurn` on its thread stops it. */
 export const runAutomation = (id: string) => call<Automation>("run_automation", { id });
 /** `onEvent` hears what Rust does with automations on its own, until the next watch. */
