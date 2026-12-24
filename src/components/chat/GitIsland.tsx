@@ -58,8 +58,10 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const ahead = overview?.ahead ?? 0;
   // The changes are only known once the folder was read in full.
   const known = messages !== null && !git.error && git.loadedAt > 0;
+  // Once merged, only what is not committed is left: the commits and conflicts git still sees are moot.
+  const done = merged !== null;
   const pushed =
-    known && changed === 0 && ahead === 0 && branch !== null && Boolean(overview?.hasUpstream) && branch !== overview?.defaultBranch;
+    known && !done && changed === 0 && ahead === 0 && branch !== null && Boolean(overview?.hasUpstream) && branch !== overview?.defaultBranch;
 
   useEffect(() => {
     if (pushed && branch) void loadPulls(rootId, branch);
@@ -70,10 +72,17 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
   const stuck = ahead === 0 ? branchPulls?.items.find((pr) => pr.merge?.state === "conflicts") : undefined;
   const conflictsWith = git.conflictsWith ?? (stuck?.merge ? `origin/${stuck.merge.base}` : null);
   const check = usePullRequestCheck(rootId, branch, pushed && overview?.headShort);
-  const canCreate = pushed && check.plan !== null && branchPulls !== undefined && merged === null;
+  const canCreate = pushed && check.plan !== null && branchPulls !== undefined;
 
   const actions = known
-    ? gitActions({ operation: git.operation, branch, conflictsWith, changed, ahead, canCreate })
+    ? gitActions({
+        operation: git.operation,
+        branch,
+        conflictsWith: done ? null : conflictsWith,
+        changed,
+        ahead: done ? 0 : ahead,
+        canCreate,
+      })
     : [];
 
   const run = async (action: "commit" | "push") => {
