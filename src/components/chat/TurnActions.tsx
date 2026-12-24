@@ -13,7 +13,7 @@ const VISIBLE_ROWS = 3;
 
 /**
  * Under the last reply: the files changed and not committed, when there are any, and `footer`, the
- * reply's Copy and time. Committing them is the git island's (`GitIsland`).
+ * reply's Copy and time. Committing them is the git island's (`useGitView`).
  */
 export function TurnActions({ footer = null }: { footer?: ReactNode }) {
   const root = useActiveRoot();

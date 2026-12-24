@@ -1,13 +1,14 @@
 import { CircleCheck, CirclePause, CircleSlash, TriangleAlert } from "lucide-react";
 import { formatDuration, type StepNode } from "../../lib/turns";
-import { openAgentFrom, useAgentWindow } from "../../store/agentWindow";
+import { useAgentWindow } from "../../store/agentWindow";
 import { useLive } from "../../store/live";
 import { Spinner } from "../ui/Spinner";
 import { agentNow } from "./Steps";
 
-/** A card per sub-agent of a finished turn; it opens that sub-agent's window. */
+/** A card per sub-agent of a finished turn; it opens that sub-agent in the island. */
 export function AgentCards({ agents }: { agents: StepNode[] }) {
   const openId = useAgentWindow((s) => s.openId);
+  const toggle = useAgentWindow((s) => s.toggle);
   return (
     <div className="agent-cards" role="group" aria-label="Sub-agents">
       {agents.map((node) => {
@@ -21,11 +22,10 @@ export function AgentCards({ agents }: { agents: StepNode[] }) {
             title={target}
             // The composer keeps the focus.
             onMouseDown={(e) => e.preventDefault()}
-            data-morph="box"
-            onClick={(e) => openAgentFrom(e.currentTarget, id)}
+            onClick={() => toggle(id)}
           >
             <AgentIcon node={node} live={false} />
-            <span className="agent-card-title" data-morph="title">
+            <span className="agent-card-title">
               {target || "Sub-agent"}
             </span>
             <span className="agent-card-status">{statusText(node, false)}</span>
@@ -41,24 +41,21 @@ interface AgentIconProps {
   /** Its turn is running. */
   live: boolean;
   size?: number;
-  /** It travels into the window's header (`lib/morph.ts`). */
-  morph?: boolean;
 }
 
 /** Running, paused, finished, failed, or cut off with its turn. */
-export function AgentIcon({ node: { step }, live, size = 16, morph = true }: AgentIconProps) {
+export function AgentIcon({ node: { step }, live, size = 16 }: AgentIconProps) {
   const paused = useLive((s) => Boolean(s.turns[step.id]?.paused));
-  const mark = morph ? "icon" : undefined;
   if (step.output == null) {
     return (
-      <span className="agent-icon" data-morph={mark}>
+      <span className="agent-icon">
         {!live ? <CircleSlash size={size} /> : paused ? <CirclePause size={size} /> : <Spinner size={size} />}
       </span>
     );
   }
   const Icon = step.isError ? TriangleAlert : CircleCheck;
   return (
-    <span className={`agent-icon ${step.isError ? "is-failed" : "is-done"}`} data-morph={mark}>
+    <span className={`agent-icon ${step.isError ? "is-failed" : "is-done"}`}>
       <Icon size={size} />
     </span>
   );

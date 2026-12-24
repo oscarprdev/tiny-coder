@@ -5,7 +5,8 @@ import type { ForgeWords } from "../../lib/forge";
 import type { PullAction, PullRequest } from "../../lib/types";
 import { useGithub, useGitlab } from "../../store/connections";
 import { useForge } from "../../store/forge";
-import { useGitProject } from "../../store/git";
+import { useGit, useGitProject } from "../../store/git";
+import { askIsland } from "../../store/islandForms";
 import { usePullDialog, type PullTab } from "../../store/pullDialog";
 import { usePulls } from "../../store/pulls";
 import { reportError } from "../../store/toasts";
@@ -76,6 +77,12 @@ function PullRequestRow({ forge, rootId, pr, reload }: PullRequestRowProps) {
   const showDialog = usePullDialog((s) => s.show);
   const { busy, act, dialogs } = usePullActions(rootId, pr, reload);
   const ready = pr.merge?.state === "ready";
+  // The island merges too: no second one meanwhile.
+  const merging = useGit((s) => s.running[rootId] === "merge");
+  /** The island asks how, when it can; else a dialog does. */
+  const merge = () => {
+    if (!askIsland({ rootId, action: "merge", number: pr.number })) act("merge");
+  };
   const actions = STATE_ACTIONS[pr.state] ?? [];
   const total = pr.messages?.total ?? 0;
   const unresolved = pr.messages?.unresolved ?? 0;
@@ -99,8 +106,8 @@ function PullRequestRow({ forge, rootId, pr, reload }: PullRequestRowProps) {
             type="button"
             className="pr-merge"
             aria-label={`Merge ${forge.ref(pr.number)}`}
-            disabled={busy !== null}
-            onClick={() => act("merge")}
+            disabled={busy !== null || merging}
+            onClick={merge}
           >
             Merge
           </button>
@@ -141,9 +148,9 @@ function PullRequestRow({ forge, rootId, pr, reload }: PullRequestRowProps) {
             <MenuItem
               icon={<GitMerge size={14} />}
               label={forge.mergeItem}
-              disabled={busy !== null}
+              disabled={busy !== null || merging}
               disabledReason={mergeBlocker(pr.merge, forge)}
-              onSelect={pick(() => act("merge"))}
+              onSelect={pick(merge)}
             />
           )}
           {actions.map((action) => (

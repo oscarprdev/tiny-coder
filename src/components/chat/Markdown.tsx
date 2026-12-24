@@ -2,6 +2,7 @@ import { isValidElement, memo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { highlightTagToHtml } from "../../lib/highlight";
+import { questionsAsMarkdown } from "../../lib/questions";
 import { blinkBlock } from "../../lib/selectionPainter";
 import { CopyButton } from "./CopyButton";
 import { InlineCode, InLink } from "./InlineCode";
@@ -50,7 +51,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="md">
       <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components} urlTransform={keepUrl}>
-        {text}
+        {questionsAsMarkdown(text)}
       </ReactMarkdown>
     </div>
   );

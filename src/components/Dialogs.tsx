@@ -11,6 +11,10 @@ const SettingsDialog = preloadable(() => import("./settings/SettingsDialog").the
 export const CreatePullRequestDialog = preloadable(() =>
   import("./git/CreatePullRequestDialog").then((m) => m.CreatePullRequestDialog),
 );
+/** The same form, in the island over the composer. */
+export const CreatePullRequestForm = preloadable(() =>
+  import("./git/CreatePullRequestDialog").then((m) => m.CreatePullRequestForm),
+);
 const AutomationDialog = preloadable(() => import("./automations/AutomationDialog").then((m) => m.AutomationDialog));
 const RunReport = preloadable(() => import("./automations/RunReport").then((m) => m.RunReport));
 const LinkDialog = preloadable(() => import("./automations/LinkDialog").then((m) => m.LinkDialog));
@@ -39,6 +43,7 @@ export function Dialogs() {
             SearchDialog,
             SettingsDialog,
             CreatePullRequestDialog,
+            CreatePullRequestForm,
             AutomationDialog,
             RunReport,
             LinkDialog,

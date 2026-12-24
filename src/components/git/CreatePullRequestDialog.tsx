@@ -1,18 +1,22 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowRight, GitBranch } from "lucide-react";
 import { gitBranchChanges } from "../../lib/commands";
 import type { BranchChanges, PullRequestPlan } from "../../lib/types";
+import { useDialogFocus } from "../../lib/useDialogFocus";
+import { useEscape } from "../../lib/useEscape";
 import { useGit, useGitProject } from "../../store/git";
 import { useForge, useMe } from "../../store/forge";
 import { useDraft } from "../../store/pullDrafts";
 import { usePulls } from "../../store/pulls";
 import { BasePicker, LabelChip, peopleOptions, Person, PullField, usePullOptions } from "../pulls/PullFields";
+import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { FadeScroll } from "../ui/FadeScroll";
 import { Switch } from "../ui/Switch";
 import { plural } from "./GitActionDialog";
 import { MarkdownEditor } from "./MarkdownEditor";
 
-interface CreatePullRequestDialogProps {
+interface CreatePullRequestProps {
   /** The project or worktree folder, and its checked-out branch. */
   rootId: string;
   branch: string;
@@ -23,8 +27,17 @@ interface CreatePullRequestDialogProps {
 /** `names` with `name` added or taken off. */
 const toggled = (names: string[], name: string, on: boolean) => (on ? [...names, name] : names.filter((n) => n !== name));
 
-/** Shows what the pull request carries and asks what it should say, then pushes (when needed) and opens it. */
-export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: CreatePullRequestDialogProps) {
+/** What is picked for it, next to its title and text. */
+interface Picks {
+  base: string;
+  draft: boolean;
+  reviewers: string[];
+  assignees: string[];
+  labels: string[];
+}
+
+/** What is filled in, and what opens it: pushes (when needed), then creates it. */
+function useCreatePullRequest({ rootId, branch, plan, onClose }: CreatePullRequestProps) {
   const createPullRequest = useGit((s) => s.createPullRequest);
   const loadPulls = usePulls((s) => s.load);
   const forge = useForge(rootId);
@@ -33,30 +46,67 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
   // Kept after closing, until the pull request is open.
   const [title, setTitle] = useDraft(`create:${rootId}:${branch}:title`, plan.title);
   const [body, setBody] = useDraft(`create:${rootId}:${branch}:body`);
-  const [base, setBase] = useState(plan.base);
-  const [draft, setDraft] = useState(false);
-  const [reviewers, setReviewers] = useState<string[]>([]);
-  const [assignees, setAssignees] = useState<string[]>([]);
-  const [labels, setLabels] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [saved, save] = useDraft(`create:${rootId}:${branch}:picks`, "{}");
+  const picked = useMemo(() => JSON.parse(saved) as Partial<Picks>, [saved]);
+  const pick = (change: Partial<Picks>) => save(JSON.stringify({ ...picked, ...change }));
+  const { base = plan.base, draft = false, reviewers = [], assignees = [], labels = [] } = picked;
+  // Kept per folder: it goes on with the form closed.
+  const running = useGit((s) => s.running[rootId] ?? null);
+  const setRunning = useGit((s) => s.setRunning);
+  const busy = running === "create";
   const options = usePullOptions(rootId);
-  const optionsError = options.error?.message ?? null;
   const compared = useBranchChanges(rootId, branch, base);
 
-  const disabled = !title.trim() || compared?.changes?.commits === 0;
+  const disabled = !title.trim() || compared?.changes?.commits === 0 || (running !== null && !busy);
 
   const submit = async () => {
     if (disabled || busy) return;
-    setBusy(true);
+    setRunning(rootId, "create");
     const ok = await createPullRequest(rootId, branch, { title, body, base, draft, reviewers, assignees, labels });
     // Also after a failure: it may say the branch already has one.
     void loadPulls(rootId, branch, true);
-    setBusy(false);
+    setRunning(rootId, null);
     if (!ok) return;
     setTitle(null);
     setBody(null);
+    save(null);
     onClose();
   };
+
+  return {
+    branch,
+    forge,
+    me,
+    uncommitted,
+    title,
+    setTitle,
+    body,
+    setBody,
+    base,
+    draft,
+    reviewers,
+    assignees,
+    labels,
+    pick,
+    busy,
+    disabled,
+    options,
+    compared,
+    submit,
+    confirmLabel: `${plan.needsPush ? "Push and create" : "Create"}${draft ? " draft" : ""}`,
+  };
+}
+
+type CreateState = ReturnType<typeof useCreatePullRequest>;
+
+/** What the pull request carries and what it should say, in the dialog and in the island. */
+function CreateFields({ create }: { create: CreateState }) {
+  const { branch, forge, me, uncommitted, title, setTitle, body, setBody, base, busy, options, compared } = create;
+  const { reviewers, assignees, labels, pick, submit } = create;
+  const titleField = useRef<HTMLInputElement>(null);
+  // Not `autoFocus`, which would scroll to show a form that is still growing.
+  useEffect(() => titleField.current?.focus({ preventScroll: true }), []);
+  const optionsError = options.error?.message ?? null;
 
   const onEnter = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.nativeEvent.isComposing) void submit();
@@ -65,21 +115,7 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
   const colorOf = (name: string) => options.data?.labels.find((l) => l.name === name)?.color ?? "888888";
 
   return (
-    <ConfirmDialog
-      wide
-      busy={busy}
-      confirmDisabled={disabled}
-      title={`Create ${forge.noun}`}
-      confirmLabel={`${plan.needsPush ? "Push and create" : "Create"}${draft ? " draft" : ""}`}
-      footer={
-        <label className="dialog-toggle">
-          Draft
-          <Switch label="Draft" checked={draft} disabled={busy} onChange={setDraft} />
-        </label>
-      }
-      onConfirm={() => void submit()}
-      onClose={onClose}
-    >
+    <>
       <div className="pr-summary">
         <div className="pr-summary-row">
           <GitBranch size={14} />
@@ -90,7 +126,7 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
             branches={options.data?.branches.filter((b) => b !== branch) ?? null}
             error={optionsError}
             disabled={busy}
-            onPick={setBase}
+            onPick={(name) => pick({ base: name })}
           />
         </div>
         <div className="pr-summary-row text-2" aria-live="polite">
@@ -105,7 +141,7 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
       <label className="field">
         Title
         <input
-          autoFocus
+          ref={titleField}
           type="text"
           value={title}
           disabled={busy}
@@ -136,10 +172,10 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
           selected={reviewers}
           allowOther
           disabled={busy}
-          onToggle={(name, on) => setReviewers((names) => toggled(names, name, on))}
+          onToggle={(name, on) => pick({ reviewers: toggled(reviewers, name, on) })}
         >
           {reviewers.map((name) => (
-            <Person key={name} name={name} url={forge.avatar(name)} onRemove={() => setReviewers((names) => toggled(names, name, false))} />
+            <Person key={name} name={name} url={forge.avatar(name)} onRemove={() => pick({ reviewers: toggled(reviewers, name, false) })} />
           ))}
         </PullField>
         <PullField
@@ -150,10 +186,10 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
           selected={assignees}
           allowOther
           disabled={busy}
-          onToggle={(name, on) => setAssignees((names) => toggled(names, name, on))}
+          onToggle={(name, on) => pick({ assignees: toggled(assignees, name, on) })}
         >
           {assignees.map((name) => (
-            <Person key={name} name={name} url={forge.avatar(name)} onRemove={() => setAssignees((names) => toggled(names, name, false))} />
+            <Person key={name} name={name} url={forge.avatar(name)} onRemove={() => pick({ assignees: toggled(assignees, name, false) })} />
           ))}
         </PullField>
         <PullField
@@ -163,19 +199,79 @@ export function CreatePullRequestDialog({ rootId, branch, plan, onClose }: Creat
           error={optionsError}
           selected={labels}
           disabled={busy}
-          onToggle={(name, on) => setLabels((names) => toggled(names, name, on))}
+          onToggle={(name, on) => pick({ labels: toggled(labels, name, on) })}
         >
           {labels.map((name) => (
             <LabelChip
               key={name}
               name={name}
               color={colorOf(name)}
-              onRemove={() => setLabels((names) => toggled(names, name, false))}
+              onRemove={() => pick({ labels: toggled(labels, name, false) })}
             />
           ))}
         </PullField>
       </div>
+    </>
+  );
+}
+
+function DraftSwitch({ create }: { create: CreateState }) {
+  return (
+    <label className="dialog-toggle">
+      Draft
+      <Switch label="Draft" checked={create.draft} disabled={create.busy} onChange={(draft) => create.pick({ draft })} />
+    </label>
+  );
+}
+
+export function CreatePullRequestDialog(props: CreatePullRequestProps) {
+  const create = useCreatePullRequest(props);
+  return (
+    <ConfirmDialog
+      wide
+      busy={create.busy}
+      confirmDisabled={create.disabled}
+      title={`Create ${create.forge.noun}`}
+      confirmLabel={create.confirmLabel}
+      footer={<DraftSwitch create={create} />}
+      onConfirm={() => void create.submit()}
+      onClose={props.onClose}
+    >
+      <CreateFields create={create} />
     </ConfirmDialog>
+  );
+}
+
+/** The same form, for the island over the composer. */
+export function CreatePullRequestForm(props: CreatePullRequestProps) {
+  const create = useCreatePullRequest(props);
+  const box = useRef<HTMLDivElement>(null);
+  const [writing, setWriting] = useState(false);
+  useDialogFocus(box);
+  // Esc in the description leaves it; the next one closes the form.
+  useEscape(() => box.current?.focus({ preventScroll: true }), writing);
+
+  return (
+    <div
+      ref={box}
+      className="create-form"
+      tabIndex={-1}
+      onFocus={(e) => setWriting(e.target.matches(".md-editor textarea"))}
+      onBlur={() => setWriting(false)}
+    >
+      <FadeScroll padding={12} top={12} className="create-fields">
+        <CreateFields create={create} />
+      </FadeScroll>
+      <div className="create-foot">
+        <DraftSwitch create={create} />
+        <button type="button" className="btn btn-sm" onClick={props.onClose}>
+          Cancel
+        </button>
+        <Button className="btn btn-sm btn-primary" busy={create.busy} disabled={create.disabled} onClick={() => void create.submit()}>
+          {create.confirmLabel}
+        </Button>
+      </div>
+    </div>
   );
 }
 

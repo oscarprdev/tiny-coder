@@ -1,5 +1,7 @@
 //! Serde types shared across commands. Mirrored in `src/lib/types.ts`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::services::connector::ConnectionState;
@@ -226,6 +228,38 @@ pub struct Message {
     /// run saved; see `services::parallel`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    /// On a user message run in parallel: the run whose question it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
+}
+
+/// The conversation of a parallel run, kept to answer what it asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSession {
+    pub session_id: String,
+    /// As `Thread::session_tokens`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_tokens: Option<u64>,
+    /// The model it ran with: only its provider has the conversation.
+    pub model: String,
+}
+
+impl RunSession {
+    pub fn new(session: Session, model: &str) -> Self {
+        RunSession {
+            session_id: session.id,
+            session_tokens: session.tokens,
+            model: model.to_string(),
+        }
+    }
+
+    pub fn session(&self) -> Session {
+        Session {
+            id: self.session_id.clone(),
+            tokens: self.session_tokens,
+        }
+    }
 }
 
 /// Live progress of one agent turn, streamed to the chat while the agent works.
@@ -298,6 +332,9 @@ pub struct Thread {
     /// The parallel runs that ended and the thread's own agent has not been told about yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untold: Vec<String>,
+    /// The conversations of the parallel runs, by run id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub run_sessions: BTreeMap<String, RunSession>,
 }
 
 impl Thread {
@@ -332,6 +369,7 @@ impl Thread {
             session_tokens: self.session_tokens,
             turn_model: self.turn_model.clone(),
             untold: Vec::new(),
+            run_sessions: BTreeMap::new(),
         }
     }
 }
@@ -1509,4 +1547,20 @@ pub enum AttachmentPreview {
     Other,
     /// The copy is gone from disk.
     Missing,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_older_builds_saved_still_reads_and_gains_no_empty_fields() {
+        let raw = r#"{"id":"t","projectId":"p","title":"T","createdAt":1,"updatedAt":1,
+            "messages":[{"id":"m","role":"user","text":"Hi","createdAt":1,"run":"r"}]}"#;
+        let thread: Thread = serde_json::from_str(raw).expect("thread");
+        assert!(thread.run_sessions.is_empty());
+        assert_eq!(thread.messages[0].continues, None);
+        let written = serde_json::to_string(&thread).expect("json");
+        assert!(!written.contains("runSessions") && !written.contains("continues"));
+    }
 }

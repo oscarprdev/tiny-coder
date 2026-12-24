@@ -10,8 +10,8 @@ use tauri_plugin_dialog::DialogExt;
 use super::{automations, blocking};
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AttachmentInfo, AttachmentPreview, Message, MessageRole, Project, Provider, ThreadSummary,
-    Thread, TurnEvent, Workspace, Worktree,
+    AttachmentInfo, AttachmentPreview, Message, MessageRole, Project, Provider, RunSession,
+    Thread, ThreadSummary, TurnEvent, Workspace, Worktree,
 };
 use crate::services::agent::{Agent, AgentProvider, AgentReply, AgentRequest};
 use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
@@ -24,6 +24,7 @@ use crate::services::model_catalog::is_known_effort;
 use crate::services::parallel::{self, RunLog};
 use crate::services::process::Pause;
 use crate::services::provider::{Permission, Providers};
+use crate::services::questions;
 use crate::services::references::{self, ReferenceInput};
 use crate::services::skills;
 use crate::services::turns::{run_key, Turn, TurnRegistry};
@@ -377,6 +378,8 @@ struct Work {
     mcp: Arc<Mcp>,
     /// The MCP servers the thread's messages name, this one or those before.
     servers: Vec<String>,
+    /// The user is there to answer: not in an automation.
+    attended: bool,
 }
 
 impl Work {
@@ -400,7 +403,11 @@ impl Work {
             false => Vec::new(),
         };
         let suffix = mcp::prompt_suffix(&self.text, &self.servers, &targets);
-        let prompt = format!("{}{suffix}", self.prompt);
+        let asking = match self.attended {
+            true => questions::prompt_suffix(&self.text, !requested.is_empty()),
+            false => "",
+        };
+        let prompt = format!("{}{suffix}{asking}", self.prompt);
         self.agent.respond(
             AgentRequest {
                 project: &self.project,
@@ -422,7 +429,10 @@ impl Work {
     }
 }
 
-/// Checks what the user sends and makes of it the message to save and the work to do.
+/// Checks what the user sends and makes of it the message to save and the work to do. `resumed` is
+/// the model of a run's conversation being gone on with, which may have left the list.
+// Every argument past the request is managed state, but for that one.
+#[allow(clippy::too_many_arguments)]
 fn prepare(
     request: SendRequest,
     workspace: &WorkspaceState,
@@ -431,6 +441,7 @@ fn prepare(
     providers: &Providers,
     builtins: &BuiltinSkills,
     mcp: &Arc<Mcp>,
+    resumed: Option<&str>,
 ) -> AppResult<(Message, Work)> {
     let SendRequest {
         thread_id,
@@ -442,7 +453,16 @@ fn prepare(
         references: reference_inputs,
         comments: comment_inputs,
     } = request;
-    let provider = check_model(providers, &model, workspace.lock()?.thread(&thread_id)?)?;
+    let provider = {
+        let store = workspace.lock()?;
+        let thread = store.thread(&thread_id)?;
+        let saved = [
+            thread.model.as_deref(),
+            thread.turn_model.as_deref(),
+            resumed,
+        ];
+        providers.check_model(&model, &saved)?
+    };
     check_effort(&effort)?;
     let text = text.trim().to_string();
     if text.is_empty() {
@@ -504,6 +524,7 @@ fn prepare(
         builtins: builtins.of(provider).list(),
         mcp: mcp.clone(),
         servers,
+        attended: false,
     };
     Ok((message, work))
 }
@@ -585,6 +606,7 @@ pub(crate) fn start_turn<'t>(
         providers,
         builtins,
         mcp,
+        None,
     )?;
     let anchor = user_message.id.clone();
     // Registered before the message is saved, so a stop from now on reaches this turn, and
@@ -645,7 +667,7 @@ pub async fn send_message(
     builtins: State<'_, Arc<BuiltinSkills>>,
     mcp: State<'_, Arc<Mcp>>,
 ) -> AppResult<SendMessageResult> {
-    let (turn, started) = start_turn(
+    let (turn, mut started) = start_turn(
         request,
         &workspace,
         &agent,
@@ -655,6 +677,7 @@ pub async fn send_message(
         &mcp,
         |thread_id| turns.begin(thread_id),
     )?;
+    started.work.attended = true;
     let (cancel, pause) = (turn.cancel.clone(), turn.pause.clone());
     let (started, reply) = blocking(move || {
         // A closed channel only means nobody is watching; the turn still finishes.
@@ -669,13 +692,15 @@ pub async fn send_message(
 
 /// Runs a message next to the thread's turn, with an agent and a conversation of its own, told as
 /// a sub-agent of the thread (`services::parallel`). `run_id` names it from the start, to stop it
-/// and to tell its messages apart.
+/// and to tell its messages apart. One that `continues` another answers what that one asked, in its
+/// conversation.
 #[tauri::command]
 // Every argument past the request and the id is injected state.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_parallel(
     request: SendRequest,
     run_id: String,
+    continues: Option<String>,
     on_event: Channel<TurnEvent>,
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
@@ -687,6 +712,18 @@ pub async fn run_parallel(
 ) -> AppResult<SendMessageResult> {
     parallel::check_run_id(&run_id)?;
     let thread_id = request.thread_id.clone();
+    let stored = match &continues {
+        Some(old) => workspace
+            .lock()?
+            .thread(&thread_id)?
+            .run_sessions
+            .get(old)
+            .cloned(),
+        None => None,
+    };
+    let mut request = request;
+    let (model, stored) = parallel::resume(stored, std::mem::take(&mut request.model));
+    request.model = model;
     let (mut user_message, mut work) = prepare(
         request,
         &workspace,
@@ -695,43 +732,59 @@ pub async fn run_parallel(
         &providers,
         &builtins,
         &mcp,
+        stored.as_ref().map(|s| s.model.as_str()),
     )?;
     user_message.run = Some(run_id.clone());
-    // The conversation is the main agent's, which may be writing in it right now.
-    work.thread.set_session(None);
-    let turn = {
+    user_message.continues.clone_from(&continues);
+    work.attended = true;
+    // Never the thread's own conversation, which its agent may be writing in right now.
+    work.thread
+        .set_session(stored.as_ref().map(RunSession::session));
+    let (turn, title) = {
         let mut store = workspace.lock()?;
         let messages = &store.thread(&thread_id)?.messages;
         if messages.iter().any(|m| m.run.as_ref() == Some(&run_id)) {
             return Err(AppError::InvalidInput("That run already exists".into()));
         }
-        let working = parallel::working_on(messages, turns.is_running(&thread_id), |run| {
-            turns.is_running(&run_key(&thread_id, run))
-        });
-        work.prompt
-            .insert_str(0, &parallel::background(messages, &working));
+        let running = |run: &str| turns.is_running(&run_key(&thread_id, run));
+        if let Some(old) = &continues {
+            parallel::check_continues(messages, old, running)?;
+        }
+        let working = parallel::working_on(messages, turns.is_running(&thread_id), running);
+        let recall = parallel::recall(stored.is_some(), work.provider);
+        work.prompt.insert_str(
+            0,
+            &parallel::preamble(messages, &working, continues.as_deref(), recall),
+        );
+        let title = parallel::title(messages, continues.as_deref(), &work.text);
         let turn = turns.begin(&run_key(&thread_id, &run_id));
         store.start_run(&thread_id, user_message.clone())?;
-        turn
+        (turn, title)
     };
     let (cancel, pause) = (turn.cancel.clone(), turn.pause.clone());
     let run = run_id.clone();
-    let (reply, completed) = blocking(move || {
+    let (reply, completed, session) = blocking(move || {
         let mut send = |event| {
             let _ = on_event.send(event);
         };
-        let mut log = RunLog::start(&run, &work.text, &mut send);
+        let mut log = RunLog::start(&run, title, &work.text, &mut send);
         let reply = work.run(&cancel, &pause, &mut |event| log.event(event, &mut send))?;
         let completed = reply.completed;
         let stopped = cancel.load(Ordering::SeqCst);
-        Ok((log.finish(reply, stopped, &mut send), completed))
+        let session = reply.session.clone();
+        let session = session.map(|s| RunSession::new(s, &work.model));
+        Ok((log.finish(reply, stopped, &mut send), completed, session))
     })
     .await?;
 
-    let (thread, kept) =
-        workspace
-            .lock()?
-            .finish_run(&thread_id, &user_message.id, &run_id, reply.clone())?;
+    let (thread, kept) = workspace.lock()?.finish_run(
+        &thread_id,
+        &user_message.id,
+        &run_id,
+        reply.clone(),
+        session,
+        continues.as_deref(),
+    )?;
     let mut messages = Vec::new();
     if kept {
         messages.push(user_message);

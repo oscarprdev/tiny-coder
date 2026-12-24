@@ -20,7 +20,7 @@ interface LiveRunProps {
 
 /**
  * A message running in parallel: what its agent is on, under the message or at the end of the chat
- * once other things were answered. All it does is in its sub-agent card and window (`AgentDock`),
+ * once other things were answered. All it does is in its sub-agent card and panel (`IslandDock`),
  * which also stop it, and its answer comes at the end once it is over.
  */
 export function LiveRun({ run, answers, onJump }: LiveRunProps) {

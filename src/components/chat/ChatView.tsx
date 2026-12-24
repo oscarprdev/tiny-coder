@@ -2,6 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { Check, FolderOpen } from "lucide-react";
 import { layoutChat } from "../../lib/chatLayout";
 import { markOf } from "../../lib/providers";
+import { answeredQuestions, pendingAskers } from "../../lib/questions";
 import { groupTurns } from "../../lib/turns";
 import type { QueuedMessage } from "../../lib/messageQueue";
 import type { Message } from "../../lib/types";
@@ -9,6 +10,7 @@ import { useComposerGlide } from "../../lib/useComposerGlide";
 import { useScrollFades } from "../../lib/useScrollFade";
 import { useAi } from "../../store/ai";
 import { NO_THREAD } from "../../store/composerDrafts";
+import { useQuestionAnswers } from "../../store/questionAnswers";
 import { useUi } from "../../store/ui";
 import { useShortcutLabel } from "../../store/shortcuts";
 import { useActiveProject, useActiveRoot, useActiveThread, useWorkspace } from "../../store/workspace";
@@ -17,11 +19,9 @@ import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
 import { ProviderIcon } from "../ui/ProviderIcon";
 import { TextSelectionLayer } from "../ui/TextSelectionLayer";
 import { Spinner } from "../ui/Spinner";
-import { AgentDock } from "./AgentDock";
 import { Composer } from "./Composer";
-import { FreshThreadCard } from "./FreshThreadCard";
 import { GhostKeys } from "./GhostKeys";
-import { GitIsland } from "./GitIsland";
+import { IslandDock } from "./IslandDock";
 import { CanOpenFiles } from "./InlineCode";
 import { LiveRun } from "./LiveRun";
 import { LiveTail } from "./LiveTail";
@@ -86,6 +86,14 @@ export function ChatView() {
   const rows = useMemo(() => layoutChat(items, runs), [items, runs]);
   const lastRow = rows[rows.length - 1];
   const actionable = !working && !(lastRow?.kind === "message" && lastRow.message.role === "user");
+  const dismissed = useQuestionAnswers((s) => s.dismissed);
+  /** What the island asks: what the agent and the parallel runs have that nobody answered, the oldest first. */
+  const askers = useMemo(
+    () => pendingAskers(messages, runs).filter((a) => !dismissed.includes(a.id)),
+    [messages, runs, dismissed],
+  );
+  const asking = askers[0];
+  const answered = useMemo(() => answeredQuestions(messages, runs), [messages, runs]);
   // The running turn goes under its own message: one run in parallel may have come after it.
   const asked = sending
     ? items.reduce<Message | null>(
@@ -181,7 +189,11 @@ export function ChatView() {
                       return (
                         <Fragment key={item.id}>
                           {answers && <ReplyTo message={answers} onJump={letGo} />}
-                          <Turn item={item} last={actionable && row === lastRow} />
+                          <Turn
+                            item={item}
+                            last={actionable && row === lastRow}
+                            asked={item.final !== null && (answered.has(item.final.id) || asking?.id === item.final.id)}
+                          />
                         </Fragment>
                       );
                     }
@@ -203,21 +215,19 @@ export function ChatView() {
               </CanOpenFiles>
             )}
           </div>
-          {thread && (
+          {thread && root && (
             <CanOpenFiles value={true}>
-              <AgentDock key={thread.id} threadId={thread.id} items={items} live={sending} runs={runs} />
+              <IslandDock
+                key={thread.id}
+                thread={thread}
+                rootId={root.id}
+                items={items}
+                messages={actionable && messages.length > 0 ? messages : null}
+                live={sending}
+                runs={runs}
+                askers={askers}
+              />
             </CanOpenFiles>
-          )}
-          {/* The sub-agents at work have this place while they are. */}
-          {thread && root && !working && (
-            <GitIsland
-              key={`git-${thread.id}`}
-              rootId={root.id}
-              thread={thread}
-              messages={actionable && messages.length > 0 ? messages : null}
-            >
-              <FreshThreadCard rootId={root.id} projectId={thread.projectId} />
-            </GitIsland>
           )}
           {project && (
             <div className="composer-slot" ref={slotRef}>

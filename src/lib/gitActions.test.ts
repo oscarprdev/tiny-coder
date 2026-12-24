@@ -119,6 +119,14 @@ test("each request starts with a subject a commit can take", () => {
   }
 });
 
+test("an answer to the agent's questions is no subject", () => {
+  const thread = [
+    { role: "user", text: "Add a login page" },
+    { role: "user", text: "Which provider?\n→ GitHub" },
+  ];
+  assert.equal(commitMessage(thread as never), "Add a login page");
+});
+
 test("the requests say what is at hand", () => {
   const remote = fixConflictsMessage({ branch: "feat/x", origin: "origin/main", how: "rebase" });
   assert.match(remote, /Fetch it first/);

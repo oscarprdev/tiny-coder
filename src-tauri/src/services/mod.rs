@@ -40,6 +40,7 @@ pub mod profile;
 pub mod provider;
 pub mod pulls;
 pub mod pulls_router;
+pub mod questions;
 pub mod references;
 pub mod remote;
 pub mod schedule;

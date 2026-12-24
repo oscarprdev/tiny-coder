@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { serverToolTitle } from "../../lib/mcp";
 import { relativePath, splitPath } from "../../lib/path";
+import { questionsAsMarkdown, withoutOpenQuestion, withoutQuestions } from "../../lib/questions";
 import { blinkBlock } from "../../lib/selectionPainter";
 import {
   agentBlocks,
@@ -43,15 +44,18 @@ const SLOW_MS = 2000;
 export const WorkBlocks = memo(function WorkBlocks({ blocks, live }: { blocks: WorkBlock[]; live: boolean }) {
   return (
     <div className="work-blocks">
-      {blocks.map((block) =>
-        block.kind === "text" ? (
-          <div key={block.id} className="message message-assistant">
-            <Markdown text={block.text} />
-          </div>
-        ) : (
-          <StepGroup key={block.id} steps={block.steps} live={live} />
-        ),
-      )}
+      {blocks.map((block) => {
+        if (block.kind !== "text") return <StepGroup key={block.id} steps={block.steps} live={live} />;
+        // While the turn runs, its questions wait for the island.
+        const text = live ? withoutQuestions(block.text) : block.text;
+        return (
+          text && (
+            <div key={block.id} className="message message-assistant">
+              <Markdown text={text} />
+            </div>
+          )
+        );
+      })}
     </div>
   );
 });
@@ -313,10 +317,16 @@ export function StepMeta({ node: { step, startedAt }, running, id, type = true }
   );
 }
 
+/** A sub-agent's text with its questions as titles and lists, never the block, cut short or not. */
+const readable = (text: string) => withoutOpenQuestion(questionsAsMarkdown(text));
+
 /** A sub-agent's own thread: what it was asked, what it did and its report. */
 export function AgentThread({ node, live }: StepRowProps) {
   const { step } = node;
-  const blocks = useMemo(() => agentBlocks(node), [node]);
+  const blocks = useMemo(
+    () => agentBlocks(node).map((b) => (b.kind === "text" ? { ...b, text: readable(b.text) } : b)),
+    [node],
+  );
   return (
     <>
       {step.prompt && (
@@ -327,7 +337,7 @@ export function AgentThread({ node, live }: StepRowProps) {
       {blocks.length > 0 && <WorkBlocks blocks={blocks} live={live} />}
       {step.output?.trim() && (
         <div className={`message message-assistant${step.isError ? " is-error" : ""}`}>
-          <Markdown text={step.output} />
+          <Markdown text={readable(step.output)} />
         </div>
       )}
     </>
