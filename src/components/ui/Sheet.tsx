@@ -4,6 +4,7 @@ import { useDialogFocus } from "../../lib/useDialogFocus";
 import { useEscape } from "../../lib/useEscape";
 import { useLeave } from "../../lib/useLeave";
 import { useAutomations } from "../../store/automations";
+import { useBots } from "../../store/bots";
 import { usePullDialog } from "../../store/pullDialog";
 import { useUi } from "../../store/ui";
 
@@ -25,8 +26,8 @@ function underClass(): string {
   if (useUi.getState().settings !== null) return " is-over-settings";
   if (usePullDialog.getState().open !== null) return "";
   const { open, template } = useAutomations.getState();
-  if (open === null && template === null) return " is-alone";
-  // The automation's is a sheet too: with another over it already, this one is the third.
+  if (open === null && template === null && useBots.getState().form === null) return " is-alone";
+  // A bot's form is the same size. The automation's is a sheet too: with another over it already, this one is the third.
   const isThird = document.querySelectorAll(".sheet-overlay:not(.is-closing, .is-leaving)").length > 1;
   return ` is-over-automation${isThird ? " is-third" : ""}`;
 }

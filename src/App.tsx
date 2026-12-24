@@ -2,6 +2,8 @@ import { Channel } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, type CSSProperties } from "react";
 import { AutomationsPanel } from "./components/automations/AutomationsPanel";
 import { AutomationWorkspace } from "./components/automations/AutomationWorkspace";
+import { BotsPanel } from "./components/bots/BotsPanel";
+import { BotsWorkspace } from "./components/bots/BotsWorkspace";
 import { ChatView } from "./components/chat/ChatView";
 import { Dialogs } from "./components/Dialogs";
 import { RightPanel } from "./components/panel/RightPanel";
@@ -14,6 +16,7 @@ import { type CommandId, commandFor, comboFromEvent } from "./lib/shortcuts";
 import { useWindowMinWidth } from "./lib/windowMinWidth";
 import { useAi } from "./store/ai";
 import { useAutomations } from "./store/automations";
+import { useBots } from "./store/bots";
 import { isNotRepo, useGit } from "./store/git";
 import { useProfile } from "./store/profile";
 import { usePullDialog } from "./store/pullDialog";
@@ -28,13 +31,14 @@ import { useWorkspace } from "./store/workspace";
 export function App() {
   const load = useWorkspace((s) => s.load);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
-  const automations = useUi((s) => s.mainView === "automations");
-  const panelExpanded = useUi((s) =>
-    s.mainView === "automations" ? s.automationsExpanded && s.automationsPanelOpen : s.panelExpanded && s.panelOpen,
-  );
-  // What the panel leaves the middle: the chat or the Automations view, and the overview column.
+  const mainView = useUi((s) => s.mainView);
+  const panelExpanded = useUi((s) => {
+    if (s.mainView === "bots") return s.botsExpanded && s.botsPanelOpen;
+    return s.mainView === "automations" ? s.automationsExpanded && s.automationsPanelOpen : s.panelExpanded && s.panelOpen;
+  });
+  // What the panel leaves the middle: the chat, the Automations or the Bots view, and the overview column.
   const overviewOpen = useUi((s) => s.overviewOpen);
-  const middleMinWidth = useUi((s) => (s.mainView === "automations" ? WORKSPACE_MIN : s.composerMinWidth));
+  const middleMinWidth = useUi((s) => (s.mainView === "thread" ? s.composerMinWidth : WORKSPACE_MIN));
 
   useEffect(() => {
     void load();
@@ -43,6 +47,7 @@ export function App() {
     void useGithub.getState().load();
     void useGitlab.getState().load();
     void useAutomations.getState().load();
+    void useBots.getState().load();
   }, [load]);
 
   useShortcuts();
@@ -59,9 +64,10 @@ export function App() {
         <Sidebar />
         <SidebarResize />
       </div>
-      {automations ? <AutomationWorkspace /> : <ChatView />}
+      {mainView === "automations" ? <AutomationWorkspace /> : mainView === "bots" ? <BotsWorkspace /> : <ChatView />}
       <RightPanel />
       <AutomationsPanel />
+      <BotsPanel />
       <Dialogs />
       <Toasts />
       <SidebarWidth />
@@ -139,9 +145,9 @@ function useShortcuts() {
       // dialogs on its own, only Settings opens, over it.
       const { settings, quickSheet, mainView } = useUi.getState();
       // The rest would act on what is out of sight.
-      if (mainView === "automations" && !ANYWHERE.includes(id)) return;
+      if (mainView !== "thread" && !ANYWHERE.includes(id)) return;
       const { open, report, template } = useAutomations.getState();
-      if ((quickSheet || open || report || template) && id !== "settings") return;
+      if ((quickSheet || open || report || template || useBots.getState().form) && id !== "settings") return;
       if (settings && id !== "settings" && id !== "search") return;
       ACTIONS[id]();
     };

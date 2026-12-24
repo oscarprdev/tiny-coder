@@ -43,6 +43,7 @@ pub fn new_message(role: MessageRole, text: String) -> Message {
         step: None,
         duration_ms: None,
         model: None,
+        bot_id: None,
         run: None,
     }
 }
@@ -92,6 +93,10 @@ impl WorkspaceStore {
             worktrees: self.data.worktrees.clone(),
             threads: self.data.threads.iter().map(ThreadSummary::from).collect(),
         }
+    }
+
+    pub fn projects(&self) -> &[Project] {
+        &self.data.projects
     }
 
     pub fn project(&self, project_id: &str) -> AppResult<&Project> {
@@ -228,6 +233,60 @@ impl WorkspaceStore {
         self.push_thread(project_id, worktree_id, title, automation_id)
     }
 
+    /// A bot's chat, or a thread it starts, with its pickers set. Without a title it takes one
+    /// from its first message.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_bot_thread(
+        &mut self,
+        project_id: &str,
+        worktree_id: Option<&str>,
+        bot_id: &str,
+        title: Option<&str>,
+        model: &str,
+        effort: &str,
+        permission: Permission,
+    ) -> AppResult<ThreadSummary> {
+        let title = match title {
+            Some(title) => clean_title(title)?,
+            None => DEFAULT_THREAD_TITLE.to_string(),
+        };
+        let id = self.push_thread(project_id, worktree_id, title, None)?.id;
+        let thread = self.thread_mut(&id)?;
+        thread.bot_id = Some(bot_id.to_string());
+        thread.model = Some(model.to_string());
+        thread.effort = Some(effort.to_string());
+        thread.permission = Some(permission);
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
+    /// Makes what was a bot's chat an ordinary thread of the user's.
+    pub fn release_bot_thread(&mut self, id: &str) -> AppResult<()> {
+        self.thread_mut(id)?.bot_id = None;
+        self.save()
+    }
+
+    /// The orchestrator's chat, the one thread of no project.
+    pub fn create_orchestrator_thread(
+        &mut self,
+        bot_id: &str,
+        title: &str,
+        model: &str,
+        effort: &str,
+    ) -> AppResult<ThreadSummary> {
+        let title = clean_title(title)?;
+        let id = self.insert_thread("", None, title, None)?.id;
+        let thread = self.thread_mut(&id)?;
+        thread.bot_id = Some(bot_id.to_string());
+        thread.model = Some(model.to_string());
+        thread.effort = Some(effort.to_string());
+        thread.permission = Some(Permission::Edit);
+        let summary = ThreadSummary::from(&*thread);
+        self.save()?;
+        Ok(summary)
+    }
+
     fn push_thread(
         &mut self,
         project_id: &str,
@@ -243,6 +302,16 @@ impl WorkspaceStore {
                 ));
             }
         }
+        self.insert_thread(project_id, worktree_id, title, automation_id)
+    }
+
+    fn insert_thread(
+        &mut self,
+        project_id: &str,
+        worktree_id: Option<&str>,
+        title: String,
+        automation_id: Option<String>,
+    ) -> AppResult<ThreadSummary> {
         let now = now_millis();
         let thread = Thread {
             id: new_id(),
@@ -252,6 +321,7 @@ impl WorkspaceStore {
             updated_at: now,
             worktree_id: worktree_id.map(str::to_string),
             automation_id,
+            bot_id: None,
             messages: Vec::new(),
             model: None,
             effort: None,
@@ -635,6 +705,7 @@ mod tests {
             step: None,
             duration_ms: None,
             model: Some("grok:default".into()),
+            bot_id: None,
             run: None,
         };
         store
@@ -663,6 +734,7 @@ mod tests {
         let id = store.create_thread(&project.id, None).expect("thread").id;
         let ask = new_message(MessageRole::User, "main".into());
         let parallel = Message {
+            bot_id: None,
             run: Some("r".into()),
             ..new_message(MessageRole::User, "parallel".into())
         };
@@ -732,6 +804,7 @@ mod tests {
             step: None,
             duration_ms: None,
             model: None,
+            bot_id: None,
             run: None,
         };
         store
@@ -769,6 +842,7 @@ mod tests {
             step: None,
             duration_ms: None,
             model: None,
+            bot_id: None,
             run: None,
         };
         let divider = message(MessageRole::Summary, "Summarizing thread...");

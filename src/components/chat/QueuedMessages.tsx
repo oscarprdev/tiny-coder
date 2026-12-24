@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { ArrowUp, Pencil, Split, SquarePen, Trash2 } from "lucide-react";
 import { shownMessage, type QueuedMessage } from "../../lib/messageQueue";
-import { isSettling, useWorkspace } from "../../store/workspace";
+import { isSettling, useActiveThread, useWorkspace } from "../../store/workspace";
 import { Button } from "../ui/Button";
 import { MenuItem } from "../ui/Menu";
 import { useMoreMenu } from "../ui/MoreMenu";
@@ -39,17 +39,21 @@ function QueuedItem({ threadId, message, running, sending, settling }: QueuedIte
   const removeQueued = useWorkspace((s) => s.removeQueued);
   const updateQueued = useWorkspace((s) => s.updateQueued);
   const queuedToNewThread = useWorkspace((s) => s.queuedToNewThread);
+  // The orchestrator's chat has no folder for another thread.
+  const hasFolder = Boolean(useActiveThread()?.projectId);
   // One on its way can't be taken back, and a thread being cleaned or removed keeps what it has.
   const fixed = message.sending || settling;
   const { more } = useMoreMenu(
     (pick) => (
       <>
-        <MenuItem
-          icon={<SquarePen size={14} />}
-          label="New thread"
-          disabled={sending || settling}
-          onSelect={pick(() => void queuedToNewThread(threadId, message.id))}
-        />
+        {hasFolder && (
+          <MenuItem
+            icon={<SquarePen size={14} />}
+            label="New thread"
+            disabled={sending || settling}
+            onSelect={pick(() => void queuedToNewThread(threadId, message.id))}
+          />
+        )}
         <MenuItem icon={<Pencil size={14} />} label="Update" disabled={fixed} onSelect={pick(() => updateQueued(threadId, message.id))} />
         <MenuItem icon={<Trash2 size={14} />} label="Remove" disabled={fixed} onSelect={pick(() => removeQueued(threadId, message.id))} />
       </>

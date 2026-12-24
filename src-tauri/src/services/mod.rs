@@ -1,6 +1,10 @@
+pub mod activity;
 pub mod agent;
 pub mod attachments;
 pub mod automations;
+pub mod bot_policy;
+pub mod bot_server;
+pub mod bots;
 pub mod builtin_skills;
 pub mod claude;
 pub mod claude_models;

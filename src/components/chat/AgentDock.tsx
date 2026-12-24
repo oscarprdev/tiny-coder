@@ -64,8 +64,15 @@ export function AgentDock({ threadId, items, live, runs }: AgentDockProps) {
     return null;
   }, [openId, running, items]);
 
-  // Changing thread closes the window.
-  useEffect(() => close, [close]);
+  // Changing thread closes the window, unless it is the other chat's.
+  const showing = useRef(false);
+  showing.current = open !== null;
+  useEffect(
+    () => () => {
+      if (showing.current) close();
+    },
+    [close],
+  );
   // For when the dock itself goes, with the thread, while the window is open.
   const backdrop = useRef<HTMLDivElement>(null);
   useLeave(backdrop);

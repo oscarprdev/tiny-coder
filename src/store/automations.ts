@@ -10,7 +10,8 @@ import { pushTurnEvent } from "./live";
 import { reportError, useToasts } from "./toasts";
 import type { TemplateId } from "../lib/automationTemplates";
 import { useUi } from "./ui";
-import { endFollowedTurn, followRunning, followTurn, releaseFollowed, useWorkspace } from "./workspace";
+import { addWorktrees, endFollowedTurn, followRunning, followTurn, releaseFollowed, useWorkspace } from "./workspace";
+import { useBots } from "./bots";
 
 /** The key a form's draft is kept under. */
 export const draftKey = (id: string | null) => id ?? "new";
@@ -126,10 +127,11 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       if (run.threadId && run.status !== "skipped" && !goesOn) releaseFollowed(run.threadId);
       const notice = runNotice(run, after.notify);
       if (!notice || !document.hasFocus()) continue;
+      const view = useUi.getState().mainView;
       const onScreen =
-        useUi.getState().mainView === "automations"
+        view === "automations"
           ? [get().open, get().openOver].includes(after.id)
-          : run.threadId !== null && useWorkspace.getState().activeThreadId === run.threadId;
+          : view === "thread" && run.threadId !== null && useWorkspace.getState().activeThreadId === run.threadId;
       if (onScreen) continue;
       const title = runTitle(after, run, (id) => useWorkspace.getState().projects.find((p) => p.id === id)?.name);
       useToasts.getState().show(title, notice);
@@ -138,6 +140,10 @@ export const useAutomations = create<AutomationsState>((set, get) => {
 
   const onEvent = (event: AutomationEvent) => {
     switch (event.kind) {
+      case "worktreeAdded":
+        return addWorktrees([event.worktree]);
+      case "botChanged":
+        return useBots.getState().adopt(event.bot);
       case "turnStarted":
         // It would bring back a thread that went with its automation, which in a workflow is
         // the head, not the step.

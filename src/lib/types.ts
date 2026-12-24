@@ -42,6 +42,8 @@ export interface ThreadSummary {
   worktreeId: string | null;
   /** The automation that made it, null for the user's own. */
   automationId: string | null;
+  /** The bot whose chat it is, or that started it. */
+  botId: string | null;
   messageCount: number;
   /** Model alias chosen for this thread, if any. */
   model: string | null;
@@ -182,6 +184,8 @@ export interface Message {
   model?: string | null;
   /** The parallel run it belongs to: the message the user ran in parallel, and all that run saved. */
   run?: string | null;
+  /** The bot that wrote a user message. */
+  botId?: string | null;
 }
 
 /** A file picked for the message being written; Rust keeps it until the message is sent. */
@@ -323,11 +327,16 @@ export interface Automation extends AutomationInput {
 export type AutomationEvent =
   | { kind: "changed"; automation: Automation }
   | { kind: "removed"; ids: string[] }
-  | { kind: "turnStarted"; automationId: string; worktree: Worktree | null; thread: ThreadSummary; messages: Message[] }
+  /** A bot made one. */
+  | { kind: "worktreeAdded"; worktree: Worktree }
+  /** Rust changed a bot, or made it. */
+  | { kind: "botChanged"; bot: Bot }
+  // `automationId` is null for a turn a bot started.
+  | { kind: "turnStarted"; automationId: string | null; worktree: Worktree | null; thread: ThreadSummary; messages: Message[] }
   | { kind: "turn"; threadId: string; event: TurnEvent }
   | {
       kind: "turnEnded";
-      automationId: string;
+      automationId: string | null;
       thread: ThreadSummary | null;
       threadId: string;
       messages: Message[];
@@ -335,6 +344,105 @@ export type AutomationEvent =
       /** The next step of a workflow starts in the thread: it is still at work. */
       continues: boolean;
     };
+
+// ---------- Bots ----------
+
+/** Something a bot is allowed to do besides reading. */
+export type Ability =
+  | "worktrees"
+  | "threads"
+  | "automations"
+  | "schedule"
+  | "openPullRequests"
+  | "mergePullRequests"
+  | "fixConflicts";
+
+/** What a bot may do in one project. */
+export interface BotProject {
+  projectId: string;
+  /** The level of what it starts there. */
+  permission: Permission;
+  can: Ability[];
+}
+
+export interface BotInput {
+  name: string;
+  instructions: string;
+  model: string;
+  effort: string;
+  /** The first one is its home, where a new chat is made. */
+  projects: BotProject[];
+  /** MCP servers its own turns always have. Left out, saving clears them. */
+  servers: string[];
+}
+
+/** Access asked for a bot, which only the user gives. */
+export type BotAccess =
+  | { kind: "project"; projectId: string }
+  | { kind: "ability"; projectId: string; ability: Ability }
+  | { kind: "permission"; projectId: string; permission: Permission }
+  | { kind: "server"; serverId: string };
+
+export interface BotRequest {
+  id: string;
+  access: BotAccess;
+  /** The reason, in the asker's words. */
+  why: string;
+  askedAt: number;
+}
+
+/** A saved agent the user talks to, which can act on the app. */
+export interface Bot extends BotInput {
+  id: string;
+  /** What was asked for it and waits for an answer. */
+  requests: BotRequest[];
+  /** Its chat; null until it is first opened. */
+  threadId: string | null;
+  /** The last activity event it was told. */
+  seen: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A bot, and its chat when it has one. */
+export interface BotChat {
+  bot: Bot;
+  thread: ThreadSummary | null;
+}
+
+export type ActivityKind =
+  | "automationStarted"
+  | "automationCompleted"
+  | "automationFailed"
+  | "automationStopped"
+  | "automationMissed"
+  | "automationSkipped"
+  | "turnCompleted"
+  | "turnFailed"
+  | "turnStopped"
+  | "pullRequestOpen"
+  | "pullRequestMerged"
+  | "pullRequestClosed"
+  | "checksFailed"
+  | "checksPassed"
+  | "conflicts"
+  | "conflictsSolved";
+
+/** Something that happened in a project that has a bot. */
+export interface ActivityEvent {
+  /** Grows, never reused. */
+  id: number;
+  at: number;
+  projectId: string;
+  /** The project or the worktree it happened in. */
+  folderId: string | null;
+  threadId: string | null;
+  automationId: string | null;
+  kind: ActivityKind;
+  title: string;
+  detail: string | null;
+  url: string | null;
+}
 
 // ---------- Links ----------
 

@@ -13,26 +13,19 @@ import {
   type Folder as Target,
 } from "../../lib/automations";
 import { permissionNote } from "../../lib/automationTemplates";
-import { effortName } from "../../lib/effort";
-import { effortFor } from "../../lib/models";
-import { permissionName } from "../../lib/permission";
-import { providerOf, PROVIDERS } from "../../lib/providers";
+import { providerOf } from "../../lib/providers";
 import { describeSchedule, toCron } from "../../lib/schedule";
 import type { Automation, AutomationNotify } from "../../lib/types";
 import { useFoldingBar } from "../../lib/useFoldingBar";
 import { useGemLight } from "../../lib/useGemLight";
-import { useAi } from "../../store/ai";
 import { useAutomations } from "../../store/automations";
-import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { ComposerField, type ComposerFieldHandle } from "../chat/ComposerField";
-import { EffortItems, effortLevels } from "../chat/EffortPicker";
-import { ModelList } from "../chat/ModelPicker";
-import { PermissionItems, permissionFor, useFullAccessAsk } from "../chat/PermissionPicker";
+import { permissionFor } from "../chat/PermissionPicker";
 import { useComposerTokens } from "../chat/useComposerTokens";
 import { useFolderBranch } from "../sidebar/CheckoutTree";
 import { MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
-import { ProviderIcon } from "../ui/ProviderIcon";
+import { ModelEffortPickers, PermissionChoice } from "./AgentPickers";
 import { usePlace } from "./parts";
 import { Picker } from "./Picker";
 import { SCHEDULE_TALLEST, ScheduleFields } from "./ScheduleFields";
@@ -132,7 +125,8 @@ export function AutomationComposer({ form, update, problem, isNew = false, saved
           {!saved && <LinksPicker form={form} update={update} />}
         </div>
         <div className="composer-meta">
-          <AgentPickers form={form} update={update} invalid={problem?.field === "model"} />
+          <ModelEffortPickers model={form.model} effort={form.effort} invalid={problem?.field === "model"} onChange={update} />
+          <PermissionChoice provider={provider} value={form.permission} onChange={(permission) => update({ permission })} />
           {children}
         </div>
       </div>
@@ -348,78 +342,5 @@ function LinksPicker({ form, update }: FormProps) {
         </div>
       )}
     </Picker>
-  );
-}
-
-/** The model, effort and permission of its turns. Picking here changes nothing of the chat's. */
-function AgentPickers({ form, update, invalid }: PickerProps) {
-  const info = useAi((s) => s.models.find((m) => m.id === form.model));
-  const openSettings = useUi((s) => s.openSettings);
-  const openQuickSheet = useUi((s) => s.openQuickSheet);
-  const provider = providerOf(form.model);
-  const permission = permissionFor(form.permission, provider);
-  const effort = effortFor(form.effort, info);
-  const full = useFullAccessAsk((id) => update({ permission: id }));
-
-  return (
-    <>
-      <Picker
-        label="Model"
-        className="composer-model model-trigger"
-        align="end"
-        width={268}
-        invalid={invalid}
-        icon={<ProviderIcon provider={provider} size={13} />}
-        value={info?.name ?? form.model}
-        caret
-      >
-        {(close) => (
-          <ModelList
-            current={form.model}
-            onPick={(model) => {
-              close();
-              update({ model });
-            }}
-            onManage={(managed) => {
-              close();
-              openQuickSheet({ kind: "models", provider: managed });
-            }}
-            onConnect={() => {
-              close();
-              openSettings("providers");
-            }}
-          />
-        )}
-      </Picker>
-      {effortLevels(info).length > 0 && (
-        <Picker label="Effort" className="composer-effort model-trigger" align="end" width={188} value={effortName(effort)}>
-          {(close) => (
-            <EffortItems
-              model={info}
-              current={effort}
-              onPick={(picked) => {
-                close();
-                update({ effort: picked });
-              }}
-            />
-          )}
-        </Picker>
-      )}
-      {PROVIDERS[provider].permissions.length > 0 && (
-        <Picker label="Permission" className="composer-effort model-trigger" align="end" width={208} value={permissionName(permission)}>
-          {(close) => (
-            <PermissionItems
-              provider={provider}
-              current={permission}
-              onPick={(picked) => {
-                close();
-                full.pick(picked);
-              }}
-            />
-          )}
-        </Picker>
-      )}
-      {full.dialog}
-    </>
   );
 }

@@ -50,6 +50,8 @@ pub struct AutomationStore {
     /// The templates ever registered, those of deleted automations too. `None` when the file
     /// can't be read: then none is registered. Only locked while `automations` is.
     registered: Mutex<Option<BTreeSet<String>>>,
+    /// The runs `load` found cut, as automation and run ids, until they are told.
+    cut: Mutex<Vec<(String, String)>>,
 }
 
 impl AutomationStore {
@@ -64,11 +66,21 @@ impl AutomationStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e.into()),
         };
-        for run in automations.iter_mut().flat_map(|a| &mut a.runs) {
-            if run.status == RunStatus::Running {
-                run.status = RunStatus::Stopped;
-                run.ended_at = Some(now);
-                run.detail = Some(QUIT.into());
+        let mut cut = Vec::new();
+        for automation in &mut automations {
+            for run in &mut automation.runs {
+                if run.status == RunStatus::Running {
+                    run.status = RunStatus::Stopped;
+                    run.ended_at = Some(now);
+                    run.detail = Some(QUIT.into());
+                    cut.push((automation.id.clone(), run.id.clone()));
+                }
+            }
+        }
+        // Saved at once, so the next launch doesn't find and tell them again.
+        if !cut.is_empty() {
+            if let Err(e) = write(&file, &automations) {
+                log::error!("could not save the runs that were cut: {e}");
             }
         }
         let registered = read_registered(&file.with_file_name(REGISTERED_FILE))?;
@@ -76,7 +88,14 @@ impl AutomationStore {
             file,
             automations: Mutex::new(automations),
             registered: Mutex::new(registered),
+            cut: Mutex::new(cut),
         })
+    }
+
+    /// The runs cut before this launch, once.
+    pub fn take_cut(&self) -> Vec<(String, String)> {
+        // Only taken whole.
+        std::mem::take(&mut *self.cut.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn lock(&self) -> MutexGuard<'_, Vec<Automation>> {

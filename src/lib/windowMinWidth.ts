@@ -19,6 +19,7 @@ const sidebarSlotWidth = () => cssPx("--sidebar-w") + cssPx("--sidebar-inset");
  * (it shares the chat's width with the composer), the stacked composer, whose text sits
  * on the top row once there is no room beside the controls, and the side panel while it shows.
  * The Automations view has the same column, a fixed width instead of the composer's, and its own panel.
+ * So has the Bots view.
  */
 export function useWindowMinWidth() {
   const sidebarOpen = useUi((s) => s.sidebarOpen);
@@ -26,11 +27,12 @@ export function useWindowMinWidth() {
   const overviewOpen = useUi((s) => s.overviewOpen);
   const composerMinWidth = useUi((s) => s.composerMinWidth);
   const panelOpen = useUi((s) => s.panelOpen);
-  const automations = useUi((s) => s.mainView === "automations");
+  const view = useUi((s) => s.mainView);
   const automationsPanelOpen = useUi((s) => s.automationsPanelOpen);
+  const botsPanelOpen = useUi((s) => s.botsPanelOpen);
   // The thread's panel only shows with a folder to work on (see `RightPanel`).
   const hasRoot = useActiveRoot() !== null;
-  const panelShown = automations ? automationsPanelOpen : hasRoot && panelOpen;
+  const panelShown = { automations: automationsPanelOpen, bots: botsPanelOpen, thread: hasRoot && panelOpen }[view];
 
   useEffect(() => {
     // Once the drag of an edge settles, not for every pixel of it.
@@ -38,7 +40,7 @@ export function useWindowMinWidth() {
       const width = windowMinWidth({
         sidebar: sidebarOpen ? sidebarSlotWidth() : 0,
         overview: overviewOpen ? cssPx("--overview-w") : 0,
-        composer: automations ? WORKSPACE_MIN : composerMinWidth,
+        composer: view === "thread" ? composerMinWidth : WORKSPACE_MIN,
         panelShown,
         screen: window.screen.availWidth,
       });
@@ -49,5 +51,5 @@ export function useWindowMinWidth() {
         });
     }, SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [sidebarOpen, sidebarWidth, overviewOpen, composerMinWidth, panelShown, automations]);
+  }, [sidebarOpen, sidebarWidth, overviewOpen, composerMinWidth, panelShown, view]);
 }

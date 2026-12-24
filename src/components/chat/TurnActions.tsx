@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { use, useEffect, useState, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 import { splitPath } from "../../lib/path";
 import type { FileDiff } from "../../lib/types";
 import { useGit, useGitProject } from "../../store/git";
 import { useUi } from "../../store/ui";
-import { useActiveRoot } from "../../store/workspace";
+import { ChatScope, useActiveRoot } from "../../store/workspace";
 import { Collapse } from "../ui/Collapse";
 import { HoverList } from "../ui/HoverList";
 import { RollingNumber } from "../ui/RollingNumber";
@@ -17,7 +17,9 @@ const VISIBLE_ROWS = 3;
  */
 export function TurnActions({ footer = null }: { footer?: ReactNode }) {
   const root = useActiveRoot();
-  const rootId = root?.id ?? null;
+  // A bot's chat has no card: its files open in the thread view, whose folder is another.
+  const scoped = use(ChatScope) !== null;
+  const rootId = scoped ? null : (root?.id ?? null);
   const git = useGitProject(rootId);
   const refresh = useGit((s) => s.refresh);
 

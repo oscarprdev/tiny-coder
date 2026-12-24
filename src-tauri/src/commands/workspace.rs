@@ -4,30 +4,34 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use super::{automations, blocking};
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AttachmentInfo, AttachmentPreview, Message, MessageRole, Project, Provider, ThreadSummary,
-    Thread, TurnEvent, Workspace, Worktree,
+    AttachmentInfo, AttachmentPreview, Bot, BotProject, Message, MessageRole, Project, Provider,
+    Thread, ThreadSummary, TurnEvent, Workspace, Worktree,
 };
+use crate::project_watch;
 use crate::services::agent::{Agent, AgentProvider, AgentReply, AgentRequest};
 use crate::services::attachments::{infos, prompt_suffix, AttachmentStore, MAX_FILES};
+use crate::services::bot_server::{Caller, Grant};
+use crate::services::bots::{self, Bots, Visit, ORCHESTRATOR};
 use crate::services::builtin_skills::{BuiltinSkill, BuiltinSkills};
 use crate::services::comments::{self, CommentInput};
+use crate::services::connector::ConnectionState;
 use crate::services::custom_actions::{RunningActions, STOP_LIMIT};
 use crate::services::git;
 use crate::services::mcp::{self, Mcp};
 use crate::services::model_catalog::is_known_effort;
 use crate::services::parallel::{self, RunLog};
 use crate::services::process::Pause;
-use crate::services::provider::{Permission, Providers};
+use crate::services::provider::{McpTarget, Permission, Providers};
 use crate::services::references::{self, ReferenceInput};
 use crate::services::skills;
 use crate::services::turns::{run_key, Turn, TurnRegistry};
-use crate::services::workspace::{new_message, MAX_PROMPT_LEN};
+use crate::services::workspace::{new_message, WorkspaceStore, MAX_PROMPT_LEN};
 use crate::state::{WorkspaceState, WorktreesDir};
 
 /// How long a pause is waited for, before it is given up.
@@ -48,6 +52,12 @@ pub struct SendRequest {
     pub references: Vec<ReferenceInput>,
     #[serde(default)]
     pub comments: Vec<CommentInput>,
+    /// The bot that wrote the text. Never read from the webview, so it can't claim either way.
+    #[serde(skip)]
+    pub written_by: Option<String>,
+    /// The orchestrator is waiting for how this turn's work ends.
+    #[serde(skip)]
+    pub onward: bool,
 }
 
 #[derive(Serialize)]
@@ -97,6 +107,7 @@ pub async fn remove_project(
     workspace: State<'_, WorkspaceState>,
     actions: State<'_, Arc<RunningActions>>,
     turns: State<'_, TurnRegistry>,
+    bots: State<'_, Arc<Bots>>,
 ) -> AppResult<()> {
     stop_agents(&turns, workspace.lock()?.threads_in(&project_id));
     let mut roots: Vec<String> = workspace
@@ -111,6 +122,13 @@ pub async fn remove_project(
     stop_actions(&actions, roots).await?;
     workspace.lock()?.remove_project(&project_id)?;
     automations::forget_project(&app, &project_id);
+    // The project is gone, so a failure here is only logged.
+    if let Err(e) = bots.store.forget_project(&project_id) {
+        log::error!("could not forget the bots of a removed project: {e}");
+    }
+    if let Err(e) = bots.activity.forget_project(&project_id) {
+        log::error!("could not forget the activity of a removed project: {e}");
+    }
     Ok(())
 }
 
@@ -197,19 +215,28 @@ pub async fn delete_branch(
 pub async fn create_worktree(
     project_id: String,
     name: String,
-    workspace: State<'_, WorkspaceState>,
-    dirs: State<'_, WorktreesDir>,
+    app: AppHandle,
 ) -> AppResult<Worktree> {
+    blocking(move || new_worktree(&app, &project_id, &name)).await
+}
+
+/// What `create_worktree` does, for a bot too. Blocking: it may fetch.
+pub(crate) fn new_worktree(app: &AppHandle, project_id: &str, name: &str) -> AppResult<Worktree> {
+    let workspace = app.state::<WorkspaceState>();
     let root = {
         let store = workspace.lock()?;
-        store.project(&project_id)?;
-        store.project_root(&project_id)?
+        store.project(project_id)?;
+        store.project_root(project_id)?
     };
-    let dir = dirs.0.join(&project_id);
-    let name = git::worktree_branch(&name);
-    let branch = name.clone();
-    let path = blocking(move || git::add_worktree(&root, &dir, &branch)).await?;
-    workspace.lock()?.add_worktree(&project_id, &name, &path)
+    let dir = app.state::<WorktreesDir>().0.join(project_id);
+    let name = git::worktree_branch(name);
+    let path = git::add_worktree(&root, &dir, &name)?;
+    let added = workspace.lock()?.add_worktree(project_id, &name, &path);
+    if let Ok(worktree) = &added {
+        // Seen before an agent works there.
+        project_watch::nudge(app, &worktree.id);
+    }
+    added
 }
 
 /// Refreshes what a new worktree starts from, so creating it does not wait for the network.
@@ -307,6 +334,18 @@ pub async fn set_thread_permission(
     workspace.lock()?.set_thread_permission(&thread_id, permission)
 }
 
+/// The text of a message as it is sent.
+pub(crate) fn check_message(text: &str) -> AppResult<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppError::InvalidInput("Write a message first".into()));
+    }
+    if text.len() > MAX_PROMPT_LEN {
+        return Err(AppError::InvalidInput("That message is too long".into()));
+    }
+    Ok(text.to_string())
+}
+
 pub(crate) fn check_effort(effort: &str) -> AppResult<()> {
     if is_known_effort(effort) {
         Ok(())
@@ -371,12 +410,29 @@ struct Work {
     provider: Provider,
     model: String,
     effort: String,
+    /// What the agent runs with.
     permission: Permission,
+    /// What the thread keeps: a report turn runs with less than it has.
+    kept_permission: Permission,
     extra_dirs: Vec<PathBuf>,
     builtins: Vec<BuiltinSkill>,
     mcp: Arc<Mcp>,
     /// The MCP servers the thread's messages name, this one or those before.
     servers: Vec<String>,
+    bots: Arc<Bots>,
+    /// Whose chat the thread is, if a bot's, as its turns see it.
+    bot: Option<Bot>,
+    /// The bot that wrote the message.
+    written_by: Option<String>,
+    onward: bool,
+    /// The name of the bot whose answer a report to the orchestrator is.
+    answered: Option<String>,
+    /// The names of that bot's projects, in their order.
+    bot_projects: Vec<String>,
+    /// What that bot is told of its projects, with the last event in it.
+    news: Option<(String, u64)>,
+    /// Its stay in the orchestrator's folder, if it runs there.
+    _visit: Option<Visit>,
 }
 
 impl Work {
@@ -388,19 +444,30 @@ impl Work {
         on_event: &mut dyn FnMut(TurnEvent),
     ) -> AppResult<AgentReply> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let requested = skills::requested(
-            &self.text,
-            self.provider,
-            &self.cwd,
-            home.as_deref(),
-            &self.builtins,
-        );
-        let targets = match mcp::supported(self.provider) {
-            true => self.mcp.targets(&self.servers),
+        let typed = bots::typed(&self.text, self.written_by.as_deref());
+        let requested = typed.map_or_else(Vec::new, |text| {
+            skills::requested(
+                text,
+                self.provider,
+                &self.cwd,
+                home.as_deref(),
+                &self.builtins,
+            )
+        });
+        // A bot's own servers are there unnamed, in its chat only.
+        let own: &[String] = self.bot.as_ref().map_or(&[], |bot| &bot.servers);
+        let mut targets = match mcp::supported(self.provider) {
+            true => self.mcp.targets(&[self.servers.as_slice(), own].concat()),
             false => Vec::new(),
         };
         let suffix = mcp::prompt_suffix(&self.text, &self.servers, &targets);
-        let prompt = format!("{}{suffix}", self.prompt);
+        // Kept until the agent is done: its token is good only that long.
+        let grant = self.grant();
+        let intro = self.bot.as_ref().map_or_else(String::new, |bot| {
+            self.intro(bot, &targets, grant.is_some())
+        });
+        targets.extend(grant.as_ref().map(Grant::target));
+        let prompt = format!("{intro}{}{suffix}", self.prompt);
         self.agent.respond(
             AgentRequest {
                 project: &self.project,
@@ -420,9 +487,97 @@ impl Work {
             on_event,
         )
     }
+
+    fn intro(&self, bot: &Bot, targets: &[McpTarget], has_tools: bool) -> String {
+        let servers = self.mcp.list().servers;
+        // One the app no longer knows is left unsaid.
+        let known = |id: &&String| servers.iter().any(|s| s.id == **id);
+        let own: Vec<(String, Option<String>)> = bot
+            .servers
+            .iter()
+            .filter(known)
+            .map(|id| {
+                let name = mcp::target_name(id);
+                let usable = targets.iter().any(|t| t.name == name);
+                (id.clone(), usable.then(|| mcp::tool_prefix(id)))
+            })
+            .collect();
+        let connected: Vec<(String, String)> = servers
+            .iter()
+            .filter(|s| s.state != ConnectionState::Disconnected)
+            .map(|s| (s.id.clone(), s.name.clone()))
+            .collect();
+        let written_by = self.written_by.as_deref();
+        let writer = match written_by {
+            _ if bots::is_report(&bot.id, written_by) => bots::Writer::Report {
+                answered: self.answered.as_deref(),
+                onward: self.onward,
+            },
+            Some(ORCHESTRATOR) => bots::Writer::Orchestrator,
+            _ => bots::Writer::User,
+        };
+        bots::intro(
+            bot,
+            &bots::Intro {
+                names: &self.bot_projects,
+                project: &self.project.name,
+                has_tools,
+                news: self.news.as_ref().map_or("", |(news, _)| news),
+                own: &own,
+                connected: &connected,
+                writer,
+            },
+        )
+    }
+
+    /// The app's tools, for a turn in a bot's chat. Without them the turn still runs.
+    fn grant(&self) -> Option<Grant> {
+        let bot = self.bot.as_ref().filter(|_| mcp::supported(self.provider))?;
+        let caller = Caller {
+            bot_id: bot.id.clone(),
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            permission: self.permission,
+            onward: self.onward,
+        };
+        let granted = self.bots.server.grant(caller);
+        granted
+            .map_err(|e| log::error!("a bot's turn has no tools: {e}"))
+            .ok()
+    }
+}
+
+/// Where a thread's agent works: its worktree or else its project's folder. Only the
+/// orchestrator's chat has no project, and it runs in a folder of the app's.
+fn place_of(
+    store: &WorkspaceStore,
+    thread: &Thread,
+    bot: Option<&Bot>,
+    bots: &Bots,
+) -> AppResult<(Project, PathBuf)> {
+    if thread.project_id.is_empty() && bot.is_some_and(|b| b.id == ORCHESTRATOR) {
+        let dir = bots.orchestrator_folder.path.clone();
+        let project = Project {
+            id: String::new(),
+            name: "Tiny Coder".into(),
+            path: dir.to_string_lossy().into_owned(),
+            added_at: 0,
+        };
+        return Ok((project, dir));
+    }
+    let project = store.project(&thread.project_id)?.clone();
+    let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
+    Ok((project, store.project_root(folder_id)?))
+}
+
+/// What an agent holds while it works in the orchestrator's folder, the only place of no project.
+fn visit(project: &Project, bots: &Bots) -> AppResult<Option<Visit>> {
+    let own = project.id.is_empty();
+    own.then(|| bots.orchestrator_folder.enter()).transpose()
 }
 
 /// Checks what the user sends and makes of it the message to save and the work to do.
+#[allow(clippy::too_many_arguments)]
 fn prepare(
     request: SendRequest,
     workspace: &WorkspaceState,
@@ -431,6 +586,7 @@ fn prepare(
     providers: &Providers,
     builtins: &BuiltinSkills,
     mcp: &Arc<Mcp>,
+    bots: &Arc<Bots>,
 ) -> AppResult<(Message, Work)> {
     let SendRequest {
         thread_id,
@@ -441,16 +597,12 @@ fn prepare(
         attachment_ids,
         references: reference_inputs,
         comments: comment_inputs,
+        written_by,
+        onward,
     } = request;
     let provider = check_model(providers, &model, workspace.lock()?.thread(&thread_id)?)?;
     check_effort(&effort)?;
-    let text = text.trim().to_string();
-    if text.is_empty() {
-        return Err(AppError::InvalidInput("Write a message first".into()));
-    }
-    if text.len() > MAX_PROMPT_LEN {
-        return Err(AppError::InvalidInput("That message is too long".into()));
-    }
+    let text = check_message(&text)?;
 
     let code_refs = references::check(&reference_inputs)?;
     let comment_refs = comments::check(&comment_inputs)?;
@@ -461,21 +613,49 @@ fn prepare(
         vec![attachments.dir().to_path_buf()]
     };
 
-    // A thread in a worktree runs there, not in the project folder.
-    let (thread, servers, project, cwd) = {
+    // Read before the workspace is locked: the bots are always locked first.
+    let bot = bots.store.of_thread(&thread_id);
+    let by = written_by.as_deref();
+    // A report only tells: it starts no work and opens no server.
+    let report = bot.as_ref().is_some_and(|b| bots::is_report(&b.id, by));
+    let answered = bot
+        .as_ref()
+        .filter(|b| report && b.id == ORCHESTRATOR)
+        .map(|_| {
+            let found = by.and_then(|by| bots.store.get(by).ok());
+            found.map_or_else(|| "a bot".into(), |b| b.name)
+        });
+
+    let (thread, servers, project, cwd, bot, bot_projects) = {
         let store = workspace.lock()?;
+        let bot = bot.map(|bot| bots::as_run(bot, store.projects()));
+        // One left behind by a failed forget must not stop the chat.
+        let name = |p: &BotProject| {
+            let found = store.project(&p.project_id);
+            found.map_or_else(|_| "removed".into(), |p| p.name.clone())
+        };
+        let bot_projects = bot
+            .as_ref()
+            .map_or_else(Vec::new, |bot| bot.projects.iter().map(name).collect());
         let thread = store.thread(&thread_id)?;
-        let asked = thread.messages.iter().filter(|m| m.role == MessageRole::User);
-        let servers = mcp.named(asked.map(|m| m.text.as_str()).chain([text.as_str()]));
+        // A bot's words never open the user's servers.
+        let worker = thread.bot_id.is_some() && bot.is_none();
+        let mut servers = mcp.named(bots::turn_words(&thread.messages, worker, &text, by));
+        let (project, cwd) = place_of(&store, thread, bot.as_ref(), bots)?;
         let mut thread = thread.without_messages();
         if ran_elsewhere(&thread, provider) {
             thread.set_session(None);
         }
-        let project = store.project(&thread.project_id)?.clone();
-        let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
-        let cwd = store.project_root(folder_id)?;
-        (thread, servers, project, cwd)
+        let mut bot = bot;
+        if report {
+            servers.clear();
+            if let Some(bot) = &mut bot {
+                bot.servers.clear();
+            }
+        }
+        (thread, servers, project, cwd, bot, bot_projects)
     };
+    let visit = visit(&project, bots)?;
 
     let prompt = format!(
         "{text}{}{}{}",
@@ -487,7 +667,7 @@ fn prepare(
         references: code_refs,
         comments: comment_refs,
         attachments: infos(&files),
-        ..new_message(MessageRole::User, text.clone())
+        ..bots::written(text.clone(), written_by.clone())
     };
     let work = Work {
         agent: agent.0.clone(),
@@ -499,11 +679,23 @@ fn prepare(
         provider,
         model,
         effort,
-        permission,
+        permission: match report {
+            true => Permission::ReadOnly,
+            false => permission,
+        },
+        kept_permission: permission,
         extra_dirs,
         builtins: builtins.of(provider).list(),
         mcp: mcp.clone(),
         servers,
+        bots: bots.clone(),
+        bot,
+        written_by,
+        onward,
+        answered,
+        bot_projects,
+        _visit: visit,
+        news: None,
     };
     Ok((message, work))
 }
@@ -538,13 +730,21 @@ impl StartedTurn {
         workspace: &WorkspaceState,
         reply: AgentReply,
     ) -> AppResult<SendMessageResult> {
+        // It reached the agent, so the bot was told.
+        if let (Some(bot), Some((_, last)), Some(_)) =
+            (&self.work.bot, &self.work.news, &reply.session)
+        {
+            if let Err(e) = self.work.bots.store.saw(&bot.id, *last) {
+                log::error!("could not note what a bot was told: {e}");
+            }
+        }
         let (thread, kept) = workspace.lock()?.finish_turn(
             &self.thread_id,
             &self.anchor,
             reply.messages.clone(),
             &self.work.model,
             &self.work.effort,
-            self.work.permission,
+            self.work.kept_permission,
             reply.session,
             &self.told,
         )?;
@@ -574,6 +774,7 @@ pub(crate) fn start_turn<'t>(
     providers: &Providers,
     builtins: &BuiltinSkills,
     mcp: &Arc<Mcp>,
+    bots: &Arc<Bots>,
     begin: impl FnOnce(&str) -> Turn<'t>,
 ) -> AppResult<(Turn<'t>, StartedTurn)> {
     let thread_id = request.thread_id.clone();
@@ -585,11 +786,21 @@ pub(crate) fn start_turn<'t>(
         providers,
         builtins,
         mcp,
+        bots,
     )?;
     let anchor = user_message.id.clone();
     // Registered before the message is saved, so a stop from now on reaches this turn, and
     // until the reply is.
     let turn = begin(&thread_id);
+    // Not in `prepare`: a parallel run is not told, nor moves what the bot has seen.
+    if let Some(bot) = &work.bot {
+        let projects = bot.projects.iter();
+        let mut events: Vec<_> = projects
+            .flat_map(|p| bots.activity.since(&p.project_id, bot.seen))
+            .collect();
+        events.sort_by_key(|e| e.id);
+        work.news = bots::news(events);
+    }
     // A thread that last ran with another model shows a divider before this message.
     let mut saved = Vec::new();
     let last = work.thread.turn_model.as_deref();
@@ -612,7 +823,7 @@ pub(crate) fn start_turn<'t>(
             saved.clone(),
             &work.model,
             &work.effort,
-            work.permission,
+            work.kept_permission,
             None,
         )?;
         (summary, untold)
@@ -637,6 +848,7 @@ pub(crate) fn start_turn<'t>(
 pub async fn send_message(
     request: SendRequest,
     on_event: Channel<TurnEvent>,
+    app: AppHandle,
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
     attachments: State<'_, Arc<AttachmentStore>>,
@@ -644,6 +856,7 @@ pub async fn send_message(
     providers: State<'_, Arc<Providers>>,
     builtins: State<'_, Arc<BuiltinSkills>>,
     mcp: State<'_, Arc<Mcp>>,
+    bots: State<'_, Arc<Bots>>,
 ) -> AppResult<SendMessageResult> {
     let (turn, started) = start_turn(
         request,
@@ -653,18 +866,24 @@ pub async fn send_message(
         &providers,
         &builtins,
         &mcp,
+        &bots,
         |thread_id| turns.begin(thread_id),
     )?;
     let (cancel, pause) = (turn.cancel.clone(), turn.pause.clone());
-    let (started, reply) = blocking(move || {
+    let thread = started.thread.clone();
+    let result = blocking(move || {
         // A closed channel only means nobody is watching; the turn still finishes.
         let reply = started.run(&cancel, &pause, &mut |event| {
             let _ = on_event.send(event);
         })?;
         Ok((started, reply))
     })
-    .await?;
-    started.finish(&workspace, reply)
+    .await
+    .and_then(|(started, reply)| started.finish(&workspace, reply));
+    let stopped = turn.cancel.load(Ordering::SeqCst);
+    let end = result.as_ref().map(|r| (r.messages.as_slice(), r.completed));
+    project_watch::turn_ended(&app, &thread, end, stopped);
+    result
 }
 
 /// Runs a message next to the thread's turn, with an agent and a conversation of its own, told as
@@ -677,6 +896,7 @@ pub async fn run_parallel(
     request: SendRequest,
     run_id: String,
     on_event: Channel<TurnEvent>,
+    app: AppHandle,
     workspace: State<'_, WorkspaceState>,
     agent: State<'_, Agent>,
     attachments: State<'_, Arc<AttachmentStore>>,
@@ -684,6 +904,7 @@ pub async fn run_parallel(
     providers: State<'_, Arc<Providers>>,
     builtins: State<'_, Arc<BuiltinSkills>>,
     mcp: State<'_, Arc<Mcp>>,
+    bots: State<'_, Arc<Bots>>,
 ) -> AppResult<SendMessageResult> {
     parallel::check_run_id(&run_id)?;
     let thread_id = request.thread_id.clone();
@@ -695,6 +916,7 @@ pub async fn run_parallel(
         &providers,
         &builtins,
         &mcp,
+        &bots,
     )?;
     user_message.run = Some(run_id.clone());
     // The conversation is the main agent's, which may be writing in it right now.
@@ -716,7 +938,7 @@ pub async fn run_parallel(
     };
     let (cancel, pause) = (turn.cancel.clone(), turn.pause.clone());
     let run = run_id.clone();
-    let (reply, completed) = blocking(move || {
+    let ran = blocking(move || {
         let mut send = |event| {
             let _ = on_event.send(event);
         };
@@ -726,7 +948,10 @@ pub async fn run_parallel(
         let stopped = cancel.load(Ordering::SeqCst);
         Ok((log.finish(reply, stopped, &mut send), completed))
     })
-    .await?;
+    .await;
+    // Also after a failure: the agent may have changed the folder before it.
+    project_watch::nudge_thread(&app, &thread_id);
+    let (reply, completed) = ran?;
 
     let (thread, kept) =
         workspace
@@ -778,6 +1003,7 @@ pub async fn summarize_thread(
     agent: State<'_, Agent>,
     turns: State<'_, TurnRegistry>,
     providers: State<'_, Arc<Providers>>,
+    bots: State<'_, Arc<Bots>>,
 ) -> AppResult<SummarizeResult> {
     let SummarizeRequest {
         thread_id,
@@ -791,6 +1017,7 @@ pub async fn summarize_thread(
         return Err(AppError::InvalidInput("Commands need Claude Code".into()));
     }
 
+    let bot = bots.store.of_thread(&thread_id);
     let (thread, project, cwd) = {
         let store = workspace.lock()?;
         let thread = store.thread(&thread_id)?.without_messages();
@@ -803,12 +1030,11 @@ pub async fn summarize_thread(
                 "Only a conversation with Claude Code can be summarized".into(),
             ));
         }
-        let project = store.project(&thread.project_id)?.clone();
-        let folder_id = thread.worktree_id.as_deref().unwrap_or(&thread.project_id);
-        let cwd = store.project_root(folder_id)?;
+        let (project, cwd) = place_of(&store, &thread, bot.as_ref(), &bots)?;
         (thread, project, cwd)
     };
 
+    let visit = visit(&project, &bots)?;
     let turn = turns.begin(&thread_id);
     let divider = new_message(MessageRole::Summary, SUMMARIZING.into());
     workspace.lock()?.append_messages(
@@ -824,6 +1050,7 @@ pub async fn summarize_thread(
     let turn_cancel = turn.cancel.clone();
     let turn_pause = turn.pause.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
+        let _visit = visit;
         agent.respond(
             AgentRequest {
                 project: &project,

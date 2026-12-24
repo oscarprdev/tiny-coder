@@ -47,7 +47,7 @@ pub trait ProviderCli: Send + Sync {
 
 /// What the agent may do on a turn. Codex runs commands at every level, in a sandbox that keeps
 /// them within it. Cursor runs none below Full access.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
     /// Plans and reads, edits nothing.

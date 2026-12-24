@@ -1,9 +1,11 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::AppResult;
 use crate::models::{Provider, Skill};
+use crate::services::bots::Bots;
 use crate::services::builtin_skills::BuiltinSkills;
 use crate::services::skills;
 use crate::state::WorkspaceState;
@@ -16,6 +18,14 @@ fn provider_of(model: &str) -> Provider {
     Provider::of_model(model).unwrap_or(Provider::Claude)
 }
 
+/// The folder to look in. No project is the orchestrator's chat, which has a folder of the app's.
+fn root_of(project_id: &str, workspace: &WorkspaceState, bots: &Bots) -> AppResult<PathBuf> {
+    match project_id.is_empty() {
+        true => Ok(bots.orchestrator_folder.path.clone()),
+        false => workspace.project_root(project_id),
+    }
+}
+
 /// The skills the thread's provider offers in a folder (project or worktree), in the home folder
 /// and built in. The built-in ones are those last read: this never asks the CLI.
 #[tauri::command]
@@ -25,8 +35,9 @@ pub async fn list_skills(
     app: AppHandle,
     workspace: State<'_, WorkspaceState>,
     builtins: State<'_, Arc<BuiltinSkills>>,
+    bots: State<'_, Arc<Bots>>,
 ) -> AppResult<Vec<Skill>> {
-    let root = workspace.project_root(&project_id)?;
+    let root = root_of(&project_id, &workspace, &bots)?;
     let home = app.path().home_dir().ok();
     let provider = provider_of(&model);
     let shipped = builtins.of(provider).list();
@@ -42,8 +53,9 @@ pub async fn refresh_skills(
     app: AppHandle,
     workspace: State<'_, WorkspaceState>,
     builtins: State<'_, Arc<BuiltinSkills>>,
+    bots: State<'_, Arc<Bots>>,
 ) -> AppResult<Vec<Skill>> {
-    let root = workspace.project_root(&project_id)?;
+    let root = root_of(&project_id, &workspace, &bots)?;
     let home = app.path().home_dir().ok();
     let provider = provider_of(&model);
     let builtins = builtins.inner().clone();
@@ -64,8 +76,9 @@ pub async fn read_skill(
     app: AppHandle,
     workspace: State<'_, WorkspaceState>,
     builtins: State<'_, Arc<BuiltinSkills>>,
+    bots: State<'_, Arc<Bots>>,
 ) -> AppResult<String> {
-    let root = workspace.project_root(&project_id)?;
+    let root = root_of(&project_id, &workspace, &bots)?;
     let home = app.path().home_dir().ok();
     let provider = provider_of(&model);
     let shipped = builtins.of(provider).list();

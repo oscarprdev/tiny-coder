@@ -27,7 +27,7 @@ interface TokenOptions {
   setText: (value: string) => void;
   /** Another key is another text, whose caret is not known. */
   textKey: string;
-  /** The folder whose skills are listed, when there is one. */
+  /** The folder whose skills are listed, when there is one; empty for the orchestrator's chat, which has none. */
   rootId: string | undefined;
   model: string;
   field: RefObject<ComposerFieldHandle | null>;
@@ -120,12 +120,12 @@ export function useComposerTokens({ text, setText, textKey, rootId, model, field
 
   // Read the folder when the list opens (the cached one shows meanwhile) and when the folder or provider changes.
   useEffect(() => {
-    if (wantsSkills && rootId) void loadSkills(rootId, model);
+    if (wantsSkills && rootId !== undefined) void loadSkills(rootId, model);
   }, [wantsSkills, rootId, model, loadSkills]);
 
   // A draft may already hold a skill (another thread's, or pasted), which needs the list too.
   useEffect(() => {
-    if (hasSlash && rootId) void loadSkills(rootId, model);
+    if (hasSlash && rootId !== undefined) void loadSkills(rootId, model);
   }, [hasSlash, rootId, model, loadSkills]);
 
   // The same for the servers.
@@ -308,7 +308,7 @@ export function useComposerTokens({ text, setText, textKey, rootId, model, field
       />
     ) : null,
     preview:
-      previewShown && rootId ? (
+      previewShown && rootId !== undefined ? (
         <SkillPreview
           key={`${previewShown.from}:${previewShown.model}:${previewShown.name}`}
           anchor={anchor}

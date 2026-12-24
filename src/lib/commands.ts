@@ -3,6 +3,10 @@ import { Channel } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import type {
   ActionEnd,
+  ActivityEvent,
+  Bot,
+  BotChat,
+  BotInput,
   CustomAction,
   AttachmentInfo,
   AttachmentPreview,
@@ -384,3 +388,23 @@ export const terminalWrite = (id: number, data: string) => call<void>("terminal_
 export const terminalResize = (id: number, cols: number, rows: number) =>
   call<void>("terminal_resize", { id, cols, rows });
 export const terminalClose = (id: number) => call<void>("terminal_close", { id });
+
+export const listBots = () => call<Bot[]>("list_bots");
+/** Creates a bot when `id` is null, else changes that one and its chat. */
+export const saveBot = (id: string | null, input: BotInput) => call<BotChat>("save_bot", { id, input });
+/** The bot with its chat, made when it has none. */
+export const openBot = (id: string) => call<BotChat>("open_bot", { id });
+/** The orchestrator and its chat, both made if they aren't there; `model` and `effort` count only then. */
+export const openOrchestrator = (model: string, effort: string) => call<BotChat>("open_orchestrator", { model, effort });
+/** Gives the bot what was asked for it, or drops the request. `thread` is its chat when that changed. */
+export const answerBotRequest = (botId: string, requestId: string, allow: boolean) =>
+  call<BotChat>("answer_bot_request", { botId, requestId, allow });
+/** Only the bot: its chat is deleted apart. */
+export const deleteBot = (id: string) => call<void>("delete_bot", { id });
+export const listActivity = (projectId: string) => call<ActivityEvent[]>("list_activity", { projectId });
+/** Says on `onEvent` what happens from now on, until the next watch. */
+export const activityWatch = (onEvent: (event: ActivityEvent) => void) => {
+  const events = new Channel<ActivityEvent>();
+  events.onmessage = onEvent;
+  return call<void>("activity_watch", { onEvent: events });
+};

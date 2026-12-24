@@ -205,8 +205,9 @@ pub async fn run_automation(
     // As it is saved, which is what the webview keeps.
     let saved = store.get(&started.id)?;
     for run in runs {
-        if run.status == RunStatus::Running {
-            scheduler::launch(&app, started.clone(), run);
+        match run.status {
+            RunStatus::Running => scheduler::launch(&app, started.clone(), run),
+            status => scheduler::ended(&app, &started.id, &run.id, status, run.detail.as_deref()),
         }
     }
     Ok(saved)

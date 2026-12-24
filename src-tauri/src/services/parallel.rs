@@ -8,6 +8,7 @@ use std::time::Instant;
 use crate::error::{AppError, AppResult};
 use crate::models::{Message, MessageRole, StepKind, StepProgress, ToolStep, TurnEvent};
 use crate::services::agent::{AgentReply, TurnLog};
+use crate::services::bots::ORCHESTRATOR;
 use crate::services::step_text::{clip_at, CLIP, REPORT_CLIP};
 use crate::services::workspace::title_from_prompt;
 
@@ -64,7 +65,11 @@ pub fn background(messages: &[Message], working: &[&Message]) -> String {
     let mut room = BACKGROUND_TOTAL;
     for message in messages.iter().rev() {
         let who = match message.role {
-            MessageRole::User => "User",
+            MessageRole::User => match message.bot_id.as_deref() {
+                Some(ORCHESTRATOR) => "Orchestrator",
+                Some(_) => "Bot",
+                None => "User",
+            },
             MessageRole::Assistant => "Agent",
             _ => continue,
         };
@@ -440,5 +445,20 @@ mod tests {
         assert_eq!(reports(&messages, &[]), "");
         // Cleaned since.
         assert_eq!(reports(&[], &["a".into()]), "");
+    }
+
+    #[test]
+    fn what_a_bot_wrote_is_not_passed_off_as_the_users() {
+        let by = |bot: &str, text: &str| Message {
+            bot_id: Some(bot.into()),
+            ..new_message(MessageRole::User, text.into())
+        };
+        let messages = [by("orchestrator", "one"), by("b", "two")];
+
+        let prompt = background(&messages, &[]);
+
+        assert!(prompt.contains("Orchestrator: one"), "{prompt}");
+        assert!(prompt.contains("Bot: two"), "{prompt}");
+        assert!(!prompt.contains("User: "), "{prompt}");
     }
 }

@@ -406,6 +406,15 @@ impl Mcp {
         named
     }
 
+    /// The first of all the servers, connected or not, that `text` names with `@`.
+    pub fn mentions(&self, text: &str) -> Option<String> {
+        let servers = self.lock().servers();
+        let ids: Vec<&str> = servers.iter().map(|it| it.id.as_str()).collect();
+        mentioned(text, '@', &ids)
+            .first()
+            .map(|id| id.to_string())
+    }
+
     /// What a turn needs to use the servers `ids`. One that can't be used is left out: it must not
     /// stop the turn. It may ask Google for new keys, so it blocks.
     pub fn targets(&self, ids: &[String]) -> Vec<McpTarget> {
@@ -534,7 +543,7 @@ pub fn prompt_suffix(text: &str, named: &[String], targets: &[McpTarget]) -> Str
         .map(|id| {
             let name = target_name(id);
             match targets.iter().any(|target| target.name == name) {
-                true => format!("- @{id}: its tools start with `mcp__{name}__`."),
+                true => format!("- @{id}: its tools start with `{}`.", tool_prefix(id)),
                 false => format!("- @{id}: it can't be used in this turn."),
             }
         })
@@ -550,8 +559,13 @@ pub fn prompt_suffix(text: &str, named: &[String], targets: &[McpTarget]) -> Str
     )
 }
 
+/// What the tools of a server start with in a turn that has it.
+pub fn tool_prefix(id: &str) -> String {
+    format!("mcp__{}__", target_name(id))
+}
+
 /// A server's name for the CLIs. Theirs and the user's own can't clash with it.
-fn target_name(id: &str) -> String {
+pub fn target_name(id: &str) -> String {
     format!("tiny_{}", id.replace('-', "_"))
 }
 
