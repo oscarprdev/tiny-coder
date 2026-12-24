@@ -15,7 +15,7 @@ import { usePullRequestCheck } from "../git/usePullRequestCheck";
 import { Menu } from "../ui/Menu";
 import { RollingNumber } from "../ui/RollingNumber";
 import { Spinner } from "../ui/Spinner";
-import { ActionIsland, type Fold } from "./ActionIsland";
+import { ActionIsland, type Fold, type IslandPress } from "./ActionIsland";
 import { CONFLICTS_TALLEST, FixConflictsForm, type ConflictsTarget } from "./FixConflictsForm";
 import { permissionFor, useFullAccessGate } from "./PermissionPicker";
 
@@ -102,12 +102,14 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
     }
   };
 
-  const pick = (action: GitAction, e: MouseEvent<HTMLButtonElement>, fold: Fold) => {
+  const pick = (action: GitAction, e: MouseEvent<HTMLButtonElement>, fold?: Fold) => {
+    // By the second click of a double click, the next action may be under the pointer.
+    if (e.detail > 1) return;
     if (action === "commit" || action === "push") return void run(action);
     // Read before folding tucks the cards away.
     const island = e.currentTarget.closest(".island")?.getBoundingClientRect();
     // The focus goes to the chip, which gets it back on closing: the card is inert by then.
-    fold(true);
+    fold?.(true);
     if (action === "create") {
       if (branch && check.plan) setCreating({ branch, plan: check.plan });
     } else if (island) {
@@ -167,7 +169,7 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
         </>
       ),
     },
-    create: { icon: <GitPullRequest size={12} />, title: "Pushed", detail: `No ${forge.noun}` },
+    create: { icon: <GitPullRequest size={12} />, title: `Create ${forge.noun}`, detail: null },
   };
 
   // Git does not start a rebase nor a merge over uncommitted changes to tracked files.
@@ -185,17 +187,20 @@ export function GitIsland({ rootId, thread, messages, children }: GitIslandProps
       title: git.rewritten ? "Force push" : "Push",
       status: git.rewritten ? "Rewritten since the last push" : `${ahead} ${commits}`,
     },
-    create: { icon: chips.create.icon, title: `Create ${forge.noun}`, status: `from ${branch}` },
+    create: { icon: chips.create.icon, title: chips.create.title, status: `from ${branch}` },
   };
 
   const first = actions[0];
+  // A single action needs no fan: the chip says what it does and does it.
+  const only = actions.length === 1 ? first : undefined;
 
   return (
     <>
       {first ? (
         <Island
-          chip={chips[first]}
-          actions={actions}
+          chip={only ? { ...chips[only], title: cards[only].title, icon: running ? <Spinner size={12} /> : chips[only].icon } : chips[first]}
+          press={only && { off: running !== null, onClick: (e) => pick(only, e) }}
+          actions={only ? [] : actions}
           card={(action, fold) => {
             const { icon, title, status, off } = cards[action];
             const disabled = off || running !== null;
@@ -256,12 +261,13 @@ interface IslandCard {
 
 interface IslandProps {
   chip: IslandChip;
+  press?: IslandPress;
   actions: GitAction[];
   card: (action: GitAction, fold: Fold) => ReactNode;
 }
 
 /** Mounted only while there is something to do, so it fades as it goes. */
-function Island({ chip, actions, card }: IslandProps) {
+function Island({ chip, press, actions, card }: IslandProps) {
   const dock = useRef<HTMLDivElement>(null);
   useLeave(dock);
 
@@ -270,6 +276,7 @@ function Island({ chip, actions, card }: IslandProps) {
       <ActionIsland
         label="Git actions"
         {...chip}
+        press={press}
         items={actions.map((action, rank) => ({ id: action, rank, content: (fold) => card(action, fold) }))}
         // Only a very short window hides one.
         more={(hidden) => <span className="island-card-more">{hidden} more</span>}

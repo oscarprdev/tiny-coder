@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type FocusEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { CARD_HEIGHT, CHIP_HEIGHT, CHIP_WIDTH, islandLayout } from "../../lib/islandLayout";
@@ -30,6 +31,13 @@ export interface IslandItem {
   content: (fold: Fold) => ReactNode;
 }
 
+/** The one thing there is to do, done by the chip itself. */
+export interface IslandPress {
+  /** It can't be pressed now. */
+  off: boolean;
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
+}
+
 interface ActionIslandProps {
   /** What the island is about, for screen readers. */
   label: string;
@@ -39,17 +47,19 @@ interface ActionIslandProps {
   items: IslandItem[];
   /** The card standing for those that do not fit; `firstId` is the first of them. */
   more: (hidden: number, firstId: string, fold: Fold) => ReactNode;
+  /** Makes the chip a button, with nothing to fan out: then there are no `items`. */
+  press?: IslandPress;
 }
 
 /**
  * A small badge over the composer with quick information on the chat. The pointer or the keyboard
  * fans its cards out above it. It knows nothing of what it shows: another use renders it with its
- * own icon, title, detail and cards, as `AgentIsland` does.
+ * own icon, title, detail and cards, as `AgentIsland` does, or as a single button with `press`.
  *
  * Cards are placed by `rank` with transforms and rendered in the order of `items`, so one that
  * changes rank slides there: moving its node would cancel the transition.
  */
-export function ActionIsland({ label, icon, title, detail, items, more }: ActionIslandProps) {
+export function ActionIsland({ label, icon, title, detail, items, more, press }: ActionIslandProps) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [width, setWidth] = useState(WIDTH);
@@ -58,7 +68,7 @@ export function ActionIsland({ label, icon, title, detail, items, more }: Action
   const island = useRef<HTMLDivElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const fanId = useId();
-  const expanded = hovered || focused;
+  const expanded = !press && (hovered || focused);
 
   useLayoutEffect(() => {
     const el = slot.current;
@@ -139,7 +149,7 @@ export function ActionIsland({ label, icon, title, detail, items, more }: Action
     <div ref={slot} className="island-slot">
       <div
         ref={island}
-        className={`island${expanded ? " is-open" : ""}`}
+        className={`island${expanded ? " is-open" : ""}${press ? " is-button" : ""}`}
         style={{ minWidth: CHIP_WIDTH, height: CHIP_HEIGHT }}
         role="group"
         aria-label={label}
@@ -162,9 +172,12 @@ export function ActionIsland({ label, icon, title, detail, items, more }: Action
           type="button"
           className="island-chip"
           style={{ zIndex: cells + 2 }}
-          aria-expanded={expanded}
-          aria-controls={fanId}
+          aria-expanded={press ? undefined : expanded}
+          aria-controls={press ? undefined : fanId}
+          // Not `disabled`, which would drop the focus.
+          aria-disabled={press?.off}
           onClick={(e) => {
+            if (press) return press.off ? undefined : press.onClick(e);
             const keyboard = e.detail === 0;
             if (keyboard && expanded) return fold(false);
             measureRoom();
@@ -178,7 +191,7 @@ export function ActionIsland({ label, icon, title, detail, items, more }: Action
             {icon}
           </span>
           <span className="island-title truncate">{title}</span>
-          <span className="island-detail truncate">{detail}</span>
+          {detail && <span className="island-detail truncate">{detail}</span>}
         </button>
         <div id={fanId} className="island-fan">
           {items.map((item) => {
