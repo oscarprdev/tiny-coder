@@ -3,6 +3,7 @@ import { ChevronDown, GitPullRequest, Plus, SquareTerminal, Zap } from "lucide-r
 import type { PullRequestPlan } from "../../lib/types";
 import { useCustomActions } from "../../store/customActions";
 import { useForge } from "../../store/forge";
+import { askIsland } from "../../store/islandForms";
 import { isNotRepo, useGitProject } from "../../store/git";
 import { useUi } from "../../store/ui";
 import { CreatePullRequestDialog } from "../Dialogs";
@@ -98,7 +99,9 @@ export function QuickActions({ projectId, worktreeId }: { projectId: string; wor
                 disabledReason={pullRequest.reason}
                 onSelect={() => {
                   menu.close();
-                  if (pullRequest.plan) setCreating({ rootId, branch: gitBranch, plan: pullRequest.plan });
+                  if (!pullRequest.plan) return;
+                  const create = { rootId, branch: gitBranch, plan: pullRequest.plan };
+                  if (!askIsland({ action: "create", ...create })) setCreating(create);
                 }}
               />
             </>

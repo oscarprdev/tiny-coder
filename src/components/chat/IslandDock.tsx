@@ -42,7 +42,9 @@ export function IslandDock({ thread, rootId, items, messages, live, runs, askers
   const quiet = !working && askers.length === 0;
   const agents = useAgentView(thread.id, items, live, runs);
   const question = useQuestionView(thread.id, askers, agents);
-  const git = useGitView({ rootId, thread, messages, quiet, covered: agents.panel !== null });
+  // In an empty thread the island hangs under a centred composer: no room for a form asked from elsewhere.
+  const docked = items.length > 0;
+  const git = useGitView({ rootId, thread, messages, quiet, docked, covered: agents.panel !== null });
   const fresh = useFreshView(rootId, thread.projectId);
 
   const { chip, covered } = pickIsland({
@@ -50,10 +52,10 @@ export function IslandDock({ thread, rootId, items, messages, live, runs, askers
     asking: askers.length > 0,
     working,
     agents: agents.working !== null,
-    git: git.view !== null,
+    git: git !== null,
     merged: fresh !== null,
   });
-  const views = { agent: agents.bare, question, agents: agents.working, git: git.view, fresh };
+  const views = { agent: agents.bare, question, agents: agents.working, git, fresh };
   const under = chip ? views[chip] : null;
   const view = under && covered ? { ...under, panel: agents.panel ?? undefined } : under;
 
@@ -66,7 +68,6 @@ export function IslandDock({ thread, rootId, items, messages, live, runs, askers
       {/* Always mounted, to fade both ways. */}
       <div ref={backdrop} className={`agent-backdrop${covered ? " is-open" : ""}`} aria-hidden onClick={close} />
       {view && <Dock threadId={thread.id} view={view} />}
-      {git.dialogs}
     </>
   );
 }

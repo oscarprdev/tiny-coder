@@ -2635,6 +2635,33 @@ button.status-chip:hover:not(:disabled) {
 .conflicts-form .menu-scroll {
   max-height: min(208px, 50vh);
 }
+/* Creating a pull request: in a low window the fields scroll and the buttons stay. */
+.create-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  outline: none;
+}
+.create-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
+}
+.create-fields > * {
+  flex: none;
+}
+.create-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
 .agent-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
@@ -5921,7 +5948,7 @@ button.run-report-file:hover {
   flex: none;
 }
 /* A setting beside the buttons sits at the other end. */
-.dialog-actions > .dialog-toggle {
+:is(.dialog-actions, .create-foot) > .dialog-toggle {
   margin-right: auto;
 }
 
@@ -5999,7 +6026,11 @@ button.run-report-file:hover {
 .md-editor .scope-btn:focus-visible {
   outline-offset: -2px;
 }
-.dialog .md-editor textarea {
+:is(.dialog, .create-form) .md-editor textarea {
+  outline: none;
+  resize: vertical;
+  -webkit-user-select: text;
+  user-select: text;
   min-height: 140px;
   padding: 9px 11px;
   background: none;
@@ -6008,7 +6039,7 @@ button.run-report-file:hover {
   font-size: 13px;
   line-height: 1.5;
 }
-.dialog .md-editor textarea[hidden] {
+:is(.dialog, .create-form) .md-editor textarea[hidden] {
   display: none;
 }
 .md-editor-preview {
@@ -6028,7 +6059,7 @@ button.run-report-file:hover {
   list-style: none;
 }
 /* A task's checkbox hangs where the bullet would be; it is not one of the dialog's fields. */
-.dialog .md-editor-preview input,
+:is(.dialog, .create-form) .md-editor-preview input,
 .dialog .pull-text input {
   width: 13px;
   height: 13px;

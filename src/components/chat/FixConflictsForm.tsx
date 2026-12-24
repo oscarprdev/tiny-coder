@@ -127,6 +127,33 @@ export function RaiseAccessForm({ title, note, onSubmit }: RaiseAccessFormProps)
   );
 }
 
+interface AllowAccessFormProps {
+  body: string;
+  confirm: string;
+  onAllow: () => void;
+  onCancel: () => void;
+}
+
+/** The island's step for the question before Full access runs for the first time. */
+export function AllowAccessForm({ body, confirm, onAllow, onCancel }: AllowAccessFormProps) {
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box, "[data-cancel]");
+
+  return (
+    <div ref={box} className="conflicts-form is-ask" tabIndex={-1}>
+      <p className="conflicts-line">{body}</p>
+      <div className="island-form-actions">
+        <button type="button" className="btn btn-sm" data-cancel onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-sm btn-primary btn-danger" onClick={onAllow}>
+          {confirm}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 interface BranchesProps {
   choices: string[];
   current: string;

@@ -25,7 +25,9 @@ export function IslandPanelBox({ id, label, style, box, asks, children }: Island
   );
   // The first click may have put this button under the pointer: the user has not read what it does.
   const guard = (e: MouseEvent) => {
-    if (e.detail < 2 || !(e.target as Element).closest("button")) return;
+    const button = (e.target as Element).closest("button");
+    // Toolbars, chips and menus are pressed again on purpose.
+    if (e.detail < 2 || !button || button.closest(".md-editor, .pull-fields, .menu")) return;
     e.preventDefault();
     e.stopPropagation();
   };

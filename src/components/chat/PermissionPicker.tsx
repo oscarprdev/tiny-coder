@@ -29,6 +29,13 @@ export function PermissionItems({ provider, current, onPick }: PermissionItemsPr
   ));
 }
 
+/** The words of the question before Full access runs for the first time. */
+export const FULL_ACCESS = {
+  title: "Allow full access?",
+  body: "The agent will run any command and edit any file without asking, including git commit and push. Review what it does.",
+  confirm: "Allow",
+};
+
 /**
  * Asks before something lets Full access run for the first time: picking it, or scheduling what has
  * it. `dialog` is the question.
@@ -43,13 +50,11 @@ export function useFullAccessGate() {
       if (permission === "full" && !fullAccessAck) setPending(() => apply);
       else apply();
     },
-    /** Takes the question back, unanswered. */
-    cancel: () => setPending(null),
     dialog: pending && (
       <ConfirmDialog
-        title="Allow full access?"
-        body="The agent will run any command and edit any file without asking, including git commit and push. Review what it does."
-        confirmLabel="Allow"
+        title={FULL_ACCESS.title}
+        body={FULL_ACCESS.body}
+        confirmLabel={FULL_ACCESS.confirm}
         danger
         onConfirm={() => {
           acknowledgeFullAccess();

@@ -1,29 +1,35 @@
 import { Suspense, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { GitMerge, GitPullRequest } from "lucide-react";
 import { commitMessage, fixConflictsMessage, gitActions, type ConflictFix, type GitAction } from "../../lib/gitActions";
+import { isFormStale, takesForm, type IslandRequest } from "../../lib/islandView";
 import { isBelow, permissionName } from "../../lib/permission";
 import { providerOf } from "../../lib/providers";
 import type { Message, Permission, PullRequestPlan, ThreadSummary } from "../../lib/types";
 import { useGithub, useGitlab } from "../../store/connections";
 import { useForge } from "../../store/forge";
 import { useGit, useGitProject } from "../../store/git";
+import { registerIsland } from "../../store/islandForms";
+import { useAgentWindow } from "../../store/agentWindow";
 import { useModelFor } from "../../store/models";
 import { usePullDialog } from "../../store/pullDialog";
 import { useMergedPull, usePulls } from "../../store/pulls";
 import { reportError } from "../../store/toasts";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
-import { CreatePullRequestDialog } from "../Dialogs";
+import { CreatePullRequestForm } from "../Dialogs";
 import { MergeForm } from "../git/MergeDialog";
 import { usePullRequestCheck } from "../git/usePullRequestCheck";
 import { usePullActions } from "../pulls/usePullActions";
 import { Spinner } from "../ui/Spinner";
-import { FixConflictsForm, RaiseAccessForm, type ConflictsTarget } from "./FixConflictsForm";
+import { AllowAccessForm, FixConflictsForm, RaiseAccessForm, type ConflictsTarget } from "./FixConflictsForm";
 import { checksRequest, commentsRequest, type AgentMessage } from "./gitRequests";
 import { gitStep, type GitFacts, type GitStep } from "./gitSteps";
 import type { IslandPanel, IslandView } from "./islandTypes";
-import { permissionFor, useFullAccessGate } from "./PermissionPicker";
+import { FULL_ACCESS, permissionFor } from "./PermissionPicker";
 
 const FORM_WIDTH = 320;
+/** Creating a pull request has far more to fill in. */
+const CREATE_WIDTH = 560;
 
 /** The actions the agent does with one click, and the access each takes. */
 const REQUESTS = {
@@ -36,6 +42,9 @@ type Form = { icon: ReactNode } & (
   | { action: "conflicts" | "sync" | "update"; title: string; target: ConflictsTarget }
   | { action: keyof typeof REQUESTS }
   | { action: "merge"; number: number }
+  | { action: "create"; branch: string; plan: PullRequestPlan }
+  /** Full access was never allowed: `then` goes on with what waits for it. */
+  | { action: "allow"; then: () => void }
 );
 
 interface GitViewInput {
@@ -48,17 +57,16 @@ interface GitViewInput {
   quiet: boolean;
   /** A sub-agent is open over it. */
   covered: boolean;
+  /** The island sits over a chat, so a form can be asked for from elsewhere. */
+  docked: boolean;
 }
 
 /**
  * The next steps of the folder's branch (`gitActions`): the chip does the first, the others possible
- * now sit beside it in a row, and one that asks first grows the chip into its form. `dialogs` go outside the
- * island, whose handlers would reach them through React.
+ * now sit beside it in a row, and one that asks first grows the chip into its form. It also takes
+ * the forms asked from elsewhere (`askIsland`), with or without a next step of its own.
  */
-export function useGitView({ rootId, thread, messages, quiet, covered }: GitViewInput): {
-  view: IslandView | null;
-  dialogs: ReactNode;
-} {
+export function useGitView({ rootId, thread, messages, quiet, covered, docked }: GitViewInput): IslandView | null {
   const git = useGitProject(rootId);
   const commit = useGit((s) => s.commit);
   const pull = useGit((s) => s.pull);
@@ -75,10 +83,10 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
   const showPull = usePullDialog((s) => s.show);
   const lastPermission = useUi((s) => s.lastPermission);
   const permission = permissionFor(thread.permission ?? lastPermission, providerOf(useModelFor(thread)));
-  const full = useFullAccessGate();
+  const fullAccessAck = useUi((s) => s.fullAccessAck);
+  const acknowledgeFullAccess = useUi((s) => s.acknowledgeFullAccess);
   const running = useGit((s) => s.running[rootId] ?? null);
   const setRunning = useGit((s) => s.setRunning);
-  const [creating, setCreating] = useState<{ branch: string; plan: PullRequestPlan } | null>(null);
   const [form, setForm] = useState<Form | null>(null);
 
   const overview = git.overview;
@@ -146,17 +154,41 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
 
   // A form speaks of the branch and state it was opened with.
   useEffect(() => setForm(null), [branch, git.operation]);
+  const mergeable = branchPulls?.items.filter((pr) => pr.state === "open" && pr.merge) ?? [];
+  // The one being asked about, which may not be the branch's first.
+  const asked = form?.action === "merge" ? mergeable.find((pr) => pr.number === form.number) : undefined;
   // Nothing comes back by surprise after an agent's turn, a sub-agent, or what it was about.
   const stale =
-    form !== null && (!quiet || covered || actions.length === 0 || (form.action === "merge" && (form.number !== open?.number || !open?.merge)));
+    form !== null &&
+    isFormStale({
+      standalone: form.action === "merge" || form.action === "create",
+      quiet,
+      covered,
+      actions: actions.length,
+      gone: form.action === "merge" && !asked,
+    });
   useEffect(() => {
     if (stale) setForm(null);
   }, [stale]);
-  useEffect(() => {
-    if (quiet) return;
-    setCreating(null);
-    full.cancel();
-  }, [quiet]);
+
+  const take = (request: IslandRequest) => {
+    const taker = {
+      rootId,
+      branch,
+      ready: docked && quiet && !git.error && git.loadedAt > 0,
+      mergeable: mergeable.map((pr) => pr.number),
+    };
+    if (!takesForm(taker, request)) return false;
+    // A finished sub-agent open over the island would hide the form.
+    useAgentWindow.getState().close();
+    setForm(
+      request.action === "merge"
+        ? { action: "merge", number: request.number, icon: <GitMerge size={12} /> }
+        : { action: "create", branch: request.branch, plan: request.plan, icon: <GitPullRequest size={12} /> },
+    );
+    return true;
+  };
+  useEffect(() => registerIsland(take));
 
   const run = async (action: GitAction, work: () => Promise<unknown>) => {
     setRunning(rootId, action);
@@ -170,12 +202,12 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
   };
 
   // The island asks for these two changes, and asks about a merge itself.
-  const changes = usePullActions(rootId, open, () => reloadPulls(rootId), (action, work) =>
+  const changes = usePullActions(rootId, asked ?? open, () => reloadPulls(rootId), (action, work) =>
     run(action === "merge" ? "merge" : "ready", work),
   );
 
   /** Sends a request as a message of the user's, with the access it needs. */
-  const ask = (level: Permission, action: GitAction, prepare: () => Promise<AgentMessage | null>) => {
+  const ask = (level: Permission, action: GitAction, icon: ReactNode, prepare: () => Promise<AgentMessage | null>) => {
     const isActive = () => useWorkspace.getState().activeThreadId === thread.id;
     const send = () =>
       run(action, async () => {
@@ -188,17 +220,16 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
         if (!isActive() || (isBelow(permission, level) && own !== level)) return;
         void useWorkspace.getState().sendMessage(request.text, [], [], request.comments, request.onSaved);
       });
-    full.ask(level, () => void send());
+    if (level === "full" && !fullAccessAck) return setForm({ action: "allow", icon, then: () => void send() });
+    setForm(null);
+    void send();
   };
 
-  const fix = (action: GitAction, how: ConflictFix) => {
-    setForm(null);
-    ask("full", action, async () => ({ text: fixConflictsMessage(how) }));
-  };
+  const fix = (action: GitAction, icon: ReactNode, how: ConflictFix) =>
+    ask("full", action, icon, async () => ({ text: fixConflictsMessage(how) }));
 
-  const request = (action: keyof typeof REQUESTS) => {
-    setForm(null);
-    ask(REQUESTS[action].level, action, async () => {
+  const request = (action: keyof typeof REQUESTS, icon: ReactNode) => {
+    ask(REQUESTS[action].level, action, icon, async () => {
       if (!open) return null;
       if (action === "checks") return checksRequest(rootId, forge, open);
       if (!branch) return null;
@@ -231,9 +262,12 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
       case "update":
         return conflicts(action, null, open?.merge ? `origin/${open.merge.base}` : null);
       case "checks":
-      case "comments":
-        if (!isBelow(permission, REQUESTS[action].level)) return request(action);
-        return setForm({ icon: step.icon, action });
+      case "comments": {
+        const { level } = REQUESTS[action];
+        // Never allowed yet, the question about Full access says the switch itself.
+        const asks = isBelow(permission, level) && !(level === "full" && !fullAccessAck);
+        return asks ? setForm({ icon: step.icon, action }) : request(action, step.icon);
+      }
       case "ready":
         return changes.act("ready");
       case "merge":
@@ -242,7 +276,7 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
       case "connect":
         return openSettings("git");
       case "create":
-        return check.plan && setCreating({ branch, plan: check.plan });
+        return check.plan && setForm({ icon: step.icon, action, branch, plan: check.plan });
       case "view":
       case "resolve": {
         if (!open) return;
@@ -271,22 +305,65 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
   const waiting = running !== null;
 
   const panelOf = (form: Form): IslandPanel | undefined => {
+    let id: string = form.action;
     let title: string;
     let detail: string | null = null;
+    let width = FORM_WIDTH;
+    // A click elsewhere loses nothing of the short forms.
+    let outside = true;
     let content: ReactNode;
+    const close = () => setForm(null);
     if (form.action === "merge") {
-      if (!open?.merge) return;
+      if (!asked?.merge) return;
+      const { number } = form;
+      // Another pull request is another form.
+      id = `merge:${number}`;
       title = "Merge";
-      detail = forge.ref(form.number);
+      detail = forge.ref(number);
       content = (
         <MergeForm
           forge={forge}
-          pr={open}
-          merge={open.merge}
+          pr={asked}
+          merge={asked.merge}
           unpushed={changes.unpushed}
           busy={changes.busy === "merge"}
-          onMerge={(method) => void changes.merge(method).then(() => setForm((now) => (now?.action === "merge" ? null : now)))}
-          onClose={() => setForm(null)}
+          onMerge={(method) =>
+            void changes
+              .merge(method)
+              .then(() => setForm((now) => (now?.action === "merge" && now.number === number ? null : now)))
+          }
+          onClose={close}
+        />
+      );
+    } else if (form.action === "create") {
+      title = `Create ${forge.noun}`;
+      detail = form.branch;
+      width = CREATE_WIDTH;
+      // It stays while the user looks in the chat for what to write.
+      outside = false;
+      content = (
+        <Suspense fallback={null}>
+          <CreatePullRequestForm
+            rootId={rootId}
+            branch={form.branch}
+            plan={form.plan}
+            // It may be done only after another form took its place.
+            onClose={() => setForm((now) => (now?.action === "create" ? null : now))}
+          />
+        </Suspense>
+      );
+    } else if (form.action === "allow") {
+      title = FULL_ACCESS.title;
+      content = (
+        <AllowAccessForm
+          body={FULL_ACCESS.body}
+          confirm={FULL_ACCESS.confirm}
+          onAllow={() => {
+            acknowledgeFullAccess();
+            close();
+            form.then();
+          }}
+          onCancel={close}
         />
       );
     } else if ("title" in form) {
@@ -296,7 +373,7 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
           {...form.target}
           title={form.title}
           raisesAccess={permission !== "full"}
-          onSubmit={(how) => fix(form.action, how)}
+          onSubmit={(how) => fix(form.action, form.icon, how)}
         />
       );
     } else {
@@ -306,20 +383,20 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
         <RaiseAccessForm
           title={title}
           note={`Switches this thread to ${permissionName(level)}, ${why}.`}
-          onSubmit={() => request(form.action)}
+          onSubmit={() => request(form.action, form.icon)}
         />
       );
     }
     return {
-      id: `git:${form.action}`,
+      id: `git:${id}`,
       label: title,
-      face: { key: `form:${form.action}`, icon: form.icon, title, detail },
+      face: { key: `form:${id}`, icon: form.icon, title, detail },
       room: "flow",
-      width: FORM_WIDTH,
+      width,
       content,
-      onClose: () => setForm(null),
+      onClose: close,
       byUser: true,
-      outside: true,
+      outside,
     };
   };
 
@@ -337,37 +414,25 @@ export function useGitView({ rootId, thread, messages, quiet, covered }: GitView
   // In a row, a tooltip says what there may be no room for.
   const hintOf = (step: GitStep) => (others.length > 0 ? (step.hint ?? step.status) : step.hint);
 
-  let view: IslandView | null = null;
-  if (next) {
-    const { icon, ...press } = segment(next);
-    view = {
-      label: "Git actions",
-      face: { key: next.action, icon, title: next.step.title, detail: next.step.detail },
-      hint: hintOf(next.step),
-      press,
-      beside: others.map((other) => ({
-        ...segment(other),
-        id: other.action,
-        title: other.step.title,
-        detail: other.step.detail,
-        hint: hintOf(other.step),
-      })),
-      items: [],
-      panel: form && !stale ? panelOf(form) : undefined,
-    };
+  const panel = form && !stale ? panelOf(form) : undefined;
+  if (!next) {
+    // A form asked from elsewhere, with no step of the island's own to grow from.
+    return panel ? { label: "Git actions", face: panel.face, items: [], panel } : null;
   }
-
-  const dialogs = (
-    <>
-      {creating && (
-        <Suspense fallback={null}>
-          <CreatePullRequestDialog rootId={rootId} {...creating} onClose={() => setCreating(null)} />
-        </Suspense>
-      )}
-      {changes.dialogs}
-      {full.dialog}
-    </>
-  );
-
-  return { view, dialogs };
+  const { icon, ...press } = segment(next);
+  return {
+    label: "Git actions",
+    face: { key: next.action, icon, title: next.step.title, detail: next.step.detail },
+    hint: hintOf(next.step),
+    press,
+    beside: others.map((other) => ({
+      ...segment(other),
+      id: other.action,
+      title: other.step.title,
+      detail: other.step.detail,
+      hint: hintOf(other.step),
+    })),
+    items: [],
+    panel,
+  };
 }
