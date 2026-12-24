@@ -9,7 +9,7 @@ import {
   type GalleryFilter,
   type GalleryItem,
 } from "../../lib/automationGallery";
-import { automationState, targetsOf } from "../../lib/automations";
+import { automationState, goingRuns, targetsOf } from "../../lib/automations";
 import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { focusBeside } from "../../lib/focusBeside";
 import { describeSchedule, shortSchedule } from "../../lib/schedule";
@@ -18,6 +18,7 @@ import { useLeave } from "../../lib/useLeave";
 import { useAutomationPrefs } from "../../store/automationPrefs";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
+import { HoverList } from "../ui/HoverList";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
 import { useMoreMenu } from "../ui/MoreMenu";
 import { Pager } from "../ui/Pager";
@@ -27,6 +28,7 @@ import { Segmented } from "../ui/Segmented";
 import { Loading, Skeleton } from "../ui/Skeleton";
 import { useTooltip } from "../ui/Tooltip";
 import { useAutomationMenu } from "./AutomationMenu";
+import { useLinkedAutomations } from "./LinkedAutomations";
 import { StateMark, usePlace } from "./parts";
 import { ProjectChip } from "./ProjectChip";
 import { StatusBadge } from "./StatusBadge";
@@ -291,7 +293,9 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
   const openDialog = useAutomations((s) => s.openDialog);
   const busy = useAutomations((s) => s.busy[id] === "status");
   const setPaused = useAutomations((s) => s.setPaused);
+  const list = useAutomations((s) => s.list) ?? [];
   const { onContextMenu, more, dialog } = useAutomationMenu(automation);
+  const linked = useLinkedAutomations(automation);
   const card = useCard(enters);
   const open = () => openDialog(id);
 
@@ -300,16 +304,20 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
       {/* Its hit area is the whole card; what has its own lies over it. */}
       <button type="button" className="gallery-open" aria-haspopup="dialog" onClick={open}>
         <span className="truncate">{name}</span>
-        <StateMark state={automationState(automation)} />
+        <StateMark state={automationState(automation, goingRuns(automation, list))} />
       </button>
       <span className="gallery-about truncate">{prompt}</span>
       <span className="gallery-foot">
         <StatusBadge paused={paused} permission={permission} busy={busy} onChange={(to) => void setPaused(id, to)} />
-        <span className="gallery-places" onClick={open}>
-          <ProjectChip folders={targetsOf(automation)} />
-        </span>
+        {!automation.own && (
+          <span className="gallery-places" onClick={open}>
+            <ProjectChip folders={targetsOf(automation)} />
+          </span>
+        )}
         <When cron={cron} onOpen={open} />
+        {linked?.toggle}
       </span>
+      {linked && <HoverList>{linked.list}</HoverList>}
       <span className="gallery-corner">{more}</span>
       {dialog}
     </li>

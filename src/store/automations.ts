@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { applyEvent, endedRuns, runningRuns, runNotice, runTitle, withRunFolders, type AutomationFilter, type AutomationForm } from "../lib/automations";
+import { applyEvent, endedRuns, goingRuns, placeAll, runningRuns, runNotice, runTitle, withRunFolders, type AutomationFilter, type AutomationForm } from "../lib/automations";
 import type { GalleryFilter } from "../lib/automationGallery";
 import * as api from "../lib/commands";
 import { toAppError } from "../lib/ipc";
@@ -16,15 +16,19 @@ import { endFollowedTurn, followRunning, followTurn, releaseFollowed, useWorkspa
 export const draftKey = (id: string | null) => id ?? "new";
 
 interface AutomationsState {
-  /** Null until read. */
+  /** As `placeAll` leaves it: a linked one is where its workflow runs. Null until read. */
   list: Automation[] | null;
   error: string | null;
   /** The templates that are, or were, an automation; null until read. */
   registered: string[] | null;
   /** The one whose dialog is open. */
   open: string | null;
+  /** Another opened from that dialog, as one linked to it, in a second one over it. */
+  openOver: string | null;
   /** The template whose dialog is open. */
   template: TemplateId | null;
+  /** The head of the workflow whose link dialog is open. */
+  workflow: string | null;
   /** The finished run whose report is open: as it was then, which it no longer changes. */
   report: { automationId: string; run: AutomationRun } | null;
   /** Forms typed in and not saved, kept in memory so closing one loses nothing. */
@@ -47,9 +51,13 @@ interface AutomationsState {
 
   /** Listens to what Rust does, then reads the list, so nothing falls between. */
   load: () => Promise<void>;
+  /** Over the open one when there is one. Going back to that one only closes what is over it. */
   openDialog: (id: string) => void;
+  closeOver: () => void;
   openReport: (automationId: string, run: AutomationRun) => void;
   openTemplate: (id: TemplateId) => void;
+  openWorkflow: (id: string) => void;
+  closeWorkflow: () => void;
   /** The dialogs and the report. */
   close: () => void;
   /** Only the report, which may lie over the automation's dialog. */
@@ -74,6 +82,8 @@ interface AutomationsState {
   /** Not `busy`: a stop takes a while, and Delete works meanwhile. */
   stop: (id: string) => void;
   setPaused: (id: string, paused: boolean) => Promise<void>;
+  /** Throws what Rust refuses, for the dialog to show. */
+  setLinks: (id: string, links: string[]) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
 
@@ -83,6 +93,8 @@ const early: AutomationEvent[] = [];
 /** Deleted here: an event already on its way must not bring one back. */
 const deleted = new Set<string>();
 
+const withEvent = (list: Automation[], event: AutomationEvent) => placeAll(applyEvent(list, event));
+
 export const useAutomations = create<AutomationsState>((set, get) => {
   /** Takes what a save or a change of status returns. The runs are the events' to tell, which may be ahead. */
   const adopt = (automation: Automation) => {
@@ -90,29 +102,33 @@ export const useAutomations = create<AutomationsState>((set, get) => {
       const known = s.list?.find((a) => a.id === automation.id);
       // Saving stamps the folder on runs that didn't say it.
       const next = { ...automation, runs: known ? withRunFolders(known.runs, automation.runs) : automation.runs };
-      return { list: s.list && applyEvent(s.list, { kind: "changed", automation: next }) };
+      return { list: s.list && withEvent(s.list, { kind: "changed", automation: next }) };
     });
   };
 
   const forget = (ids: string[]) => {
     set((s) => ({
-      list: s.list && applyEvent(s.list, { kind: "removed", ids }),
+      list: s.list && withEvent(s.list, { kind: "removed", ids }),
       drafts: omit(s.drafts, ids),
       open: s.open && ids.includes(s.open) ? null : s.open,
+      openOver: [s.open, s.openOver].some((id) => id && ids.includes(id)) ? null : s.openOver,
       report: s.report && ids.includes(s.report.automationId) ? null : s.report,
+      workflow: s.workflow && ids.includes(s.workflow) ? null : s.workflow,
     }));
   };
 
   /** A toast for a run that ended while the user looks at something else. Rust notifies when unfocused. */
   const announce = (before: Automation, after: Automation) => {
     for (const run of endedRuns(before, after)) {
-      // A skipped run's thread is busy with another turn, which goes on.
-      if (run.threadId && run.status !== "skipped") releaseFollowed(run.threadId);
+      // A skipped run's thread is busy with another turn, which goes on. So is one with another
+      // run going, as the next step of a workflow.
+      const goesOn = get().list?.some((a) => a.runs.some((r) => r.status === "running" && r.threadId === run.threadId));
+      if (run.threadId && run.status !== "skipped" && !goesOn) releaseFollowed(run.threadId);
       const notice = runNotice(run, after.notify);
       if (!notice || !document.hasFocus()) continue;
       const onScreen =
         useUi.getState().mainView === "automations"
-          ? get().open === after.id
+          ? [get().open, get().openOver].includes(after.id)
           : run.threadId !== null && useWorkspace.getState().activeThreadId === run.threadId;
       if (onScreen) continue;
       const title = runTitle(after, run, (id) => useWorkspace.getState().projects.find((p) => p.id === id)?.name);
@@ -123,13 +139,14 @@ export const useAutomations = create<AutomationsState>((set, get) => {
   const onEvent = (event: AutomationEvent) => {
     switch (event.kind) {
       case "turnStarted":
-        // It would bring back a thread that went with its automation.
-        if (deleted.has(event.automationId) && event.thread.automationId === event.automationId) return;
+        // It would bring back a thread that went with its automation, which in a workflow is
+        // the head, not the step.
+        if (event.thread.automationId && deleted.has(event.thread.automationId)) return;
         return followTurn(event.thread, event.messages, event.worktree);
       case "turn":
         return pushTurnEvent(event.threadId, event.event);
       case "turnEnded":
-        return endFollowedTurn(event.threadId, event.thread, event.messages, event.completed);
+        return endFollowedTurn(event.threadId, event.thread, event.messages, event.completed, event.continues);
       case "removed":
         for (const id of event.ids) deleted.add(id);
         if (get().list === null) early.push(event);
@@ -138,9 +155,11 @@ export const useAutomations = create<AutomationsState>((set, get) => {
         if (deleted.has(event.automation.id)) return;
         const { list } = get();
         if (list === null) return void early.push(event);
-        const before = list.find((a) => a.id === event.automation.id);
-        set({ list: applyEvent(list, event) });
-        if (before) announce(before, event.automation);
+        const next = withEvent(list, event);
+        const known = (a: Automation) => a.id === event.automation.id;
+        const [before, after] = [list.find(known), next.find(known)];
+        set({ list: next });
+        if (before && after) announce(before, after);
       }
     }
   };
@@ -163,8 +182,10 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     error: null,
     registered: null,
     open: null,
+    openOver: null,
     report: null,
     template: null,
+    workflow: null,
     drafts: {},
     query: "",
     filter: "all",
@@ -183,7 +204,7 @@ export const useAutomations = create<AutomationsState>((set, get) => {
           await api.automationsWatch(onEvent);
           set({ registered: await api.listRegisteredTemplates() });
           const read = await api.listAutomations();
-          const list = early.splice(0).reduce(applyEvent, read);
+          const list = placeAll(early.splice(0).reduce(applyEvent, read));
           set({ list });
           for (const run of list.flatMap(runningRuns)) {
             if (run.threadId) void followRunning(run.threadId, run.startedAt);
@@ -195,10 +216,13 @@ export const useAutomations = create<AutomationsState>((set, get) => {
         }
       })()),
 
-    openDialog: (id) => set({ open: id }),
+    openDialog: (id) => set((s) => (s.open === null || s.open === id ? { open: id, openOver: null } : { openOver: id })),
+    closeOver: () => set({ openOver: null }),
     openReport: (automationId, run) => set({ report: { automationId, run } }),
     openTemplate: (template) => set({ template }),
-    close: () => set({ open: null, report: null, template: null }),
+    openWorkflow: (workflow) => set({ workflow }),
+    closeWorkflow: () => set({ workflow: null }),
+    close: () => set({ open: null, openOver: null, report: null, template: null, workflow: null }),
     closeReport: () => set({ report: null }),
     setQuery: (query) => set({ query }),
     setFilter: (filter) => set({ filter }),
@@ -227,14 +251,16 @@ export const useAutomations = create<AutomationsState>((set, get) => {
     // Its events tell what it does.
     runNow: (id) => act(id, "run", async () => void (await api.runAutomation(id))),
     stop: (id) => {
-      const automation = get().list?.find((a) => a.id === id);
-      const runs = automation ? runningRuns(automation) : [];
+      const list = get().list ?? [];
+      const automation = list.find((a) => a.id === id);
+      const runs = automation ? goingRuns(automation, list) : [];
       const threads = runs.flatMap((run) => run.threadId ?? []);
       if (threads.length === 0) return;
       set((s) => ({ stopping: { ...s.stopping, [id]: runs.map((run) => run.id) } }));
       for (const thread of threads) void useWorkspace.getState().stopTurn(thread);
     },
     setPaused: (id, paused) => act(id, "status", async () => adopt(await api.setAutomationPaused(id, paused))),
+    setLinks: async (id, links) => adopt(await api.setAutomationLinks(id, links)),
     remove: (id) =>
       act(id, "delete", async () => {
         await useWorkspace.getState().deleteAutomation(id);

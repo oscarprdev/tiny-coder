@@ -372,6 +372,10 @@ pub struct Automation {
     /// reads the same in a build from before there were several.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more_targets: Vec<AutomationTarget>,
+    /// The automations that run after this one, in order, in its thread. With any, it is the
+    /// head of a workflow; theirs are not followed when they run as its steps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
     pub model: String,
     pub effort: String,
     pub permission: Permission,
@@ -506,6 +510,9 @@ pub struct AutomationRun {
     pub project_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_id: Option<String>,
+    /// Of a step: the head's run it follows. Absent in a head's or a lone one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_run_id: Option<String>,
     /// What the agent answered (clipped), or why it failed or did not run.
     pub detail: Option<String>,
 }
@@ -536,6 +543,9 @@ pub struct AutomationInput {
     /// The built-in template a new one was made from.
     #[serde(default)]
     pub template: Option<String>,
+    /// What runs after a new one. Counts only on create: a saved one's are set apart.
+    #[serde(default)]
+    pub links: Vec<String>,
 }
 
 impl AutomationInput {
@@ -588,6 +598,8 @@ pub enum AutomationEvent {
         thread_id: String,
         messages: Vec<Message>,
         completed: bool,
+        /// The next step of a workflow starts in the thread: it is still at work.
+        continues: bool,
     },
 }
 

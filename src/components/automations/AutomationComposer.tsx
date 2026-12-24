@@ -1,6 +1,17 @@
 import { useRef, type ReactNode, type RefObject } from "react";
-import { CalendarClock, Folder, FolderOpen, GitBranch, SlidersHorizontal } from "lucide-react";
-import { onBranch, placesLabel, targetsOf, toggleTarget, withTargets, type AutomationForm, type Folder as Target } from "../../lib/automations";
+import { CalendarClock, Folder, FolderOpen, GitBranch, Link2, SlidersHorizontal } from "lucide-react";
+import {
+  MAX_LINKS,
+  onBranch,
+  placesLabel,
+  stepsOf,
+  targetsOf,
+  toggleLink,
+  toggleTarget,
+  withTargets,
+  type AutomationForm,
+  type Folder as Target,
+} from "../../lib/automations";
 import { permissionNote } from "../../lib/automationTemplates";
 import { effortName } from "../../lib/effort";
 import { effortFor } from "../../lib/models";
@@ -26,6 +37,7 @@ import { usePlace } from "./parts";
 import { Picker } from "./Picker";
 import { SCHEDULE_TALLEST, ScheduleFields } from "./ScheduleFields";
 import { StatusPicker } from "./StatusBadge";
+import { StepNumber } from "./StepLine";
 import type { FormProblem } from "./useAutomationForm";
 
 const NOTIFY: { id: AutomationNotify; label: string }[] = [
@@ -63,8 +75,10 @@ export function AutomationComposer({ form, update, problem, isNew = false, saved
   const provider = providerOf(form.model);
   const provided = permissionFor(form.permission, provider);
   const note = permissionNote(form.prompt, provided, provider);
+  // A linked one runs where its workflow does: its own place is kept, and neither shown nor changed.
+  const inherits = saved?.own !== undefined;
   // The skills of the first folder, which may have been removed since it was picked.
-  const first = targetsOf(form)[0];
+  const first = targetsOf(inherits ? saved : form)[0];
   const folderId = first && (first.worktreeId ?? first.projectId);
   const hasFolder = useWorkspace(
     (s) => s.projects.some((p) => p.id === folderId) || s.worktrees.some((w) => w.id === folderId),
@@ -107,14 +121,15 @@ export function AutomationComposer({ form, update, problem, isNew = false, saved
       {note && <p className="automation-note">{note}</p>}
       <div ref={bar} className="composer-bar">
         <div className="composer-meta automation-picks">
-          <WherePicker form={form} update={update} invalid={problem?.field === "folder"} />
+          {!inherits && <WherePicker form={form} update={update} invalid={problem?.field === "folder"} />}
           <SchedulePicker form={form} update={update} invalid={problem?.field === "schedule"} />
           {saved ? (
             <SavedStatus automation={saved} />
           ) : (
             <StatusPicker paused={form.paused} permission={provided} onChange={(paused) => update({ paused })} />
           )}
-          <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} />
+          <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} inherits={inherits} />
+          {!saved && <LinksPicker form={form} update={update} />}
         </div>
         <div className="composer-meta">
           <AgentPickers form={form} update={update} invalid={problem?.field === "model"} />
@@ -242,8 +257,11 @@ function FolderItem({ rootId, name, isWorktree, checked, onSelect }: FolderItemP
   return isWorktree ? <div className="menu-nested">{item}</div> : item;
 }
 
-/** What is right for most and not worth a button each: the branch and thread its runs use, and what is told of them. */
-function OptionsPicker({ form, update, invalid }: PickerProps) {
+/**
+ * What is right for most and not worth a button each: the branch and thread its runs use, unless it
+ * `inherits` them, and what is told of them.
+ */
+function OptionsPicker({ form, update, invalid, inherits }: PickerProps & { inherits: boolean }) {
   const { branch, reuseThread, notify } = form;
   // What was kept for one way of using threads is not for the other.
   const noThreads = () => withTargets(targetsOf(form).map((t) => ({ ...t, threadId: null })));
@@ -257,19 +275,23 @@ function OptionsPicker({ form, update, invalid }: PickerProps) {
         };
         return (
           <>
-            <MenuLabel>Branch</MenuLabel>
-            <MenuItem label="Current branch" checked={branch === "current"} onSelect={pick(onBranch(form, "current"))} />
-            <MenuItem label="New branch" checked={branch === "new"} onSelect={pick(onBranch(form, "new"))} />
-            <MenuSeparator />
-            <MenuLabel>Thread</MenuLabel>
-            <MenuItem label="New thread each run" checked={!reuseThread} onSelect={pick({ reuseThread: false, ...noThreads() })} />
-            <MenuItem
-              label="One thread for all runs"
-              checked={reuseThread}
-              disabledReason={branch === "new" ? "Each new branch has its own thread" : undefined}
-              onSelect={pick({ reuseThread: true, ...noThreads() })}
-            />
-            <MenuSeparator />
+            {!inherits && (
+              <>
+                <MenuLabel>Branch</MenuLabel>
+                <MenuItem label="Current branch" checked={branch === "current"} onSelect={pick(onBranch(form, "current"))} />
+                <MenuItem label="New branch" checked={branch === "new"} onSelect={pick(onBranch(form, "new"))} />
+                <MenuSeparator />
+                <MenuLabel>Thread</MenuLabel>
+                <MenuItem label="New thread each run" checked={!reuseThread} onSelect={pick({ reuseThread: false, ...noThreads() })} />
+                <MenuItem
+                  label="One thread for all runs"
+                  checked={reuseThread}
+                  disabledReason={branch === "new" ? "Each new branch has its own thread" : undefined}
+                  onSelect={pick({ reuseThread: true, ...noThreads() })}
+                />
+                <MenuSeparator />
+              </>
+            )}
             <MenuLabel>Notify</MenuLabel>
             {NOTIFY.map((n) => (
               <MenuItem key={n.id} label={n.label} checked={n.id === notify} onSelect={pick({ notify: n.id })} />
@@ -277,6 +299,54 @@ function OptionsPicker({ form, update, invalid }: PickerProps) {
           </>
         );
       }}
+    </Picker>
+  );
+}
+
+/** What runs after a new one, in the order picked: an icon, with how many once there are. A saved one has its dialog for it. */
+function LinksPicker({ form, update }: FormProps) {
+  const list = useAutomations((s) => s.list) ?? [];
+  if (list.length === 0) return null;
+  const { links } = form;
+  const isFull = links.length >= MAX_LINKS;
+
+  return (
+    <Picker
+      label="Link automations"
+      tip={links.length > 0 ? stepsOf(form, list).map((a) => a.name).join(", ") : undefined}
+      className={`icon-btn icon-btn-md${links.length > 0 ? " links-badge" : ""}`}
+      width={260}
+      icon={
+        <>
+          <Link2 size={14} />
+          {links.length > 0 && <span>{links.length}</span>}
+        </>
+      }
+    >
+      {() => (
+        <div className="menu-scroll link-choices">
+          {list.map(({ id, name }) => {
+            const at = links.indexOf(id);
+            const isPicked = at >= 0;
+            return (
+              <MenuItem
+                key={id}
+                icon={isPicked ? <StepNumber n={at + 1} /> : undefined}
+                label={
+                  <>
+                    {name}
+                    {isPicked && <span className="sr-only">, number {at + 1}</span>}
+                  </>
+                }
+                checked={isPicked}
+                disabledReason={isFull && !isPicked ? `${MAX_LINKS} at most` : undefined}
+                // It stays open: several can be picked.
+                onSelect={() => update({ links: toggleLink(links, id) })}
+              />
+            );
+          })}
+        </div>
+      )}
     </Picker>
   );
 }

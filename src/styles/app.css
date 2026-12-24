@@ -4666,16 +4666,24 @@ pre code.hljs {
 .gallery-project > svg {
   flex: none;
 }
-/* Always as tall as a full page, so what is under it never moves. */
+/* As tall as a full page, so what is under it stays put; taller only for cards that show their linked ones.
+   A grid, so what it shows fills it. */
 .gallery-area {
   position: relative;
-  height: calc(3 * var(--gallery-card-h) + 2 * var(--gallery-gap));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: calc(3 * var(--gallery-card-h) + 2 * var(--gallery-gap));
+}
+.gallery-area > .read-error {
+  align-self: start;
 }
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: var(--gallery-card-h);
+  grid-auto-rows: minmax(var(--gallery-card-h), auto);
   align-content: start;
+  /* One that shows its linked ones doesn't stretch the one beside it. */
+  align-items: start;
   gap: var(--gallery-gap);
   margin: 0;
   padding: 0;
@@ -4686,7 +4694,7 @@ pre code.hljs {
     grid-template-columns: minmax(0, 1fr);
   }
   .gallery-area {
-    height: calc(6 * var(--gallery-card-h) + 5 * var(--gallery-gap));
+    min-height: calc(6 * var(--gallery-card-h) + 5 * var(--gallery-gap));
   }
 }
 .gallery-card {
@@ -4694,6 +4702,7 @@ pre code.hljs {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: var(--gallery-card-h);
   padding: 11px 14px;
   background: var(--bg-input);
   border: 1px solid var(--border);
@@ -4718,7 +4727,8 @@ pre code.hljs {
 /* Over the new one, for as long as the last of its cards takes. */
 .gallery-grid.is-leaving {
   position: absolute;
-  inset: 0;
+  /* Its own height: a shorter page would squash its cards. */
+  inset: 0 0 auto;
   animation: gallery-leave 180ms forwards;
 }
 .gallery-grid.is-leaving > li {
@@ -4768,8 +4778,11 @@ pre code.hljs {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
+/* With the space under it the card is full, so what opens under its foot doesn't move it. */
 .gallery-about {
-  margin-top: 2px;
+  flex: none;
+  height: 18px;
+  margin: 2px 0 12px;
   color: var(--text-2);
   font-size: 12.5px;
 }
@@ -4778,8 +4791,8 @@ pre code.hljs {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: none;
   height: 22px;
-  margin-top: auto;
   color: var(--text-3);
   font-size: 12px;
 }
@@ -4790,6 +4803,68 @@ pre code.hljs {
 .gallery-places {
   display: flex;
   min-width: 0;
+}
+.gallery-foot > .linked-toggle {
+  margin-left: auto;
+}
+/* How many run after an automation, which shows them (`automations/LinkedAutomations.tsx`). It lies
+   over the hit area of its card or row. */
+.linked-toggle {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 5px 0 7px;
+  border-radius: 999px;
+  background: var(--ov-2);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.linked-toggle:hover {
+  background: var(--bg-active);
+}
+.linked-list {
+  --step-pad: 3px;
+  padding-top: 8px;
+}
+/* Under the name of its row. */
+.automation-rows .linked-list {
+  padding: 2px 0 4px 28px;
+}
+/* As tall as its step. */
+.linked-item {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-block: calc(-1 * var(--step-pad));
+  padding: var(--step-pad) 8px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 22px;
+  text-align: left;
+}
+/* Inside: the fold clips what is around it. */
+.linked-item:focus-visible {
+  outline-offset: -2px;
+}
+.linked-went {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 /* A bit smaller than a pull request's pill. */
 .status-chip.status-badge {
@@ -4834,7 +4909,6 @@ pre code.hljs {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 100%;
   margin: 0;
   padding: 0 16px;
   text-align: center;
@@ -5040,6 +5114,123 @@ pre code.hljs {
   opacity: 0.5;
 }
 
+/* Steps one after another (`automations/StepLine.tsx`): each one's number, level with its name, is
+   tied to the next one's by a line. */
+.sequence {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sequence-step {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: var(--step-pad, 5px) 6px;
+}
+/* From under this bubble to the next one. */
+.sequence-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: calc(var(--step-pad, 5px) + 22px);
+  bottom: calc(-1 * (var(--list-gap) + var(--step-pad, 5px)));
+  width: 1px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+.sequence-step > :first-child {
+  flex: none;
+  margin-top: 2px;
+}
+.sequence-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The linked ones in the composer's bar: how many, on the button, and each one's number in its menu. */
+.automation-picks > .links-badge {
+  width: auto;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--ov-2);
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.automation-picks > .icon-btn.is-open {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.chat-menu .link-choices .menu-item-icon {
+  width: 18px;
+}
+
+/* The link dialog: the sequence, then what can be added to it. */
+.link-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-section-gap);
+}
+.link-step {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  line-height: 22px;
+}
+.link-when {
+  flex: none;
+  font-size: 12px;
+}
+.link-step-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+}
+.link-note {
+  display: flex;
+  flex: none;
+  border-radius: 50%;
+  color: var(--text-3);
+}
+.link-form .search-field {
+  margin: 0;
+}
+.link-candidates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.link-candidate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  text-align: left;
+}
+.link-candidate > svg {
+  flex: none;
+  color: var(--text-3);
+}
+.link-candidate > .truncate {
+  flex: 1;
+}
+
 /* One automation's dialog: a `Sheet` on its own. */
 .automation-dialog-head {
   display: flex;
@@ -5105,6 +5296,18 @@ pre code.hljs {
   gap: 8px;
   margin-block: 0;
   color: var(--text-2);
+}
+/* As the title of its runs, with a button. */
+.linked-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dialog .linked-head > h3 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
 }
 .run-history > p {
   margin: 0;
@@ -6414,7 +6617,8 @@ button.run-report-file:hover {
 .dialog-overlay.sheet-overlay {
   --below-w: min(960px, 100vw - 48px);
   --below-h: min(760px, 100vh - 80px);
-  --left: calc((100vw - var(--below-w)) / 2 + 24px);
+  --sheet-shift: 24px;
+  --left: calc((100vw - var(--below-w)) / 2 + var(--sheet-shift));
   display: block;
   background: var(--scrim);
   /* Its own time, not the dialogs'. */
@@ -6422,7 +6626,7 @@ button.run-report-file:hover {
 }
 .dialog.sheet-dialog {
   position: absolute;
-  top: calc((100vh - var(--below-h)) / 2 + 24px);
+  top: calc((100vh - var(--below-h)) / 2 + var(--sheet-shift));
   left: var(--left);
   gap: 12px;
   width: min(1080px, 100vw - var(--left) - 16px);
@@ -6441,6 +6645,10 @@ button.run-report-file:hover {
 :is(.is-over-settings, .is-over-automation, .is-alone) > .dialog.sheet-dialog {
   width: min(var(--below-w), 100vw - var(--left) - 16px);
   height: min(var(--below-h), 100vh - 80px);
+}
+/* Over a second dialog, as much again, so that one's corner shows too. */
+.dialog-overlay.sheet-overlay.is-third {
+  --sheet-shift: 48px;
 }
 /* With no dialog under it, it is centred and comes as any dialog does. `:where`, so closing and
    leaving, above in the file, still win. */
@@ -8292,6 +8500,13 @@ button.stage-bubble:hover {
 }
 .settings-sheet-column > * {
   flex: none;
+}
+.settings-sheet-foot {
+  flex: none;
+  padding: 12px 0 20px;
+}
+.settings-sheet-foot > .settings-sheet-column {
+  gap: 8px;
 }
 /* For a button with an icon. */
 .settings-sheet-column .btn {

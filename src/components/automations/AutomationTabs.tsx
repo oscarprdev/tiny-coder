@@ -1,5 +1,5 @@
 import { CalendarClock, Clock, History, type LucideIcon } from "lucide-react";
-import { executionsOf, pastRuns, runningRun, upcomingAutomations } from "../../lib/automations";
+import { atWork, executionsOf, pastRuns, upcomingAutomations } from "../../lib/automations";
 import { useAutomations } from "../../store/automations";
 import { useUi, type AutomationsTab } from "../../store/ui";
 import { OverviewRow } from "../chat/OverviewParts";
@@ -17,7 +17,7 @@ const TABS: { id: AutomationsTab; label: string; Icon: LucideIcon }[] = [
 export function AutomationTabs() {
   const tab = useUi((s) => s.automationsTab);
   const openPanel = useUi((s) => s.openAutomationsPanel);
-  const running = useAutomations((s) => s.list?.some((a) => runningRun(a) !== null) ?? false);
+  const running = useAutomations((s) => atWork(s.list ?? []).size > 0);
 
   return (
     <div className="pill-group panel-tabs">
@@ -44,7 +44,7 @@ export function AutomationsOverview() {
   const tab = useUi((s) => s.automationsTab);
   const openPanel = useUi((s) => s.openAutomationsPanel);
   const executions = useAutomations((s) => (s.list ? executionsOf(s.list).length : 0));
-  const running = useAutomations((s) => s.list?.filter((a) => runningRun(a) !== null).length ?? 0);
+  const running = useAutomations((s) => atWork(s.list ?? []).size);
   const within = useUi((s) => s.upcomingWindow);
   const now = useMinute();
   const upcoming = useAutomations((s) => (s.list ? upcomingAutomations(s.list, within, now).length : 0));

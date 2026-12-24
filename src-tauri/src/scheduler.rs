@@ -24,7 +24,7 @@ use crate::services::git;
 use crate::services::mcp::Mcp;
 use crate::services::provider::Providers;
 use crate::services::schedule;
-use crate::services::turns::TurnRegistry;
+use crate::services::turns::{Turn, TurnRegistry};
 use crate::services::workspace::{now_millis, WorkspaceStore};
 use crate::state::{WorkspaceState, WorktreesDir};
 
@@ -69,6 +69,20 @@ impl Scheduler {
                 automation: Box::new(automation),
             });
         }
+    }
+
+    /// Tells what `write` returns, and holds the watcher while it writes, so no `send_changed`
+    /// can tell what it wrote before these events do. `write` must not use the scheduler.
+    fn send_after<T>(&self, write: impl FnOnce() -> (T, Vec<AutomationEvent>)) -> T {
+        let watcher = self.watcher();
+        let (out, events) = write();
+        if let Some(watcher) = watcher.as_ref() {
+            for event in events {
+                // It only fails once the webview is gone.
+                let _ = watcher.send(event);
+            }
+        }
+        out
     }
 
     /// Makes the scheduler look at the schedules again.
@@ -123,7 +137,7 @@ fn tick(app: &AppHandle) {
             notify(app, &id, &run.id, run.status, run.detail.as_deref());
             continue;
         }
-        match store.get(&id) {
+        match store.placed(&id) {
             Ok(automation) => launch(app, automation, run),
             // Deleted just now.
             Err(e) => log::info!("a due automation is gone: {e}"),
@@ -131,7 +145,7 @@ fn tick(app: &AppHandle) {
     }
 }
 
-/// Runs a recorded run on a thread of its own.
+/// Runs a recorded run on a thread of its own. The automation is as `AutomationStore::placed`.
 pub fn launch(app: &AppHandle, automation: Automation, run: AutomationRun) {
     let (handle, id, run_id) = (app.clone(), automation.id.clone(), run.id.clone());
     let spawned = std::thread::Builder::new()
@@ -149,12 +163,36 @@ pub fn launch(app: &AppHandle, automation: Automation, run: AutomationRun) {
     }
 }
 
-/// Writes how a run ended and tells the webview.
+/// The run of a workflow's next step, recorded and not started yet, with its automation.
+type Step = (Automation, AutomationRun);
+
+/// Writes how a run ended. When it `follows`, having completed, the next step of its workflow
+/// is recorded with it and returned.
+fn write_end(
+    store: &AutomationStore,
+    id: &str,
+    run_id: &str,
+    status: RunStatus,
+    detail: Option<&str>,
+    follows: bool,
+) -> Option<Step> {
+    let now = now_millis();
+    let written = match follows {
+        true => store.complete_run(id, run_id, detail, now),
+        false => store
+            .finish_run(id, run_id, status, detail, now)
+            .map(|()| None),
+    };
+    written.unwrap_or_else(|e| {
+        log::error!("could not save the end of an automation run: {e}");
+        None
+    })
+}
+
+/// Writes how a run that nothing follows ended and tells the webview.
 fn end(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Option<&str>) {
     let store = app.state::<Arc<AutomationStore>>();
-    if let Err(e) = store.finish_run(id, run_id, status, detail, now_millis()) {
-        log::error!("could not save the end of an automation run: {e}");
-    }
+    write_end(&store, id, run_id, status, detail, false);
     app.state::<Scheduler>().send_changed(&store, id);
     notify(app, id, run_id, status, detail);
 }
@@ -162,7 +200,7 @@ fn end(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Optio
 /// Tells the user how a run ended, if they asked to know and are not looking at the app, which
 /// shows it itself.
 fn notify(app: &AppHandle, id: &str, run_id: &str, status: RunStatus, detail: Option<&str>) {
-    let Ok(automation) = app.state::<Arc<AutomationStore>>().get(id) else {
+    let Ok(automation) = app.state::<Arc<AutomationStore>>().placed(id) else {
         return;
     };
     let headline = match (status, automation.notify) {
@@ -341,12 +379,13 @@ fn discard(workspace: &WorkspaceState, made: Option<Made>) -> AppResult<()> {
     Ok(())
 }
 
-/// One run, from its checks to its end. An `Err` is a run that could not happen.
+/// One run, from its checks to its end, and then the steps linked after it, in its thread and
+/// under its turn. An `Err` is a run that could not happen; a step ends its own.
 fn perform(app: &AppHandle, automation: &Automation, run: &AutomationRun) -> AppResult<()> {
     let store = app.state::<Arc<AutomationStore>>();
     let scheduler = app.state::<Scheduler>();
     let workspace = app.state::<WorkspaceState>();
-    let turns = app.state::<TurnRegistry>();
+    let turns = app.state::<TurnRegistry>().inner();
     let providers = app.state::<Arc<Providers>>();
     let model = automation.model.as_str();
 
@@ -377,11 +416,78 @@ fn perform(app: &AppHandle, automation: &Automation, run: &AutomationRun) -> App
         return Ok(());
     }
     scheduler.send_changed(&store, &automation.id);
+    let mut next = run_turn(app, automation, run, &thread_id, turn, made)?;
+    while let Some((step, turn)) = next {
+        next = run_step(app, step, &thread_id, turn);
+    }
+    Ok(())
+}
+
+/// Runs a step in the head's thread, under the turn held since the head's, so Stop reaches it and
+/// nothing else gets in between. One that can't start ends there, and its workflow with it.
+fn run_step<'t>(
+    app: &'t AppHandle,
+    (automation, run): Step,
+    thread_id: &str,
+    turn: Turn<'t>,
+) -> Option<(Step, Turn<'t>)> {
+    // The webview still holds the thread as working, so it is told first.
+    let drop_step = |status: RunStatus, detail: Option<&str>| {
+        app.state::<Scheduler>().send(AutomationEvent::TurnEnded {
+            automation_id: automation.id.clone(),
+            thread: None,
+            thread_id: thread_id.to_string(),
+            messages: Vec::new(),
+            completed: false,
+            continues: false,
+        });
+        end(app, &automation.id, &run.id, status, detail);
+    };
+    if turn.cancel.load(Ordering::SeqCst) {
+        let closing = app.state::<TurnRegistry>().is_closing();
+        drop_step(RunStatus::Stopped, closing.then_some(QUIT));
+        return None;
+    }
+    let model = automation.model.as_str();
+    let ready = app
+        .state::<Arc<AutomationStore>>()
+        .get(&automation.id)
+        .and_then(|_| {
+            let providers = app.state::<Arc<Providers>>();
+            providers.check_model(model, &[Some(model)])
+        })
+        .and_then(|_| check_effort(&automation.effort));
+    match ready.and_then(|()| run_turn(app, &automation, &run, thread_id, turn, None)) {
+        Ok(next) => next,
+        Err(e) => {
+            log::error!("a step of a workflow did not start: {e}");
+            drop_step(RunStatus::Failed, Some(&e.public_message()));
+            None
+        }
+    }
+}
+
+/// The turn of a run, until its end is written. Returns the step that follows it, with the turn
+/// to run it under. An `Err` is a turn that did not start.
+fn run_turn<'t>(
+    app: &AppHandle,
+    automation: &Automation,
+    run: &AutomationRun,
+    thread_id: &str,
+    turn: Turn<'t>,
+    made: Option<Made>,
+) -> AppResult<Option<(Step, Turn<'t>)>> {
+    let store = app.state::<Arc<AutomationStore>>();
+    let scheduler = app.state::<Scheduler>();
+    let workspace = app.state::<WorkspaceState>();
+    let turns = app.state::<TurnRegistry>();
+    let providers = app.state::<Arc<Providers>>();
+    let model = automation.model.as_str();
     // The automation's model was accepted when it was saved, and stays usable for it if it
     // leaves the list: a thread keeps the model it has.
-    workspace.lock()?.set_thread_model(&thread_id, model)?;
+    workspace.lock()?.set_thread_model(thread_id, model)?;
     let request = SendRequest {
-        thread_id: thread_id.clone(),
+        thread_id: thread_id.to_string(),
         text: automation.prompt.clone(),
         model: automation.model.clone(),
         effort: automation.effort.clone(),
@@ -418,7 +524,7 @@ fn perform(app: &AppHandle, automation: &Automation, run: &AutomationRun) -> App
 
     let reply = started.run(&turn.cancel, &turn.pause, &mut |event| {
         scheduler.send(AutomationEvent::Turn {
-            thread_id: thread_id.clone(),
+            thread_id: thread_id.to_string(),
             event,
         });
     });
@@ -438,16 +544,30 @@ fn perform(app: &AppHandle, automation: &Automation, run: &AutomationRun) -> App
         (None, RunStatus::Stopped) if turns.is_closing() => Some(QUIT),
         _ => detail,
     };
-    scheduler.send(AutomationEvent::TurnEnded {
-        automation_id: automation.id.clone(),
-        thread,
-        thread_id: thread_id.clone(),
-        messages: messages.clone(),
-        completed,
-    });
+    let follows = status == RunStatus::Completed && !stopped;
     // Written while `turn` is still held, so quitting waits for it.
-    end(app, &automation.id, &run.id, status, detail);
-    Ok(())
+    let next = scheduler.send_after(|| {
+        let next = write_end(&store, &automation.id, &run.id, status, detail, follows);
+        let mut events = vec![AutomationEvent::TurnEnded {
+            automation_id: automation.id.clone(),
+            thread,
+            thread_id: thread_id.to_string(),
+            messages: messages.clone(),
+            completed,
+            continues: next.is_some(),
+        }];
+        // Before the change of the one that ended: the webview lets go of a thread whose run is
+        // over when it knows of no other going in it.
+        if let Some((step, _)) = &next {
+            events.push(AutomationEvent::Changed {
+                automation: Box::new(step.clone()),
+            });
+        }
+        (next, events)
+    });
+    scheduler.send_changed(&store, &automation.id);
+    notify(app, &automation.id, &run.id, status, detail);
+    Ok(next.map(|step| (step, turn)))
 }
 
 /// How a turn that was saved ended, and what to keep of it: the answer, else why there is none.

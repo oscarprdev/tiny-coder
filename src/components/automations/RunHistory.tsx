@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
-import { lastOutcome, runFolder, runningRuns, tellsFolders, type Folder } from "../../lib/automations";
+import { goingRuns, lastOutcome, runFolder, tellsFolders, type Folder } from "../../lib/automations";
 import { formatWhen, timeUntil } from "../../lib/schedule";
 import type { Automation, AutomationRun } from "../../lib/types";
+import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
 import { HoverList } from "../ui/HoverList";
 import { StatusMark } from "../ui/StatusMark";
@@ -11,7 +12,8 @@ import { ProjectChip } from "./ProjectChip";
 /** What an automation is doing, or when it will next, in a line. */
 export function StateNow({ automation, now }: { automation: Automation; now: number }) {
   const { paused, nextRunAt, timezone } = automation;
-  const running = runningRuns(automation);
+  const list = useAutomations((s) => s.list) ?? [];
+  const running = goingRuns(automation, list);
   if (running.length > 1) return <p className="automation-state">{running.length} running</p>;
   const [run] = running;
   if (run) return <RunningNow run={run} />;

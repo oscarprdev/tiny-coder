@@ -245,6 +245,8 @@ export interface AutomationRun {
   /** The folder it is in. Absent in runs saved before there were several: read it with `runFolder`. */
   projectId?: string;
   worktreeId?: string;
+  /** Of a step: the head's run it follows. Absent in a head's or a lone one. */
+  workflowRunId?: string;
   /** What the agent answered (clipped), or why it failed or did not run. */
   detail: string | null;
 }
@@ -284,11 +286,24 @@ export interface AutomationInput {
   notify: AutomationNotify;
   /** What the UI calls Draft, else Ready. Counts only on create: a saved one changes it apart. */
   paused: boolean;
+  /**
+   * The automations that run after it, in order, in its thread. Absent when there are none. Count only
+   * on create: a saved one's are set apart.
+   */
+  links?: string[];
 }
+
+/** Where an automation runs. */
+export type AutomationPlace = Pick<AutomationInput, "projectId" | "worktreeId" | "threadId" | "moreTargets" | "branch" | "reuseThread">;
 
 /** A prompt that runs by itself on a schedule. */
 export interface Automation extends AutomationInput {
   id: string;
+  /**
+   * Never Rust's: `placeAll` gives it to a linked one, whose place then is its workflow's, with the
+   * one of its own, which is what Rust saves.
+   */
+  own?: AutomationPlace;
   createdAt: number;
   updatedAt: number;
   /** Null while a draft. */
@@ -302,7 +317,8 @@ export interface Automation extends AutomationInput {
 /**
  * What Rust does with automations on its own. A run sends `changed`, again once its thread has a
  * turn, `turnStarted`, its `turn`s, `turnEnded` and `changed`; `turnEnded` has no `thread` when the
- * turn could not be saved.
+ * turn could not be saved. A workflow's steps go on in the same turn: `turnEnded` says it
+ * `continues`, the next step is `changed`, and then has its own `turnStarted` to `turnEnded`.
  */
 export type AutomationEvent =
   | { kind: "changed"; automation: Automation }
@@ -316,6 +332,8 @@ export type AutomationEvent =
       threadId: string;
       messages: Message[];
       completed: boolean;
+      /** The next step of a workflow starts in the thread: it is still at work. */
+      continues: boolean;
     };
 
 // ---------- Links ----------

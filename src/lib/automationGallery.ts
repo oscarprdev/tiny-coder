@@ -60,7 +60,7 @@ export function galleryItems(
   registered: string[] | null,
   place: (folder: Folder) => string,
 ): GalleryItem[] {
-  const automations = shownAutomations([...list].sort(byStatus), "all", query, place).filter(
+  const automations = shownAutomations([...list].sort(byStatus), query, place).filter(
     (a) => inFilter(a, filter) && (projectId === null || targetsOf(a).some((t) => t.projectId === projectId)),
   );
   const listsTemplates = filter === "templates" || (filter === "all" && query.trim() !== "");

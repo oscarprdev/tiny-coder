@@ -27,6 +27,16 @@ import {
   executionsOf,
   templateForm,
   timeLeft,
+  asksFullAccess,
+  linkNote,
+  movedBy,
+  stepsProgress,
+  atWork,
+  placeAll,
+  goingRuns,
+  MAX_LINKS,
+  stepsOf,
+  toggleLink,
 } from "./automations.ts";
 import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
 import { fromCron, toCron } from "./schedule.ts";
@@ -133,14 +143,6 @@ test("a refusal of Rust's is told by what it is about", () => {
   assert.equal(errorField("Something else"), null);
 });
 
-test("the running filter shows those with a run going, drafts too", () => {
-  const list = [
-    { id: "going", paused: true, runs: [{ status: "running" }] },
-    { id: "idle", paused: false, runs: [{ status: "completed" }] },
-  ].map((a) => ({ name: a.id, prompt: "", ...a }) as unknown as Automation);
-  assert.deepEqual(shownAutomations(list, "running", "", () => "").map((a) => a.id), ["going"]);
-});
-
 test("deleting says what goes with the automation", () => {
   assert.equal(deleteNotice(true, 3), "It stops, and its 3 threads are deleted.");
   assert.equal(deleteNotice(true, 1), "It stops, and its thread is deleted.");
@@ -197,8 +199,7 @@ test("one folder's success doesn't hide another's failure", () => {
   assert.equal(lastOutcome(twoFolders("p completed", "q skipped", "q completed", "q failed")), "completed");
   assert.equal(lastOutcome(twoFolders("gone failed", "p completed")), "completed");
   assert.equal(automationState(twoFolders("p completed", "q running")), "running");
-  const found = shownAutomations([twoFolders("p completed", "q failed")], "failed", "", () => "");
-  assert.equal(found.length, 1);
+  assert.equal(executionsOf([twoFolders("p completed", "q failed")], "failed").length, 1);
 });
 
 test("a run saved without a folder was in the first one", () => {
@@ -225,7 +226,7 @@ test("a run of an automation with several folders is told under its project too"
 });
 
 test("a search finds any of its places", () => {
-  const found = (query: string) => shownAutomations([twoFolders()], "all", query, (folder) => (folder.projectId === "p" ? "tiny" : "docs")).length;
+  const found = (query: string) => shownAutomations([twoFolders()], query, (folder) => (folder.projectId === "p" ? "tiny" : "docs")).length;
   assert.equal(found("docs"), 1);
   assert.equal(found("nightly tiny"), 1);
   assert.equal(found("other"), 0);
@@ -295,14 +296,17 @@ test("history is every run that went to an end, newest first", () => {
 
 test("executions are those running or failed last, never a draft that did neither", () => {
   const list = [
-    { id: "going", runs: [{ status: "running" }] },
+    { id: "going", paused: true, runs: [{ status: "running" }] },
     { id: "draft", paused: true, runs: [] },
     { id: "failed", runs: [{ status: "failed" }] },
     { id: "done", runs: [{ status: "completed" }] },
     { id: "stopped", runs: [{ status: "stopped" }] },
     { id: "new", runs: [] },
   ].map((a) => ({ paused: false, projectId: "p", worktreeId: null, threadId: null, ...a }) as unknown as Automation);
-  assert.deepEqual(executionsOf(list).map((a) => a.id), ["going", "failed"]);
+  const shown = (filter?: "all" | "running" | "failed") => executionsOf(list, filter).map((a) => a.id);
+  assert.deepEqual(shown(), ["going", "failed"]);
+  assert.deepEqual(shown("running"), ["going"]);
+  assert.deepEqual(shown("failed"), ["failed"]);
 });
 
 const blank = newForm({ timezone: "UTC", projectId: "p", worktreeId: null, model: "sonnet", effort: "high", permission: "edit" });
@@ -332,4 +336,171 @@ test("a row says how long until its next run, or why there is none", () => {
   assert.equal(of({ paused: true, nextRunAt: null }), "Draft");
   assert.equal(of({ nextRunAt: null }), "Not scheduled");
   assert.equal(of({ paused: true, runs: [{ status: "running" }] as Automation["runs"] }), "Running");
+});
+
+const linked = (id: string, over: Partial<Automation> = {}): Automation =>
+  ({ id, model: "sonnet", permission: "edit", runs: [], ...over }) as Automation;
+
+test("a step says why it starts afresh, else that its own links don't run", () => {
+  const [head, other] = [linked("head"), linked("other", { model: "openai:gpt" })];
+  const chain = linked("chain", { links: ["head"] });
+  const dead = linked("dead", { links: ["gone"] });
+  const list = [head, other, chain, dead];
+  assert.equal(linkNote(other, head, list), "Another provider: it starts without the conversation so far");
+  assert.equal(linkNote({ ...other, links: ["head"] }, head, list), "Another provider: it starts without the conversation so far");
+  assert.equal(linkNote(chain, head, list), "Its own links don't run here");
+  assert.equal(linkNote(dead, head, list), null);
+});
+
+test("saving asks only for a newly picked step with Full access", () => {
+  const full = linked("full", { permission: "full" });
+  assert.equal(asksFullAccess([], [full]), true);
+  assert.equal(asksFullAccess(["full"], [full]), false);
+  assert.equal(asksFullAccess([], [linked("edit")]), false);
+});
+
+test("a step moves by one and stays inside the list", () => {
+  assert.deepEqual(movedBy(["a", "b", "c"], "b", -1), ["b", "a", "c"]);
+  assert.deepEqual(movedBy(["a", "b", "c"], "b", 1), ["a", "c", "b"]);
+  assert.deepEqual(movedBy(["a", "b"], "a", -1), ["a", "b"]);
+  assert.deepEqual(movedBy(["a", "b"], "b", 1), ["a", "b"]);
+});
+
+const ranAs = (id: string, status: string, workflowRunId?: string, startedAt = 1) =>
+  ({ id, status, startedAt, projectId: "p", workflowRunId }) as Automation["runs"][number];
+
+test("a head is at work in the folder where a step of it runs", () => {
+  const head = { ...twoFolders("p completed"), links: ["a"] };
+  const step = linked("a", { runs: [ranAs("s", "running", "0"), ranAs("other", "running", "not its own")] });
+  const going = goingRuns(head, [head, step]);
+  assert.deepEqual(going.map((run) => run.id), ["s"]);
+  assert.equal(hasIdleTarget(head, going), true);
+  assert.equal(hasIdleTarget({ ...head, moreTargets: [] }, going), false);
+});
+
+test("a workflow that failed midway leaves the rest unreached", () => {
+  const head = linked("head", {
+    links: ["a", "b", "c"],
+    // The newest one is from when it ran as another's step: not a firing of its own.
+    runs: [ranAs("as step", "stopped", "x", 9), ranAs("r", "completed", undefined, 5)],
+  });
+  const list = [
+    head,
+    linked("a", { runs: [ranAs("a1", "completed", "r")] }),
+    linked("b", { runs: [ranAs("b1", "failed", "r")] }),
+    linked("c", { runs: [ranAs("c0", "completed", "an older firing")] }),
+  ];
+  const steps = stepsProgress(head, list);
+  assert.deepEqual(steps.map((step) => step.state), ["completed", "failed", null]);
+  assert.deepEqual(steps.map((step) => step.run?.id), ["a1", "b1", undefined]);
+});
+
+test("a deleted step is left out", () => {
+  const [a, b] = [linked("a"), linked("b")];
+  const head = linked("head", { links: ["b", "gone", "a"] });
+  assert.deepEqual(stepsOf(head, [head, a, b]), [b, a]);
+});
+
+test("a step's failure in a folder that isn't its own is its last outcome until it runs again", () => {
+  const failed = ranAs("s", "failed", "r");
+  const step = linked("a", { projectId: "q", runs: [failed] });
+  assert.equal(lastOutcome(step), "failed");
+  assert.equal(lastOutcome({ ...step, runs: [{ ...ranAs("later", "completed"), projectId: "q" }, failed] }), "completed");
+});
+
+test("an older firing still going is not hidden by a newer one that skipped its folder", () => {
+  const head = linked("head", {
+    links: ["a"],
+    runs: [ranAs("new", "completed", undefined, 9), ranAs("old", "completed", undefined, 5)],
+  });
+  const step = linked("a", { runs: [ranAs("s2", "completed", "new", 10), ranAs("s1", "running", "old", 6)] });
+  const [progress] = stepsProgress(head, [head, step]);
+  assert.equal(progress.state, "running");
+  assert.equal(progress.run?.id, "s1");
+});
+
+test("a head whose step runs is at work, and not upcoming", () => {
+  const head = linked("head", { links: ["a"], paused: false, nextRunAt: 1, runs: [ranAs("r", "completed")] });
+  const step = linked("a", { paused: true, runs: [ranAs("s", "running", "r")] });
+  const list = [head, step];
+  const going = goingRuns(head, list);
+  assert.equal(automationState(head, going), "running");
+  assert.equal(timeLeft(head, 0, going), "Running");
+  assert.deepEqual(upcomingAutomations(list, "day", 0), []);
+});
+
+test("a step running counts for its head, which is listed for it", () => {
+  const ids = (list: Automation[], filter?: "running" | "failed") => executionsOf(list, filter).map((a) => a.id);
+  const head = linked("head", { ...at("p"), links: ["a", "b"], runs: [ranAs("r", "completed")] });
+  const a = linked("a", { ...at("p"), runs: [ranAs("a2", "running", "r"), ranAs("a1", "failed", "older")] });
+  const b = linked("b", { ...at("p"), runs: [ranAs("b1", "failed", "older")] });
+  const list = [head, a, b];
+  assert.deepEqual([...atWork(list)], ["head"]);
+  assert.deepEqual(ids(list), ["head", "b"]);
+  assert.deepEqual(ids(list, "running"), ["head"]);
+  assert.deepEqual(ids(list, "failed"), ["b"]);
+  // Its head was deleted: it is listed itself.
+  assert.deepEqual(ids([a], "running"), ["a"]);
+});
+
+/** One with a place of its own, in the project `projectId`. */
+const placedIn = (id: string, projectId: string, over: Partial<Automation> = {}) =>
+  linked(id, { ...at(projectId), branch: "current", reuseThread: false, ...over });
+
+test("a linked one is where the first of its workflow runs, and keeps its own place", () => {
+  const head = placedIn("head", "p", { ...withTargets([at("p", null, "t"), at("q", "w")]), projectId: "p", links: ["a"] });
+  const middle = placedIn("a", "own", { links: ["b"] });
+  const old = { id: "r", status: "failed" } as Automation["runs"][number];
+  const last = placedIn("b", "own", { worktreeId: "mine", threadId: "kept", reuseThread: true, runs: [old] });
+  const alone = placedIn("alone", "own");
+  const list = placeAll([head, middle, last, alone]);
+
+  assert.equal(list[0], head);
+  assert.equal(list[3], alone);
+  for (const a of [list[1], list[2]]) assert.deepEqual(targetsOf(a), [at("p"), at("q", "w")]);
+  assert.equal(list[2].reuseThread, false);
+  assert.deepEqual(runFolder(list[2], list[2].runs[0]), { projectId: "own", worktreeId: "mine" });
+  const own = { projectId: "own", worktreeId: "mine", threadId: "kept", moreTargets: [], branch: "current", reuseThread: true };
+  assert.deepEqual(list[2].own, own);
+  assert.deepEqual(placeAll(list), list);
+});
+
+test("a linked one's form has its own place, and it is back there once unlinked", () => {
+  const head = placedIn("head", "p", { links: ["a"], branch: "new" });
+  const step = placedIn("a", "own", { cron: "0 9 * * *", threadId: "kept", reuseThread: true });
+  const [, placed] = placeAll([head, step]);
+  assert.equal(placed.branch, "new");
+  const { projectId, threadId, branch, reuseThread } = formOf(placed);
+  assert.deepEqual({ projectId, threadId, branch, reuseThread }, { projectId: "own", threadId: "kept", branch: "current", reuseThread: true });
+
+  const [, back] = placeAll([{ ...head, links: [] }, placed]);
+  assert.equal(back.own, undefined);
+  assert.deepEqual(targetsOf(back), [at("own", null, "kept")]);
+  assert.equal(back.reuseThread, true);
+});
+
+test("linking one that failed doesn't hide its failure", () => {
+  const failed = { ...placedIn("a", "own").runs[0], id: "r", status: "failed" as const, startedAt: 1, endedAt: 2, projectId: "own" };
+  const [, step] = placeAll([placedIn("head", "p", { links: ["a"] }), placedIn("a", "own", { runs: [failed] })]);
+  assert.equal(lastOutcome(step), "failed");
+});
+
+test("a link is picked last, taken back, and refused once there are as many as fit", () => {
+  assert.deepEqual(toggleLink(["a"], "b"), ["a", "b"]);
+  assert.deepEqual(toggleLink(["a", "b", "c"], "a"), ["b", "c"]);
+  const full = Array.from({ length: MAX_LINKS }, (_, i) => `${i}`);
+  assert.equal(toggleLink(full, "more"), full);
+  assert.equal(toggleLink(full, "0").length, MAX_LINKS - 1);
+});
+
+test("a new form's links are sent, and a saved one's form says none", () => {
+  assert.deepEqual(blank.links, []);
+  assert.deepEqual(inputOf({ ...blank, projectId: "p", links: ["a", "b"] }).links, ["a", "b"]);
+  const head = placedIn("head", "p", { cron: "0 9 * * *", links: ["a"] });
+  assert.deepEqual(formOf(head), formOf({ ...head, links: [] }));
+});
+
+test("those linked in a circle stay in their own place", () => {
+  const list = [placedIn("a", "p", { links: ["b", "c"] }), placedIn("b", "q", { links: ["a"] }), placedIn("c", "own")];
+  assert.deepEqual(placeAll(list), list);
 });

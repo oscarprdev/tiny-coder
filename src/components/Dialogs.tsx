@@ -13,6 +13,7 @@ export const CreatePullRequestDialog = preloadable(() =>
 );
 const AutomationDialog = preloadable(() => import("./automations/AutomationDialog").then((m) => m.AutomationDialog));
 const RunReport = preloadable(() => import("./automations/RunReport").then((m) => m.RunReport));
+const LinkDialog = preloadable(() => import("./automations/LinkDialog").then((m) => m.LinkDialog));
 const CustomActionSheet = preloadable(() => import("./settings/CustomActionSheet").then((m) => m.CustomActionSheet));
 const ModelsSheet = preloadable(() => import("./settings/ModelSwitches").then((m) => m.ModelsSheet));
 const PRELOAD_MS = 1500;
@@ -22,6 +23,7 @@ export function Dialogs() {
   const pullOpen = usePullDialog((s) => s.open !== null);
   const automationOpen = useAutomations((s) => s.open !== null);
   const reportOpen = useAutomations((s) => s.report !== null);
+  const linkOpen = useAutomations((s) => s.workflow !== null);
   const searchOpen = useUi((s) => s.searchOpen);
   const settingsOpen = useUi((s) => s.settings !== null);
   const quickSheet = useUi((s) => s.quickSheet);
@@ -39,6 +41,7 @@ export function Dialogs() {
             CreatePullRequestDialog,
             AutomationDialog,
             RunReport,
+            LinkDialog,
             CustomActionSheet,
             ModelsSheet,
           ].map((dialog) => dialog.preload()),
@@ -63,6 +66,11 @@ export function Dialogs() {
       {reportOpen && (
         <Suspense fallback={null}>
           <RunReport />
+        </Suspense>
+      )}
+      {linkOpen && (
+        <Suspense fallback={null}>
+          <LinkDialog />
         </Suspense>
       )}
       {searchOpen && (

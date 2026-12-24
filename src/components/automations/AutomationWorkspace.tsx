@@ -5,7 +5,7 @@ import type { AutomationTemplate } from "../../lib/automationTemplates";
 import { useUi } from "../../store/ui";
 import { OverviewButtons, OverviewSlot } from "../chat/OverviewParts";
 import type { ComposerFieldHandle } from "../chat/ComposerField";
-import { useFullAccessAsk } from "../chat/PermissionPicker";
+import { useFullAccessAsk, useFullAccessGate } from "../chat/PermissionPicker";
 import { HiddenSidebarButtons } from "../sidebar/HiddenSidebarButtons";
 import { FadeScroll } from "../ui/FadeScroll";
 import { Spinner } from "../ui/Spinner";
@@ -41,18 +41,23 @@ export function AutomationWorkspace() {
 }
 
 function NewAutomation() {
-  const { form, update, submit, reset, problem, saving, changed, hasFolder } = useAutomationForm(null, useNewForm());
+  const { form, update, submit, reset, problem, saving, changed, hasFolder, linksFullAccess } = useAutomationForm(null, useNewForm());
   const announce = useAnnounceCreated();
   const scroller = useRef<HTMLDivElement>(null);
   const field = useRef<ComposerFieldHandle>(null);
   const full = useFullAccessAsk((permission) => update({ permission }));
+  const gate = useFullAccessGate();
 
   const missing = !form.prompt.trim() ? "Write a prompt" : form.projectId === null ? "Pick a project" : hasFolder ? null : "Pick another folder";
   const tip = useTooltip(missing ?? "Create automation", missing ? undefined : "↩");
 
-  const create = async () => {
-    const created = await submit();
-    if (created) announce(created);
+  const create = () => {
+    if (missing) return;
+    // Its own Full access was asked for when it was picked.
+    gate.ask(linksFullAccess ? "full" : "edit", async () => {
+      const created = await submit();
+      if (created) announce(created);
+    });
   };
 
   const startOver = () => {
@@ -89,7 +94,7 @@ function NewAutomation() {
           update={update}
           problem={problem}
           isNew
-          onSubmit={() => void create()}
+          onSubmit={create}
           field={field}
           autoFocus
         >
@@ -101,7 +106,7 @@ function NewAutomation() {
               aria-label={missing ?? "Create automation"}
               aria-busy={saving || undefined}
               disabled={missing !== null}
-              onClick={() => void create()}
+              onClick={create}
             >
               {saving ? <Spinner size={13} /> : <ArrowUp size={15} strokeWidth={2.5} />}
             </button>
@@ -111,6 +116,7 @@ function NewAutomation() {
         <AutomationGallery onPick={start} />
       </div>
       {full.dialog}
+      {gate.dialog}
     </FadeScroll>
   );
 }

@@ -36,7 +36,8 @@ pub async fn save_automation(
     let saved = old.as_ref().map(|a| a.model.as_str());
     providers.check_model(&input.model, &[saved])?;
     check_effort(&input.effort)?;
-    {
+    // A linked one keeps its own place whatever the form says, and doesn't run there.
+    if !id.as_deref().is_some_and(|id| store.is_linked(id)) {
         let workspace = workspace.lock()?;
         let had = old.map_or_else(Vec::new, |a| a.targets());
         let mut targets = input.targets();
@@ -152,12 +153,23 @@ pub async fn set_automation_paused(
     scheduler: State<'_, Scheduler>,
 ) -> AppResult<Automation> {
     if !paused {
-        check_any_folder(&*workspace.lock()?, &store.get(&id)?.targets())?;
+        check_any_folder(&*workspace.lock()?, &store.placed(&id)?.targets())?;
     }
     let store = store.inner().clone();
     let automation = blocking(move || store.set_paused(&id, paused, now_millis())).await?;
     scheduler.wake();
     Ok(automation)
+}
+
+/// Sets the automations that run after this one, in order.
+#[tauri::command]
+pub async fn set_automation_links(
+    id: String,
+    links: Vec<String>,
+    store: State<'_, Arc<AutomationStore>>,
+) -> AppResult<Automation> {
+    let store = store.inner().clone();
+    blocking(move || store.set_links(&id, links, now_millis())).await
 }
 
 /// Runs it now in every folder that is free, a draft too, and leaves its schedule alone.
@@ -172,7 +184,7 @@ pub async fn run_automation(
     turns: State<'_, TurnRegistry>,
     scheduler: State<'_, Scheduler>,
 ) -> AppResult<Automation> {
-    let automation = store.get(&id)?;
+    let automation = store.placed(&id)?;
     let model = automation.model.as_str();
     providers.check_model(model, &[Some(model)])?;
     check_effort(&automation.effort)?;
@@ -186,15 +198,18 @@ pub async fn run_automation(
         })
         .map(|t| t.project_id)
         .collect();
-    let store = store.inner().clone();
-    let (started, runs) = blocking(move || store.start_manual(&id, &busy, now_millis())).await?;
-    scheduler.send_changed(&app.state::<Arc<AutomationStore>>(), &started.id);
+    let starting = store.inner().clone();
+    let (started, runs) =
+        blocking(move || starting.start_manual(&id, &busy, now_millis())).await?;
+    scheduler.send_changed(&store, &started.id);
+    // As it is saved, which is what the webview keeps.
+    let saved = store.get(&started.id)?;
     for run in runs {
         if run.status == RunStatus::Running {
             scheduler::launch(&app, started.clone(), run);
         }
     }
-    Ok(started)
+    Ok(saved)
 }
 
 /// With none of its folders there, there is nothing to run. Else a missing one fails alone.
