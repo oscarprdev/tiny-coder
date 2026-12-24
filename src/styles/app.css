@@ -4236,8 +4236,8 @@ pre code.hljs {
   color: var(--text-3);
   font-size: 12px;
 }
-/* One row at any width: `useFoldingBar` says in `data-fold` how much of it is only icons, 1 for where
-   and when, 2 for the model too. */
+/* One row at any width: `useFoldingBar` says in `data-fold` how much of it is only icons, 1 for where,
+   when and the status, 2 for the model too. */
 .automation-composer .composer-meta {
   gap: 4px;
 }
@@ -4517,7 +4517,7 @@ pre code.hljs {
   min-width: 0;
   height: 22px;
   /* Room for the corner. */
-  padding-right: 44px;
+  padding-right: 28px;
   font-weight: 500;
   text-align: left;
 }
@@ -4595,7 +4595,6 @@ pre code.hljs {
   right: 10px;
   display: flex;
   align-items: center;
-  gap: 4px;
   height: 22px;
 }
 .gallery-empty {
@@ -4646,10 +4645,6 @@ pre code.hljs {
 }
 .pager > .icon-btn[aria-disabled="true"]:active {
   transform: none;
-}
-.bookmark-mark {
-  flex: none;
-  color: var(--text-3);
 }
 /* The 3 dots that are always there keep quiet until pointed at. */
 :is(.gallery-corner, .automation-actions) > .icon-btn:not(:hover, [aria-expanded="true"]) {
@@ -4757,7 +4752,17 @@ pre code.hljs {
   color: var(--text-2);
   font-size: 12.5px;
 }
-/* A row of Executions and Upcoming. The name's hit area is the whole of it, and it gives way first. */
+/* A row of Executions and Upcoming: one line. Nothing wraps, so the panel can slide to its width, and
+   what gives way first has the far larger shrink: model, schedule, name, project. */
+.automation-row.is-line {
+  gap: 8px;
+}
+.automation-open.is-row {
+  flex: 0 100 auto;
+  min-width: 56px;
+  padding-right: 0;
+}
+/* The name's hit area is the whole row. */
 .automation-open.is-row::after {
   content: "";
   position: absolute;
@@ -4771,90 +4776,54 @@ pre code.hljs {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
-.automation-row > :is(.automation-places, .automation-actions),
-.automation-cell > .automation-places {
+.automation-row > :is(.automation-places, .automation-actions) {
   position: relative;
   z-index: 1;
 }
 .automation-places {
   display: flex;
-  min-width: 0;
-}
-.automation-row > .automation-places {
   flex: 0 1 auto;
-  max-width: 40%;
-}
-.automation-left {
-  flex: none;
-  margin: 0 8px;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.automation-table {
-  flex: none;
-}
-/* Expanded: the header and the rows share the columns, and only space tells them apart. Nothing wraps,
-   so the panel can slide to its width. */
-.automation-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) 70px;
-  column-gap: 12px;
-  padding-right: 8px;
-}
-.automation-head {
-  padding-block: 4px;
-  padding-left: 10px;
-  color: var(--text-3);
-  font-size: 12px;
-}
-.automation-head > :last-child {
-  text-align: right;
-}
-.automation-row.automation-columns {
-  align-items: start;
-}
-.automation-cell {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-  padding-block: 8px;
-  color: var(--text-2);
-  font-size: 12.5px;
-  line-height: 20px;
-}
-.automation-cell:first-child {
-  color: inherit;
-}
-.automation-cell > .automation-open {
-  flex: none;
-  padding: 0 0 0 10px;
-  line-height: 20px;
-}
-.automation-cell > .automation-places {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--list-gap);
+  max-width: 40%;
 }
 .automation-places > .project-chip {
   max-width: 100%;
 }
-.automation-live,
+.automation-when,
 .automation-model {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.automation-live > :not(.truncate),
+.automation-when {
+  flex: 0 10000 auto;
+  color: var(--text-2);
+}
+.automation-model {
+  flex: 0 1000000 auto;
+  color: var(--text-3);
+}
+.automation-when > :not(.truncate),
 .automation-model > svg {
   flex: none;
 }
-/* The buttons sit level with the first line. */
-.automation-columns > .automation-actions {
-  height: 36px;
-  justify-content: flex-end;
+/* The free space is before these. */
+.automation-left,
+.automation-model + .automation-actions {
+  margin-left: auto;
+}
+.automation-left {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .automation-actions {
   display: flex;
@@ -4862,9 +4831,20 @@ pre code.hljs {
   align-items: center;
   gap: 2px;
 }
+.automation-model + .automation-actions {
+  gap: 4px;
+}
 /* A spinner is not dimmed as what can't be pressed is. */
 .automation-actions > .icon-btn[aria-busy="true"] {
   opacity: 1;
+}
+/* Off but still focusable, and the same width while at work. */
+.automation-actions > .btn.btn-sm {
+  gap: 5px;
+}
+.automation-actions > .btn.btn-sm[aria-disabled="true"]:not([aria-busy="true"]) {
+  background: var(--bg-raised);
+  opacity: 0.5;
 }
 
 /* One automation's dialog: a `Sheet` on its own. */

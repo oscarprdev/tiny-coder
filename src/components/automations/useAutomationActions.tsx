@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { deleteNotice, hasIdleTarget, runningRuns } from "../../lib/automations";
 import type { Automation } from "../../lib/types";
-import { useAutomationPrefs } from "../../store/automationPrefs";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
 import { useFullAccessGate } from "../chat/PermissionPicker";
@@ -18,8 +17,6 @@ export function useAutomationActions(automation: Automation) {
   const stop = useAutomations((s) => s.stop);
   const told = useAutomations((s) => s.stopping[id]);
   const stopping = running.some((run) => told?.includes(run.id));
-  const bookmarked = useAutomationPrefs((s) => s.bookmarkedAutomations.includes(id));
-  const toggleBookmark = useAutomationPrefs((s) => s.toggleAutomation);
   /** What deleting will take, as it was when asked: it changes while it happens. */
   const [confirming, setConfirming] = useState<string | null>(null);
   const gate = useFullAccessGate();
@@ -43,8 +40,6 @@ export function useAutomationActions(automation: Automation) {
       if (paused) gate.ask(permission, () => void setPaused(id, false));
       else void setPaused(id, true);
     },
-    bookmarked,
-    toggleBookmark: () => toggleBookmark(id),
     askDelete: () => {
       const threads = useWorkspace.getState().threads.filter((t) => t.automationId === id).length;
       setConfirming(deleteNotice(running.length > 0, threads));

@@ -4,6 +4,7 @@ import { Play, Square } from "lucide-react";
 import type { Automation } from "../../lib/types";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
+import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Spinner } from "../ui/Spinner";
 import { useAutomationActions } from "./useAutomationActions";
@@ -26,30 +27,40 @@ export function useOpenThread() {
   };
 }
 
-export function StopButton({ automation }: { automation: Automation }) {
-  const { canStop, stopping, stop } = useAutomationActions(automation);
-  return (
-    <IconButton label="Stop" size="sm" aria-busy={stopping} aria-disabled={!canStop} onClick={once(stop)}>
-      {stopping ? <Spinner size={12} /> : <Square size={12} fill="currentColor" strokeWidth={0} />}
-    </IconButton>
-  );
-}
-
-export function RunButton({ automation }: { automation: Automation }) {
-  const { busy, canRun, runNow } = useAutomationActions(automation);
+/**
+ * Run and Stop on a row, `labelled` with their names. Both are always there, off while they can't be
+ * used.
+ */
+export function RunStop({ automation, labelled }: { automation: Automation; labelled: boolean }) {
+  const { busy, canRun, runNow, canStop, stopping, stop } = useAutomationActions(automation);
   const starting = busy === "run";
   const off = !canRun || busy !== undefined;
+  const run = once(() => {
+    if (!off) runNow();
+  });
+  const play = <Play size={13} />;
+  const square = <Square size={12} fill="currentColor" strokeWidth={0} />;
+
+  if (labelled) {
+    return (
+      <>
+        <Button className="btn btn-sm" icon={play} busy={starting} aria-disabled={off} onClick={run}>
+          Run
+        </Button>
+        <Button className="btn btn-sm" icon={square} busy={stopping} aria-disabled={!canStop} onClick={once(stop)}>
+          Stop
+        </Button>
+      </>
+    );
+  }
   return (
-    <IconButton
-      label="Run now"
-      size="sm"
-      aria-busy={starting}
-      aria-disabled={off}
-      onClick={once(() => {
-        if (!off) runNow();
-      })}
-    >
-      {starting ? <Spinner size={12} /> : <Play size={13} />}
-    </IconButton>
+    <>
+      <IconButton label="Run now" size="sm" aria-busy={starting} aria-disabled={off} onClick={run}>
+        {starting ? <Spinner size={12} /> : play}
+      </IconButton>
+      <IconButton label="Stop" size="sm" aria-busy={stopping} aria-disabled={!canStop} onClick={once(stop)}>
+        {stopping ? <Spinner size={12} /> : square}
+      </IconButton>
+    </>
   );
 }

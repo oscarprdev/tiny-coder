@@ -20,7 +20,7 @@ import { useAutomationPrefs } from "../../store/automationPrefs";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
 import { Menu, MenuItem, MenuSeparator, useMenuAnchor } from "../ui/Menu";
-import { BookmarkItem, BookmarkMark, useMoreMenu } from "../ui/MoreMenu";
+import { useMoreMenu } from "../ui/MoreMenu";
 import { Pager } from "../ui/Pager";
 import { ReadError } from "../ui/ReadError";
 import { SearchField } from "../ui/SearchField";
@@ -37,7 +37,6 @@ const FILTERS: { id: GalleryFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "ready", label: "Ready" },
   { id: "draft", label: "Draft" },
-  { id: "bookmarked", label: "Bookmarked" },
   { id: "templates", label: "Templates" },
 ];
 
@@ -61,15 +60,15 @@ export function AutomationGallery({ onPick }: GalleryProps) {
   const registered = useAutomations((s) => s.registered);
   const error = useAutomations((s) => s.error);
   const load = useAutomations((s) => s.load);
-  const marks = useAutomationPrefs();
+  const removed = useAutomationPrefs((s) => s.removedTemplates);
   const list = useAutomationsRead();
   const projects = useWorkspace((s) => s.projects);
   const place = usePlace();
 
-  const hasTemplates = templatesLeft(marks, registered).length > 0;
+  const hasTemplates = templatesLeft(removed, registered).length > 0;
   const options = useMemo(() => galleryProjects(list ?? [], projects), [list, projects]);
   const view = galleryView(filter, project, hasTemplates, options);
-  const items = galleryItems({ ...view, query }, list ?? [], marks, registered, place);
+  const items = galleryItems({ ...view, query }, list ?? [], removed, registered, place);
   const { shown, page: at, pages } = pageOf(items, page);
   // The templates don't wait for the automations.
   const waiting = list === null && view.filter !== "templates";
@@ -178,14 +177,6 @@ function Empty({ view: { filter, projectId }, query, onClear }: EmptyProps) {
       <div className="gallery-empty">
         <p className="text-2">No automations yet</p>
         <p className="text-3">Write a prompt, or start from a template.</p>
-      </div>
-    );
-  }
-  if (isUnfiltered && filter === "bookmarked") {
-    return (
-      <div className="gallery-empty">
-        <p className="text-2">No bookmarks yet</p>
-        <p className="text-3">Add one from the 3 dots of an automation or a template.</p>
       </div>
     );
   }
@@ -302,7 +293,7 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
   const openDialog = useAutomations((s) => s.openDialog);
   const busy = useAutomations((s) => s.busy[id] === "status");
   const setPaused = useAutomations((s) => s.setPaused);
-  const { bookmarked, onContextMenu, more, dialog } = useAutomationMenu(automation);
+  const { onContextMenu, more, dialog } = useAutomationMenu(automation);
   const card = useCard(enters);
   const open = () => openDialog(id);
 
@@ -321,10 +312,7 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
         </span>
         <When cron={cron} onOpen={open} />
       </span>
-      <span className="gallery-corner">
-        {bookmarked && <BookmarkMark />}
-        {more}
-      </span>
+      <span className="gallery-corner">{more}</span>
       {dialog}
     </li>
   );
@@ -332,8 +320,6 @@ function AutomationCard({ automation, ...enters }: Enters & { automation: Automa
 
 function TemplateCard({ template, onPick, ...enters }: GalleryProps & Enters & { template: AutomationTemplate }) {
   const { id, name, description, cron } = template;
-  const bookmarked = useAutomationPrefs((s) => s.bookmarkedTemplates.includes(id));
-  const toggleBookmark = useAutomationPrefs((s) => s.toggleTemplate);
   const remove = useAutomationPrefs((s) => s.removeTemplate);
   const editing = useAutomations((s) => s.template === id);
   const openTemplate = useAutomations((s) => s.openTemplate);
@@ -341,7 +327,6 @@ function TemplateCard({ template, onPick, ...enters }: GalleryProps & Enters & {
   const { onContextMenu, more } = useMoreMenu((pick) => (
     <>
       <MenuItem icon={<SquarePen size={14} />} label="Use template" onSelect={pick(() => onPick(template))} />
-      <BookmarkItem on={bookmarked} onSelect={pick(() => toggleBookmark(id))} />
       <MenuSeparator />
       <MenuItem icon={<X size={14} />} label="Remove" onSelect={pick(() => remove(id))} />
     </>
@@ -358,10 +343,7 @@ function TemplateCard({ template, onPick, ...enters }: GalleryProps & Enters & {
       <span className="gallery-foot">
         <When cron={cron} onOpen={open} />
       </span>
-      <span className="gallery-corner">
-        {bookmarked && <BookmarkMark />}
-        {more}
-      </span>
+      <span className="gallery-corner">{more}</span>
       {editing && <TemplateDialog template={template} onClose={close} />}
     </li>
   );
@@ -369,7 +351,7 @@ function TemplateCard({ template, onPick, ...enters }: GalleryProps & Enters & {
 
 /** The way back for the templates that were removed. */
 function Removed() {
-  const count = useAutomationPrefs(removedCount);
+  const count = useAutomationPrefs((s) => removedCount(s.removedTemplates));
   const restore = useAutomationPrefs((s) => s.restoreTemplates);
   if (count === 0) return null;
   return (

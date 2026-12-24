@@ -25,7 +25,7 @@ import { ProviderIcon } from "../ui/ProviderIcon";
 import { usePlace } from "./parts";
 import { Picker } from "./Picker";
 import { SCHEDULE_TALLEST, ScheduleFields } from "./ScheduleFields";
-import { StatusButton } from "./StatusBadge";
+import { StatusPicker } from "./StatusBadge";
 import type { FormProblem } from "./useAutomationForm";
 
 const NOTIFY: { id: AutomationNotify; label: string }[] = [
@@ -109,12 +109,12 @@ export function AutomationComposer({ form, update, problem, isNew = false, saved
         <div className="composer-meta automation-picks">
           <WherePicker form={form} update={update} invalid={problem?.field === "folder"} />
           <SchedulePicker form={form} update={update} invalid={problem?.field === "schedule"} />
-          <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} />
           {saved ? (
             <SavedStatus automation={saved} />
           ) : (
-            <StatusButton paused={form.paused} permission={provided} onChange={(paused) => update({ paused })} />
+            <StatusPicker paused={form.paused} permission={provided} onChange={(paused) => update({ paused })} />
           )}
+          <OptionsPicker form={form} update={update} invalid={problem?.field === "thread"} />
         </div>
         <div className="composer-meta">
           <AgentPickers form={form} update={update} invalid={problem?.field === "model"} />
@@ -129,7 +129,7 @@ function SavedStatus({ automation }: { automation: Automation }) {
   const { id, paused, permission } = automation;
   const busy = useAutomations((s) => s.busy[id] === "status");
   const setPaused = useAutomations((s) => s.setPaused);
-  return <StatusButton paused={paused} permission={permission} busy={busy} onChange={(next) => void setPaused(id, next)} />;
+  return <StatusPicker paused={paused} permission={permission} busy={busy} onChange={(next) => void setPaused(id, next)} />;
 }
 
 type PickerProps = FormProps & { invalid: boolean };

@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { PROVIDER_IDS } from "../lib/providers";
 import { localZone } from "../lib/schedule";
-import { coalesced, eachOf, movedBookmarks, templateInput, unregistered } from "../lib/templateRegistration";
+import { coalesced, eachOf, templateInput, unregistered } from "../lib/templateRegistration";
 import { useAi } from "./ai";
 import { useAutomationPrefs } from "./automationPrefs";
 import { useAutomations } from "./automations";
@@ -30,8 +30,6 @@ const register = coalesced(async () => {
     if (removed().includes(template.id) || useAutomations.getState().template !== null) return;
     await registerTemplate(template.id, templateInput(template, defaults));
   });
-  const moved = movedBookmarks(useAutomationPrefs.getState(), useAutomations.getState().list ?? []);
-  if (moved) useAutomationPrefs.setState(moved);
   // One toast: what refuses one is likely to refuse the rest.
   if (failure) reportError(failure);
 });

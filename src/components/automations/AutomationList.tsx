@@ -9,22 +9,21 @@ import {
   timeLeft,
   type AutomationFilter,
 } from "../../lib/automations";
-import { describeSchedule, formatWhen } from "../../lib/schedule";
+import { describeSchedule } from "../../lib/schedule";
 import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { FadeScroll } from "../ui/FadeScroll";
-import { BookmarkMark } from "../ui/MoreMenu";
 import { ReadError } from "../ui/ReadError";
 import { SearchField } from "../ui/SearchField";
 import { Segmented } from "../ui/Segmented";
 import { Loading, Skeleton } from "../ui/Skeleton";
 import { useAutomationMenu } from "./AutomationMenu";
 import { AutomationModel, StateMark, useMinute, usePlace } from "./parts";
-import { ProjectChip, ProjectChips } from "./ProjectChip";
+import { ProjectChip } from "./ProjectChip";
 import { RunProgress } from "./RunHistory";
-import { RunButton, StopButton } from "./RowActions";
+import { RunStop } from "./RowActions";
 
 const FILTERS: { id: AutomationFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -32,24 +31,29 @@ const FILTERS: { id: AutomationFilter; label: string }[] = [
   { id: "failed", label: "Failed" },
 ];
 
-const COLUMNS = ["Title", "Project", "Scheduled", "Model", "Actions"];
+/** How the rows of Executions and Upcoming show, which follows the panel. */
+type RowShape = "collapsed" | "expanded";
 
-/** What stands for a list of the panel while there are no automations to make it from, else null. */
-export function usePendingList(table = false): ReactNode {
+/**
+ * What stands for a list of the panel while there are no automations to make it from, else null.
+ * `shape` is that of its rows; History's have none.
+ */
+export function usePendingList(shape?: RowShape): ReactNode {
   const list = useAutomations((s) => s.list);
   const error = useAutomations((s) => s.error);
   const load = useAutomations((s) => s.load);
   const loaded = useWorkspace((s) => s.loaded);
-  if (list === null) return error ? <ReadError message={error} onRetry={() => void load()} /> : <ListSkeleton table={table} />;
-  if (!loaded) return <ListSkeleton table={table} />;
+  if (list === null) return error ? <ReadError message={error} onRetry={() => void load()} /> : <ListSkeleton shape={shape} />;
+  if (!loaded) return <ListSkeleton shape={shape} />;
   return list.length === 0 ? <NoAutomations /> : null;
 }
+
+export const useRowShape = (): RowShape => (useUi((s) => s.automationsExpanded) ? "expanded" : "collapsed");
 
 /** The running and failed automations, with their search and filter, and what shows while there are none. */
 export function AutomationList() {
   const list = useAutomations((s) => s.list);
-  const expanded = useUi((s) => s.automationsExpanded);
-  const pending = usePendingList(expanded);
+  const pending = usePendingList(useRowShape());
   const query = useAutomations((s) => s.query);
   const setQuery = useAutomations((s) => s.setQuery);
   const filter = useAutomations((s) => s.filter);
@@ -116,154 +120,107 @@ interface RowsProps {
   upcoming?: boolean;
 }
 
-/** A line each, or, while the panel is expanded, a table. */
+/** A line each, with more on it while the panel is expanded. */
 export function AutomationRows({ automations, now, upcoming = false }: RowsProps) {
-  const table = useUi((s) => s.automationsExpanded);
+  const expanded = useRowShape() === "expanded";
   return (
-    <Table table={table}>
-      <ul className="automation-rows list-section" role={table ? "rowgroup" : undefined}>
-        {automations.map((automation) => (
-          <AutomationRow key={automation.id} automation={automation} now={now} table={table} upcoming={upcoming} />
-        ))}
-      </ul>
-    </Table>
-  );
-}
-
-/** The column names over the rows, which make them a table. */
-function Table({ table, children }: { table: boolean; children: ReactNode }) {
-  return (
-    <div className="automation-table" role={table ? "table" : undefined} aria-label={table ? "Automations" : undefined}>
-      {table && (
-        <div role="rowgroup">
-          <div className="automation-columns automation-head" role="row">
-            {COLUMNS.map((column) => (
-              <span key={column} className="truncate" role="columnheader">
-                {column}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-      {children}
-    </div>
+    <ul className="automation-rows list-section">
+      {automations.map((automation) => (
+        <AutomationRow key={automation.id} automation={automation} now={now} expanded={expanded} upcoming={upcoming} />
+      ))}
+    </ul>
   );
 }
 
 interface RowProps {
   automation: Automation;
   now: number;
-  table: boolean;
+  expanded: boolean;
   upcoming: boolean;
 }
 
-function AutomationRow({ automation, now, table, upcoming }: RowProps) {
-  const { id, name, cron, timezone, paused, nextRunAt } = automation;
+function AutomationRow({ automation, now, expanded, upcoming }: RowProps) {
+  const { id, name, cron } = automation;
   const run = runningRun(automation);
   const selected = useAutomations((s) => s.open === id);
   const openDialog = useAutomations((s) => s.openDialog);
   const menu = useAutomationMenu(automation);
-  const folders = targetsOf(automation);
   const open = () => openDialog(id);
   const left = timeLeft(automation, now);
 
-  // Its hit area is the whole row; what has its own lies over it.
-  const title = (
-    <button type="button" className="automation-open is-row" aria-haspopup="dialog" onClick={open}>
-      {!upcoming && (
-        <span className="automation-mark">
-          <StateMark state={automationState(automation)} />
-        </span>
-      )}
-      <span className="automation-name truncate">{name}</span>
-      {menu.bookmarked && <BookmarkMark />}
-    </button>
-  );
-  const places = (
-    <span className="automation-places" onClick={open}>
-      {table ? <ProjectChips folders={folders} /> : <ProjectChip folders={folders} />}
-    </span>
-  );
-  const actions = (
-    <>
-      <RunButton automation={automation} />
-      <StopButton automation={automation} />
-      {menu.more}
-    </>
-  );
-  const row = `automation-row hover-item${selected ? " is-selected" : ""}`;
-
-  if (!table) {
-    return (
-      <li className={row} onContextMenu={menu.onContextMenu}>
-        {title}
-        {places}
-        <span className="automation-left">{left}</span>
-        <div className="automation-actions">{actions}</div>
-        {menu.dialog}
-      </li>
-    );
-  }
   return (
-    <li className={`${row} automation-columns`} role="row" onContextMenu={menu.onContextMenu}>
-      <div className="automation-cell" role="cell">
-        {title}
-      </div>
-      <div className="automation-cell" role="cell">
-        {places}
-      </div>
-      <div className="automation-cell" role="cell">
-        <span className="truncate">{describeSchedule(cron)}</span>
-        {run ? (
-          <span className="automation-live">
-            <RunProgress run={run} />
+    <li className={`automation-row is-line hover-item${selected ? " is-selected" : ""}`} onContextMenu={menu.onContextMenu}>
+      {/* Its hit area is the whole row; what has its own lies over it. */}
+      <button type="button" className="automation-open is-row" aria-haspopup="dialog" onClick={open}>
+        {!upcoming && (
+          <span className="automation-mark">
+            <StateMark state={automationState(automation)} />
           </span>
-        ) : (
-          <>
-            {!paused && nextRunAt !== null && <span className="truncate">{formatWhen(nextRunAt, timezone)}</span>}
-            <span className="truncate">{left}</span>
-          </>
         )}
-      </div>
-      <div className="automation-cell" role="cell">
-        <AutomationModel automation={automation} />
-      </div>
-      <div className="automation-actions" role="cell">
-        {actions}
+        <span className="automation-name truncate">{name}</span>
+      </button>
+      <span className="automation-places" onClick={open}>
+        <ProjectChip folders={targetsOf(automation)} />
+      </span>
+      {expanded ? (
+        <>
+          <span className="automation-when">
+            {run ? <RunProgress run={run} /> : <span className="truncate">{`${describeSchedule(cron)} · ${left}`}</span>}
+          </span>
+          <AutomationModel automation={automation} />
+        </>
+      ) : (
+        <span className="automation-left">{left}</span>
+      )}
+      <div className="automation-actions">
+        <RunStop automation={automation} labelled={expanded} />
+        {menu.more}
       </div>
       {menu.dialog}
     </li>
   );
 }
 
-function ListSkeleton({ table }: { table: boolean }) {
+function ListSkeleton({ shape }: { shape?: RowShape }) {
   return (
     <Loading label="Loading automations">
-      <Table table={table}>
-        <div className="automation-rows list-section" role={table ? "rowgroup" : undefined}>
-          {[140, 180, 120].map((width) => (
-            <div key={width} className={`automation-row${table ? " automation-columns" : ""}`} role={table ? "row" : undefined}>
-              <span className="automation-open" role={table ? "cell" : undefined}>
-                <span className="automation-mark">
-                  <Skeleton width={16} height={16} round />
-                </span>
-                <span className="automation-name skeleton-line">
-                  <Skeleton width={width} />
-                </span>
+      <div className="automation-rows list-section">
+        {[140, 180, 120].map((width) => (
+          <div key={width} className={`automation-row${shape ? " is-line" : ""}`}>
+            <span className={`automation-open${shape ? " is-row" : ""}`}>
+              <span className="automation-mark">
+                <Skeleton width={16} height={16} round />
               </span>
-              {table ? (
-                [80, 110, 90].map((cell) => (
-                  <span key={cell} className="automation-cell" role="cell">
-                    <Skeleton width={cell} />
-                  </span>
-                ))
-              ) : (
-                <Skeleton width={80} height={20} round />
-              )}
-            </div>
-          ))}
-        </div>
-      </Table>
+              <span className="automation-name skeleton-line">
+                <Skeleton width={width} />
+              </span>
+            </span>
+            <Skeleton width={80} height={20} round />
+            {shape === "expanded" && (
+              <>
+                <span className="automation-when skeleton-line">
+                  <Skeleton width={150} />
+                </span>
+                <span className="automation-model skeleton-line">
+                  <Skeleton width={130} />
+                </span>
+              </>
+            )}
+            {shape === "collapsed" && (
+              <span className="automation-left skeleton-line">
+                <Skeleton width={40} />
+              </span>
+            )}
+            {shape && (
+              <span className="automation-actions">
+                {(shape === "expanded" ? [54, 58, 22] : [22, 22, 22]).map((button, i) => (
+                  <Skeleton key={i} width={button} height={shape === "expanded" && i < 2 ? 24 : 22} />
+                ))}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
     </Loading>
   );
 }

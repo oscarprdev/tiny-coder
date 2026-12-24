@@ -1,6 +1,5 @@
 // How the built-in templates become real automations. Pure, so it can be tested with `node --test`.
 import { inputOf, newForm, templateForm, type AutomationForm } from "./automations.ts";
-import type { GalleryMarks } from "./automationGallery";
 import { TEMPLATES, type AutomationTemplate } from "./automationTemplates.ts";
 import type { Automation, AutomationInput } from "./types";
 
@@ -26,18 +25,6 @@ export const unregistered = (registered: string[], removed: string[]) =>
 export function linkedTo(list: Automation[], template: string, prompt: string): Automation | null {
   const same = list.find((a) => !a.template && a.prompt.trim() === prompt.trim());
   return same ? { ...same, template } : null;
-}
-
-type Bookmarks = Pick<GalleryMarks, "bookmarkedAutomations" | "bookmarkedTemplates">;
-
-/** The bookmarks once those of registered templates are their automations'; `null` when none is to move. */
-export function movedBookmarks({ bookmarkedAutomations, bookmarkedTemplates }: Bookmarks, list: Automation[]): Bookmarks | null {
-  const made = list.filter((a) => a.template !== undefined && bookmarkedTemplates.includes(a.template));
-  if (made.length === 0) return null;
-  return {
-    bookmarkedAutomations: [...new Set([...bookmarkedAutomations, ...made.map((a) => a.id)])],
-    bookmarkedTemplates: bookmarkedTemplates.filter((id) => !made.some((a) => a.template === id)),
-  };
 }
 
 /** Does `work` for each in turn, whatever fails. Returns the first failure, else `null`. */

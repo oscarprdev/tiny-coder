@@ -4,7 +4,7 @@ import type { Automation } from "../../lib/types";
 import { useAutomations } from "../../store/automations";
 import { useWorkspace } from "../../store/workspace";
 import { MenuItem, MenuSeparator } from "../ui/Menu";
-import { BookmarkItem, useMoreMenu } from "../ui/MoreMenu";
+import { useMoreMenu } from "../ui/MoreMenu";
 import { useOpenThread } from "./RowActions";
 import { DRAFT, READY } from "./StatusBadge";
 import { useAutomationActions } from "./useAutomationActions";
@@ -40,10 +40,9 @@ export function useAutomationMenu(automation: Automation) {
         disabled={!!actions.busy}
         onSelect={pick(actions.toggleStatus)}
       />
-      <BookmarkItem on={actions.bookmarked} onSelect={pick(actions.toggleBookmark)} />
       <MenuSeparator />
       <MenuItem icon={<Trash2 size={14} />} label="Delete" danger onSelect={pick(actions.askDelete)} />
     </>
   ));
-  return { bookmarked: actions.bookmarked, onContextMenu, more, dialog: actions.dialog };
+  return { onContextMenu, more, dialog: actions.dialog };
 }

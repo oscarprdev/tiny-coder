@@ -1,16 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { galleryItems, type GalleryMarks } from "./automationGallery.ts";
+import { galleryItems } from "./automationGallery.ts";
 import { TEMPLATES } from "./automationTemplates.ts";
-import { coalesced, eachOf, linkedTo, movedBookmarks, templateInput, unregistered } from "./templateRegistration.ts";
+import { coalesced, eachOf, linkedTo, templateInput, unregistered } from "./templateRegistration.ts";
 import type { Automation } from "./types";
 
-const marks = (given: Partial<GalleryMarks> = {}): GalleryMarks => ({
-  bookmarkedAutomations: [],
-  bookmarkedTemplates: [],
-  removedTemplates: [],
-  ...given,
-});
 const ids = (list: { id: string }[]) => list.map((t) => t.id);
 const template = (id: string) => TEMPLATES.find((t) => t.id === id)!;
 const defaults = { timezone: "Europe/Madrid", projectId: "p", model: "sonnet", effort: "high", permission: "full" } as const;
@@ -59,23 +53,12 @@ test("neither a registered template nor a removed one is registered", () => {
 });
 
 test("a registered template has no card, under no filter nor in a search", () => {
-  const bookmarked = marks({ bookmarkedTemplates: ["fixTests"] });
-  const has = (filter: "all" | "bookmarked" | "templates", query: string, registered: string[]) =>
-    galleryItems({ filter, projectId: null, query }, [], bookmarked, registered, () => "").some((i) => i.kind === "template" && i.template.id === "fixTests");
-  for (const [filter, query] of [["templates", ""], ["bookmarked", ""], ["all", "failing tests"]] as const) {
+  const has = (filter: "all" | "templates", query: string, registered: string[]) =>
+    galleryItems({ filter, projectId: null, query }, [], [], registered, () => "").some((i) => i.kind === "template" && i.template.id === "fixTests");
+  for (const [filter, query] of [["templates", ""], ["all", "failing tests"]] as const) {
     assert.ok(has(filter, query, []));
     assert.ok(!has(filter, query, ["fixTests"]));
   }
-});
-
-test("a template's bookmark moves to its automation, once", () => {
-  const list = [{ id: "a", template: "fixTests" }, { id: "b" }] as Automation[];
-  const moved = movedBookmarks(marks({ bookmarkedAutomations: ["b"], bookmarkedTemplates: ["fixTests", "standup"] }), list);
-  assert.deepEqual(moved, { bookmarkedAutomations: ["b", "a"], bookmarkedTemplates: ["standup"] });
-  assert.equal(movedBookmarks(marks(moved!), list), null);
-  // Already bookmarked by hand: it stays one.
-  const both = marks({ bookmarkedAutomations: ["a"], bookmarkedTemplates: ["fixTests"] });
-  assert.deepEqual(movedBookmarks(both, list), { bookmarkedAutomations: ["a"], bookmarkedTemplates: [] });
 });
 
 test("one that fails doesn't stop the others, and the first failure is told", async () => {

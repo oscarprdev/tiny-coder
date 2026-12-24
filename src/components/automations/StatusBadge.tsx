@@ -20,7 +20,7 @@ interface StatusProps {
   busy?: boolean;
 }
 
-/** What the pill and the composer's button share: what shows of the status, and the menu that changes it. */
+/** What the pill and the composer's picker share: what shows of the status, and the menu that changes it. */
 function useStatus({ paused, permission, onChange }: StatusProps) {
   const gate = useFullAccessGate();
 
@@ -92,17 +92,18 @@ export function StatusBadge(props: StatusProps) {
   );
 }
 
-/** The same in the composer's bar, as quiet as the buttons beside it: only the status' icon. */
-export function StatusButton(props: StatusProps) {
+/** The same in the composer's bar, a picker as those beside it. */
+export function StatusPicker(props: StatusProps) {
   const { busy = false } = props;
   const { label, icon: Icon, tip, rows, dialog } = useStatus(props);
   return (
     <>
       <Picker
-        label={`Status: ${label}`}
+        label="Status"
+        value={label}
         tip={tip}
         busy={busy}
-        className="icon-btn icon-btn-md"
+        className="composer-effort model-trigger"
         width={160}
         icon={busy ? <Spinner size={14} /> : <Icon size={14} />}
       >

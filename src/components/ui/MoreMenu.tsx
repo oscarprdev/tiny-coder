@@ -1,8 +1,8 @@
 import { useRef, type ReactNode } from "react";
-import { Bookmark, BookmarkMinus, Ellipsis } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import { focusBeside } from "../../lib/focusBeside";
 import { IconButton } from "./IconButton";
-import { Menu, MenuItem, useMenuAnchor } from "./Menu";
+import { Menu, useMenuAnchor } from "./Menu";
 
 /** Closes the menu, then does it. */
 export type PickItem = (action: () => void) => () => void;
@@ -43,18 +43,4 @@ export function useMoreMenu(items: (pick: PickItem) => ReactNode, size: "sm" | "
       </>
     ),
   };
-}
-
-export function BookmarkItem({ on, onSelect }: { on: boolean; onSelect: () => void }) {
-  return (
-    <MenuItem
-      icon={on ? <BookmarkMinus size={14} /> : <Bookmark size={14} />}
-      label={on ? "Remove bookmark" : "Bookmark"}
-      onSelect={onSelect}
-    />
-  );
-}
-
-export function BookmarkMark() {
-  return <Bookmark size={12} fill="currentColor" className="bookmark-mark" role="img" aria-label="Bookmarked" />;
 }

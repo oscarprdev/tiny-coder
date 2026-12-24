@@ -6,7 +6,6 @@ import { toAppError } from "../lib/ipc";
 import { omit } from "../lib/omit";
 import { linkedTo } from "../lib/templateRegistration";
 import type { Automation, AutomationEvent, AutomationInput, AutomationRun } from "../lib/types";
-import { useAutomationPrefs } from "./automationPrefs";
 import { pushTurnEvent } from "./live";
 import { reportError, useToasts } from "./toasts";
 import type { TemplateId } from "../lib/automationTemplates";
@@ -96,7 +95,6 @@ export const useAutomations = create<AutomationsState>((set, get) => {
   };
 
   const forget = (ids: string[]) => {
-    useAutomationPrefs.getState().forget(ids);
     set((s) => ({
       list: s.list && applyEvent(s.list, { kind: "removed", ids }),
       drafts: omit(s.drafts, ids),

@@ -7,8 +7,8 @@ import { useWorkspace } from "../../store/workspace";
 import { Button } from "../ui/Button";
 import { FadeScroll } from "../ui/FadeScroll";
 import { IconButton } from "../ui/IconButton";
-import { MenuItem, MenuSeparator } from "../ui/Menu";
-import { BookmarkItem, BookmarkMark, useMoreMenu } from "../ui/MoreMenu";
+import { MenuItem } from "../ui/Menu";
+import { useMoreMenu } from "../ui/MoreMenu";
 import { Sheet } from "../ui/Sheet";
 import { AutomationComposer } from "./AutomationComposer";
 import { useMinute } from "./parts";
@@ -33,13 +33,7 @@ function Content({ automation, close }: { automation: Automation; close: () => v
   const { form, update, submit, reset, problem, saving, changed, hasFolder } = useAutomationForm(automation.id, formOf(automation));
   const actions = useAutomationActions(automation);
   const menu = useMoreMenu(
-    (pick) => (
-      <>
-        <BookmarkItem on={actions.bookmarked} onSelect={pick(actions.toggleBookmark)} />
-        <MenuSeparator />
-        <MenuItem icon={<Trash2 size={14} />} label="Delete" danger onSelect={pick(actions.askDelete)} />
-      </>
-    ),
+    (pick) => <MenuItem icon={<Trash2 size={14} />} label="Delete" danger onSelect={pick(actions.askDelete)} />,
     "md",
   );
   // At once: the thread takes the window, and nothing of the dialog should lie over it.
@@ -97,7 +91,6 @@ function Content({ automation, close }: { automation: Automation; close: () => v
             Run now
           </Button>
         )}
-        {actions.bookmarked && <BookmarkMark />}
         {menu.more}
         <IconButton label="Close" shortcut="Esc" onClick={close}>
           <X size={15} />

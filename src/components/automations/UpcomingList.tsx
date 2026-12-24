@@ -4,7 +4,7 @@ import { useAutomations } from "../../store/automations";
 import { useUi } from "../../store/ui";
 import { FadeScroll } from "../ui/FadeScroll";
 import { Segmented } from "../ui/Segmented";
-import { AutomationRows, usePendingList } from "./AutomationList";
+import { AutomationRows, usePendingList, useRowShape } from "./AutomationList";
 import { useMinute } from "./parts";
 
 const WINDOWS: { id: UpcomingWindow; label: string }[] = [
@@ -18,8 +18,7 @@ export function UpcomingList() {
   const list = useAutomations((s) => s.list);
   const within = useUi((s) => s.upcomingWindow);
   const setWithin = useUi((s) => s.setUpcomingWindow);
-  const expanded = useUi((s) => s.automationsExpanded);
-  const pending = usePendingList(expanded);
+  const pending = usePendingList(useRowShape());
   const now = useMinute();
   const shown = upcomingAutomations(list ?? [], within, now);
 
