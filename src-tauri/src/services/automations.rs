@@ -1255,4 +1255,182 @@ mod tests {
         assert_eq!(alone.worktree_id.as_deref(), Some("w"));
         fs::remove_dir_all(dir).unwrap();
     }
+
+    /// A draft of its own, to be linked after another.
+    fn step(store: &AutomationStore, name: &str) -> String {
+        let fields = input(json!({ "name": name, "projectId": "own", "paused": true }));
+        store.save(None, fields, 0).unwrap().id
+    }
+
+    fn link_to(store: &AutomationStore, head: &str, steps: &[&String]) {
+        let links = steps.iter().map(|id| id.to_string()).collect();
+        store.set_links(head, links, 0).unwrap();
+    }
+
+    /// Runs one of a single folder by hand and returns its run's id.
+    fn start(store: &AutomationStore, id: &str) -> String {
+        store.start_manual(id, &[], 1).unwrap().1[0].id.clone()
+    }
+
+    /// Completes a run and returns the id of the step that follows, with that one's run.
+    fn complete(store: &AutomationStore, id: &str, run: &str) -> Option<(String, AutomationRun)> {
+        let next = store.complete_run(id, run, None, 2).unwrap();
+        next.map(|(a, run)| (a.id, run))
+    }
+
+    #[test]
+    fn a_workflow_runs_its_steps_in_order_in_the_heads_thread_and_folder() {
+        let (dir, store) = temp();
+        let head = store.save(None, input(json!({})), 0).unwrap().id;
+        let reusing = input(json!({ "projectId": "own", "reuseThread": true, "paused": true }));
+        let first = store.save(None, reusing, 0).unwrap().id;
+        let own = start(&store, &first);
+        store.set_thread(&first, &own, "own").unwrap();
+        complete(&store, &first, &own);
+        let second = step(&store, "Second");
+        let nested = step(&store, "Nested");
+        link_to(&store, &first, &[&nested]);
+        link_to(&store, &head, &[&first, &second]);
+
+        let fired = start(&store, &head);
+        store.set_thread(&head, &fired, "t").unwrap();
+        let (id, run) = complete(&store, &head, &fired).unwrap();
+        assert_eq!(id, first);
+        assert_eq!(run.status, RunStatus::Running);
+        assert_eq!(run.trigger, RunTrigger::Manual);
+        assert_eq!(run.thread_id.as_deref(), Some("t"));
+        assert_eq!(run.project_id.as_deref(), Some("p"));
+        assert_eq!(run.workflow_run_id.as_ref(), Some(&fired));
+
+        let (id, run) = complete(&store, &first, &run.id).unwrap();
+        assert_eq!(id, second);
+        assert_eq!(run.workflow_run_id.as_ref(), Some(&fired));
+        assert_eq!(complete(&store, &second, &run.id), None);
+        assert!(store.get(&nested).unwrap().runs.is_empty());
+        let kept = store.get(&first).unwrap().targets()[0].thread_id.clone();
+        assert_eq!(kept.as_deref(), Some("own"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn edits_during_a_workflow_count_from_the_next_step_and_none_runs_twice() {
+        let (dir, store) = temp();
+        let head = store.save(None, input(json!({})), 0).unwrap().id;
+        let [a, b, c, d] = ["A", "B", "C", "D"].map(|name| step(&store, name));
+        link_to(&store, &head, &[&a, &b, &c]);
+        let (id, run) = complete(&store, &head, &start(&store, &head)).unwrap();
+        assert_eq!(id, a);
+
+        link_to(&store, &head, &[&c, &a, &d]);
+        let (id, run) = complete(&store, &a, &run.id).unwrap();
+        assert_eq!(id, c);
+        let (id, run) = complete(&store, &c, &run.id).unwrap();
+        assert_eq!(id, d);
+        assert_eq!(complete(&store, &d, &run.id), None);
+        assert!(store.get(&b).unwrap().runs.is_empty());
+        assert_eq!(store.get(&a).unwrap().runs.len(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_head_counts_as_running_while_a_step_of_it_does() {
+        let (dir, store) = temp();
+        let head = store.save(None, input(json!({})), 0).unwrap().id;
+        let after = step(&store, "After");
+        link_to(&store, &head, &[&after]);
+        let (_, run) = complete(&store, &head, &start(&store, &head)).unwrap();
+
+        let refused = store.start_manual(&head, &[], 3).unwrap_err();
+        assert_eq!(refused.public_message(), "It is already running");
+        let due = store.take_due(store.next_due().unwrap()).unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].1.status, RunStatus::Skipped);
+        assert_eq!(due[0].1.detail.as_deref(), Some(STILL_GOING));
+
+        assert_eq!(complete(&store, &after, &run.id), None);
+        assert!(store.start_manual(&head, &[], 4).is_ok());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn each_folder_of_a_head_has_a_workflow_of_its_own() {
+        let (dir, store) = temp();
+        let head = store.save(None, two(), 0).unwrap().id;
+        let [a, b] = ["A", "B"].map(|name| step(&store, name));
+        link_to(&store, &head, &[&a, &b]);
+        let (_, fired) = store.start_manual(&head, &[], 1).unwrap();
+        let (_, in_p) = complete(&store, &head, &fired[0].id).unwrap();
+        let (_, in_q) = complete(&store, &head, &fired[1].id).unwrap();
+        assert_eq!(in_p.project_id.as_deref(), Some("p"));
+        assert_eq!(in_q.project_id.as_deref(), Some("q"));
+        assert_eq!(in_q.worktree_id.as_deref(), Some("w"));
+
+        let (id, next) = complete(&store, &a, &in_q.id).unwrap();
+        assert_eq!(id, b);
+        assert_eq!(next.project_id.as_deref(), Some("q"));
+        assert_eq!(next.workflow_run_id.as_ref(), Some(&fired[1].id));
+        let (id, next) = complete(&store, &a, &in_p.id).unwrap();
+        assert_eq!(id, b);
+        assert_eq!(next.workflow_run_id.as_ref(), Some(&fired[0].id));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn links_are_checked_kept_by_saving_and_lose_what_is_removed() {
+        let (dir, store) = temp();
+        let head = store.save(None, input(json!({})), 0).unwrap().id;
+        let [a, b] = ["A", "B"].map(|name| step(&store, name));
+        let many: Vec<String> = (0..11).map(|i| step(&store, &format!("{i}"))).collect();
+        let refused = |links: &[&str]| {
+            let links = links.iter().map(|id| id.to_string()).collect();
+            store.set_links(&head, links, 1).is_err()
+        };
+        assert!(refused(&[&head]));
+        assert!(refused(&["unknown"]));
+        assert!(refused(&[&a, &a]));
+        assert!(refused(
+            &many.iter().map(String::as_str).collect::<Vec<_>>()
+        ));
+        assert!(store.get(&head).unwrap().links.is_empty());
+        let gone = input(json!({ "projectId": "gone", "paused": true }));
+        let gone = store.save(None, gone, 0).unwrap().id;
+        link_to(&store, &head, &[&a, &gone, &b]);
+
+        let saved = store.save(Some(&head), input(json!({})), 2).unwrap();
+        assert_eq!(saved.links, [a.clone(), gone.clone(), b.clone()]);
+        store.forget_project("gone").unwrap();
+        store.delete(&a).unwrap();
+        assert_eq!(store.get(&head).unwrap().links, [b.clone()]);
+
+        let (_, run) = complete(&store, &head, &start(&store, &head)).unwrap();
+        store.delete(&head).unwrap();
+        assert_eq!(complete(&store, &b, &run.id), None);
+        assert_eq!(store.get(&b).unwrap().runs[0].status, RunStatus::Completed);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_restart_stops_the_step_going_and_what_has_no_workflow_is_written_without_one() {
+        let (dir, store) = temp();
+        let file = dir.join("automations.json");
+        let head = store.save(None, input(json!({})), 0).unwrap().id;
+        let after = step(&store, "After");
+        start(&store, &head);
+        let raw = fs::read_to_string(&file).unwrap();
+        assert!(!raw.contains("\"links\"") && !raw.contains("\"workflowRunId\""));
+
+        let store = AutomationStore::load(file.clone(), 2).unwrap();
+        assert!(store.get(&head).unwrap().links.is_empty());
+        let raw = fs::read_to_string(&file).unwrap();
+        assert!(!raw.contains("\"links\"") && !raw.contains("\"workflowRunId\""));
+
+        link_to(&store, &head, &[&after]);
+        complete(&store, &head, &start(&store, &head));
+        let store = AutomationStore::load(file, 3).unwrap();
+        let cut = store.get(&after).unwrap();
+        assert_eq!(cut.runs[0].status, RunStatus::Stopped);
+        assert!(cut.runs[0].workflow_run_id.is_some());
+        assert!(store.start_manual(&head, &[], 4).is_ok());
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

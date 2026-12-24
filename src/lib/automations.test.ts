@@ -32,6 +32,9 @@ import {
   movedBy,
   stepLabel,
   workflowProgress,
+  goingRuns,
+  stepsOf,
+  workflowsOf,
 } from "./automations.ts";
 import { neededPermission, permissionNote, TEMPLATES } from "./automationTemplates.ts";
 import { fromCron, toCron } from "./schedule.ts";
@@ -373,4 +376,43 @@ test("a workflow going says which step it is on, the head being the first", () =
   const a = linked("a", { runs: [run("s", "running", "r")] as Automation["runs"] });
   assert.equal(stepLabel(workflowProgress(head, [head, a, linked("b")])), "Step 2 of 3");
   assert.equal(stepLabel(workflowProgress(head, [head, linked("a"), linked("b")])), null);
+});
+
+const ranAs = (id: string, status: string, workflowRunId?: string, startedAt = 1) =>
+  ({ id, status, startedAt, projectId: "p", workflowRunId }) as Automation["runs"][number];
+
+test("a head is at work in the folder where a step of it runs", () => {
+  const head = { ...twoFolders("p completed"), links: ["a"] };
+  const step = linked("a", { runs: [ranAs("s", "running", "0"), ranAs("other", "running", "not its own")] });
+  const going = goingRuns(head, [head, step]);
+  assert.deepEqual(going.map((run) => run.id), ["s"]);
+  assert.equal(hasIdleTarget(head, going), true);
+  assert.equal(hasIdleTarget({ ...head, moreTargets: [] }, going), false);
+});
+
+test("a workflow that failed midway says so and leaves the rest unreached", () => {
+  const head = linked("head", {
+    links: ["a", "b", "c"],
+    // The newest one is from when it ran as another's step: not a firing of its own.
+    runs: [ranAs("as step", "stopped", "x", 9), ranAs("r", "completed", undefined, 5)],
+  });
+  const list = [
+    head,
+    linked("a", { runs: [ranAs("a1", "completed", "r")] }),
+    linked("b", { runs: [ranAs("b1", "failed", "r")] }),
+    linked("c", { runs: [ranAs("c0", "completed", "an older firing")] }),
+  ];
+  const { state, steps } = workflowProgress(head, list);
+  assert.equal(state, "failed");
+  assert.deepEqual(steps.map((step) => step.state), ["completed", "completed", "failed", null]);
+  assert.equal(steps[0].run?.id, "r");
+});
+
+test("a deleted step is left out, and with none there is no workflow", () => {
+  const [a, b] = [linked("a"), linked("b")];
+  const head = linked("head", { links: ["b", "gone", "a"] });
+  const empty = linked("empty", { links: ["gone"] });
+  const list = [head, empty, a, b];
+  assert.deepEqual(stepsOf(head, list), [b, a]);
+  assert.deepEqual(workflowsOf(list), [head]);
 });
