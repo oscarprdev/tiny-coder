@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   galleryItems,
-  galleryProjects,
   galleryView,
   PAGE_SIZE,
   pageOf,
@@ -78,12 +77,6 @@ test("a removed or registered template is not listed, and a removed one is count
   assert.equal(templatesLeft(removed, ["standup"]).length, TEMPLATES.length - 2);
   // Until it is read which have an automation, none shows rather than one that has.
   assert.deepEqual(templatesLeft([], null), []);
-});
-
-test("the projects to filter by are those some automation runs in, when there are two", () => {
-  const projects = [{ id: "p" }, { id: "q" }, { id: "idle" }];
-  assert.deepEqual(galleryProjects(list, projects), [{ id: "p" }, { id: "q" }]);
-  assert.deepEqual(galleryProjects([automation("a")], projects), []);
 });
 
 test("a filter or a project that is gone reads as all of them", () => {

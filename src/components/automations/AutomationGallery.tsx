@@ -1,8 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type AnimationEvent, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type AnimationEvent, type CSSProperties } from "react";
 import { ChevronDown, SquarePen, X } from "lucide-react";
 import {
   galleryItems,
-  galleryProjects,
   galleryView,
   pageOf,
   removedCount,
@@ -66,8 +65,7 @@ export function AutomationGallery({ onPick }: GalleryProps) {
   const place = usePlace();
 
   const hasTemplates = templatesLeft(removed, registered).length > 0;
-  const options = useMemo(() => galleryProjects(list ?? [], projects), [list, projects]);
-  const view = galleryView(filter, project, hasTemplates, options);
+  const view = galleryView(filter, project, hasTemplates, projects);
   const items = galleryItems({ ...view, query }, list ?? [], removed, registered, place);
   const { shown, page: at, pages } = pageOf(items, page);
   // The templates don't wait for the automations.
@@ -94,7 +92,7 @@ export function AutomationGallery({ onPick }: GalleryProps) {
           value={view.filter}
           onChange={setFilter}
         />
-        {options.length > 0 && <ProjectFilter projects={options} value={view.projectId} onPick={setProject} />}
+        {projects.length > 0 && <ProjectFilter projects={projects} value={view.projectId} onPick={setProject} />}
         <SearchField
           label="Search automations and templates"
           placeholder="Search"

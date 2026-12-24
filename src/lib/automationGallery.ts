@@ -28,13 +28,6 @@ export const removedCount = (removed: string[]) => TEMPLATES.length - kept(remov
  */
 export const templatesLeft = (removed: string[], registered: string[] | null) => (registered ? kept(removed, registered) : []);
 
-/** The projects there is something to filter by, none when there are fewer than two. */
-export function galleryProjects<T extends { id: string }>(list: Automation[], projects: T[]): T[] {
-  const used = new Set(list.flatMap((a) => targetsOf(a).map((t) => t.projectId)));
-  const known = projects.filter((p) => used.has(p.id));
-  return known.length < 2 ? [] : known;
-}
-
 /** What was picked, or all of it where that is not there to pick any more. */
 export function galleryView(filter: GalleryFilter, projectId: string | null, hasTemplates: boolean, projects: { id: string }[]) {
   return {
