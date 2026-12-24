@@ -1,3 +1,4 @@
+import { isAnswers } from "./questions.ts";
 import type { ChecksState, GitOperation, Message, MergeState } from "./types";
 
 /** What the git island offers over the composer. */
@@ -146,9 +147,10 @@ export function addressCommentsMessage(ref: string): string {
 
 const SUBJECT_MAX = 72;
 
-/** The commit message: the first line of the thread's last prompt, capitalized and capped. */
+/** The commit message: the first line of the thread's last prompt, capitalized and capped. Answers to
+ *  the agent's questions are not one: they name no work. */
 export function commitMessage(messages: Message[]): string {
-  const prompt = [...messages].reverse().find((m) => m.role === "user")?.text ?? "";
+  const prompt = [...messages].reverse().find((m) => m.role === "user" && !isAnswers(m.text))?.text ?? "";
   const line = prompt.split("\n").find((l) => l.trim())?.trim() ?? "";
   const subject = [...line].slice(0, SUBJECT_MAX).join("").trim();
   return subject ? subject[0]!.toUpperCase() + subject.slice(1) : "Update";
