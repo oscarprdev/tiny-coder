@@ -2625,55 +2625,29 @@ button.status-chip:hover:not(:disabled) {
   flex: none;
   color: var(--text-3);
 }
-/* A card growing into the window (`lib/morph.ts`). Only what is named moves: the rest of the page
-   stays live under it. */
-:root {
-  view-transition-name: none;
+/* A card growing into the window (`lib/morph.ts`): the frame stands for the window's edges, which
+   are clipped meanwhile, and what the card didn't have fades in. */
+.morph-frame {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
+  pointer-events: none;
 }
 .agent-window[data-morphed]:not(.is-leaving) {
   animation: none;
 }
-::view-transition {
-  pointer-events: none;
+.agent-window.is-morphing :is(.agent-window-scroll, .agent-window-pick > svg, .agent-type, .step-meta, .chip-btn, .icon-btn) {
+  animation: morph-rest 320ms ease-out;
 }
-::view-transition-group(*) {
-  animation-duration: 320ms;
-  animation-timing-function: var(--ease);
-}
-::view-transition-group(morph-box) {
-  overflow: clip;
-  background: var(--bg);
-  border-radius: 14px;
-  box-shadow: 0 0 0 1px var(--border-strong), 0 12px 32px var(--shadow), 0 2px 6px var(--shadow);
-}
-::view-transition-group(morph-icon),
-::view-transition-group(morph-title) {
-  z-index: 1;
-}
-/* Never stretched while the box grows: the card stays as it was, the window shows from its top. */
-::view-transition-old(morph-box),
-::view-transition-new(morph-box) {
-  width: 100%;
-  height: 100%;
-  object-fit: none;
-}
-::view-transition-old(morph-box) {
-  object-position: top left;
-}
-::view-transition-new(morph-box) {
-  object-position: top center;
-}
-::view-transition-old(morph-box),
-::view-transition-old(morph-title),
-::view-transition-old(morph-icon) {
-  animation-duration: 100ms;
-}
-::view-transition-old(morph-title),
-::view-transition-new(morph-title),
-::view-transition-old(morph-icon),
-::view-transition-new(morph-icon) {
-  width: auto;
-  height: 100%;
+@keyframes morph-rest {
+  0%,
+  25% {
+    opacity: 0;
+  }
 }
 /* One cell, so the thread that leaves and the one that comes share it. */
 .agent-window-body {
@@ -2690,37 +2664,31 @@ button.status-chip:hover:not(:disabled) {
   padding: 16px 16px 24px;
   outline-offset: -2px;
 }
-/* Another sub-agent picked: its thread pushes the last one out, sideways. */
-.agent-window-body[data-from="right"] > .agent-window-scroll {
-  animation: thread-from-right var(--t-move) var(--ease);
+/* Another sub-agent in the open window: both threads move as one strip, `--slide` the way (1: the
+   new one comes from the right). A variable, so turning midway doesn't start the old one again. */
+.agent-window[data-slide] > .agent-window-body > .agent-window-scroll {
+  animation: agent-slide-in 320ms var(--ease);
 }
-.agent-window-body[data-from="left"] > .agent-window-scroll {
-  animation: thread-from-left var(--t-move) var(--ease);
+.agent-window[data-slide] > .agent-window-body > .agent-window-scroll.is-leaving {
+  animation: agent-slide-out 320ms var(--ease) forwards;
 }
-.agent-window-body[data-from="right"] > .agent-window-scroll.is-leaving {
-  animation: thread-to-left var(--t-move) var(--ease) forwards;
+.agent-window[data-slide] > .agent-window-head :is(.agent-icon, .agent-window-title, .agent-type, .step-meta) {
+  animation: agent-part-in 320ms var(--ease);
 }
-.agent-window-body[data-from="left"] > .agent-window-scroll.is-leaving {
-  animation: thread-to-right var(--t-move) var(--ease) forwards;
-}
-@keyframes thread-from-right {
+@keyframes agent-slide-in {
   from {
-    transform: translateX(100%);
+    transform: translateX(calc(var(--slide) * 100%));
   }
 }
-@keyframes thread-from-left {
+@keyframes agent-slide-out {
+  to {
+    transform: translateX(calc(var(--slide) * -100%));
+  }
+}
+@keyframes agent-part-in {
   from {
-    transform: translateX(-100%);
-  }
-}
-@keyframes thread-to-left {
-  to {
-    transform: translateX(-100%);
-  }
-}
-@keyframes thread-to-right {
-  to {
-    transform: translateX(100%);
+    opacity: 0;
+    transform: translateX(calc(var(--slide) * 24px));
   }
 }
 
@@ -8783,6 +8751,10 @@ button.stage-bubble:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .agent-window[data-slide] > .agent-window-body > .agent-window-scroll,
+  .agent-window[data-slide] > .agent-window-head :is(.agent-icon, .agent-window-title, .agent-type, .step-meta) {
+    animation: none;
+  }
   .island-cover,
   .island-card,
   .island-card-content,

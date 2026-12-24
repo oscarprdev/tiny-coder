@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown, Pause, Play, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { byStatus } from "../../lib/agentTally";
@@ -100,10 +100,13 @@ function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps
   useEscape(onClose);
   const choices = byStatus(agents);
   const title = step.target || "Sub-agent";
-  // The side the next thread slides in from: the right for a later sub-agent of the turn.
-  const index = agents.findIndex((n) => n.step.id === step.id);
-  const [shown, setShown] = useState<{ id: string; index: number; from?: "left" | "right" }>({ id: step.id, index });
-  if (shown.id !== step.id) setShown({ id: step.id, index, from: index > shown.index ? "right" : "left" });
+
+  // Another one comes in from the side it is on in the island's order, and pushes this one out.
+  const [shown, setShown] = useState({ id: step.id, slide: 0 });
+  if (shown.id !== step.id) {
+    const place = (id: string) => choices.findIndex((n) => n.step.id === id);
+    setShown({ id: step.id, slide: place(step.id) < place(shown.id) ? -1 : 1 });
+  }
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -116,9 +119,18 @@ function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps
   }, [onClose]);
 
   return (
-    <section ref={section} className="agent-window" role="dialog" aria-label={title} data-morph="box">
+    <section
+      ref={section}
+      className="agent-window"
+      role="dialog"
+      aria-label={title}
+      data-morph="box"
+      data-slide={shown.slide !== 0 || undefined}
+      style={{ "--slide": shown.slide } as CSSProperties}
+    >
+      {/* Its parts are new for each sub-agent, so they move; the button is not, and keeps the focus. */}
       <header className="agent-window-head">
-        <AgentIcon node={node} live={live} />
+        <AgentIcon key={`icon-${step.id}`} node={node} live={live} />
         {choices.length > 1 ? (
           <button
             type="button"
@@ -127,20 +139,20 @@ function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps
             aria-expanded={menu.anchor !== null}
             onClick={menu.openAt}
           >
-            <span className="agent-window-title truncate" data-morph="title">
+            <span key={step.id} className="agent-window-title truncate" data-morph="title">
               {title}
             </span>
             <ChevronDown size={14} />
           </button>
         ) : (
-          <span className="agent-window-title truncate" data-morph="title">
+          <span key={step.id} className="agent-window-title truncate" data-morph="title">
             {title}
           </span>
         )}
-        {step.detail && <AgentTypeBadge type={step.detail} />}
-        <StepMeta node={node} running={false} type={false} />
+        {step.detail && <AgentTypeBadge key={`type-${step.id}`} type={step.detail} />}
+        <StepMeta key={`meta-${step.id}`} node={node} running={false} type={false} />
         <div className="flex-1" />
-        <PauseRun key={step.id} threadId={threadId} node={node} />
+        <PauseRun key={`pause-${step.id}`} threadId={threadId} node={node} />
         <IconButton label="Close" size="sm" onClick={onClose}>
           <X size={14} />
         </IconButton>
@@ -165,7 +177,7 @@ function AgentWindow({ threadId, node, agents, live, onClose }: AgentWindowProps
           })}
         </Menu>
       )}
-      <div className="agent-window-body" data-from={shown.from}>
+      <div className="agent-window-body">
         <AgentTranscript key={step.id} node={node} live={live} />
       </div>
     </section>

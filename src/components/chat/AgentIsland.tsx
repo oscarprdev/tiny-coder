@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { CircleCheck, Square, TriangleAlert } from "lucide-react";
+import { CircleCheck, CirclePause, Square, TriangleAlert } from "lucide-react";
 import { byStatus, islandTally } from "../../lib/agentTally";
 import { runState } from "../../lib/runControl";
 import type { StepNode } from "../../lib/turns";
@@ -25,13 +25,17 @@ export function AgentIsland({ agents, threadId }: AgentIslandProps) {
   useLeave(dock);
   const { working, failed, title, label, detail } = islandTally(agents);
   const order = byStatus(agents);
+  // Every one still at work is paused: nothing is moving.
+  const paused = useLive((s) => working > 0 && agents.every((n) => n.step.output != null || s.turns[n.step.id]?.paused));
 
   return (
     <div ref={dock} className="agent-dock">
       <ActionIsland
         label={label}
         icon={
-          working > 0 ? (
+          paused ? (
+            <CirclePause size={12} />
+          ) : working > 0 ? (
             <Spinner size={12} />
           ) : failed > 0 ? (
             <span className="agent-icon is-failed">
