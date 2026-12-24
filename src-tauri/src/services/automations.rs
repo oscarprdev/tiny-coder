@@ -1400,7 +1400,7 @@ mod tests {
         assert_eq!(saved.links, [a.clone(), gone.clone(), b.clone()]);
         store.forget_project("gone").unwrap();
         store.delete(&a).unwrap();
-        assert_eq!(store.get(&head).unwrap().links, [b.clone()]);
+        assert_eq!(store.get(&head).unwrap().links, std::slice::from_ref(&b));
 
         let (_, run) = complete(&store, &head, &start(&store, &head)).unwrap();
         store.delete(&head).unwrap();
